@@ -43,7 +43,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         $rootName = trim((string)($opts['rootName'] ?? 'Platform Root Administrator'));
         $rootHash = password_hash($rootPlain, PASSWORD_BCRYPT, ['cost' => 12]);
 
-        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'root', ?, ?, ?, '', 'root', 'HQ', ?, 'Core Platform Administrator', 'Platform Engineering', ?, 'active', ?, ?, ?, 0, 'ROOT-000', 1, ?)")
+        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'root', ?, ?, ?, '', 'root', 'HQ', ?, 'Core Platform Administrator', 'Platform Engineering', ?, 'active', ?, ?, ?, 0, NULL, 1, ?)")
             ->execute([
                 'root_0',
                 $rootHash,
@@ -62,7 +62,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         }
     } else {
         // Normalize reserved root attributes & enforce single root
-        $pdo->prepare("UPDATE users SET username = 'root', role = 'root', isSystemReserved = 1, updatedAt = ? WHERE id = ?")
+        $pdo->prepare("UPDATE users SET username = 'root', role = 'root', isSystemReserved = 1, staffId = NULL, updatedAt = ? WHERE id = ?")
             ->execute([$now, $existingRoot['id']]);
         if ($forceReset && $suppliedRootPass) {
             $rootEmailUpd = trim((string)($opts['rootEmail'] ?? ($existingRoot['email'] ?? 'root@platform.local')));
@@ -86,7 +86,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         $adminEmail = trim((string)($opts['adminEmail'] ?? 'admin@oxyfit.app'));
         $adminHash = password_hash($adminPlain, PASSWORD_BCRYPT, ['cost' => 12]);
 
-        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'admin', ?, ?, ?, '', 'admin', 'HQ', ?, 'Tenant Administrator', 'Administration', ?, 'active', ?, ?, ?, 0, 'KAISTF1001', 1, ?)")
+        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'admin', ?, ?, ?, '', 'admin', 'HQ', ?, 'Tenant Administrator', 'Administration', ?, 'active', ?, ?, ?, 0, NULL, 1, ?)")
             ->execute([
                 '1',
                 $adminHash,
@@ -104,7 +104,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $bootstrapNotes['admin'] = $adminPlain;
         }
     } else {
-        $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, updatedAt = ? WHERE id = ?")
+        $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, staffId = NULL, updatedAt = ? WHERE id = ?")
             ->execute([$now, $existingAdmin['id']]);
         if ($forceReset && $suppliedAdminPass) {
             $admEmailUpd = trim((string)($opts['adminEmail'] ?? ($existingAdmin['email'] ?? 'admin@oxyfit.app')));

@@ -5,7 +5,13 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteBase /
+    # NOTE: No RewriteBase on purpose. Rules are relative so the app works
+    # whether it is the document root OR a sub-folder (cPanel -> public_html/<subdir>).
+
+    # Serve existing physical files / directories as-is
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
 
     # Block direct HTTP access to internal directories, secrets, SQLite/JSON DBs, backups & dotfiles
     RewriteRule ^(config|includes|scripts|tests|backups|whatsapp-bridge)(/|$) - [F,L]

@@ -44,3 +44,25 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
 - WhatsApp integration (optional): see `whatsapp-bridge/README.md`.
 - Keep `.htaccess` intact — it blocks direct web access to `config/`, `includes/`, `.sqlite`, `db.json`,
   `backups/` and other sensitive files.
+
+## Troubleshooting (live host)
+
+### "404 Not Found" on `/admission`, `/belt-exam`, `/verify` or links inside the portal
+- The app **must run at the domain root** (step 3 above). If it sits in a folder like
+  `public_html/demo/`, open `https://yourdomain.com/demo/` — clean URLs only resolve from
+  the folder the `.htaccess` lives in. The `.htaccess` now works in sub-folders too (no
+  `RewriteBase`), so either location is fine as long as you use the matching URL.
+- If the host has `mod_rewrite` disabled (rare on cPanel/Hostinger — on by default),
+  replace links with their `.php` form: `admission.php`, `belt_exam.php`, `setup.php`.
+- The 404 is the host's "resource not found" page, not the app's: it means the rewrite
+  never fired.
+
+### "root / admin cannot log in by default"
+- The wizard always **shows the one-time credentials on the final step** (ROOT password +
+  admin password when auto-generated). Download the .TXT/.JSON backup there.
+- The auto-generated admin password is only available on that final step; after the wizard
+  closes, the only server-side copy is `config/.bootstrap_credentials.json`
+  (delete it after you set a known password via the UI).
+- If logins fail with generic errors, the cause is almost always the deployment path above:
+  login posts to `/api/login`, which requires the `.htaccess` rewrite (or a sub-folder URL
+  that matches it). Once URLs resolve, logins work with the credentials from the wizard.

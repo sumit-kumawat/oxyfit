@@ -519,9 +519,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="space-y-1.5">
               <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">ROOT Credentials</div>
               <div>Username (Fixed): <strong class="font-mono text-red-600">root</strong></div>
+              <div>Password: <strong class="font-mono text-red-600"><?= htmlspecialchars($installSummary['rootAccount']['password']) ?></strong></div>
               <div>Name: <strong><?= htmlspecialchars($installSummary['rootAccount']['name']) ?></strong></div>
               <div>Email: <strong class="font-mono"><?= htmlspecialchars($installSummary['rootAccount']['email']) ?></strong></div>
-              <div>Default Admin Login: <strong class="font-mono">admin</strong></div>
+              <div class="pt-1 mt-2 border-t border-slate-100">Default Admin Login: <strong class="font-mono">admin</strong></div>
+              <div>Admin Password (One-Time): <strong class="font-mono text-amber-600"><?= htmlspecialchars($installSummary['defaultAdminAccount']['password']) ?></strong></div>
             </div>
             <div class="space-y-1.5">
               <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">Database Details</div>
@@ -770,8 +772,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Password (Optional — auto-generated in backup if blank, min 8 chars if entered)</label>
-                <input type="password" name="admin_pass" id="admin_pass" value="" autocomplete="new-password" placeholder="Leave blank to auto-generate securely or enter >= 8 chars" class="w-full font-mono" />
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Password (Optional — if blank, a secure one-time password is auto-generated and shown only on the final step)</label>
+                <input type="password" name="admin_pass" id="admin_pass" value="" autocomplete="new-password" placeholder="Enter >= 8 chars, or leave blank to auto-generate" class="w-full font-mono" />
               </div>
             </div>
 
