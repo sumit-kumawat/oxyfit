@@ -1,0 +1,1135 @@
+<?php
+// OxyFit Manager - Production Installation & Setup Wizard (Steps 0 -> 1 -> 2 -> 3)
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+$lockFile = __DIR__ . '/config/installed.lock';
+$configFile = __DIR__ . '/config/database.php';
+
+function buildSetupRequirements() {
+    $uploadsDir = __DIR__ . '/uploads';
+    $backupsDir = __DIR__ . '/backups';
+    $configDir = __DIR__ . '/config';
+
+    return [
+        'php_version' => [
+            'name' => 'PHP Runtime (7.4 or higher)',
+            'pass' => version_compare(PHP_VERSION, '7.4.0', '>='),
+            'current' => 'PHP ' . PHP_VERSION,
+            'kind' => 'ext'
+        ],
+        'pdo_driver' => [
+            'name' => 'PDO Database Driver (MySQL / SQLite)',
+            'pass' => extension_loaded('pdo_mysql') || extension_loaded('pdo_sqlite'),
+            'current' => trim((extension_loaded('pdo_mysql') ? 'MySQL ' : '') . (extension_loaded('pdo_sqlite') ? 'SQLite' : '')) ?: 'Missing',
+            'kind' => 'ext'
+        ],
+        'json_ext' => [
+            'name' => 'JSON Extension',
+            'pass' => extension_loaded('json'),
+            'current' => extension_loaded('json') ? 'Enabled' : 'Missing',
+            'kind' => 'ext'
+        ],
+        'mbstring' => [
+            'name' => 'Mbstring Extension',
+            'pass' => extension_loaded('mbstring'),
+            'current' => extension_loaded('mbstring') ? 'Enabled' : 'Missing',
+            'kind' => 'ext'
+        ],
+        'openssl' => [
+            'name' => 'OpenSSL Extension',
+            'pass' => extension_loaded('openssl'),
+            'current' => extension_loaded('openssl') ? 'Enabled' : 'Missing',
+            'kind' => 'ext'
+        ],
+        'root_writable' => [
+            'name' => 'Application Root Writable',
+            'pass' => is_writable(__DIR__),
+            'current' => is_writable(__DIR__) ? 'Writable' : 'Not Writable (chmod 755)',
+            'kind' => 'perm'
+        ],
+        'config_writable' => [
+            'name' => 'Config Directory (/config) Writable',
+            'pass' => is_dir($configDir) ? is_writable($configDir) : is_writable(__DIR__),
+            'current' => (is_dir($configDir) ? (is_writable($configDir) ? 'Writable' : 'Not Writable') : 'Will Auto-Create'),
+            'kind' => 'perm'
+        ],
+        'uploads_writable' => [
+            'name' => 'Uploads Directory (/uploads) Writable',
+            'pass' => is_dir($uploadsDir) ? is_writable($uploadsDir) : is_writable(__DIR__),
+            'current' => is_dir($uploadsDir) ? (is_writable($uploadsDir) ? 'Writable' : 'Not Writable') : (is_writable(__DIR__) ? 'Ready to Create' : 'Not Writable'),
+            'kind' => 'perm'
+        ],
+        'backups_writable' => [
+            'name' => 'Backups Directory (/backups) Writable',
+            'pass' => is_dir($backupsDir) ? is_writable($backupsDir) : is_writable(__DIR__),
+            'current' => is_dir($backupsDir) ? (is_writable($backupsDir) ? 'Writable' : 'Not Writable') : (is_writable(__DIR__) ? 'Ready to Create' : 'Not Writable'),
+            'kind' => 'perm'
+        ]
+    ];
+}
+
+// Action: Attempt to create & set directory permissions safely
+if (isset($_GET['action']) && $_GET['action'] === 'fix_perms') {
+    header('Content-Type: application/json');
+    $dirs = [__DIR__ . '/config', __DIR__ . '/uploads', __DIR__ . '/backups'];
+    foreach ($dirs as $d) {
+        if (!is_dir($d)) {
+            @mkdir($d, 0755, true);
+        }
+        @chmod($d, 0755);
+    }
+    $reqs = buildSetupRequirements();
+    $allOk = true;
+    foreach ($reqs as $r) {
+        if (!$r['pass']) { $allOk = false; break; }
+    }
+    echo json_encode(['success' => $allOk, 'requirements' => $reqs]);
+    exit;
+}
+
+// Action: AJAX DB Connection Test + Codebase Table/Column Inspection
+if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
+    header('Content-Type: application/json');
+    require_once __DIR__ . '/includes/migrations.php';
+
+    $dbDriver = strtolower(trim($_POST['db_driver'] ?? 'mysql'));
+    $dbHost = trim($_POST['db_host'] ?? '');
+    $dbPort = trim($_POST['db_port'] ?? '') ?: '3306';
+    $dbName = trim($_POST['db_name'] ?? '');
+    $dbUser = trim($_POST['db_user'] ?? '');
+    $dbPass = trim($_POST['db_pass'] ?? '');
+    $sqliteFile = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/kai_manager.sqlite');
+
+    if ($dbDriver === 'sqlite') {
+        if (!extension_loaded('pdo_sqlite')) {
+            echo json_encode(['success' => false, 'error' => 'PDO SQLite extension is not enabled on this PHP runtime.']);
+            exit;
+        }
+        try {
+            $dir = dirname($sqliteFile);
+            if (!is_dir($dir) || !is_writable($dir)) {
+                throw new Exception("Directory is not writable for SQLite database: {$dir}");
+            }
+            $pdo = new PDO('sqlite:' . $sqliteFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+            $audit = inspectSchemaAgainstCodebase($pdo);
+            echo json_encode([
+                'success' => true,
+                'dbName' => basename($sqliteFile),
+                'existingTables' => $audit['existingCount'],
+                'missingTables' => $audit['missingTables'],
+                'missingColumns' => $audit['missingColumns'],
+                'needsMigration' => $audit['needsMigration'],
+                'message' => $audit['existingCount'] > 0
+                    ? "Connected to existing SQLite DB ({$audit['existingCount']} tables found). Choose whether to verify/repair schema or wipe fresh."
+                    : 'SQLite database path verified cleanly and ready for fresh installation.'
+            ]);
+            exit;
+        } catch (Throwable $t) {
+            echo json_encode(['success' => false, 'error' => 'SQLite Error: ' . $t->getMessage()]);
+            exit;
+        }
+    }
+
+    if (empty($dbHost) || empty($dbName) || empty($dbUser)) {
+        echo json_encode(['success' => false, 'error' => 'Please enter DB Host, DB Name, and DB Username before testing.']);
+        exit;
+    }
+
+    try {
+        $dbPortValue = preg_replace('/[^0-9]/', '', $dbPort) ?: '3306';
+        $dsnWithDb = "mysql:host={$dbHost};port={$dbPortValue};dbname={$dbName};charset=utf8mb4";
+        $dsnNoDb = "mysql:host={$dbHost};port={$dbPortValue};charset=utf8mb4";
+        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 4];
+
+        $pdo = null;
+        $dbSelected = false;
+        try {
+            $pdo = new PDO($dsnWithDb, $dbUser, $dbPass, $options);
+            $dbSelected = true;
+        } catch (PDOException $e) {
+            $pdo = new PDO($dsnNoDb, $dbUser, $dbPass, $options);
+        }
+
+        $test = $pdo->query("SELECT 1");
+        if (!$test || $test->fetchColumn() != 1) {
+            echo json_encode(['success' => false, 'error' => 'Could not execute test query on database server.']);
+            exit;
+        }
+
+        $audit = ['existingCount' => 0, 'missingTables' => [], 'missingColumns' => [], 'needsMigration' => true];
+        if ($dbSelected) {
+            $audit = inspectSchemaAgainstCodebase($pdo);
+        }
+
+        $msg = $audit['existingCount'] > 0
+            ? "Connected to '{$dbName}' ({$audit['existingCount']} existing tables detected). Choose below whether to continue & sync missing tables/columns or clear tables for a fresh install."
+            : "Database connection & credentials verified for '{$dbName}'. Ready to build fresh schema.";
+
+        echo json_encode([
+            'success' => true,
+            'dbName' => $dbName,
+            'existingTables' => $audit['existingCount'],
+            'missingTables' => $audit['missingTables'],
+            'missingColumns' => $audit['missingColumns'],
+            'needsMigration' => $audit['needsMigration'],
+            'message' => $msg
+        ]);
+        exit;
+    } catch (Throwable $t) {
+        echo json_encode(['success' => false, 'error' => 'Database Connection Failed: ' . $t->getMessage()]);
+        exit;
+    }
+}
+
+// Permanent Lockdown Check unless explicitly forced or not yet installed
+$force = isset($_GET['force']) && $_GET['force'] === '1';
+if (!$force && file_exists($lockFile) && file_exists($configFile) && filesize($configFile) > 50) {
+    header("Location: index.php");
+    exit;
+}
+
+if (empty($_SESSION['setup_csrf_token'])) {
+    $_SESSION['setup_csrf_token'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['setup_csrf_token'];
+
+$requirements = buildSetupRequirements();
+$allRequirementsPassed = true;
+foreach ($requirements as $req) {
+    if (!$req['pass']) {
+        $allRequirementsPassed = false;
+        break;
+    }
+}
+
+$error = '';
+$success = '';
+$installSummary = null;
+
+$dbDriver = strtolower(trim($_POST['db_driver'] ?? 'mysql'));
+$dbHost = trim($_POST['db_host'] ?? '');
+$dbPort = trim($_POST['db_port'] ?? '');
+$dbName = trim($_POST['db_name'] ?? '');
+$dbUser = trim($_POST['db_user'] ?? '');
+$dbPass = (string)($_POST['db_pass'] ?? '');
+$sqliteFileInput = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/kai_manager.sqlite');
+
+$rootName = trim($_POST['root_name'] ?? 'ROOT');
+$rootEmail = trim($_POST['root_email'] ?? '');
+$rootPass = (string)($_POST['root_pass'] ?? '');
+$adminName = trim($_POST['admin_name'] ?? '');
+$adminEmail = trim($_POST['admin_email'] ?? '');
+$adminPass = (string)($_POST['admin_pass'] ?? '');
+$cronInterval = $_POST['cron_interval'] ?? '5';
+$dbMode = strtolower(trim($_POST['db_mode'] ?? ''));
+$overwriteDb = ($dbMode === 'fresh') || !empty($_POST['overwrite_db']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $postedCsrf = $_POST['csrf_token'] ?? '';
+    if (!hash_equals($_SESSION['setup_csrf_token'], $postedCsrf)) {
+        $error = 'Security Token Mismatch. Please refresh the page and try again.';
+    } elseif (!$allRequirementsPassed) {
+        $error = 'Step 0 prerequisite or directory permission checks failed. Please fix permissions before continuing.';
+    } elseif ($dbDriver === 'mysql' && (empty($dbHost) || empty($dbName) || empty($dbUser))) {
+        $error = 'Step 1 requires DB Host, DB Name, and DB Username.';
+    } elseif ($rootName === '' || $rootEmail === '' || $rootPass === '') {
+        $error = 'Step 2 requires ROOT Name, ROOT Email, and ROOT Password (Username is locked as root).';
+    } elseif (!filter_var($rootEmail, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid ROOT Email address.';
+    } elseif (strlen($rootPass) < 8) {
+        $error = 'ROOT Password must be at least 8 characters long.';
+    } elseif ($adminPass !== '' && strlen($adminPass) < 8) {
+        $error = 'If provided, Default Admin Password must be at least 8 characters long.';
+    } elseif ($adminEmail !== '' && !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid Default Admin email address.';
+    } else {
+        try {
+            $dbPortValue = preg_replace('/[^0-9]/', '', $dbPort) ?: '3306';
+            $pdo = null;
+
+            if ($dbDriver === 'sqlite') {
+                $pdo = new PDO('sqlite:' . $sqliteFileInput, null, null, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+                ]);
+                $pdo->exec('PRAGMA journal_mode = WAL;');
+                $pdo->exec('PRAGMA foreign_keys = ON;');
+                $dbHost = 'localhost';
+                $dbName = basename($sqliteFileInput);
+            } else {
+                $dsnWithDb = "mysql:host={$dbHost};port={$dbPortValue};dbname={$dbName};charset=utf8mb4";
+                $dsnNoDb = "mysql:host={$dbHost};port={$dbPortValue};charset=utf8mb4";
+                $options = [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4"
+                ];
+
+                try {
+                    $pdo = new PDO($dsnWithDb, $dbUser, $dbPass, $options);
+                } catch (PDOException $ex) {
+                    try {
+                        $pdo = new PDO($dsnNoDb, $dbUser, $dbPass, $options);
+                        $safeDbName = str_replace('`', '', $dbName);
+                        $pdo->exec("CREATE DATABASE IF NOT EXISTS `{$safeDbName}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;");
+                        $pdo->exec("USE `{$safeDbName}`;");
+                    } catch (PDOException $ex2) {
+                        throw new Exception("Could not connect to MySQL database: " . $ex2->getMessage());
+                    }
+                }
+            }
+
+            $test = $pdo->query("SELECT 1");
+            if (!$test || $test->fetchColumn() != 1) {
+                throw new Exception("Database connection verified, but test query failed.");
+            }
+
+            require_once __DIR__ . '/includes/provisioning.php';
+            require_once __DIR__ . '/includes/migrations.php';
+            require_once __DIR__ . '/includes/functions.php';
+
+            // Clear older DB tables if fresh mode selected
+            if ($overwriteDb) {
+                if ($dbDriver === 'sqlite') {
+                    $pdo->exec('PRAGMA foreign_keys = OFF;');
+                    $existingTbls = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($existingTbls as $tName) {
+                        $pdo->exec("DROP TABLE IF EXISTS `" . str_replace('`', '', $tName) . "`");
+                    }
+                    $pdo->exec('PRAGMA foreign_keys = ON;');
+                } else {
+                    $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
+                    $existingTbls = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($existingTbls as $tName) {
+                        $pdo->exec("DROP TABLE IF EXISTS `" . str_replace('`', '', $tName) . "`");
+                    }
+                    $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
+                }
+            }
+
+            // Create/verify all required codebase tables & columns
+            $preAudit = inspectSchemaAgainstCodebase($pdo);
+            if ($dbDriver !== 'sqlite') {
+                $schemaFile = __DIR__ . '/schema.sql';
+                if (file_exists($schemaFile)) {
+                    $schemaSql = preg_replace('/--.*$/m', '', file_get_contents($schemaFile) ?: '');
+                    $statements = array_filter(array_map('trim', explode(';', $schemaSql)));
+                    foreach ($statements as $stmtSql) {
+                        if (!empty($stmtSql)) {
+                            $pdo->exec($stmtSql);
+                        }
+                    }
+                }
+            }
+            runDatabaseMigrations($pdo);
+            $postAudit = inspectSchemaAgainstCodebase($pdo);
+
+            // Save Ecosystem ID format variables configured in Step 2
+            saveEcosystemIdConfig($pdo, [
+                'orgPrefix' => $_POST['id_org_prefix'] ?? 'OxyFit',
+                'branchPrefix' => $_POST['id_branch_prefix'] ?? 'B',
+                'branchDigits' => (int)($_POST['id_branch_digits'] ?? 3),
+                'dateFormat' => $_POST['id_date_format'] ?? 'YYYYMM',
+                'seqDigits' => (int)($_POST['id_seq_digits'] ?? 3),
+                'entities' => [
+                    'staff' => $_POST['id_code_staff'] ?? 'STF',
+                    'student' => $_POST['id_code_student'] ?? 'STD',
+                    'ticket' => $_POST['id_code_ticket'] ?? 'TKT',
+                    'admission' => $_POST['id_code_admission'] ?? 'ADM',
+                    'exam' => $_POST['id_code_exam'] ?? 'EXM',
+                    'invoice' => $_POST['id_code_invoice'] ?? 'INV',
+                    'expense' => $_POST['id_code_expense'] ?? 'EXP',
+                    'ledger' => $_POST['id_code_ledger'] ?? 'LED',
+                    'salary' => $_POST['id_code_salary'] ?? 'SAL'
+                ]
+            ]);
+
+            // Auto-provision admin password cleanly if left optional/blank during install
+            $effectiveAdminPass = $adminPass !== '' ? $adminPass : generateStrongInitialSecret(14);
+
+            ensureReservedAccounts($pdo, [
+                'rootPassword' => $rootPass,
+                'rootName' => $rootName ?: 'ROOT',
+                'rootEmail' => $rootEmail,
+                'adminPassword' => $effectiveAdminPass,
+                'adminName' => $adminName ?: 'OxyFit Administrator',
+                'adminEmail' => $adminEmail ?: 'admin@oxyfit.app',
+                'forceReset' => true,
+                'requireChange' => false
+            ]);
+
+            // Ensure directories exist cleanly
+            foreach ([__DIR__ . '/config', __DIR__ . '/uploads', __DIR__ . '/backups'] as $ensureDir) {
+                if (!is_dir($ensureDir)) {
+                    @mkdir($ensureDir, 0755, true);
+                }
+            }
+
+            $sqliteExport = ($sqliteFileInput === __DIR__ . '/kai_manager.sqlite')
+                ? "__DIR__ . '/../kai_manager.sqlite'"
+                : var_export($sqliteFileInput, true);
+            $configContent = "<?php\n" .
+                "// OxyFit Manager - Production Database Configuration\n\n" .
+                "define('DB_DRIVER', getenv('DB_DRIVER') ?: " . var_export($dbDriver, true) . ");\n" .
+                "define('DB_HOST', getenv('DB_HOST') ?: " . var_export($dbHost ?: '127.0.0.1', true) . ");\n" .
+                "define('DB_PORT', getenv('DB_PORT') ?: " . var_export($dbPortValue, true) . ");\n" .
+                "define('DB_NAME', getenv('DB_NAME') ?: " . var_export($dbName ?: 'kai_manager', true) . ");\n" .
+                "define('DB_USER', getenv('DB_USER') ?: " . var_export($dbUser ?: 'root', true) . ");\n" .
+                "define('DB_PASS', getenv('DB_PASS') ?: " . var_export($dbPass, true) . ");\n" .
+                "define('DB_CHARSET', 'utf8mb4');\n\n" .
+                "define('SQLITE_FILE', getenv('SQLITE_FILE') ?: {$sqliteExport});\n" .
+                "define('JSON_DB_FILE', getenv('JSON_DB_FILE') ?: (__DIR__ . '/../db.json'));\n";
+
+            if (@file_put_contents($configFile, $configContent) === false) {
+                throw new Exception("Database initialized, but unable to write config/database.php. Check /config directory permissions.");
+            }
+            @file_put_contents($lockFile, "INSTALLED_ON=" . date('c'));
+
+            $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') ? "https" : "http";
+            $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+            $cronUrl = "{$scheme}://{$host}/api/cron/update";
+            $cronCliPath = realpath(__DIR__ . '/api/cron.php') ?: (__DIR__ . '/api/cron.php');
+
+            $installSummary = [
+                'installedAt' => date('c'),
+                'appUrl' => "{$scheme}://{$host}",
+                'database' => [
+                    'driver' => $dbDriver,
+                    'host' => $dbHost,
+                    'port' => $dbPortValue,
+                    'name' => $dbName,
+                    'username' => $dbDriver === 'sqlite' ? 'sqlite_local' : $dbUser,
+                    'password' => $dbDriver === 'sqlite' ? '' : $dbPass,
+                    'sqliteFile' => $dbDriver === 'sqlite' ? $sqliteFileInput : '',
+                    'mode' => $overwriteDb ? 'Fresh Install (Older tables cleared)' : 'Synced / Verified Existing DB',
+                    'tablesVerified' => $postAudit['existingCount'],
+                    'repairedTables' => $preAudit['missingTables'],
+                    'repairedColumns' => $preAudit['missingColumns']
+                ],
+                'rootAccount' => [
+                    'username' => 'root',
+                    'name' => $rootName,
+                    'email' => $rootEmail,
+                    'password' => $rootPass
+                ],
+                'defaultAdminAccount' => [
+                    'username' => 'admin',
+                    'name' => $adminName ?: 'OxyFit Administrator',
+                    'email' => $adminEmail ?: 'admin@oxyfit.app',
+                    'password' => $effectiveAdminPass
+                ]
+            ];
+
+            $success = "Installation Completed! Database verified ({$postAudit['existingCount']} tables ready) and ROOT account initialized.";
+        } catch (Throwable $t) {
+            $error = "Installation Error: " . $t->getMessage();
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Installation Wizard • OxyFit Manager</title>
+  <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col justify-between p-4 md:p-8">
+
+  <header class="max-w-4xl mx-auto w-full flex items-center justify-between py-4 border-b border-slate-200 mb-6">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-[12px] bg-white p-1.5 shadow-sm border border-slate-200 flex items-center justify-center">
+        <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" />
+      </div>
+      <div>
+        <h1 class="font-bold text-lg text-slate-900 tracking-tight flex items-center gap-2">
+          <span>OxyFit Manager</span>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-[12px] bg-red-50 text-red-600 border border-red-200">First-Run Installer</span>
+        </h1>
+        <p class="text-xs text-slate-500">Hosting Server Setup, Schema Sync &amp; ROOT Provisioning</p>
+      </div>
+    </div>
+    <div class="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-600 bg-white px-3 py-1.5 rounded-[12px] border border-slate-200 shadow-sm">
+      <span class="material-symbols-outlined text-emerald-600 text-sm">verified_user</span>
+      <span>Production Server Ready</span>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto w-full bg-white rounded-[12px] border border-slate-200 shadow-lg overflow-hidden my-auto">
+
+    <!-- Stepper Bar: Step 0 -> Step 1 -> Step 2 -> Step 3 -->
+    <div class="bg-slate-100/80 border-b border-slate-200 p-5">
+      <div class="grid grid-cols-4 gap-2 relative">
+        <div id="step-tab-0" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(0)">
+          <div id="step-badge-0" class="w-9 h-9 rounded-[12px] bg-red-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">0</div>
+          <span id="step-title-0" class="text-xs font-bold text-slate-900 mt-1.5">Prerequisites</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">PHP &amp; Permissions</span>
+        </div>
+        <div id="step-tab-1" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(1)">
+          <div id="step-badge-1" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">1</div>
+          <span id="step-title-1" class="text-xs font-medium text-slate-500 mt-1.5">Database</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Credentials &amp; Sync</span>
+        </div>
+        <div id="step-tab-2" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(2)">
+          <div id="step-badge-2" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">2</div>
+          <span id="step-title-2" class="text-xs font-medium text-slate-500 mt-1.5">ROOT Account</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Root &amp; Ecosystem IDs</span>
+        </div>
+        <div id="step-tab-3" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(3)">
+          <div id="step-badge-3" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">3</div>
+          <span id="step-title-3" class="text-xs font-medium text-slate-500 mt-1.5">Finish &amp; Backup</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Download &amp; Launch</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="p-6 md:p-8">
+
+      <?php if ($error): ?>
+        <div class="p-4 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-3 mb-6">
+          <span class="material-symbols-outlined text-red-600 text-lg">error</span>
+          <span><?= htmlspecialchars($error) ?></span>
+        </div>
+      <?php endif; ?>
+
+      <?php if ($success && $installSummary): ?>
+        <div class="p-6 rounded-[12px] bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-5">
+          <div class="text-center space-y-2">
+            <div class="w-14 h-14 rounded-[12px] bg-emerald-600 text-white mx-auto flex items-center justify-center shadow">
+              <span class="material-symbols-outlined text-2xl">check_circle</span>
+            </div>
+            <h2 class="text-xl font-bold text-emerald-900">Step 3: Setup Complete</h2>
+            <p class="text-xs text-emerald-800 font-medium"><?= htmlspecialchars($success) ?></p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-white p-4 rounded-[12px] border border-emerald-200">
+            <div class="space-y-1.5">
+              <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">ROOT Credentials</div>
+              <div>Username (Fixed): <strong class="font-mono text-red-600">root</strong></div>
+              <div>Name: <strong><?= htmlspecialchars($installSummary['rootAccount']['name']) ?></strong></div>
+              <div>Email: <strong class="font-mono"><?= htmlspecialchars($installSummary['rootAccount']['email']) ?></strong></div>
+              <div>Default Admin Login: <strong class="font-mono">admin</strong></div>
+            </div>
+            <div class="space-y-1.5">
+              <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">Database Details</div>
+              <div>Driver: <strong class="uppercase"><?= htmlspecialchars($installSummary['database']['driver']) ?></strong></div>
+              <div>Host / DB: <strong class="font-mono"><?= htmlspecialchars($installSummary['database']['host']) ?> / <?= htmlspecialchars($installSummary['database']['name']) ?></strong></div>
+              <div>Mode: <strong><?= htmlspecialchars($installSummary['database']['mode']) ?></strong></div>
+              <div>Tables Verified: <strong><?= (int)$installSummary['database']['tablesVerified'] ?></strong></div>
+            </div>
+          </div>
+
+          <div class="p-4 bg-white rounded-[12px] border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold text-slate-900">Download Credentials &amp; DB Backup File</div>
+              <div class="text-[11px] text-slate-500">Save your ROOT login, Default Admin login, and Database connection credentials locally before launching. Nothing plaintext is stored on the server.</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              <button type="button" onclick="downloadInstallBackup('txt')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-sm">download</span>
+                <span>Download .TXT Backup</span>
+              </button>
+              <button type="button" onclick="downloadInstallBackup('json')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-[12px] border border-slate-300 inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-sm">data_object</span>
+                <span>Download .JSON</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="p-4 bg-white rounded-[12px] border border-slate-200 text-left space-y-2 text-xs">
+            <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px]">Optional Hosting Cron Sync (Every <?= htmlspecialchars($cronInterval) ?> Mins)</div>
+            <div class="p-2.5 bg-slate-900 rounded-[12px] text-emerald-400 font-mono text-[11px] select-all break-all">
+              */<?= htmlspecialchars($cronInterval) ?> * * * * /usr/local/bin/php <?= htmlspecialchars($cronCliPath ?? '') ?> >/dev/null 2>&1
+            </div>
+          </div>
+
+          <div class="text-center pt-1">
+            <a href="index.php" class="inline-flex items-center gap-2 px-7 py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition">
+              <span>Launch OxyFit Manager</span>
+              <span class="material-symbols-outlined text-sm">arrow_forward</span>
+            </a>
+          </div>
+        </div>
+        <script>
+          const __OxyFit_BACKUP_PAYLOAD = <?= json_encode($installSummary, JSON_UNESCAPED_SLASHES) ?>;
+          function downloadInstallBackup(ext) {
+            const d = __OxyFit_BACKUP_PAYLOAD;
+            let content = '';
+            let mime = 'text/plain;charset=utf-8';
+            if (ext === 'json') {
+              content = JSON.stringify(d, null, 2);
+              mime = 'application/json;charset=utf-8';
+            } else {
+              content = [
+                'OxyFit MANAGER - INSTALLATION CREDENTIALS & DATABASE BACKUP',
+                '==========================================================',
+                'Installed At : ' + d.installedAt,
+                'Portal URL   : ' + d.appUrl,
+                '',
+                '[1. ROOT USER ACCOUNT]',
+                'Username     : ' + d.rootAccount.username,
+                'Display Name : ' + d.rootAccount.name,
+                'Email        : ' + d.rootAccount.email,
+                'Password     : ' + d.rootAccount.password,
+                '',
+                '[2. DEFAULT TENANT ADMIN ACCOUNT]',
+                'Username     : ' + d.defaultAdminAccount.username,
+                'Display Name : ' + d.defaultAdminAccount.name,
+                'Email        : ' + d.defaultAdminAccount.email,
+                'Password     : ' + d.defaultAdminAccount.password,
+                '',
+                '[3. DATABASE CONFIGURATION]',
+                'Driver       : ' + d.database.driver,
+                'Host         : ' + d.database.host,
+                'Port         : ' + d.database.port,
+                'DB Name      : ' + d.database.name,
+                'DB Username  : ' + d.database.username,
+                'DB Password  : ' + (d.database.password || '(none)'),
+                'Install Mode : ' + d.database.mode,
+                'Tables Count : ' + d.database.tablesVerified,
+                '',
+                'KEEP THIS FILE SECURE AND DELETE FROM PUBLIC DOWNLOADS AFTER STORING.'
+              ].join('\n');
+            }
+            const blob = new Blob([content], { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'kai-manager-credentials-backup.' + ext;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
+          document.getElementById('step-badge-0').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
+          document.getElementById('step-badge-1').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
+          document.getElementById('step-badge-2').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
+          document.getElementById('step-badge-3').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow';
+        </script>
+      <?php else: ?>
+
+        <form method="POST" id="wizard-form" autocomplete="off" class="space-y-6">
+          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
+
+          <!-- STEP 0: PREREQUISITES & DIRECTORY PERMISSIONS -->
+          <div id="step-content-0" class="step-content space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-red-600 text-xl">fact_check</span>
+                  <span>Step 0: Server Prerequisites &amp; Directory Permissions</span>
+                </h2>
+                <p class="text-xs text-slate-500">Verify PHP extensions and writable directories before configuring database access.</p>
+              </div>
+              <button type="button" onclick="attemptFixPermissions()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] inline-flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-sm">build</span>
+                <span>Create &amp; Fix Permissions</span>
+              </button>
+            </div>
+
+            <div id="requirements-list" class="space-y-2">
+              <?php foreach ($requirements as $req): ?>
+                <div class="flex items-center justify-between p-3 rounded-[12px] border <?= $req['pass'] ? 'bg-emerald-50/50 border-emerald-200' : 'bg-red-50/60 border-red-200' ?>">
+                  <div class="flex items-center gap-2.5">
+                    <span class="material-symbols-outlined text-base <?= $req['pass'] ? 'text-emerald-600' : 'text-red-600' ?>"><?= $req['pass'] ? 'check_circle' : 'cancel' ?></span>
+                    <span class="text-xs font-semibold text-slate-800"><?= htmlspecialchars($req['name']) ?></span>
+                  </div>
+                  <span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-[12px] <?= $req['pass'] ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800' ?>">
+                    <?= htmlspecialchars($req['current']) ?>
+                  </span>
+                </div>
+              <?php endforeach; ?>
+            </div>
+
+            <div id="perm-warning-banner" class="<?= $allRequirementsPassed ? 'hidden' : '' ?> p-3.5 rounded-[12px] bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+              One or more prerequisites or folder permissions failed. Click <strong>Create &amp; Fix Permissions</strong> or set <code>chmod 755</code> on your server folders, then refresh.
+            </div>
+          </div>
+
+          <!-- STEP 1: DATABASE CREDENTIALS (FRESH & BLANK) + EXISTING DB CHECK -->
+          <div id="step-content-1" class="step-content space-y-4 hidden">
+            <div class="border-b border-slate-100 pb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600 text-xl">database</span>
+                <span>Step 1: Database Credentials &amp; Schema Verification</span>
+              </h2>
+              <p class="text-xs text-slate-500">Enter fresh database credentials. If tables already exist, choose whether to verify/repair missing tables &amp; columns or clear and start fresh.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label class="flex items-center gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-[12px] cursor-pointer">
+                <input type="radio" name="db_driver" value="mysql" checked onchange="toggleDbDriverFields()" class="text-red-600" />
+                <div><strong class="block text-slate-900">MySQL / MariaDB (Hosting Standard)</strong><span class="text-slate-500 text-[11px]">Blank fresh Host, Port, DB Name, Username &amp; Password</span></div>
+              </label>
+              <label class="flex items-center gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-[12px] cursor-pointer">
+                <input type="radio" name="db_driver" value="sqlite" onchange="toggleDbDriverFields()" class="text-red-600" />
+                <div><strong class="block text-slate-900">SQLite (Embedded Local File)</strong><span class="text-slate-500 text-[11px]">Single-file database without external MySQL</span></div>
+              </label>
+            </div>
+
+            <div id="db-test-status" class="hidden p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2"></div>
+            <div id="db-existing-options" class="hidden p-4 rounded-[12px] bg-amber-50 border border-amber-200 space-y-2.5 text-xs"></div>
+
+            <div id="sqlite-fields-wrap" class="hidden">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">SQLite Database Path</label>
+              <input type="text" name="sqlite_file" id="sqlite_file" value="<?= htmlspecialchars(__DIR__ . '/kai_manager.sqlite') ?>" class="w-full font-mono" />
+            </div>
+
+            <div id="mysql-fields-wrap" class="space-y-3.5">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">DB Host <span class="text-red-600">*</span></label>
+                  <input type="text" name="db_host" id="db_host" value="" required autocomplete="off" placeholder="e.g. localhost or 127.0.0.1" class="w-full font-mono" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">DB Port</label>
+                  <input type="text" name="db_port" id="db_port" value="" autocomplete="off" placeholder="3306" class="w-full font-mono" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">DB Name <span class="text-red-600">*</span></label>
+                <input type="text" name="db_name" id="db_name" value="" required autocomplete="off" placeholder="Enter target database name" class="w-full font-mono" />
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">DB Username <span class="text-red-600">*</span></label>
+                  <input type="text" name="db_user" id="db_user" value="" required autocomplete="new-password" placeholder="Enter database user" class="w-full font-mono" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">DB Password</label>
+                  <input type="password" name="db_pass" id="db_pass" value="" autocomplete="new-password" placeholder="Enter database password" class="w-full font-mono" />
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-1">
+              <button type="button" onclick="testDbConnection()" class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow-sm transition inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-sm text-emerald-400">sync</span>
+                <span>Verify Database Connection &amp; Inspect Tables</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- STEP 2: SETUP ROOT USER ACCOUNT (+ OPTIONAL DEFAULT ADMIN & ID VARS) -->
+          <div id="step-content-2" class="step-content space-y-4 hidden">
+            <div class="border-b border-slate-100 pb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600 text-xl">admin_panel_settings</span>
+                <span>Step 2: Setup ROOT Account &amp; Ecosystem IDs</span>
+              </h2>
+              <p class="text-xs text-slate-500">Configure the platform-level <strong>ROOT</strong> user (Username <code>root</code> is fixed and cannot be changed).</p>
+            </div>
+
+            <div class="p-4 rounded-[12px] bg-red-50/50 border border-red-200 space-y-3">
+              <div class="text-xs font-semibold text-red-900 uppercase tracking-wider">1. Core ROOT Account (Required)</div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Username (Default Fixed)</label>
+                  <input type="text" value="root" readonly class="w-full bg-slate-100 font-mono font-bold text-slate-700 cursor-not-allowed" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name <span class="text-red-600">*</span></label>
+                  <input type="text" name="root_name" id="root_name" value="ROOT" required placeholder="ROOT" class="w-full font-semibold" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Email Address <span class="text-red-600">*</span></label>
+                  <input type="email" name="root_email" id="root_email" value="" required autocomplete="off" placeholder="root@yourdomain.com" class="w-full" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Password <span class="text-red-600">*</span></label>
+                  <input type="password" name="root_pass" id="root_pass" value="" required autocomplete="new-password" placeholder="Minimum 8 characters" class="w-full font-mono" />
+                </div>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-3">
+              <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">2. Default Institution Admin (username: admin)</div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Display Name</label>
+                  <input type="text" name="admin_name" id="admin_name" value="OxyFit Administrator" placeholder="OxyFit Administrator" class="w-full" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Email (Optional)</label>
+                  <input type="email" name="admin_email" id="admin_email" value="" autocomplete="off" placeholder="admin@yourdomain.com" class="w-full" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Password (Optional — auto-generated in backup if blank, min 8 chars if entered)</label>
+                <input type="password" name="admin_pass" id="admin_pass" value="" autocomplete="new-password" placeholder="Leave blank to auto-generate securely or enter >= 8 chars" class="w-full font-mono" />
+              </div>
+            </div>
+
+            <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">3. Ecosystem ID Variables</div>
+                <span id="setup-id-preview" class="text-[11px] font-mono font-bold text-red-600 bg-white px-2.5 py-1 rounded-[12px] border border-slate-200">OxyFitB001STD202612001</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                <div><label class="block font-semibold text-slate-700 mb-1">Org Prefix</label><input type="text" name="id_org_prefix" id="id_org_prefix" value="OxyFit" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="block font-semibold text-slate-700 mb-1">Branch Prefix</label><input type="text" name="id_branch_prefix" id="id_branch_prefix" value="B" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="block font-semibold text-slate-700 mb-1">Branch Digits</label><input type="number" name="id_branch_digits" id="id_branch_digits" value="3" min="1" max="5" oninput="updateSetupIdPreview()" class="w-full font-mono" /></div>
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">Date Token</label>
+                  <select name="id_date_format" id="id_date_format" onchange="updateSetupIdPreview()" class="w-full font-mono">
+                    <option value="YYYYMM" selected>YYYYMM</option>
+                    <option value="YYYY">YYYY</option>
+                    <option value="YYMM">YYMM</option>
+                    <option value="YYYYMMDD">YYYYMMDD</option>
+                    <option value="NONE">None</option>
+                  </select>
+                </div>
+                <div><label class="block font-semibold text-slate-700 mb-1">Seq Digits</label><input type="number" name="id_seq_digits" id="id_seq_digits" value="3" min="2" max="6" oninput="updateSetupIdPreview()" class="w-full font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-[11px]">
+                <div><label class="block text-slate-600 mb-0.5">Staff</label><input type="text" name="id_code_staff" id="id_code_staff" value="STF" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Student</label><input type="text" name="id_code_student" id="id_code_student" value="STD" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Ticket</label><input type="text" name="id_code_ticket" id="id_code_ticket" value="TKT" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Admission</label><input type="text" name="id_code_admission" value="ADM" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Belt Exam</label><input type="text" name="id_code_exam" value="EXM" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Invoice</label><input type="text" name="id_code_invoice" value="INV" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Expense</label><input type="text" name="id_code_expense" value="EXP" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Ledger</label><input type="text" name="id_code_ledger" value="LED" class="w-full font-mono uppercase" /></div>
+                <div><label class="block text-slate-600 mb-0.5">Salary</label><input type="text" name="id_code_salary" value="SAL" class="w-full font-mono uppercase" /></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 3: FINAL REVIEW & INSTALL -->
+          <div id="step-content-3" class="step-content space-y-4 hidden">
+            <div class="border-b border-slate-100 pb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600 text-xl">rocket_launch</span>
+                <span>Step 3: Review &amp; Install System</span>
+              </h2>
+              <p class="text-xs text-slate-500">Review setup parameters below, click Install &amp; Finish, and download your credentials backup on the confirmation screen.</p>
+            </div>
+
+            <div class="bg-slate-50 p-4 rounded-[12px] border border-slate-200 space-y-2.5 text-xs">
+              <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Target:</span><strong id="summary-db" class="font-mono text-slate-900">-</strong></div>
+              <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Mode:</span><strong id="summary-db-mode" class="text-slate-900">-</strong></div>
+              <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">ROOT Account:</span><strong id="summary-root" class="font-mono text-slate-900">-</strong></div>
+              <div class="flex justify-between"><span class="text-slate-500">ID Sample Preview:</span><strong id="summary-id-sample" class="font-mono text-red-600">-</strong></div>
+            </div>
+          </div>
+
+          <!-- Navigation Footer -->
+          <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+            <button type="button" id="btn-prev" onclick="prevStep()" class="hidden px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-[12px] transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm">arrow_back</span>
+              <span>Back</span>
+            </button>
+            <div class="ml-auto flex items-center gap-3">
+              <button type="button" id="btn-next" onclick="nextStep()" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+                <span>Continue</span>
+                <span class="material-symbols-outlined text-sm">arrow_forward</span>
+              </button>
+              <button type="submit" id="btn-submit" class="hidden px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-base">check_circle</span>
+                <span>Install &amp; Finish</span>
+              </button>
+            </div>
+          </div>
+        </form>
+
+      <?php endif; ?>
+    </div>
+  </main>
+
+  <footer class="max-w-4xl mx-auto w-full text-center py-4 text-xs text-slate-400">
+    OxyFit • Enterprise Portal Installer
+  </footer>
+
+  <script>
+    let currentStep = 0;
+    let prerequisitesOk = <?= $allRequirementsPassed ? 'true' : 'false' ?>;
+    let isDbTestedAndVerified = false;
+
+    function resetDbTestStatus() {
+      isDbTestedAndVerified = false;
+      const status = document.getElementById('db-test-status');
+      const options = document.getElementById('db-existing-options');
+      if (status) { status.classList.add('hidden'); status.innerHTML = ''; }
+      if (options) { options.classList.add('hidden'); options.innerHTML = ''; }
+      updateStepUI();
+    }
+
+    function updateStepUI() {
+      for (let i = 0; i <= 3; i++) {
+        const content = document.getElementById('step-content-' + i);
+        const badge = document.getElementById('step-badge-' + i);
+        const title = document.getElementById('step-title-' + i);
+        if (content) content.classList.toggle('hidden', i !== currentStep);
+        if (badge && title) {
+          if (i < currentStep) {
+            badge.className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow-sm';
+            badge.innerHTML = '<span class="material-symbols-outlined text-sm">check</span>';
+            title.className = 'text-xs font-semibold text-emerald-700 mt-1.5';
+          } else if (i === currentStep) {
+            badge.className = 'w-9 h-9 rounded-[12px] bg-red-600 text-white font-bold text-xs flex items-center justify-center shadow-sm';
+            badge.textContent = String(i);
+            title.className = 'text-xs font-bold text-slate-900 mt-1.5';
+          } else {
+            badge.className = 'w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center';
+            badge.textContent = String(i);
+            title.className = 'text-xs font-medium text-slate-500 mt-1.5';
+          }
+        }
+      }
+
+      const btnPrev = document.getElementById('btn-prev');
+      const btnNext = document.getElementById('btn-next');
+      const btnSubmit = document.getElementById('btn-submit');
+      if (!btnPrev || !btnNext || !btnSubmit) return;
+
+      btnPrev.classList.toggle('hidden', currentStep === 0);
+      btnNext.classList.toggle('hidden', currentStep === 3);
+      btnSubmit.classList.toggle('hidden', currentStep !== 3);
+
+      if (currentStep === 0) {
+        btnNext.disabled = !prerequisitesOk;
+        btnNext.className = prerequisitesOk
+          ? 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer'
+          : 'px-5 py-2.5 bg-slate-200 text-slate-400 font-semibold text-xs rounded-[12px] border border-slate-300 inline-flex items-center gap-1.5 cursor-not-allowed';
+      } else if (currentStep === 1) {
+        btnNext.disabled = !isDbTestedAndVerified;
+        btnNext.className = isDbTestedAndVerified
+          ? 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer'
+          : 'px-5 py-2.5 bg-slate-200 text-slate-400 font-semibold text-xs rounded-[12px] border border-slate-300 inline-flex items-center gap-1.5 cursor-not-allowed';
+      } else if (currentStep === 3) {
+        const drv = document.querySelector('input[name="db_driver"]:checked')?.value || 'mysql';
+        const host = drv === 'sqlite' ? 'SQLite' : (document.getElementById('db_host')?.value || 'localhost');
+        const dbName = drv === 'sqlite' ? (document.getElementById('sqlite_file')?.value || 'kai_manager.sqlite') : (document.getElementById('db_name')?.value || '-');
+        const modeVal = document.querySelector('input[name="db_mode"]:checked')?.value || 'sync';
+        document.getElementById('summary-db').textContent = `${drv.toUpperCase()} (${host} / ${dbName})`;
+        document.getElementById('summary-db-mode').textContent = modeVal === 'fresh' ? 'Fresh Setup (Clear older tables & create fresh)' : 'Verify / Create Missing Tables & Columns';
+        document.getElementById('summary-root').textContent = `${document.getElementById('root_name')?.value || 'ROOT'} (@root • ${document.getElementById('root_email')?.value || '-'})`;
+        document.getElementById('summary-id-sample').textContent = document.getElementById('setup-id-preview')?.textContent || 'OxyFitB001STD202612001';
+      } else {
+        btnNext.disabled = false;
+        btnNext.className = 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer';
+      }
+    }
+
+    async function attemptFixPermissions() {
+      try {
+        const res = await fetch('setup.php?action=fix_perms');
+        const data = await res.json();
+        prerequisitesOk = Boolean(data.success);
+        const list = document.getElementById('requirements-list');
+        if (list && data.requirements) {
+          list.innerHTML = Object.values(data.requirements).map(r => `
+            <div class="flex items-center justify-between p-3 rounded-[12px] border ${r.pass ? 'bg-emerald-50/50 border-emerald-200' : 'bg-red-50/60 border-red-200'}">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-base ${r.pass ? 'text-emerald-600' : 'text-red-600'}">${r.pass ? 'check_circle' : 'cancel'}</span>
+                <span class="text-xs font-semibold text-slate-800">${r.name}</span>
+              </div>
+              <span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-[12px] ${r.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">${r.current}</span>
+            </div>
+          `).join('');
+        }
+        document.getElementById('perm-warning-banner')?.classList.toggle('hidden', prerequisitesOk);
+        updateStepUI();
+      } catch (e) {}
+    }
+
+    function goToStep(step) {
+      if (step < 0 || step > 3) return;
+      if (step > 0 && !prerequisitesOk) { alert('Resolve Step 0 prerequisites & permissions first.'); return; }
+      if (step > 1 && !isDbTestedAndVerified) { alert('Verify database connection in Step 1 first.'); return; }
+      if (step === 3 && !validateStep2()) return;
+      currentStep = step;
+      updateStepUI();
+    }
+
+    function validateStep2() {
+      const rName = document.getElementById('root_name')?.value.trim() || '';
+      const rEmail = document.getElementById('root_email')?.value.trim() || '';
+      const rPass = document.getElementById('root_pass')?.value || '';
+      const aPass = document.getElementById('admin_pass')?.value || '';
+      if (!rName || !rEmail || !rPass) {
+        alert('Please fill in ROOT Full Name, ROOT Email, and ROOT Password.');
+        return false;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rEmail)) {
+        alert('Please enter a valid ROOT Email address.');
+        return false;
+      }
+      if (rPass.length < 8) {
+        alert('ROOT Password must be at least 8 characters long.');
+        return false;
+      }
+      if (aPass !== '' && aPass.length < 8) {
+        alert('If entered, Default Admin Password must be at least 8 characters long.');
+        return false;
+      }
+      return true;
+    }
+
+    function toggleDbDriverFields() {
+      const driver = document.querySelector('input[name="db_driver"]:checked')?.value || 'mysql';
+      const isSqlite = driver === 'sqlite';
+      document.getElementById('mysql-fields-wrap')?.classList.toggle('hidden', isSqlite);
+      document.getElementById('sqlite-fields-wrap')?.classList.toggle('hidden', !isSqlite);
+      ['db_host', 'db_name', 'db_user'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.required = !isSqlite;
+      });
+      resetDbTestStatus();
+    }
+
+    async function testDbConnection() {
+      const driver = document.querySelector('input[name="db_driver"]:checked')?.value || 'mysql';
+      const host = document.getElementById('db_host')?.value.trim() || '';
+      const name = document.getElementById('db_name')?.value.trim() || '';
+      const user = document.getElementById('db_user')?.value.trim() || '';
+      const pass = document.getElementById('db_pass')?.value || '';
+      const port = document.getElementById('db_port')?.value.trim() || '';
+      const sqliteFile = document.getElementById('sqlite_file')?.value.trim() || '';
+
+      const status = document.getElementById('db-test-status');
+      const optionsContainer = document.getElementById('db-existing-options');
+
+      if (driver === 'mysql' && (!host || !name || !user)) {
+        isDbTestedAndVerified = false;
+        updateStepUI();
+        status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-red-50 text-red-700 border border-red-200';
+        status.innerHTML = '<span class="material-symbols-outlined text-red-600 text-base">error</span><span>Enter DB Host, DB Name, and DB Username before testing.</span>';
+        status.classList.remove('hidden');
+        return false;
+      }
+
+      status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-blue-50 text-blue-700 border border-blue-200';
+      status.innerHTML = '<span class="material-symbols-outlined text-blue-600 text-base animate-spin">sync</span><span>Verifying database credentials &amp; inspecting existing schema...</span>';
+      status.classList.remove('hidden');
+      if (optionsContainer) optionsContainer.classList.add('hidden');
+
+      const fd = new FormData();
+      fd.append('db_driver', driver);
+      fd.append('db_host', host);
+      fd.append('db_port', port);
+      fd.append('db_name', name);
+      fd.append('db_user', user);
+      fd.append('db_pass', pass);
+      fd.append('sqlite_file', sqliteFile);
+
+      try {
+        const res = await fetch('setup.php?action=test_db', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.success) {
+          isDbTestedAndVerified = true;
+          updateStepUI();
+          status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200';
+          status.innerHTML = `<span class="material-symbols-outlined text-emerald-600 text-base">check_circle</span><span>${data.message}</span>`;
+
+          if (data.existingTables && data.existingTables > 0) {
+            const missT = (data.missingTables || []).length;
+            const missC = (data.missingColumns || []).length;
+            const diffTxt = (missT || missC)
+              ? `Detected <strong>${missT}</strong> missing table(s) and <strong>${missC}</strong> missing column(s) needed by this codebase.`
+              : `All required codebase tables and columns are already present.`;
+            optionsContainer.innerHTML = `
+              <div class="font-bold text-amber-950">Existing Database Detected (${data.existingTables} tables in '${data.dbName}')</div>
+              <div class="text-amber-800">${diffTxt} Select how to proceed:</div>
+              <label class="flex items-start gap-2.5 p-2.5 bg-white rounded-[12px] border border-amber-300 cursor-pointer">
+                <input type="radio" name="db_mode" value="sync" checked class="mt-0.5 text-red-600" />
+                <div><strong class="text-slate-900">Continue with Existing Database (Recommended)</strong><span class="block text-[11px] text-slate-600">Keep existing data and automatically create any missing tables &amp; columns required by the code.</span></div>
+              </label>
+              <label class="flex items-start gap-2.5 p-2.5 bg-white rounded-[12px] border border-red-200 cursor-pointer">
+                <input type="radio" name="db_mode" value="fresh" class="mt-0.5 text-red-600" />
+                <div><strong class="text-red-700">Fresh Setup (Clear All Existing Tables)</strong><span class="block text-[11px] text-slate-600">Drop older tables in '${data.dbName}' and build a completely clean database from scratch.</span></div>
+              </label>
+            `;
+            optionsContainer.classList.remove('hidden');
+          }
+          return true;
+        } else {
+          isDbTestedAndVerified = false;
+          updateStepUI();
+          status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-red-50 text-red-700 border border-red-200';
+          status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">cancel</span><span>${data.error || 'Connection Failed'}</span>`;
+          return false;
+        }
+      } catch (err) {
+        isDbTestedAndVerified = false;
+        updateStepUI();
+        status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-red-50 text-red-700 border border-red-200';
+        status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">error</span><span>Request failed: ${err.message}</span>`;
+        return false;
+      }
+    }
+
+    async function nextStep() {
+      if (currentStep === 0 && !prerequisitesOk) {
+        alert('Resolve Step 0 prerequisites & folder permissions first.');
+        return;
+      }
+      if (currentStep === 1 && !isDbTestedAndVerified) {
+        const ok = await testDbConnection();
+        if (!ok) return;
+      }
+      if (currentStep === 2 && !validateStep2()) return;
+      if (currentStep < 3) {
+        currentStep++;
+        updateStepUI();
+      }
+    }
+
+    function prevStep() {
+      if (currentStep > 0) {
+        currentStep--;
+        updateStepUI();
+      }
+    }
+
+    function updateSetupIdPreview() {
+      const org = (document.getElementById('id_org_prefix')?.value || 'OxyFit').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OxyFit';
+      const bp = (document.getElementById('id_branch_prefix')?.value || 'B').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const bd = Math.max(1, Math.min(5, parseInt(document.getElementById('id_branch_digits')?.value || '3', 10) || 3));
+      const df = document.getElementById('id_date_format')?.value || 'YYYYMM';
+      const sd = Math.max(2, Math.min(6, parseInt(document.getElementById('id_seq_digits')?.value || '3', 10) || 3));
+      const ent = (document.getElementById('id_code_student')?.value || 'STD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'STD';
+      const bSeg = bp + '1'.padStart(bd, '0');
+      const now = new Date();
+      const yyyy = String(now.getFullYear());
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      let dSeg = yyyy + mm;
+      if (df === 'YYYY') dSeg = yyyy;
+      else if (df === 'YYMM') dSeg = yyyy.slice(2) + mm;
+      else if (df === 'YYYYMMDD') dSeg = yyyy + mm + dd;
+      else if (df === 'NONE') dSeg = '';
+      const seq = '1'.padStart(sd, '0');
+      const pv = document.getElementById('setup-id-preview');
+      if (pv) pv.textContent = org + bSeg + ent + dSeg + seq;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      ['db_host', 'db_port', 'db_name', 'db_user', 'db_pass'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('input', resetDbTestStatus);
+          el.addEventListener('change', resetDbTestStatus);
+        }
+      });
+      updateSetupIdPreview();
+      updateStepUI();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,811 @@
+<?php
+// OxyFit Manager - Non-Destructive Schema Migrator & Data Seeder (MySQL & SQLite)
+
+require_once __DIR__ . '/provisioning.php';
+
+function runDatabaseMigrations(PDO $pdo) {
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+
+    if ($driver === 'mysql') {
+        $schemaPath = __DIR__ . '/../schema.sql';
+        if (file_exists($schemaPath)) {
+            $sql = file_get_contents($schemaPath);
+            $sql = preg_replace('/--.*$/m', '', $sql);
+            $statements = array_filter(array_map('trim', explode(';', $sql)));
+            foreach ($statements as $stmtSql) {
+                if (!empty($stmtSql)) {
+                    try {
+                        $pdo->exec($stmtSql);
+                    } catch (Throwable $e) {
+                        error_log('[Migration MySQL Warning] ' . $e->getMessage());
+                    }
+                }
+            }
+        }
+    } else {
+        // SQLite compatible DDL
+        $sqliteTables = [
+            "CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT)",
+            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', name TEXT NOT NULL, code TEXT NOT NULL, city TEXT, state TEXT, address TEXT, phone TEXT, email TEXT, logoUrl TEXT, accentColor TEXT DEFAULT '#d90429', serialCode TEXT, isDefault INTEGER DEFAULT 0, sortOrder INTEGER DEFAULT 1, managerUserId TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, name TEXT NOT NULL, email TEXT, phone TEXT, role TEXT NOT NULL DEFAULT 'receptionist', branchId TEXT DEFAULT 'HQ', branchIdsJson TEXT, designation TEXT, department TEXT, joiningDate TEXT, avatar TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, lastLoginAt TEXT, permissions TEXT, userPermissionsJson TEXT, isSystemReserved INTEGER DEFAULT 0, mustChangePassword INTEGER DEFAULT 0, passwordChangedAt TEXT, monthlySalary REAL DEFAULT 0, staffId TEXT)",
+            "CREATE TABLE IF NOT EXISTS user_branches (id TEXT PRIMARY KEY, userId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS students (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', studentId TEXT UNIQUE NOT NULL, name TEXT NOT NULL, firstName TEXT, middleName TEXT, lastName TEXT, gender TEXT DEFAULT 'Male', dob TEXT, bloodGroup TEXT, belt TEXT DEFAULT 'White Belt', parentName TEXT, phone TEXT, email TEXT, emergName TEXT, emergPhone TEXT, emergRelation TEXT DEFAULT 'Parent / Guardian', address TEXT, city TEXT DEFAULT 'Jaipur', state TEXT DEFAULT 'Rajasthan', pincode TEXT, govIdType TEXT DEFAULT 'Aadhaar Card', govIdNumber TEXT, avatar TEXT, documentsJson TEXT, accountStatus TEXT DEFAULT 'active', branchId TEXT DEFAULT 'HQ', joinDate TEXT, matHours INTEGER DEFAULT 0, monthlyFee REAL DEFAULT 2500, dueAmount REAL DEFAULT 0, feeStatus TEXT DEFAULT 'current', lastPaymentDate TEXT, status TEXT DEFAULT 'present', createdAt TEXT, updatedAt TEXT, medicalNotes TEXT, notes TEXT, membershipPlan TEXT DEFAULT 'Monthly', admissionRef TEXT)",
+            "CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', date TEXT NOT NULL, studentId TEXT NOT NULL, studentName TEXT, branchId TEXT DEFAULT 'HQ', time TEXT, status TEXT DEFAULT 'present', checkInBy TEXT, checkInAt TEXT, correctedBy TEXT, correctionReason TEXT, notes TEXT, createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS staff_attendance (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', staffId TEXT NOT NULL, userId TEXT, staffName TEXT, date TEXT NOT NULL, time TEXT, checkInAt TEXT, checkOutAt TEXT, status TEXT DEFAULT 'present', notes TEXT, markedBy TEXT, createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS financials (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', invoiceId TEXT NOT NULL, date TEXT, studentId TEXT, studentName TEXT, branchId TEXT DEFAULT 'HQ', feeType TEXT DEFAULT 'tuition', category TEXT DEFAULT 'Tuition Fee', amount REAL DEFAULT 0, discount REAL DEFAULT 0, finalPaid REAL DEFAULT 0, paymentMethod TEXT DEFAULT 'Cash', transactionRef TEXT, referenceKey TEXT UNIQUE, notes TEXT, status TEXT DEFAULT 'PAID', createdBy TEXT, createdAt TEXT, origAmount REAL DEFAULT 0, dueDate TEXT)",
+            "CREATE TABLE IF NOT EXISTS vendors (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, category TEXT DEFAULT 'General', phone TEXT, email TEXT, gstNumber TEXT, address TEXT, status TEXT DEFAULT 'active', createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS expenses (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', expenseId TEXT NOT NULL, date TEXT, category TEXT DEFAULT 'Equipment', vendorId TEXT, vendor TEXT, description TEXT, amount REAL DEFAULT 0, branchId TEXT DEFAULT 'HQ', receiptData TEXT, approvalStatus TEXT DEFAULT 'approved', approvedBy TEXT, approvedAt TEXT, status TEXT DEFAULT 'paid', createdBy TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS staff_salaries (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', invoiceId TEXT NOT NULL, staffId TEXT, staffName TEXT, role TEXT DEFAULT 'Staff', branchId TEXT DEFAULT 'HQ', month TEXT, baseSalary REAL DEFAULT 0, bonus REAL DEFAULT 0, deductions REAL DEFAULT 0, paidAmount REAL DEFAULT 0, paymentDate TEXT, paymentMethod TEXT DEFAULT 'Bank Transfer', status TEXT DEFAULT 'PAID', createdBy TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS financial_ledger (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'HQ', entryNo TEXT UNIQUE NOT NULL, txnDate TEXT NOT NULL, entryType TEXT NOT NULL, category TEXT NOT NULL, sourceType TEXT NOT NULL, sourceId TEXT, referenceKey TEXT UNIQUE, description TEXT, partyName TEXT, paymentMethod TEXT, amount REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted', createdBy TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS application_forms (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'HQ', slug TEXT UNIQUE NOT NULL, title TEXT NOT NULL, formType TEXT NOT NULL DEFAULT 'admission', description TEXT, fieldsJson TEXT, accessMode TEXT DEFAULT 'public', accessToken TEXT, expiresAt TEXT, maxSubmissions INTEGER DEFAULT 0, submissionCount INTEGER DEFAULT 0, status TEXT DEFAULT 'active', createdBy TEXT, createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS custom_applications (id TEXT PRIMARY KEY, applicationId TEXT UNIQUE NOT NULL, formId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'HQ', applicantName TEXT NOT NULL, email TEXT, phone TEXT, dataJson TEXT, status TEXT DEFAULT 'pending', reviewedBy TEXT, reviewedAt TEXT, reviewNotes TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS pending_admissions (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', formId TEXT, applicationId TEXT UNIQUE NOT NULL, name TEXT NOT NULL, firstName TEXT, middleName TEXT, lastName TEXT, email TEXT, phone TEXT, branchId TEXT DEFAULT 'HQ', gender TEXT DEFAULT 'Male', dob TEXT, bloodGroup TEXT, belt TEXT DEFAULT 'White Belt', membershipPlan TEXT DEFAULT 'Monthly', medicalNotes TEXT, parentName TEXT, emergName TEXT, emergPhone TEXT, emergRelation TEXT DEFAULT 'Parent / Guardian', address TEXT, city TEXT DEFAULT 'Jaipur', state TEXT DEFAULT 'Rajasthan', pincode TEXT, govIdType TEXT DEFAULT 'Aadhaar Card', govIdNumber TEXT, avatar TEXT, documentsJson TEXT, status TEXT DEFAULT 'pending', submittedAt TEXT, createdAt TEXT, approvedAt TEXT, approvedBy TEXT, assignedStudentId TEXT, rejectedAt TEXT, rejectedBy TEXT, rejectionReason TEXT)",
+            "CREATE TABLE IF NOT EXISTS belt_exams (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', formId TEXT, examAppId TEXT UNIQUE NOT NULL, studentId TEXT NOT NULL, candidateName TEXT, dojoBranch TEXT DEFAULT 'HQ', joinDate TEXT, matHours INTEGER DEFAULT 0, currentBelt TEXT DEFAULT 'White Belt', targetBelt TEXT DEFAULT 'Yellow Belt', instructorRec TEXT, notes TEXT, status TEXT DEFAULT 'pending', approvedBy TEXT, approvedAt TEXT, rejectedBy TEXT, rejectedAt TEXT, rejectionReason TEXT, submittedAt TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS smtp_profiles (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 587, encryption TEXT NOT NULL DEFAULT 'tls', username TEXT, passwordEnc TEXT, fromName TEXT, fromEmail TEXT, isDefault INTEGER DEFAULT 0, status TEXT DEFAULT 'active', lastTestedAt TEXT, lastTestStatus TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS email_templates (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', code TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, bodyHtml TEXT NOT NULL, isActive INTEGER DEFAULT 1, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS email_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', profileId TEXT, category TEXT, targetEmail TEXT, targetName TEXT, subject TEXT, subtitle TEXT, contentHtml TEXT, triggeredBy TEXT, status TEXT DEFAULT 'pending', retryCount INTEGER DEFAULT 0, nextRetryAt TEXT, error TEXT, timestamp TEXT, metaJson TEXT)",
+            "CREATE TABLE IF NOT EXISTS whatsapp_configs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, provider TEXT NOT NULL DEFAULT 'meta_cloud_api', phoneNumberId TEXT, businessAccountId TEXT, apiToken TEXT, webhookVerifyToken TEXT, apiBaseUrl TEXT, senderPhone TEXT, qrPairingData TEXT, connectionStatus TEXT DEFAULT 'disconnected', lastCheckedAt TEXT, status TEXT DEFAULT 'inactive', updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS whatsapp_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', recipientName TEXT, recipientPhone TEXT NOT NULL, category TEXT, templateName TEXT, messageText TEXT, providerMessageId TEXT, status TEXT DEFAULT 'pending', error TEXT, triggeredBy TEXT, createdAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS job_queue (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', jobType TEXT NOT NULL, payloadJson TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, maxAttempts INTEGER NOT NULL DEFAULT 3, lastError TEXT, runAt TEXT, completedAt TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS activity_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, title TEXT, subtitle TEXT, timestamp TEXT, type TEXT DEFAULT 'system', user TEXT, action TEXT, isRead INTEGER DEFAULT 0, isPrivateRoot INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', actorUserId TEXT, actorUsername TEXT, actorRole TEXT, module TEXT NOT NULL, action TEXT NOT NULL, entityType TEXT, entityId TEXT, summary TEXT NOT NULL, detailsJson TEXT, ipAddress TEXT, userAgent TEXT, isPrivateRoot INTEGER DEFAULT 0, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', activeBranchId TEXT, userJson TEXT NOT NULL, ipAddress TEXT, userAgent TEXT, expiresAt TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS rate_limits (rateKey TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, windowStart INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS rbac_policies (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, updatedBy TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS message_templates (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', code TEXT NOT NULL, name TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'both', whatsappTemplateName TEXT, subject TEXT NOT NULL, emailBodyHtml TEXT NOT NULL, whatsappBodyText TEXT NOT NULL, variablesJson TEXT, isActive INTEGER DEFAULT 1, updatedBy TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', eventCode TEXT NOT NULL, recipientType TEXT DEFAULT 'student', recipientName TEXT, recipientPhone TEXT, recipientEmail TEXT, channel TEXT NOT NULL DEFAULT 'both', templateCode TEXT, subject TEXT, messageText TEXT, whatsappStatus TEXT DEFAULT 'pending', emailStatus TEXT DEFAULT 'pending', providerMessageId TEXT, attempts INTEGER NOT NULL DEFAULT 0, maxAttempts INTEGER NOT NULL DEFAULT 3, lastError TEXT, consentObtained INTEGER DEFAULT 1, isRead INTEGER DEFAULT 0, readAt TEXT, scheduledAt TEXT, sentAt TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS automation_workflows (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'all', name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'custom', triggerEvent TEXT NOT NULL, scheduleCron TEXT, delayMinutes INTEGER DEFAULT 0, offsetDays INTEGER DEFAULT 0, templateCode TEXT, channel TEXT NOT NULL DEFAULT 'both', targetAudience TEXT DEFAULT 'student', isActive INTEGER DEFAULT 1, maxRetries INTEGER DEFAULT 3, lastRunAt TEXT, createdBy TEXT, createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS workflow_execution_logs (id TEXT PRIMARY KEY, workflowId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', targetKey TEXT UNIQUE NOT NULL, triggerEvent TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'executed', notificationId TEXT, details TEXT, executedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS version_history (id TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, title TEXT NOT NULL, notes TEXT, releasedBy TEXT, releasedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS training_schedules (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'all', dayOfWeek TEXT NOT NULL, startTime TEXT NOT NULL DEFAULT '17:30', endTime TEXT NOT NULL DEFAULT '19:00', sessionTitle TEXT NOT NULL, programFocus TEXT, instructorName TEXT, isActive INTEGER DEFAULT 1, sortOrder INTEGER DEFAULT 1, updatedBy TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, resolvedBy TEXT, resolvedAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, branchId, studentId, date)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, branchId, staffId, date)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_branch ON user_branches (userId, branchId)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_branch_inst_code ON branches (institutionId, code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_tmpl_inst_code ON email_templates (institutionId, code)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_rbac_inst_role ON rbac_policies (institutionId, role)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_msg_tmpl_inst_code ON message_templates (institutionId, code)"
+        ];
+
+        foreach ($sqliteTables as $ddl) {
+            $pdo->exec($ddl);
+        }
+    }
+
+    // Ensure new columns on pre-existing tables safely (non-destructive)
+    $columnsToEnsure = [
+        ['institutions', 'appTitle', 'VARCHAR(150) NULL'],
+        ['institutions', 'appSubtitle', 'VARCHAR(200) NULL'],
+        ['institutions', 'receiptHeader', 'VARCHAR(200) NULL'],
+        ['institutions', 'receiptFooter', 'TEXT NULL'],
+        ['institutions', 'whatsappSignature', 'VARCHAR(180) NULL'],
+        ['institutions', 'beltExamEnabled', 'TINYINT(1) DEFAULT 0'],
+        ['institutions', 'notificationPrefsJson', 'LONGTEXT NULL'],
+        ['institutions', 'bankName', 'VARCHAR(150) NULL'],
+        ['institutions', 'bankAccountName', 'VARCHAR(150) NULL'],
+        ['institutions', 'bankAccountNumber', 'VARCHAR(100) NULL'],
+        ['institutions', 'bankIfsc', 'VARCHAR(50) NULL'],
+        ['institutions', 'upiId', 'VARCHAR(150) NULL'],
+        ['institutions', 'paymentInstructions', 'TEXT NULL'],
+
+        ['branches', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['branches', 'state', 'VARCHAR(100) NULL'],
+        ['branches', 'email', 'VARCHAR(150) NULL'],
+        ['branches', 'logoUrl', 'TEXT NULL'],
+        ['branches', 'accentColor', 'VARCHAR(20) DEFAULT \'#d90429\''],
+        ['branches', 'serialCode', 'VARCHAR(20) NULL'],
+        ['branches', 'isDefault', 'TINYINT(1) DEFAULT 0'],
+        ['branches', 'sortOrder', 'INT DEFAULT 1'],
+        ['branches', 'managerUserId', 'VARCHAR(50) NULL'],
+        ['branches', 'createdAt', 'VARCHAR(100) NULL'],
+        ['branches', 'updatedAt', 'VARCHAR(100) NULL'],
+
+        ['users', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['users', 'phone', 'VARCHAR(50) NULL'],
+        ['users', 'branchIdsJson', 'TEXT NULL'],
+        ['users', 'designation', 'VARCHAR(100) NULL'],
+        ['users', 'department', 'VARCHAR(100) NULL'],
+        ['users', 'joiningDate', 'VARCHAR(50) NULL'],
+        ['users', 'avatar', 'TEXT NULL'],
+        ['users', 'updatedAt', 'VARCHAR(100) NULL'],
+        ['users', 'lastLoginAt', 'VARCHAR(100) NULL'],
+        ['users', 'permissions', 'TEXT NULL'],
+        ['users', 'userPermissionsJson', 'TEXT NULL'],
+        ['users', 'isSystemReserved', 'TINYINT(1) DEFAULT 0'],
+        ['users', 'mustChangePassword', 'TINYINT(1) DEFAULT 0'],
+        ['users', 'passwordChangedAt', 'VARCHAR(100) NULL'],
+        ['users', 'monthlySalary', 'DECIMAL(10,2) DEFAULT 0'],
+        ['users', 'staffId', 'VARCHAR(50) NULL'],
+        ['users', 'retiredAt', 'VARCHAR(100) NULL'],
+        ['users', 'retiredBy', 'VARCHAR(100) NULL'],
+        ['users', 'linkedStudentId', 'VARCHAR(50) NULL'],
+
+        ['whatsapp_configs', 'senderName', 'VARCHAR(150) NULL'],
+        ['whatsapp_configs', 'messageSignature', 'VARCHAR(180) NULL'],
+        ['whatsapp_configs', 'consentRequired', 'TINYINT(1) DEFAULT 1'],
+        ['whatsapp_configs', 'notificationPrefsJson', 'LONGTEXT NULL'],
+
+        ['students', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['students', 'bloodGroup', 'VARCHAR(20) NULL'],
+        ['students', 'documentsJson', 'TEXT NULL'],
+        ['students', 'dueAmount', 'DECIMAL(10,2) DEFAULT 0'],
+        ['students', 'feeStatus', 'VARCHAR(50) DEFAULT \'current\''],
+        ['students', 'updatedAt', 'VARCHAR(100) NULL'],
+        ['students', 'notes', 'TEXT NULL'],
+        ['students', 'medicalNotes', 'TEXT NULL'],
+        ['students', 'membershipPlan', 'VARCHAR(50) DEFAULT \'Monthly\''],
+        ['students', 'admissionRef', 'VARCHAR(50) NULL'],
+
+        ['attendance', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['attendance', 'checkInAt', 'VARCHAR(100) NULL'],
+        ['attendance', 'correctedBy', 'VARCHAR(100) NULL'],
+        ['attendance', 'correctionReason', 'TEXT NULL'],
+        ['attendance', 'notes', 'TEXT NULL'],
+        ['attendance', 'updatedAt', 'VARCHAR(100) NULL'],
+
+        ['financials', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['financials', 'feeType', 'VARCHAR(50) DEFAULT \'tuition\''],
+        ['financials', 'referenceKey', 'VARCHAR(100) NULL'],
+        ['financials', 'createdBy', 'VARCHAR(100) NULL'],
+        ['financials', 'origAmount', 'DECIMAL(10,2) DEFAULT 0'],
+        ['financials', 'dueDate', 'VARCHAR(50) NULL'],
+
+        ['expenses', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['expenses', 'vendorId', 'VARCHAR(50) NULL'],
+        ['expenses', 'receiptData', 'TEXT NULL'],
+        ['expenses', 'approvalStatus', 'VARCHAR(50) DEFAULT \'approved\''],
+        ['expenses', 'approvedBy', 'VARCHAR(100) NULL'],
+        ['expenses', 'approvedAt', 'VARCHAR(100) NULL'],
+        ['expenses', 'createdBy', 'VARCHAR(100) NULL'],
+
+        ['staff_salaries', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['staff_salaries', 'createdBy', 'VARCHAR(100) NULL'],
+
+        ['pending_admissions', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['pending_admissions', 'formId', 'VARCHAR(50) NULL'],
+        ['pending_admissions', 'bloodGroup', 'VARCHAR(20) NULL'],
+        ['pending_admissions', 'submittedAt', 'VARCHAR(100) NULL'],
+
+        ['belt_exams', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['belt_exams', 'formId', 'VARCHAR(50) NULL'],
+        ['belt_exams', 'approvedBy', 'VARCHAR(150) NULL'],
+        ['belt_exams', 'approvedAt', 'VARCHAR(100) NULL'],
+        ['belt_exams', 'rejectedBy', 'VARCHAR(150) NULL'],
+        ['belt_exams', 'rejectedAt', 'VARCHAR(100) NULL'],
+        ['belt_exams', 'rejectionReason', 'TEXT NULL'],
+
+        ['email_logs', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['email_logs', 'branchId', 'VARCHAR(50) DEFAULT \'HQ\''],
+        ['email_logs', 'profileId', 'VARCHAR(50) NULL'],
+        ['email_logs', 'retryCount', 'INTEGER DEFAULT 0'],
+        ['email_logs', 'nextRetryAt', 'VARCHAR(100) NULL'],
+        ['email_logs', 'metaJson', 'TEXT NULL'],
+
+        ['activity_logs', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['activity_logs', 'branchId', 'VARCHAR(50) DEFAULT \'HQ\''],
+        ['activity_logs', 'userId', 'VARCHAR(50) NULL'],
+        ['activity_logs', 'isPrivateRoot', 'TINYINT(1) DEFAULT 0'],
+
+        ['audit_logs', 'isPrivateRoot', 'TINYINT(1) DEFAULT 0'],
+
+        ['notifications', 'isRead', 'TINYINT(1) DEFAULT 0'],
+        ['notifications', 'readAt', 'VARCHAR(100) NULL'],
+
+        ['sessions', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
+        ['sessions', 'activeBranchId', 'VARCHAR(50) NULL'],
+        ['sessions', 'ipAddress', 'VARCHAR(60) NULL'],
+        ['sessions', 'userAgent', 'VARCHAR(255) NULL'],
+        ['sessions', 'expiresAt', 'VARCHAR(100) NULL']
+    ];
+
+    $existingColsCache = [];
+    foreach ($columnsToEnsure as [$table, $col, $def]) {
+        if (!isset($existingColsCache[$table])) {
+            $existingColsCache[$table] = getTableColumns($pdo, $table, $driver);
+        }
+        if (!in_array(strtolower($col), $existingColsCache[$table], true)) {
+            $colDef = $driver === 'sqlite' ? preg_replace('/DECIMAL\([^)]+\)/i', 'REAL', $def) : $def;
+            try {
+                $pdo->exec("ALTER TABLE {$table} ADD COLUMN {$col} {$colDef}");
+                $existingColsCache[$table][] = strtolower($col);
+            } catch (Throwable $e) {
+                // Ignore if already exists
+            }
+        }
+    }
+
+    seedDefaultSystemData($pdo);
+}
+
+function inspectSchemaAgainstCodebase(PDO $pdo) {
+    $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $requiredTables = [
+        'config' => ['key', 'value'],
+        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'status'],
+        'branches' => ['id', 'institutionId', 'name', 'code', 'serialCode', 'isDefault', 'sortOrder', 'status'],
+        'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId'],
+        'user_branches' => ['id', 'userId', 'institutionId', 'branchId'],
+        'students' => ['id', 'institutionId', 'studentId', 'name', 'belt', 'phone', 'email', 'branchId', 'accountStatus', 'membershipPlan'],
+        'attendance' => ['id', 'institutionId', 'date', 'studentId', 'branchId', 'status'],
+        'staff_attendance' => ['id', 'institutionId', 'branchId', 'staffId', 'date', 'status'],
+        'financials' => ['id', 'institutionId', 'invoiceId', 'studentId', 'branchId', 'amount', 'finalPaid', 'status'],
+        'vendors' => ['id', 'institutionId', 'branchId', 'name', 'status'],
+        'expenses' => ['id', 'institutionId', 'expenseId', 'amount', 'branchId', 'approvalStatus'],
+        'staff_salaries' => ['id', 'institutionId', 'invoiceId', 'staffId', 'branchId', 'paidAmount'],
+        'financial_ledger' => ['id', 'institutionId', 'branchId', 'entryNo', 'entryType', 'amount'],
+        'application_forms' => ['id', 'institutionId', 'branchId', 'slug', 'title', 'formType', 'status'],
+        'custom_applications' => ['id', 'applicationId', 'formId', 'institutionId', 'branchId', 'applicantName', 'status'],
+        'pending_admissions' => ['id', 'institutionId', 'applicationId', 'name', 'phone', 'branchId', 'status'],
+        'belt_exams' => ['id', 'institutionId', 'examAppId', 'studentId', 'dojoBranch', 'status'],
+        'smtp_profiles' => ['id', 'institutionId', 'name', 'host', 'port'],
+        'email_templates' => ['id', 'institutionId', 'code', 'name', 'subject', 'bodyHtml'],
+        'email_logs' => ['id', 'institutionId', 'branchId', 'targetEmail', 'status'],
+        'whatsapp_configs' => ['id', 'institutionId', 'provider', 'connectionStatus', 'status'],
+        'whatsapp_logs' => ['id', 'institutionId', 'branchId', 'recipientPhone', 'status'],
+        'job_queue' => ['id', 'institutionId', 'branchId', 'jobType', 'status'],
+        'activity_logs' => ['id', 'institutionId', 'branchId', 'title', 'timestamp', 'isPrivateRoot'],
+        'audit_logs' => ['id', 'institutionId', 'branchId', 'module', 'action', 'summary', 'isPrivateRoot', 'createdAt'],
+        'sessions' => ['token', 'institutionId', 'activeBranchId', 'userJson', 'expiresAt'],
+        'rate_limits' => ['rateKey', 'hits', 'windowStart'],
+        'rbac_policies' => ['id', 'institutionId', 'role', 'permissionsJson'],
+        'message_templates' => ['id', 'institutionId', 'code', 'name', 'subject'],
+        'notifications' => ['id', 'institutionId', 'branchId', 'eventCode', 'channel'],
+        'automation_workflows' => ['id', 'institutionId', 'branchId', 'name', 'triggerEvent'],
+        'workflow_execution_logs' => ['id', 'workflowId', 'institutionId', 'targetKey', 'status'],
+        'version_history' => ['id', 'version', 'title', 'releasedAt'],
+        'training_schedules' => ['id', 'institutionId', 'branchId', 'dayOfWeek', 'startTime', 'endTime', 'sessionTitle'],
+        'support_tickets' => ['id', 'ticketId', 'institutionId', 'branchId', 'subject', 'status']
+    ];
+
+    $existingTables = [];
+    try {
+        if ($driver === 'sqlite') {
+            $existingTables = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN);
+        } else {
+            $existingTables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
+        }
+    } catch (Throwable $e) {}
+    $existingMap = array_flip(array_map('strtolower', $existingTables));
+
+    $missingTables = [];
+    $missingColumns = [];
+    foreach ($requiredTables as $tbl => $cols) {
+        if (!isset($existingMap[strtolower($tbl)])) {
+            $missingTables[] = $tbl;
+            continue;
+        }
+        $actualCols = getTableColumns($pdo, $tbl, $driver);
+        foreach ($cols as $col) {
+            if (!in_array(strtolower($col), $actualCols, true)) {
+                $missingColumns[] = "{$tbl}.{$col}";
+            }
+        }
+    }
+
+    return [
+        'existingCount' => count($existingTables),
+        'missingTables' => $missingTables,
+        'missingColumns' => $missingColumns,
+        'needsMigration' => !empty($missingTables) || !empty($missingColumns)
+    ];
+}
+
+function getTableColumns(PDO $pdo, $table, $driver) {
+    $cols = [];
+    try {
+        if ($driver === 'sqlite') {
+            $rows = $pdo->query("PRAGMA table_info({$table})")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rows as $r) {
+                $cols[] = strtolower($r['name']);
+            }
+        } else {
+            $rows = $pdo->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rows as $r) {
+                $cols[] = strtolower($r['Field']);
+            }
+        }
+    } catch (Throwable $e) {}
+    return $cols;
+}
+
+function seedDefaultSystemData(PDO $pdo) {
+    $now = date('c');
+
+    // 1. Ensure default institution exists
+    $instCount = (int)$pdo->query("SELECT COUNT(*) FROM institutions")->fetchColumn();
+    if ($instCount === 0) {
+        $stmt = $pdo->prepare("INSERT INTO institutions (id, name, code, email, phone, address, city, state, logoUrl, primaryColor, plan, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([
+            'inst_default',
+            'OxyFit',
+            'KAI',
+            'info@oxyfit.app',
+            '+91 70409 25257',
+            'Central Honbu Dojo',
+            'Jaipur',
+            'Rajasthan',
+            'https://www.oxyfit.app/logo.png',
+            '#d90429',
+            'enterprise',
+            'active',
+            $now,
+            $now
+        ]);
+    }
+
+    // 2. Import legacy db.json records once if SQL users table is empty
+    $userCount = (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
+    if ($userCount === 0) {
+        $jsonFile = defined('JSON_DB_FILE') ? JSON_DB_FILE : (__DIR__ . '/../db.json');
+        if (file_exists($jsonFile)) {
+            $raw = json_decode(file_get_contents($jsonFile), true);
+            if (is_array($raw)) {
+                importLegacyJsonIntoSql($pdo, $raw);
+            }
+        }
+    }
+
+    // 2b. Ensure single Root Core Admin ('root') & single Reserved Default Admin ('admin') cleanly without hardcoded passwords
+    ensureReservedAccounts($pdo);
+
+    // Migrate legacy branch_admin role cleanly to branch_manager
+    try {
+        $pdo->exec("UPDATE users SET role = 'branch_manager' WHERE LOWER(role) = 'branch_admin'");
+        $pdo->exec("DELETE FROM rbac_policies WHERE LOWER(role) = 'branch_admin'");
+    } catch (Throwable $e) {}
+
+    // 3. Ensure default HQ branch exists with serialCode B001 & default ordering
+    $branchCount = (int)$pdo->query("SELECT COUNT(*) FROM branches")->fetchColumn();
+    if ($branchCount === 0) {
+        $stmt = $pdo->prepare("INSERT INTO branches (id, institutionId, name, code, city, state, address, phone, email, serialCode, isDefault, sortOrder, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)");
+        $stmt->execute([
+            'HQ',
+            'inst_default',
+            'Main HQ Dojo',
+            'HQ',
+            'Jaipur',
+            'Rajasthan',
+            'Central Dojo',
+            '+91 70409 25257',
+            'hq@oxyfit.app',
+            'B001',
+            'active',
+            $now,
+            $now
+        ]);
+    } else {
+        try {
+            $pdo->exec("UPDATE branches SET serialCode = 'B001' WHERE (id = 'HQ' OR UPPER(code) = 'HQ') AND (serialCode IS NULL OR serialCode = '')");
+            // Ensure top branch per institution is always marked default when none is marked or single branch exists
+            $instIds = $pdo->query("SELECT DISTINCT institutionId FROM branches")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($instIds as $bInst) {
+                $rows = $pdo->prepare("SELECT id, isDefault, sortOrder FROM branches WHERE institutionId = ? ORDER BY isDefault DESC, COALESCE(sortOrder, 999) ASC, CASE WHEN UPPER(code) = 'HQ' THEN 0 ELSE 1 END ASC, name ASC");
+                $rows->execute([$bInst]);
+                $bList = $rows->fetchAll(PDO::FETCH_ASSOC);
+                if (count($bList) === 1) {
+                    $pdo->prepare("UPDATE branches SET isDefault = 1, sortOrder = 1 WHERE id = ? AND institutionId = ?")->execute([$bList[0]['id'], $bInst]);
+                } elseif (count($bList) > 1) {
+                    $hasDefault = false;
+                    foreach ($bList as $brRow) {
+                        if ((int)($brRow['isDefault'] ?? 0) === 1) { $hasDefault = true; break; }
+                    }
+                    if (!$hasDefault) {
+                        $pdo->prepare("UPDATE branches SET isDefault = 1, sortOrder = 1 WHERE id = ? AND institutionId = ?")->execute([$bList[0]['id'], $bInst]);
+                    }
+                    $idx = 1;
+                    foreach ($bList as $brRow) {
+                        $pdo->prepare("UPDATE branches SET sortOrder = ? WHERE id = ? AND institutionId = ?")->execute([$idx++, $brRow['id'], $bInst]);
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+
+    // 4. Default configs & granular RBAC matrix (Industry-Standard Roles; branch_admin removed in favor of branch_manager)
+    $tenantFullPerms = [
+        'dashboard' => ['view'],
+        'branches' => ['view'],
+        'users' => ['view', 'create', 'edit', 'manage'],
+        'rbac' => ['view', 'manage', 'configure'],
+        'students' => ['view', 'create', 'edit', 'export', 'manage'],
+        'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+        'schedules' => ['view', 'create', 'edit', 'delete', 'manage'],
+        'idcards' => ['view', 'create', 'export'],
+        'applications' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
+        'exams' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
+        'financials' => ['view', 'create', 'edit', 'export', 'manage'],
+        'expenses' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage'],
+        'ledger' => ['view', 'export'],
+        'communications' => ['view', 'create', 'edit', 'manage', 'configure'],
+        'workflows' => ['view', 'create', 'edit', 'delete', 'manage', 'configure'],
+        'reports' => ['view', 'export'],
+        'audit_logs' => ['view', 'export'],
+        'support' => ['view', 'create', 'edit', 'manage'],
+        'settings' => ['view', 'configure']
+    ];
+    $defaultGranularMatrix = [
+        'root' => ['*'],
+        'super_admin' => ['*'],
+        'admin' => $tenantFullPerms,
+        'tenant_admin' => $tenantFullPerms,
+        'manager' => [
+            'dashboard' => ['view'],
+            'branches' => ['view'],
+            'users' => ['view', 'create', 'edit'],
+            'students' => ['view', 'create', 'edit', 'export', 'manage'],
+            'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+            'schedules' => ['view', 'create', 'edit', 'delete', 'manage'],
+            'idcards' => ['view', 'create', 'export'],
+            'applications' => ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
+            'exams' => ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
+            'financials' => ['view', 'create', 'edit', 'export', 'manage'],
+            'expenses' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+            'ledger' => ['view', 'export'],
+            'communications' => ['view', 'create', 'manage'],
+            'workflows' => ['view', 'create', 'manage'],
+            'support' => ['view', 'create', 'edit', 'manage'],
+            'reports' => ['view', 'export'],
+            'audit_logs' => ['view']
+        ],
+        'branch_manager' => [
+            'dashboard' => ['view'],
+            'branches' => ['view'],
+            'users' => ['view', 'create', 'edit'],
+            'students' => ['view', 'create', 'edit', 'export', 'manage'],
+            'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+            'schedules' => ['view', 'create', 'edit', 'manage'],
+            'idcards' => ['view', 'create', 'export'],
+            'applications' => ['view', 'create', 'edit', 'approve', 'export'],
+            'exams' => ['view', 'create', 'edit', 'approve', 'export'],
+            'financials' => ['view', 'create', 'edit', 'export'],
+            'expenses' => ['view', 'create', 'edit', 'export'],
+            'ledger' => ['view', 'export'],
+            'communications' => ['view', 'create'],
+            'support' => ['view', 'create', 'edit', 'manage'],
+            'reports' => ['view', 'export']
+        ],
+        'receptionist' => [
+            'dashboard' => ['view'],
+            'students' => ['view', 'create', 'edit'],
+            'attendance' => ['view', 'create'],
+            'schedules' => ['view'],
+            'idcards' => ['view'],
+            'applications' => ['view', 'create'],
+            'exams' => ['view'],
+            'financials' => ['view', 'create'],
+            'support' => ['view', 'create'],
+            'communications' => ['view', 'create']
+        ],
+        'staff' => [
+            'dashboard' => ['view'],
+            'students' => ['view'],
+            'attendance' => ['view', 'create'],
+            'schedules' => ['view'],
+            'idcards' => ['view'],
+            'applications' => ['view'],
+            'exams' => ['view'],
+            'support' => ['view', 'create']
+        ],
+        'viewer' => [
+            'dashboard' => ['view'],
+            'students' => ['view'],
+            'attendance' => ['view'],
+            'schedules' => ['view'],
+            'idcards' => ['view'],
+            'applications' => ['view'],
+            'exams' => ['view'],
+            'reports' => ['view']
+        ],
+        'member' => [
+            'membership' => ['view'],
+            'idcards' => ['view'],
+            'payments' => ['create'],
+            'support' => ['view', 'create']
+        ],
+        'student' => [
+            'membership' => ['view'],
+            'idcards' => ['view'],
+            'payments' => ['create'],
+            'support' => ['view', 'create']
+        ],
+        'candidate' => [
+            'membership' => ['view'],
+            'idcards' => ['view'],
+            'payments' => ['create'],
+            'support' => ['view', 'create']
+        ]
+    ];
+
+    $defaultConfigs = [
+        'appTitle' => 'OxyFit Manager',
+        'appSubtitle' => 'OxyFit',
+        'system_name' => 'OxyFit',
+        'logoUrl' => 'https://www.oxyfit.app/logo.png',
+        'faviconUrl' => 'https://www.oxyfit.app/logo.png',
+        'id_format_config' => json_encode(getDefaultEcosystemIdConfig()),
+        'regFee' => '1000',
+        'monthlyFee' => '2500',
+        'monthly_fee' => '2500',
+        'quarterlyFee' => '7000',
+        'halfYearlyFee' => '13000',
+        'uniformFee' => '2500',
+        'receiptHeader' => 'KARATE ACADEMY INDIA',
+        'receiptFooter' => 'Thank you for training with OxyFit! For queries contact +917040925257.',
+        'contactPhone' => '+917040925257',
+        'contactEmail' => 'info@oxyfit.app',
+        'captcha_enabled' => '1',
+        'beltExamEnabled' => 'false',
+        'belt_exam_active' => '0',
+        'beltExamLimit' => '0',
+        'beltExamExpiry' => '',
+        'rbac_policies' => json_encode([
+            'admin' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'branches', 'settings', 'logs', 'whatsapp', 'reports'],
+            'manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'branches', 'schedules', 'support', 'reports'],
+            'branch_manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'schedules', 'support', 'reports'],
+            'receptionist' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'financials', 'schedules', 'support'],
+            'staff' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'schedules', 'support'],
+            'viewer' => ['dashboard', 'directory', 'attendance', 'idcards', 'belt_exams', 'schedules']
+        ]),
+        'rbac_granular_matrix' => json_encode($defaultGranularMatrix)
+    ];
+
+    $checkCfg = $pdo->prepare("SELECT COUNT(*) FROM config WHERE `key` = ?");
+    $insCfg = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?)");
+    foreach ($defaultConfigs as $k => $v) {
+        $checkCfg->execute([$k]);
+        if ((int)$checkCfg->fetchColumn() === 0) {
+            $insCfg->execute([$k, (string)$v]);
+        }
+    }
+
+    // 5. Default Email Templates
+    $tmplCount = (int)$pdo->query("SELECT COUNT(*) FROM email_templates")->fetchColumn();
+    if ($tmplCount === 0) {
+        $templates = [
+            ['tmpl_receipt', 'inst_default', 'receipt', 'Official Fee Payment Receipt', 'Official Payment Receipt #{invoiceId} - OxyFit', '<p>Dear <strong>{studentName}</strong>,</p><p>Thank you for your payment of <strong>₹{amount}</strong> (Invoice <strong>#{invoiceId}</strong>) via {paymentMethod}.</p>'],
+            ['tmpl_admission', 'inst_default', 'admission_approved', 'Admission Approved & Welcome', 'Welcome to OxyFit - Student ID {studentId}', '<p>Dear <strong>{studentName}</strong>,</p><p>Your admission has been approved! Your Student ID is <strong>{studentId}</strong>.</p>'],
+            ['tmpl_attendance', 'inst_default', 'attendance_alert', 'Daily Attendance Notification', 'Attendance Update ({status}) - {studentName}', '<p>Dear Parent/Guardian,</p><p><strong>{studentName}</strong> ({studentId}) was marked <strong>{status}</strong> on {date} at {time}.</p>'],
+            ['tmpl_exam', 'inst_default', 'belt_exam_update', 'Belt Exam Application Update', 'Belt Exam Status: {status} - {studentName}', '<p>Dear <strong>{studentName}</strong>,</p><p>Your belt examination application for <strong>{targetBelt}</strong> has been updated to <strong>{status}</strong>.</p>']
+        ];
+        $stmtT = $pdo->prepare("INSERT INTO email_templates (id, institutionId, code, name, subject, bodyHtml, isActive, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
+        foreach ($templates as $t) {
+            $stmtT->execute([$t[0], $t[1], $t[2], $t[3], $t[4], $t[5], $now]);
+        }
+    }
+
+    // 6. Default application forms (Admission & Belt Exam)
+    $formCount = (int)$pdo->query("SELECT COUNT(*) FROM application_forms")->fetchColumn();
+    if ($formCount === 0) {
+        $stmtF = $pdo->prepare("INSERT INTO application_forms (id, institutionId, branchId, slug, title, formType, description, fieldsJson, accessMode, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmtF->execute([
+            'form_admission_default', 'inst_default', 'HQ', 'default-admission',
+            'Online Student Admission Form', 'admission',
+            'Official public student enrollment application form.',
+            json_encode([]), 'public', 'active', 'system', $now, $now
+        ]);
+        $stmtF->execute([
+            'form_exam_default', 'inst_default', 'HQ', 'default-belt-exam',
+            'Official Belt Examination Application', 'exam',
+            'Public kyu/dan grading examination application.',
+            json_encode([]), 'public', 'active', 'system', $now, $now
+        ]);
+    }
+
+    // 7. Seed & synchronize global rbac_policies rows from baseline matrix
+    $rbacCount = (int)$pdo->query("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = 'global'")->fetchColumn();
+    if ($rbacCount === 0) {
+        $stmtR = $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, 'global', ?, ?, 'system', ?)");
+        foreach ($defaultGranularMatrix as $roleName => $rolePerms) {
+            if ($roleName === 'root' || $roleName === 'super_admin') continue;
+            $stmtR->execute(["rbac_global_{$roleName}", $roleName, json_encode($rolePerms), $now]);
+        }
+    } else {
+        // Ensure core roles exist & upgraded roles include schedules permissions
+        $chkRole = $pdo->prepare("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = 'global' AND role = ?");
+        $insRole = $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, 'global', ?, ?, 'system', ?)");
+        foreach ($defaultGranularMatrix as $roleName => $rolePerms) {
+            if ($roleName === 'root' || $roleName === 'super_admin') continue;
+            $chkRole->execute([$roleName]);
+            if ((int)$chkRole->fetchColumn() === 0) {
+                $insRole->execute(["rbac_global_{$roleName}", $roleName, json_encode($rolePerms), $now]);
+            }
+        }
+    }
+
+    // 7b. Seed default Training Schedule slots
+    $schedCount = (int)$pdo->query("SELECT COUNT(*) FROM training_schedules")->fetchColumn();
+    if ($schedCount === 0) {
+        $defaultSchedules = [
+            ['sch_mon', 'Monday', '17:30', '19:00', 'Kata Training', 'Athlete Development', 'Chief Sensei', 1],
+            ['sch_tue', 'Tuesday', '17:30', '19:00', 'Kumite Training', 'Athlete Development', 'Chief Sensei', 2],
+            ['sch_wed', 'Wednesday', '17:30', '19:00', 'Kumite Training', 'Athlete Development', 'Senior Instructor', 3],
+            ['sch_thu', 'Thursday', '17:30', '19:00', 'Kata Training', 'Athlete Development', 'Senior Instructor', 4],
+            ['sch_fri', 'Friday', '17:30', '19:00', 'Mobility & Stretching', 'Performance Assessment', 'Strength Coach', 5],
+            ['sch_sat', 'Saturday', '16:30', '18:30', 'Mobility & Stretching', 'Performance Assessment', 'Chief Sensei', 6],
+            ['sch_sun', 'Sunday', '07:00', '09:00', 'Cross-Training (All Branches)', 'Self-Defense Training', 'All Instructors', 7]
+        ];
+        $stmtS = $pdo->prepare("INSERT INTO training_schedules (id, institutionId, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName, isActive, sortOrder, updatedBy, updatedAt) VALUES (?, 'inst_default', 'all', ?, ?, ?, ?, ?, ?, 1, ?, 'system', ?)");
+        foreach ($defaultSchedules as $ds) {
+            $stmtS->execute([$ds[0], $ds[1], $ds[2], $ds[3], $ds[4], $ds[5], $ds[6], $ds[7], $now]);
+        }
+    }
+
+    // 8. Seed dynamic multi-channel message templates (Email + WhatsApp)
+    $msgTmplCount = (int)$pdo->query("SELECT COUNT(*) FROM message_templates")->fetchColumn();
+    if ($msgTmplCount === 0) {
+        $vars = json_encode(['studentName', 'parentName', 'branchName', 'institutionName', 'applicationNumber', 'paymentAmount', 'outstandingBalance', 'attendanceDate', 'examDetails', 'receiptLink']);
+        $msgTemplates = [
+            ['admission_submitted', 'Application Submission Acknowledgement', 'both', 'admission_received', 'Application #{applicationNumber} Received - {institutionName}', '<p>Dear <strong>{parentName}</strong>,</p><p>We have received the admission application (<strong>#{applicationNumber}</strong>) for <strong>{studentName}</strong> at {branchName}.</p>', "Dear {parentName}, admission application #{applicationNumber} for {studentName} at {branchName} ({institutionName}) has been received. Thank you!"],
+            ['admission_confirmation', 'Admission Confirmation & Welcome', 'both', 'admission_confirmed', 'Welcome to {institutionName} - {studentName}', '<p>Dear <strong>{parentName}</strong>,</p><p><strong>{studentName}</strong> is officially enrolled at {branchName}.</p>', "Welcome to {institutionName}! {studentName} is enrolled at {branchName}. Application Ref: #{applicationNumber}."],
+            ['admission_approved', 'Application Approval Notification', 'both', 'admission_approved', 'Application #{applicationNumber} Approved - {institutionName}', '<p>Dear <strong>{parentName}</strong>,</p><p>Good news! Application <strong>#{applicationNumber}</strong> for <strong>{studentName}</strong> has been <strong>APPROVED</strong>.</p>', "Congratulations {parentName}! Application #{applicationNumber} for {studentName} at {branchName} ({institutionName}) is APPROVED."],
+            ['admission_rejected', 'Application Rejection Notification', 'both', 'admission_rejected', 'Application #{applicationNumber} Status Update - {institutionName}', '<p>Dear <strong>{parentName}</strong>,</p><p>Regarding application <strong>#{applicationNumber}</strong> for {studentName}, please contact {branchName} for updated details.</p>', "Dear {parentName}, application #{applicationNumber} for {studentName} could not be approved at {branchName}. Please contact administration for assistance."],
+            ['attendance_present', 'Attendance Marked Present', 'both', 'attendance_present', 'Attendance Present: {studentName} ({attendanceDate})', '<p>Dear <strong>{parentName}</strong>,</p><p><strong>{studentName}</strong> checked in <strong>PRESENT</strong> at {branchName} on {attendanceDate}.</p>', "Attendance Update ({institutionName} - {branchName}): {studentName} marked PRESENT on {attendanceDate}."],
+            ['attendance_absent', 'Attendance Marked Absent Alert', 'both', 'attendance_absent', 'Absence Alert: {studentName} ({attendanceDate})', '<p>Dear <strong>{parentName}</strong>,</p><p><strong>{studentName}</strong> was marked <strong>ABSENT</strong> at {branchName} on {attendanceDate}.</p>', "Attendance Alert ({institutionName} - {branchName}): {studentName} was marked ABSENT on {attendanceDate}. Please inform us if on leave."],
+            ['fee_payment', 'Fee Payment Confirmation', 'both', 'fee_payment_received', 'Payment Received: {paymentAmount} - {institutionName}', '<p>Dear <strong>{parentName}</strong>,</p><p>We received a fee payment of <strong>{paymentAmount}</strong> for <strong>{studentName}</strong> at {branchName}.</p>', "Fee Confirmation ({institutionName}): Received {paymentAmount} for {studentName} ({branchName}). Receipt: {receiptLink}"],
+            ['payment_receipt', 'Official Payment Receipt', 'both', 'payment_receipt', 'Official Receipt - {studentName} ({paymentAmount})', '<p>Dear <strong>{parentName}</strong>,</p><p>Your payment of <strong>{paymentAmount}</strong> is confirmed. View receipt: <a href="{receiptLink}">{receiptLink}</a></p>', "Official Receipt ({institutionName} - {branchName}): Paid {paymentAmount} for {studentName}. Link: {receiptLink}"],
+            ['fee_overdue', 'Overdue Fee Reminder', 'both', 'fee_overdue_reminder', 'Fee Due Reminder: {outstandingBalance} - {studentName}', '<p>Dear <strong>{parentName}</strong>,</p><p>An outstanding balance of <strong>{outstandingBalance}</strong> is pending for <strong>{studentName}</strong> at {branchName}.</p>', "Fee Reminder ({institutionName}): Outstanding balance of {outstandingBalance} is due for {studentName} ({branchName}). Kindly clear at the earliest."],
+            ['exam_notification', 'Examination Notification & Status', 'both', 'exam_notification', 'Examination Update: {examDetails}', '<p>Dear <strong>{studentName}</strong>,</p><p>Examination Update ({branchName}): <strong>{examDetails}</strong>.</p>', "Exam Notification ({institutionName}): {studentName}, update on {examDetails} at {branchName}."],
+            ['follow_up', 'Application / Enquiry Follow-Up', 'both', 'follow_up_message', 'Follow-Up: {institutionName} ({branchName})', '<p>Dear <strong>{parentName}</strong>,</p><p>This is a friendly follow-up from {branchName} regarding {studentName} ({applicationNumber}).</p>', "Hello {parentName}, friendly follow-up from {institutionName} ({branchName}) regarding {studentName} (#{applicationNumber}). Reply or visit us for assistance."],
+            ['announcement', 'General Institutional Announcement', 'both', 'general_announcement', 'Announcement - {institutionName}', '<p>Dear <strong>{parentName}</strong>,</p><p>Important notice from {institutionName} ({branchName}): {examDetails}</p>', "Announcement from {institutionName} ({branchName}): {examDetails}"]
+        ];
+        $stmtM = $pdo->prepare("INSERT INTO message_templates (id, institutionId, code, name, channel, whatsappTemplateName, subject, emailBodyHtml, whatsappBodyText, variablesJson, isActive, updatedBy, updatedAt) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'system', ?)");
+        foreach ($msgTemplates as $mt) {
+            $stmtM->execute(["mt_{$mt[0]}", $mt[0], $mt[1], $mt[2], $mt[3], $mt[4], $mt[5], $mt[6], $vars, $now]);
+        }
+    }
+
+    // 9. Seed default workflow automations
+    $wfCount = (int)$pdo->query("SELECT COUNT(*) FROM automation_workflows")->fetchColumn();
+    if ($wfCount === 0) {
+        $workflows = [
+            ['wf_adm_ack', 'Admission Application Acknowledgement', 'admission', 'admission_submitted', 'immediate', 0, 0, 'admission_submitted', 'both', 'parent'],
+            ['wf_adm_apprv', 'Admission Approval & Welcome', 'admission', 'admission_approved', 'immediate', 0, 0, 'admission_approved', 'both', 'parent'],
+            ['wf_att_present', 'Daily Attendance Present Alert', 'attendance', 'attendance_present', 'immediate', 0, 0, 'attendance_present', 'both', 'parent'],
+            ['wf_att_absent', 'Student Absence Parent Notification', 'attendance', 'attendance_absent', 'immediate', 0, 0, 'attendance_absent', 'both', 'parent'],
+            ['wf_fee_paid', 'Fee Payment Receipt Delivery', 'fee_collection', 'fee_paid', 'immediate', 0, 0, 'payment_receipt', 'both', 'parent'],
+            ['wf_fee_overdue', 'Overdue Tuition Fee Reminder (Scheduled)', 'fee_collection', 'fee_overdue', '0 9 * * *', 0, 3, 'fee_overdue', 'both', 'parent'],
+            ['wf_exam_notify', 'Examination Application & Schedule Alert', 'examination', 'exam_submitted', 'immediate', 0, 0, 'exam_notification', 'both', 'student']
+        ];
+        $stmtW = $pdo->prepare("INSERT INTO automation_workflows (id, institutionId, branchId, name, category, triggerEvent, scheduleCron, delayMinutes, offsetDays, templateCode, channel, targetAudience, isActive, maxRetries, createdBy, createdAt, updatedAt) VALUES (?, 'inst_default', 'all', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 3, 'system', ?, ?)");
+        foreach ($workflows as $w) {
+            $stmtW->execute([$w[0], $w[1], $w[2], $w[3], $w[4], $w[5], $w[6], $w[7], $w[8], $w[9], $now, $now]);
+        }
+    }
+
+    // 10. Seed initial Version release record dynamically from config/release_notes.json if available
+    $notesPath = __DIR__ . '/../config/release_notes.json';
+    $notesMeta = file_exists($notesPath) ? (json_decode((string)file_get_contents($notesPath), true) ?: null) : null;
+    $seedVer = ltrim((string)($notesMeta['version'] ?? (defined('APP_VERSION') ? APP_VERSION : '1.4.6')), 'vV');
+    $seedTitle = trim((string)($notesMeta['title'] ?? 'Platform Release v' . $seedVer));
+    $seedNotes = (!empty($notesMeta['updates']) && is_array($notesMeta['updates']))
+        ? implode("\n", array_map('strval', $notesMeta['updates']))
+        : 'Initial platform deployment ready.';
+    $verCount = (int)$pdo->query("SELECT COUNT(*) FROM version_history")->fetchColumn();
+    if ($verCount === 0) {
+        $pdo->prepare("INSERT INTO version_history (id, version, title, notes, releasedBy, releasedAt) VALUES (?, ?, ?, ?, 'system', ?)")
+            ->execute([
+                'ver_' . str_replace('.', '_', $seedVer),
+                $seedVer,
+                $seedTitle,
+                $seedNotes,
+                $notesMeta['releasedAt'] ?? $now
+            ]);
+    } else {
+        try {
+            $oldRow = $pdo->query("SELECT id, notes FROM version_history WHERE id = 'ver_1_4_6' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            if ($oldRow && strpos((string)($oldRow['notes'] ?? ''), 'Separated RBAC Policy & User Management, introduced Root vs Tenant Admin isolation') === 0 && !empty($notesMeta['updates'])) {
+                $pdo->prepare("UPDATE version_history SET title = ?, notes = ?, releasedAt = ? WHERE id = 'ver_1_4_6'")
+                    ->execute([$seedTitle, $seedNotes, $notesMeta['releasedAt'] ?? $now]);
+            }
+        } catch (Throwable $ve) {}
+    }
+}
+
+function importLegacyJsonIntoSql(PDO $pdo, array $raw) {
+    $now = date('c');
+
+    if (!empty($raw['branches']) && is_array($raw['branches'])) {
+        $stmt = $pdo->prepare("INSERT OR IGNORE INTO branches (id, institutionId, name, code, city, address, phone, status, createdAt, updatedAt) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?)");
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $stmt = $pdo->prepare("INSERT IGNORE INTO branches (id, institutionId, name, code, city, address, phone, status, createdAt, updatedAt) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?)");
+        }
+        foreach ($raw['branches'] as $b) {
+            $stmt->execute([
+                $b['id'] ?? $b['code'] ?? 'HQ',
+                $b['name'] ?? 'Main HQ Dojo',
+                $b['code'] ?? $b['id'] ?? 'HQ',
+                $b['city'] ?? 'Jaipur',
+                $b['address'] ?? '',
+                $b['phone'] ?? '',
+                $b['status'] ?? 'active',
+                $now, $now
+            ]);
+        }
+    }
+
+    if (!empty($raw['users']) && is_array($raw['users'])) {
+        $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? "INSERT IGNORE INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, permissions, monthlySalary, staffId) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            : "INSERT OR IGNORE INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, permissions, monthlySalary, staffId) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = $pdo->prepare($sql);
+        foreach ($raw['users'] as $u) {
+            $pass = $u['password'] ?? '';
+            if ($pass === '' || (strpos($pass, '$2y$') !== 0 && strpos($pass, '$argon2') !== 0)) {
+                $pass = password_hash(generateStrongInitialSecret(16), PASSWORD_BCRYPT, ['cost' => 12]);
+            }
+            $branchId = $u['branchId'] ?? 'HQ';
+            $stmt->execute([
+                (string)($u['id'] ?? uniqid('usr_')),
+                $u['username'] ?? 'user',
+                $pass,
+                $u['name'] ?? 'User',
+                $u['email'] ?? '',
+                $u['role'] ?? 'receptionist',
+                $branchId,
+                json_encode([$branchId]),
+                $u['status'] ?? 'active',
+                $u['createdAt'] ?? $now,
+                $now,
+                is_string($u['permissions'] ?? null) ? $u['permissions'] : json_encode($u['permissions'] ?? ['attendance', 'directory']),
+                (float)($u['monthlySalary'] ?? 0),
+                $u['staffId'] ?? null
+            ]);
+        }
+    }
+
+    if (!empty($raw['students']) && is_array($raw['students'])) {
+        $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? "INSERT IGNORE INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            : "INSERT OR IGNORE INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt) VALUES (?, 'inst_default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = $pdo->prepare($sql);
+        foreach ($raw['students'] as $s) {
+            $stmt->execute([
+                (string)($s['id'] ?? uniqid('std_')),
+                $s['studentId'] ?? uniqid('KAISTD'),
+                $s['name'] ?? 'Student',
+                $s['firstName'] ?? '',
+                $s['middleName'] ?? '',
+                $s['lastName'] ?? '',
+                $s['gender'] ?? 'Male',
+                $s['dob'] ?? '',
+                $s['belt'] ?? 'White Belt',
+                $s['phone'] ?? ($s['contactPhone'] ?? ''),
+                $s['email'] ?? ($s['contactEmail'] ?? ''),
+                $s['address'] ?? '',
+                $s['city'] ?? 'Jaipur',
+                $s['state'] ?? 'Rajasthan',
+                $s['pincode'] ?? '',
+                $s['avatar'] ?? '',
+                $s['accountStatus'] ?? 'active',
+                $s['branchId'] ?? 'HQ',
+                $s['joinDate'] ?? date('Y-m-d'),
+                (int)($s['matHours'] ?? 0),
+                (float)($s['monthlyFee'] ?? 2500),
+                $s['status'] ?? 'present',
+                $s['createdAt'] ?? $now,
+                $now
+            ]);
+        }
+    }
+
+    if (!empty($raw['activityLogs']) && is_array($raw['activityLogs'])) {
+        $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? "INSERT IGNORE INTO activity_logs (id, institutionId, branchId, title, subtitle, timestamp, type, user, action, isRead) VALUES (?, 'inst_default', 'HQ', ?, ?, ?, ?, ?, ?, ?)"
+            : "INSERT OR IGNORE INTO activity_logs (id, institutionId, branchId, title, subtitle, timestamp, type, user, action, isRead) VALUES (?, 'inst_default', 'HQ', ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = $pdo->prepare($sql);
+        foreach ($raw['activityLogs'] as $l) {
+            $stmt->execute([
+                (string)($l['id'] ?? uniqid('log_')),
+                $l['title'] ?? '',
+                $l['subtitle'] ?? '',
+                $l['timestamp'] ?? $now,
+                $l['type'] ?? 'system',
+                $l['user'] ?? '',
+                $l['action'] ?? '',
+                !empty($l['isRead']) ? 1 : 0
+            ]);
+        }
+    }
+}

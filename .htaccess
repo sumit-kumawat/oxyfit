@@ -1,0 +1,39 @@
+# KAI Manager - Apache cPanel / Hostinger Production Security & Routing
+
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Block direct HTTP access to internal directories, secrets, SQLite/JSON DBs, backups & dotfiles
+    RewriteRule ^(config|includes|scripts|tests|backups|whatsapp-bridge)(/|$) - [F,L]
+    RewriteRule ^(schema\.sql|seed\.php|db\.json|version\.txt|router\.php)$ - [F,L]
+    RewriteRule ^kai_manager\.sqlite - [F,L]
+    RewriteRule ^\. - [F,L]
+
+    # Route public portals
+    RewriteRule ^admission/?$ admission.php [L,QSA]
+    RewriteRule ^belt-exam/?$ belt_exam.php [L,QSA]
+    RewriteRule ^belt_exam/?$ belt_exam.php [L,QSA]
+    RewriteRule ^verify/?$ verify.php [L,QSA]
+    RewriteRule ^setup/?$ setup.php [L,QSA]
+
+    # Route all API calls to api/router.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^api/(.*)$ api/router.php [L,QSA]
+</IfModule>
+
+<FilesMatch "\.(sqlite|sqlite-wal|sqlite-shm|sql|lock|log|bak|env|ini|sh)$">
+    Require all denied
+</FilesMatch>
+
+# Security Headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=()"
+</IfModule>

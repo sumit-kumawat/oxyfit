@@ -1,0 +1,128 @@
+<?php
+// OxyFit Manager - Secure Account Provisioning & Reserved Core Account Guard
+// Zero hardcoded plaintext passwords. Uses environment variables, setup wizard input,
+// or one-time cryptographically random bootstrap credentials requiring immediate rotation.
+
+function generateStrongInitialSecret($length = 16) {
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
+    $max = strlen($alphabet) - 1;
+    $out = '';
+    for ($i = 0; $i < $length; $i++) {
+        $out .= $alphabet[random_int(0, $max)];
+    }
+    return $out;
+}
+
+function getEnvCredential($key) {
+    $val = getenv($key);
+    if ($val !== false && trim((string)$val) !== '') {
+        return trim((string)$val);
+    }
+    if (!empty($_ENV[$key])) {
+        return trim((string)$_ENV[$key]);
+    }
+    return null;
+}
+
+function ensureReservedAccounts(PDO $pdo, array $opts = []) {
+    $now = date('c');
+    $bootstrapNotes = [];
+
+    // 1. Ensure single Root Core Administrator (username: 'root', role: 'root')
+    $rootStmt = $pdo->prepare("SELECT * FROM users WHERE LOWER(username) = 'root' OR LOWER(role) IN ('root', 'super_admin') ORDER BY CASE WHEN LOWER(username) = 'root' THEN 0 ELSE 1 END ASC LIMIT 1");
+    $rootStmt->execute();
+    $existingRoot = $rootStmt->fetch(PDO::FETCH_ASSOC);
+
+    $suppliedRootPass = !empty($opts['rootPassword']) ? (string)$opts['rootPassword'] : getEnvCredential('KAI_ROOT_PASSWORD');
+    $forceReset = !empty($opts['forceReset']);
+
+    if (!$existingRoot) {
+        $rootPlain = $suppliedRootPass ?: generateStrongInitialSecret(18);
+        $rootMustChange = ($suppliedRootPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        $rootEmail = trim((string)($opts['rootEmail'] ?? 'root@platform.local'));
+        $rootName = trim((string)($opts['rootName'] ?? 'Platform Root Administrator'));
+        $rootHash = password_hash($rootPlain, PASSWORD_BCRYPT, ['cost' => 12]);
+
+        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'root', ?, ?, ?, '', 'root', 'HQ', ?, 'Core Platform Administrator', 'Platform Engineering', ?, 'active', ?, ?, ?, 0, 'ROOT-000', 1, ?)")
+            ->execute([
+                'root_0',
+                $rootHash,
+                $rootName,
+                $rootEmail,
+                json_encode(['*']),
+                date('Y-m-d'),
+                $now,
+                $now,
+                json_encode(['*']),
+                $rootMustChange
+            ]);
+
+        if ($suppliedRootPass === null) {
+            $bootstrapNotes['root'] = $rootPlain;
+        }
+    } else {
+        // Normalize reserved root attributes & enforce single root
+        $pdo->prepare("UPDATE users SET username = 'root', role = 'root', isSystemReserved = 1, updatedAt = ? WHERE id = ?")
+            ->execute([$now, $existingRoot['id']]);
+        if ($forceReset && $suppliedRootPass) {
+            $rootEmailUpd = trim((string)($opts['rootEmail'] ?? ($existingRoot['email'] ?? 'root@platform.local')));
+            $rootNameUpd = trim((string)($opts['rootName'] ?? ($existingRoot['name'] ?? 'Platform Root Administrator')));
+            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, updatedAt = ? WHERE id = ?")
+                ->execute([password_hash($suppliedRootPass, PASSWORD_BCRYPT, ['cost' => 12]), $rootEmailUpd, $rootNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingRoot['id']]);
+        }
+    }
+
+    // 2. Ensure single Reserved Default Tenant Administrator (username: 'admin', role: 'admin', institutionId: 'inst_default')
+    $adminStmt = $pdo->prepare("SELECT * FROM users WHERE LOWER(username) = 'admin' LIMIT 1");
+    $adminStmt->execute();
+    $existingAdmin = $adminStmt->fetch(PDO::FETCH_ASSOC);
+
+    $suppliedAdminPass = !empty($opts['adminPassword']) ? (string)$opts['adminPassword'] : getEnvCredential('KAI_ADMIN_PASSWORD');
+
+    if (!$existingAdmin) {
+        $adminPlain = $suppliedAdminPass ?: generateStrongInitialSecret(16);
+        $adminMustChange = ($suppliedAdminPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        $adminName = trim((string)($opts['adminName'] ?? 'OxyFit Administrator'));
+        $adminEmail = trim((string)($opts['adminEmail'] ?? 'admin@oxyfit.app'));
+        $adminHash = password_hash($adminPlain, PASSWORD_BCRYPT, ['cost' => 12]);
+
+        $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'admin', ?, ?, ?, '', 'admin', 'HQ', ?, 'Tenant Administrator', 'Administration', ?, 'active', ?, ?, ?, 0, 'KAISTF1001', 1, ?)")
+            ->execute([
+                '1',
+                $adminHash,
+                $adminName,
+                $adminEmail,
+                json_encode(['HQ']),
+                date('Y-m-d'),
+                $now,
+                $now,
+                json_encode([]),
+                $adminMustChange
+            ]);
+
+        if ($suppliedAdminPass === null) {
+            $bootstrapNotes['admin'] = $adminPlain;
+        }
+    } else {
+        $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, updatedAt = ? WHERE id = ?")
+            ->execute([$now, $existingAdmin['id']]);
+        if ($forceReset && $suppliedAdminPass) {
+            $admEmailUpd = trim((string)($opts['adminEmail'] ?? ($existingAdmin['email'] ?? 'admin@oxyfit.app')));
+            $admNameUpd = trim((string)($opts['adminName'] ?? ($existingAdmin['name'] ?? 'OxyFit Administrator')));
+            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, updatedAt = ? WHERE id = ?")
+                ->execute([password_hash($suppliedAdminPass, PASSWORD_BCRYPT, ['cost' => 12]), $admEmailUpd, $admNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingAdmin['id']]);
+        }
+    }
+
+    // Write secure one-time bootstrap secret file ONLY if random credentials were generated outside env/setup
+    if (!empty($bootstrapNotes)) {
+        $noticePath = __DIR__ . '/../config/.bootstrap_credentials.json';
+        $payload = json_encode([
+            'generatedAt' => $now,
+            'warning' => 'One-time initial passwords generated because KAI_ROOT_PASSWORD / KAI_ADMIN_PASSWORD env vars were unset. Change immediately upon login and delete this file.',
+            'credentials' => $bootstrapNotes
+        ], JSON_PRETTY_PRINT);
+        @file_put_contents($noticePath, $payload);
+        @chmod($noticePath, 0600);
+    }
+}

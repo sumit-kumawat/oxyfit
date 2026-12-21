@@ -1,0 +1,58 @@
+<?php
+// OxyFit - Background Queue Worker & cPanel CLI Cron Job Executor
+
+require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/services/queue.php';
+require_once __DIR__ . '/../includes/services/workflows.php';
+
+$isAuthorizedCron = (php_sapi_name() === 'cli');
+if (!$isAuthorizedCron) {
+    $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ($_GET['secret'] ?? '')));
+    $envSecret = trim((string)(getenv('KAI_CRON_SECRET') ?: ''));
+    $dbSecret = '';
+    if ($dbChk = getDB()) {
+        try { $dbSecret = trim((string)$dbChk->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn()); } catch (Throwable $e) {}
+    }
+    $expectedSecret = $envSecret !== '' ? $envSecret : $dbSecret;
+    if ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {
+        $isAuthorizedCron = true;
+    } else {
+        $cronUser = getCurrentUser();
+        if ($cronUser && isRootUser($cronUser)) {
+            $isAuthorizedCron = true;
+        }
+    }
+}
+
+if (!$isAuthorizedCron) {
+    http_response_code(403);
+    die("403 Forbidden: CLI, Valid Cron Secret, or Root Administrator Access Required.\n");
+}
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+
+$timestamp = date('Y-m-d H:i:s');
+$db = getDB();
+$jobStats = ['processed' => 0, 'succeeded' => 0, 'failed' => 0];
+$wfStats = ['scheduledExecuted' => 0];
+
+if ($db) {
+    try {
+        $wfStats = runScheduledWorkflows($db);
+        $jobStats = processPendingJobs($db, 50);
+        logActivity(
+            'Automated Cron Sync',
+            "Cron executed: {$jobStats['processed']} jobs processed ({$jobStats['succeeded']} succeeded, {$jobStats['failed']} failed), {$wfStats['scheduledExecuted']} scheduled workflow(s).",
+            'system',
+            'cPanel Cron'
+        );
+    } catch (Throwable $t) {
+        error_log('[Cron Error] ' . $t->getMessage());
+    }
+}
+
+echo "[{$timestamp}] OxyFit Cron Sync Completed (Processed: {$jobStats['processed']}, Succeeded: {$jobStats['succeeded']}, Failed: {$jobStats['failed']}, Workflows: {$wfStats['scheduledExecuted']}).\n";

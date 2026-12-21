@@ -1,0 +1,180 @@
+<?php
+// OxyFit - Central Modular PHP API Router
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+
+require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/functions.php';
+
+// Strict Same-Origin / Allowlist CORS Headers (never reflect arbitrary origins with credentials)
+$origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+$serverHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+$serverHostNoPort = explode(':', $serverHost)[0];
+$envAllowed = array_filter(array_map('trim', explode(',', (string)(getenv('KAI_ALLOWED_ORIGINS') ?: ''))));
+$originAllowed = false;
+if ($origin !== '') {
+    $parsedHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+    if (($parsedHost !== '' && ($parsedHost === $serverHostNoPort || ($serverHost !== '' && strtolower((string)parse_url($origin, PHP_URL_HOST) . ':' . (parse_url($origin, PHP_URL_PORT) ?: '')) === $serverHost))) || in_array($origin, $envAllowed, true)) {
+        $originAllowed = true;
+    }
+}
+if ($originAllowed) {
+    header("Access-Control-Allow-Origin: {$origin}");
+    header("Access-Control-Allow-Credentials: true");
+    header("Vary: Origin");
+}
+header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Branch-Id, X-Institution-Id, X-CSRF-Token, X-Cron-Secret");
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit;
+}
+
+// Parse request path
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$path = parse_url($uri, PHP_URL_PATH) ?: '/';
+$path = preg_replace('/^.*?\/api\//', '/', $path);
+$path = '/' . trim($path, '/');
+if ($path === '/') {
+    $path = '/';
+}
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// Handle Public HTML aliases if requested via /api/
+if ($path === '/belt_exam.html' || $path === '/belt_exam') {
+    header("Location: /belt-exam");
+    exit;
+}
+if ($path === '/admission.html' || $path === '/admission') {
+    header("Location: /admission");
+    exit;
+}
+
+// Automated GitHub Code Update Sync Cron (`/cron/update` - Requires CLI, valid Cron Secret, or Root Auth)
+if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
+    $isAuthorizedCron = (php_sapi_name() === 'cli');
+    if (!$isAuthorizedCron) {
+        $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ($_GET['secret'] ?? '')));
+        $envSecret = trim((string)(getenv('KAI_CRON_SECRET') ?: ''));
+        $dbSecret = '';
+        if ($dbTmp = getDB()) {
+            try { $dbSecret = trim((string)$dbTmp->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn()); } catch (Throwable $e) {}
+        }
+        $expectedSecret = $envSecret !== '' ? $envSecret : $dbSecret;
+        if ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {
+            $isAuthorizedCron = true;
+        } else {
+            $authUser = getCurrentUser();
+            if ($authUser && isRootUser($authUser)) {
+                $isAuthorizedCron = true;
+            }
+        }
+    }
+    if (!$isAuthorizedCron) {
+        jsonError('403 Forbidden. Cron update requires CLI access, valid cron secret, or Root Administrator authentication.', 403);
+    }
+    $projectDir = realpath(__DIR__ . '/..');
+    $localCommit = '';
+    $remoteCommit = '';
+    $updated = false;
+
+    if ($projectDir && is_dir($projectDir . '/.git')) {
+        @exec("cd " . escapeshellarg($projectDir) . " && git rev-parse HEAD 2>&1", $localOut, $localRet);
+        if ($localRet === 0 && !empty($localOut[0])) {
+            $localCommit = trim($localOut[0]);
+        }
+        @exec("cd " . escapeshellarg($projectDir) . " && git ls-remote origin main 2>&1", $remoteOut, $remoteRet);
+        if ($remoteRet === 0 && !empty($remoteOut[0])) {
+            $remoteParts = preg_split('/\s+/', trim($remoteOut[0]));
+            $remoteCommit = $remoteParts[0] ?? '';
+        }
+
+        if (!empty($localCommit) && !empty($remoteCommit) && $localCommit === $remoteCommit) {
+            logActivity('Cron Update Checked', 'Local codebase is up to date with remote main branch.', 'system', 'cPanel Cron');
+            jsonResponse([
+                'success' => true,
+                'status' => 'up_to_date',
+                'updated' => false,
+                'localCommit' => substr($localCommit, 0, 8),
+                'remoteCommit' => substr($remoteCommit, 0, 8),
+                'message' => 'No new code updates detected. Database untouched.',
+                'timestamp' => date('c')
+            ]);
+        } else {
+            @exec("cd " . escapeshellarg($projectDir) . " && git pull origin main --no-rebase 2>&1", $pullOut, $pullRet);
+            $updated = ($pullRet === 0);
+            $newVer = APP_VERSION;
+            $points = [];
+            if ($updated && !empty($localCommit)) {
+                @exec("cd " . escapeshellarg($projectDir) . " && git log " . escapeshellarg($localCommit . '..HEAD') . " --pretty=format:%s -n 6 2>&1", $logOut, $logRet);
+                if ($logRet === 0 && !empty($logOut)) {
+                    $points = parseReleaseBulletPoints(implode("\n", $logOut));
+                }
+                $verFile = $projectDir . '/version.txt';
+                $pulledVer = file_exists($verFile) ? trim((string)file_get_contents($verFile)) : APP_VERSION;
+                if ($pulledVer === APP_VERSION) {
+                    $newVer = incrementSemanticVersion(APP_VERSION, 'patch');
+                    @file_put_contents($verFile, $newVer . "\n");
+                } else {
+                    $newVer = $pulledVer;
+                }
+                saveReleaseNotesMetadata($newVer, "Update v{$newVer}", $points ?: ['Latest repository fixes pulled']);
+                if ($db = getDB()) {
+                    try {
+                        $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                        $sql = $driver === 'mysql'
+                            ? "REPLACE INTO version_history (id, version, title, notes, releasedBy, releasedAt) VALUES (?, ?, ?, ?, 'git-sync', ?)"
+                            : "INSERT OR REPLACE INTO version_history (id, version, title, notes, releasedBy, releasedAt) VALUES (?, ?, ?, ?, 'git-sync', ?)";
+                        $db->prepare($sql)->execute(['ver_' . str_replace('.', '_', $newVer), $newVer, "Auto Update v{$newVer}", implode("\n", $points ?: ['Latest code fixes applied']), date('c')]);
+                    } catch (Throwable $e) {}
+                }
+            }
+            logActivity('Cron Code Pulled', "Code update check executed from remote (v{$newVer}).", 'system', 'cPanel Cron');
+            jsonResponse([
+                'success' => $updated,
+                'status' => $updated ? 'updated' : 'pull_error',
+                'updated' => $updated,
+                'version' => $newVer,
+                'updates' => $points,
+                'previousCommit' => substr($localCommit, 0, 8),
+                'remoteCommit' => substr($remoteCommit, 0, 8),
+                'message' => $updated ? "New code update v{$newVer} applied." : 'Git pull error: ' . implode(" ", $pullOut),
+                'timestamp' => date('c')
+            ]);
+        }
+    } else {
+        jsonResponse([
+            'success' => true,
+            'status' => 'non_git_deployment',
+            'updated' => false,
+            'message' => 'Deployment is not a git repository. GitHub pull skipped.',
+            'timestamp' => date('c')
+        ]);
+    }
+}
+
+// Route Dispatch Pipeline
+require_once __DIR__ . '/routes/public.php';
+require_once __DIR__ . '/routes/core.php';
+require_once __DIR__ . '/routes/students_attendance.php';
+require_once __DIR__ . '/routes/finance.php';
+require_once __DIR__ . '/routes/comms_admin.php';
+require_once __DIR__ . '/routes/support_member.php';
+
+try {
+    handlePublicRoutes($path, $method);
+    handleCoreRoutes($path, $method);
+    handleStudentsAttendanceRoutes($path, $method);
+    handleFinanceRoutes($path, $method);
+    handleCommsAdminRoutes($path, $method);
+    handleSupportAndMemberRoutes($path, $method);
+} catch (Throwable $e) {
+    error_log('[API Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    jsonError('Server Error: ' . $e->getMessage(), 500);
+}
+
+jsonError("API endpoint route '{$path}' not found", 404);

@@ -1,0 +1,12 @@
+{
+  "version": "1.4.6",
+  "title": "Enterprise Governance, Support & Rollover Versioning",
+  "updates": [
+    "Sticky exempt Admin row in Staff Attendance with options disabled",
+    "Single-institution Root Multi-Branch CRUD and strict Root delete control",
+    "Searchable candidate/staff ticket picker with closed-ticket read-only lock",
+    "Global SQL, JSON, and CSV database exports + Root 3-step Danger Zone wipe",
+    "0-9 rollover semantic versioning and dynamic update changelog dropdown"
+  ],
+  "releasedAt": "2026-12-21T11:30:00+05:30"
+}

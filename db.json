@@ -1,0 +1,89 @@
+{
+    "users": [
+        {
+            "id": "1",
+            "username": "admin",
+            "password": "$2y$12$N5D\/HdkuckJPNoTaIFSpiOYpG4yygWGxpXH6tqw8NEg8Bk0uRFv2S",
+            "name": "KAI Administrator",
+            "email": "admin@oxyfit.app",
+            "role": "admin",
+            "branchId": "HQ",
+            "status": "active",
+            "createdAt": "2026-09-22",
+            "permissions": [
+                "attendance",
+                "directory",
+                "financials",
+                "expenses",
+                "staff",
+                "admissions",
+                "belt_exams",
+                "branches",
+                "settings",
+                "logs"
+            ],
+            "monthlySalary": 50000,
+            "staffId": "KAISTF1001"
+        }
+    ],
+    "students": [],
+    "attendance": [],
+    "financials": [],
+    "expenses": [],
+    "staffSalaries": [],
+    "activityLogs": [
+        {
+            "id": "1790090071848",
+            "title": "User Logged In",
+            "subtitle": "User KAI Administrator (admin) logged in successfully.",
+            "timestamp": "22\/09\/2026, 03:14 PM",
+            "type": "system",
+            "user": "KAI Administrator",
+            "action": "",
+            "isRead": false
+        }
+    ],
+    "pendingAdmissions": [],
+    "pendingBeltExams": [],
+    "branches": [
+        {
+            "id": "HQ",
+            "name": "Main HQ Dojo",
+            "code": "HQ",
+            "city": "Jaipur",
+            "address": "Central Dojo",
+            "phone": "+91 70409 25257",
+            "status": "active"
+        }
+    ],
+    "config": {
+        "system_name": "Karate Academy India",
+        "monthly_fee": "2500"
+    },
+    "sessions": [
+        {
+            "token": "7d9da732ad8fc7e2a4e183ed634a4b4e8cd4607f5e5cbc6a",
+            "user": {
+                "id": "1",
+                "username": "admin",
+                "name": "KAI Administrator",
+                "email": "admin@oxyfit.app",
+                "role": "admin",
+                "branchId": "HQ",
+                "status": "active",
+                "staffId": "KAISTF1001",
+                "permissions": [
+                    "attendance",
+                    "directory",
+                    "financials",
+                    "expenses",
+                    "staff",
+                    "admissions",
+                    "settings",
+                    "branches"
+                ]
+            },
+            "createdAt": "2026-09-22T15:14:31+00:00"
+        }
+    ]
+}

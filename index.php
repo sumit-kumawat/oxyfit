@@ -1,0 +1,3922 @@
+<?php
+require_once __DIR__ . '/config/app.php';
+
+$lockFile = __DIR__ . '/config/installed.lock';
+$configFile = __DIR__ . '/config/database.php';
+
+if (!file_exists($lockFile) || !file_exists($configFile)) {
+    header("Location: setup.php");
+    exit;
+}
+
+require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/functions.php';
+if (!checkDBConnection()) {
+    renderDatabaseErrorPage();
+    exit;
+}
+$initialBeltExamGate = getBeltExamGateStatus(getDB());
+?>
+<!DOCTYPE html>
+<html class="light" lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+  <title id="html-title">OxyFit — Portal</title>
+  <meta name="description" content="OxyFit — Fitness & Membership Management SaaS Portal." />
+  <link id="html-favicon" rel="icon" type="image/png" href="https://www.oxyfit.app/favicon.png" />
+
+  <!-- Fonts & Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS Engine -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "kai-red": "#d90429",
+            "kai-red-hover": "#b90322",
+            "kai-dark": "#0f172a",
+            "surface": "#f8fafc",
+            "border-light": "#e2e8f0"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "Inter", "sans-serif"]
+          }
+        }
+      }
+    }
+  </script>
+
+  <link href="styles.css?v=<?= htmlspecialchars(APP_VERSION . '_' . SERVER_BUILD_ID) ?>" rel="stylesheet" />
+
+  <!-- JS Libraries for QR, Canvas & PDF -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
+
+  <!-- ========================================== -->
+  <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
+  <!-- ========================================== -->
+  <div id="view-login" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4">
+    <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 p-8 space-y-6">
+      <div class="flex flex-col items-center text-center space-y-2">
+        <div class="w-16 h-16 rounded-[12px] bg-white p-2 flex items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer" title="Refresh Page" onclick="location.reload()">
+          <img id="login-logo" src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain"
+            onerror="this.onerror=null; this.src='https://www.oxyfit.app/logo.png';" />
+        </div>
+        <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
+          <span id="login-app-title">OxyFit Manager</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-[12px] border border-slate-200 bg-slate-50 text-slate-600 font-bold" id="login-app-version">v<?= htmlspecialchars(APP_VERSION) ?></span>
+        </h1>
+        <p class="text-xs text-slate-500 font-medium" id="login-app-subtitle">OxyFit • Portal</p>
+      </div>
+
+      <form id="login-form" class="space-y-4" onsubmit="return false;">
+        <div id="inactivity-logout-alert" class="hidden p-3 rounded-[12px] bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
+          <span class="material-symbols-outlined text-base text-amber-600">timer_off</span>
+          <span>Your session expired due to inactivity. Please sign in again.</span>
+        </div>
+
+        <div id="login-error" class="hidden p-3 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
+          Invalid username or password.
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Username or Email</label>
+          <input type="text" id="login-username" required autocomplete="username" placeholder="e.g. admin"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input type="password" id="login-password" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+        </div>
+
+        <button type="submit" id="btn-login-submit"
+          class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-sm">login</span>
+          <span>Sign In to Portal</span>
+        </button>
+
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center">
+          <a href="/admission" class="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-red-50 transition">
+            <span class="material-symbols-outlined text-sm">how_to_reg</span>
+            <span>Admission Form</span>
+          </a>
+          <span id="login-belt-exam-sep" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-slate-300">|</span>
+          <a id="login-belt-exam-link" href="/belt-exam" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-slate-100 transition">
+            <span class="material-symbols-outlined text-sm">military_tech</span>
+            <span>Belt Exam Portal</span>
+          </a>
+        </div>
+      </form>
+    </div>
+
+    <a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="mt-4 w-full max-w-md block text-center bg-slate-900/90 hover:bg-slate-900 backdrop-blur-md px-5 py-3 rounded-[12px] border border-white/10 shadow-lg transition cursor-pointer">
+      <span class="oxyfit-brand-text text-xs font-semibold tracking-wide">OxyFit</span>
+    </a>
+  </div>
+
+  <!-- MAIN AUTHENTICATED STATIC SHELL WRAPPER -->
+  <div id="app-wrapper" class="hidden h-[100dvh] w-full overflow-hidden flex">
+
+    <!-- MOBILE SIDEBAR BACKDROP -->
+    <div id="mobile-sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs md:hidden"></div>
+
+    <!-- ========================================== -->
+    <!-- STATIC SIDEBAR NAVIGATION (DRAWER ON SM)   -->
+    <!-- ========================================== -->
+    <nav id="desktop-sidebar"
+      class="fixed inset-y-0 left-0 z-50 w-64 md:static md:w-64 md:shrink-0 h-full bg-white text-slate-900 border-r border-slate-200 flex flex-col justify-between transform -translate-x-full md:translate-x-0">
+      <div class="flex flex-col h-full overflow-hidden">
+        <!-- Logo Header -->
+        <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2.5 cursor-pointer group min-w-0" id="sidebar-logo-container" title="Click to refresh portal data">
+            <div class="w-8 h-8 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0">
+              <img id="nav-logo" src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain"
+                onerror="this.onerror=null; this.src='https://www.oxyfit.app/logo.png';" />
+            </div>
+            <div class="min-w-0">
+              <h1 class="font-bold text-[15px] tracking-tight text-slate-900 flex items-center gap-1.5 group-hover:text-red-600 transition truncate">
+                <span id="nav-app-title" class="truncate font-bold">OxyFit Manager</span>
+                <span id="app-version-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 font-semibold shrink-0">v<?= htmlspecialchars(APP_VERSION) ?></span>
+              </h1>
+              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]" id="nav-app-subtitle">OxyFit</p>
+            </div>
+          </div>
+          <button type="button" onclick="toggleMobileSidebar(false)" class="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600">
+            <span class="material-symbols-outlined text-base">close</span>
+          </button>
+        </div>
+
+        <div class="sidebar-scroll-area p-3 overflow-y-auto flex-1 space-y-2.5">
+
+          <!-- OPERATIONAL CONSOLE (OPERATIONAL ROLES ONLY — HIDDEN FOR ROOT & ADMIN) -->
+          <div id="operational-sidebar-nav" class="hidden space-y-0.5">
+            <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Operations Console</div>
+            <a href="#" data-tab="dashboard" id="nav-dashboard-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">dashboard</span>
+              <span class="truncate">Dashboard</span>
+            </a>
+            <a href="#" data-tab="directory" id="nav-directory-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">school</span>
+              <span class="truncate">Student Directory</span>
+            </a>
+            <a href="#" data-tab="attendance" id="nav-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">event_available</span>
+              <span class="truncate">Student Attendance</span>
+            </a>
+            <a href="#" data-tab="staff-attendance" id="nav-staff-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">work_history</span>
+              <span class="truncate">Staff Attendance</span>
+            </a>
+            <a href="#" data-tab="kiosk" id="nav-kiosk-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">qr_code_scanner</span>
+              <span class="truncate">QR Attendance Scan</span>
+            </a>
+            <a href="#" data-tab="idcards" id="nav-idcards-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">badge</span>
+              <span class="truncate">ID Cards</span>
+            </a>
+            <a href="#" data-tab="belt-exam" id="nav-belt-exam-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">folder_copy</span>
+              <span class="truncate">Applications Console</span>
+            </a>
+            <a href="#" data-tab="financials" id="nav-financials-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance_wallet</span>
+              <span class="truncate">Finance, Ledger &amp; Expenses</span>
+            </a>
+            <a href="#" data-tab="branches" id="nav-branches-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
+              <span class="truncate">Branch Management</span>
+            </a>
+            <a href="#" data-tab="schedule" id="nav-classes-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">calendar_month</span>
+              <span class="truncate">Training Schedule</span>
+            </a>
+            <a href="#" data-tab="support" id="nav-ops-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
+              <span class="truncate">Support Tickets</span>
+            </a>
+            <div id="bottom-manager-users-box" class="hidden">
+              <a href="#" data-tab="manager-users" id="nav-manager-users-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+                <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">person</span>
+                <span class="truncate">Staff Directory</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- CANDIDATE / MEMBER PORTAL (SEPARATE MEMBER SIDEBAR) -->
+          <div id="member-sidebar-nav" class="hidden space-y-0.5">
+            <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Member Portal</div>
+            <a href="#" data-tab="member-portal" data-member-sec="profile" id="nav-member-profile-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">person</span>
+              <span class="truncate">My Profile</span>
+            </a>
+            <a href="#" data-tab="member-portal" data-member-sec="fees" id="nav-member-fees-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">payments</span>
+              <span class="truncate">Fees &amp; Payment</span>
+            </a>
+            <a href="#" data-tab="member-portal" data-member-sec="support" id="nav-member-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
+              <span class="truncate">Support Cases</span>
+            </a>
+            <a href="#" data-tab="member-portal" data-member-sec="attendance" id="nav-member-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">calendar_month</span>
+              <span class="truncate">Attendance &amp; Schedule</span>
+            </a>
+          </div>
+
+          <!-- ADMINISTRATIVE & PLATFORM MODULES -->
+          <div id="administrative-sidebar-section" class="hidden space-y-0.5">
+            <a href="#" data-tab="admin-dashboard" id="nav-admin-dashboard-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">analytics</span>
+              <span class="truncate">Administration Overview</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="branches" id="nav-admin-branches-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
+              <span class="truncate">Multi-Branch Management</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="branding" id="nav-admin-branding-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">palette</span>
+              <span class="truncate">Core Branding & Config</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="rbac" id="nav-admin-rbac-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">verified_user</span>
+              <span class="truncate">RBAC Policy</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="users" id="nav-admin-users-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">manage_accounts</span>
+              <span class="truncate">User Management</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="smtp" id="nav-admin-smtp-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">mail</span>
+              <span class="truncate">Email & SMTP Config</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="whatsapp" id="nav-admin-whatsapp-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="w-5 h-5 inline-flex items-center justify-center shrink-0 text-emerald-600" aria-hidden="true">
+                <svg viewBox="0 0 24 24" class="w-4 h-4 fill-current"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2m5.81 13.99c-.24.68-1.41 1.31-1.96 1.39-.51.08-1.15.11-1.85-.12-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.29-5.07-4.49-.15-.2-1.21-1.61-1.21-3.07 0-1.46.76-2.18 1.03-2.48.27-.3.59-.37.79-.37.2 0 .4 0 .57.01.18.01.43-.07.67.51.25.6.84 2.05.91 2.2.07.15.12.33.02.53-.1.2-.15.32-.3.5-.15.17-.31.38-.44.51-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.06 1.13 1.01 2.09 1.32 2.39 1.47.3.15.48.13.66-.08.18-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.27.1 1.72.81 2.01.96.3.15.49.22.56.34.08.12.08.69-.16 1.37Z"/></svg>
+              </span>
+              <span class="truncate">WhatsApp Config</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="templates" id="nav-admin-templates-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">article</span>
+              <span class="truncate">Message Templates</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="notifications" id="nav-admin-notifications-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">notifications_active</span>
+              <span class="truncate">Notification Center</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="workflows" id="nav-admin-workflows-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_tree</span>
+              <span class="truncate">Workflow Automation</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="payments" id="nav-admin-payments-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">credit_card</span>
+              <span class="truncate">Payment Gateway</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="bank" id="nav-admin-bank-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance</span>
+              <span class="truncate">Bank & Payment Details</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="support" id="nav-admin-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
+              <span class="truncate">Support Tickets</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="versions" id="nav-admin-versions-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">sell</span>
+              <span class="truncate">Version & Releases</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="exports" id="nav-admin-exports-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">download</span>
+              <span class="truncate">Data Export Center</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="logs" id="nav-admin-logs-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">assignment</span>
+              <span class="truncate">System & Audit Logs</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="danger" id="nav-admin-danger-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px] text-red-700 hover:bg-red-50">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-red-600">warning</span>
+              <span class="truncate">Danger Zone (Wipe)</span>
+            </a>
+          </div>
+
+        </div>
+
+        <a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="block p-2.5 border-t border-slate-200 shrink-0 text-center hover:bg-slate-50 transition cursor-pointer">
+          <span class="oxyfit-brand-text text-[11px] font-bold tracking-wide">OxyFit</span>
+        </a>
+      </div>
+      <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
+        <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold">
+          <span class="material-symbols-outlined text-xl">person</span>
+          <span class="text-[10px]">Profile</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="fees" data-mob-tab="member-fees" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">payments</span>
+          <span class="text-[10px]">Fees</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="support" data-mob-tab="member-support" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">support_agent</span>
+          <span class="text-[10px]">Support</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="attendance" data-mob-tab="member-attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">calendar_month</span>
+          <span class="text-[10px]">Schedule</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- ========================================== -->
+    <!-- RIGHT APP COLUMN: STATIC HEADER + SCROLL   -->
+    <!-- ========================================== -->
+    <div id="app-main-column" class="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+
+      <!-- MOBILE STATIC HEADER (H-14) -->
+      <header class="md:hidden shrink-0 z-30 bg-white border-b border-slate-200 px-2.5 sm:px-3 h-14 flex items-center justify-between shadow-sm gap-1.5 sm:gap-2">
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="toggleMobileSidebar(true)" class="h-9 w-9 rounded-[12px] bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 flex items-center justify-center" title="Menu">
+            <span class="material-symbols-outlined text-lg">menu</span>
+          </button>
+          <div class="flex items-center gap-1.5 bg-white p-1 rounded-[12px] border border-slate-200 shadow-sm cursor-pointer h-9" onclick="location.reload()">
+            <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="w-6 h-6 object-contain" />
+            <span class="font-bold text-xs text-slate-900 pr-1">OxyFit</span>
+          </div>
+        </div>
+
+        <div class="flex-1 relative">
+          <input id="mobile-search-input" type="text" placeholder="Search..." class="input-with-icon input-with-icon-right w-full h-9 bg-slate-100 border border-slate-200 text-xs font-medium rounded-[12px]" />
+          <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+          <button id="mobile-search-clear-btn" class="search-clear-btn hidden absolute right-1.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
+            <span class="material-symbols-outlined text-xs font-bold">close</span>
+          </button>
+          <div id="mobile-search-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-[12px] shadow-2xl border border-slate-200 py-3 z-50 max-h-80 overflow-y-auto text-xs"></div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0 ml-auto">
+          <button onclick="openPendingAdmissionsModal()" id="mobile-admissions-btn" class="hidden h-9 px-2 rounded-[12px] bg-red-50 text-red-600 border border-red-200 flex items-center gap-1">
+            <span class="material-symbols-outlined text-lg">how_to_reg</span>
+            <span id="mobile-admissions-badge" class="bg-red-600 text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-full">0</span>
+          </button>
+          <button id="mobile-profile-btn" class="h-9 w-9 rounded-[12px] bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center" title="Profile & Sign Out">
+            <span class="material-symbols-outlined text-lg">account_circle</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- DESKTOP / TABLET / TV STATIC HEADER (H-14) -->
+      <header class="hidden md:flex shrink-0 z-40 bg-white/95 backdrop-blur-md h-14 border-b border-slate-200 items-center">
+        <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 h-full min-w-0">
+          <div class="modern-search-wrapper relative flex-1 min-w-[160px] max-w-sm lg:max-w-md">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg pointer-events-none">search</span>
+            <input id="global-search-input" type="text" placeholder="Search users, records..." class="modern-search-input" />
+            <button id="global-search-clear-btn" class="search-clear-btn hidden absolute right-2.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
+              <span class="material-symbols-outlined text-xs font-bold">close</span>
+            </button>
+            <div id="global-search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-[12px] shadow-2xl border border-slate-200 py-3 z-50 max-h-96 overflow-y-auto text-xs space-y-3"></div>
+          </div>
+
+          <div id="header-right-actions" class="flex items-center gap-2 relative shrink-0 ml-auto">
+            <select id="header-branch-switcher" onchange="switchBranchContext(this.value)" class="bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 max-w-[170px] lg:max-w-[210px]" title="Active Branch Scope">
+              <option value="all">All Branches</option>
+            </select>
+
+            <button onclick="openPendingAdmissionsModal()" id="header-admissions-btn"
+              class="hidden header-control-pill px-2.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 flex items-center gap-1.5 shadow-sm transition"
+              title="Pending Online Admission Applications">
+              <span class="material-symbols-outlined text-base text-red-600">how_to_reg</span>
+              <span class="hidden lg:inline">Admissions</span>
+              <span id="header-admissions-badge" class="bg-red-600 text-white font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full">0</span>
+            </button>
+
+            <button id="admin-profile-btn"
+              class="header-control-pill px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 flex items-center gap-1.5 transition shadow-sm">
+              <span class="material-symbols-outlined text-lg text-slate-700">account_circle</span>
+              <span class="text-xs font-mono font-semibold hidden xl:inline" id="header-user-display">admin</span>
+              <span id="header-role-badge" class="role-badge role-admin">Admin</span>
+              <span class="material-symbols-outlined text-sm text-slate-400">arrow_drop_down</span>
+            </button>
+
+            <!-- PROFILE DROPDOWN (WITH LOGOUT AT THE END) -->
+            <div id="admin-profile-dropdown" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white rounded-[12px] shadow-xl border border-slate-200 py-2 z-50 text-xs">
+              <div class="px-4 py-2 border-b border-slate-100">
+                <div class="font-semibold text-slate-900" id="dropdown-user-name">OxyFit Administrator</div>
+                <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.app</div>
+                <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge role-admin">Admin</span></div>
+              </div>
+              <a href="#" id="menu-view-profile" class="flex items-center gap-2.5 px-4 py-2.5 text-slate-700 hover:bg-slate-50 font-medium">
+                <span class="material-symbols-outlined text-red-600 text-base">person</span>
+                <span>View Profile</span>
+              </a>
+              <a href="#" id="menu-reset-password" class="flex items-center gap-2.5 px-4 py-2.5 text-slate-700 hover:bg-slate-50 font-medium border-t border-slate-100">
+                <span class="material-symbols-outlined text-amber-600 text-base">lock_reset</span>
+                <span>Change Password</span>
+              </a>
+              <a href="#" id="menu-dropdown-logout" onclick="event.preventDefault(); triggerLogout();" class="flex items-center gap-2.5 px-4 py-2.5 text-red-600 hover:bg-red-50 font-semibold border-t border-slate-100">
+                <span class="material-symbols-outlined text-red-600 text-base">logout</span>
+                <span>Sign Out</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </header>
+
+    <!-- MAIN SCROLLABLE CONTAINERED VIEWPORT -->
+    <main id="app-main-scroll" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden w-full">
+      <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+
+      <!-- GLOBAL NON-BLOCKING DATA LOAD ERROR BANNER -->
+      <div id="dashboard-error-banner" class="hidden p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 flex items-center justify-between gap-4 text-xs">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600">error</span>
+          <div>
+            <strong class="font-bold block">Data Synchronization Warning</strong>
+            <span id="dashboard-error-text">Unable to refresh data from the server.</span>
+          </div>
+        </div>
+        <button type="button" onclick="retryLoadAllData()" class="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg shrink-0">Retry</button>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 0: ADMIN OVERVIEW & TENANT CARDS    -->
+      <!-- ========================================== -->
+      <div id="view-admin-dashboard" class="tab-content space-y-5">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
+          <div class="root-only-nav p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Branches</span>
+              <span class="w-8 h-8 rounded-[12px] bg-teal-50 text-teal-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">apartment</span></span>
+            </div>
+            <h3 id="adm-kpi-total-branches" class="text-2xl font-bold text-slate-900">0</h3>
+            <p class="text-[11px] text-slate-500">Active &amp; Inactive Centers</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Students</span>
+              <span class="w-8 h-8 rounded-[12px] bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
+            </div>
+            <h3 id="adm-kpi-total-students" class="text-2xl font-bold text-slate-900">0</h3>
+            <p id="adm-kpi-students-sub" class="text-[11px] text-slate-500">0 Active • 0 Inactive</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff</span>
+              <span class="w-8 h-8 rounded-[12px] bg-purple-50 text-purple-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person</span></span>
+            </div>
+            <h3 id="adm-kpi-total-staff" class="text-2xl font-bold text-slate-900">0</h3>
+            <p id="adm-kpi-staff-sub" class="text-[11px] text-slate-500">0 Active Staff</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-revenue-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Revenue</span>
+              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
+            </div>
+            <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
+            <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Tuition &amp; Fees</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Expenses</span>
+              <span class="w-8 h-8 rounded-[12px] bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
+            </div>
+            <h3 id="adm-kpi-total-expenses" class="text-2xl font-bold text-red-600">₹0</h3>
+            <p id="adm-kpi-expenses-sub" class="text-[11px] text-slate-500">Ops &amp; Payroll</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Dues</span>
+              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
+            </div>
+            <h3 id="adm-kpi-outstanding-dues" class="text-2xl font-bold text-amber-600">₹0</h3>
+            <p id="adm-kpi-dues-sub" class="text-[11px] text-slate-500">Unpaid Balances</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Attendance</span>
+              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">event_available</span></span>
+            </div>
+            <h3 id="adm-kpi-attendance-rate" class="text-2xl font-bold text-emerald-700">0%</h3>
+            <p id="adm-kpi-attendance-sub" class="text-[11px] text-slate-500">0 Present Today</p>
+          </div>
+
+          <div class="root-only-nav p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Support Tickets</span>
+              <span class="w-8 h-8 rounded-[12px] bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
+            </div>
+            <h3 id="adm-kpi-open-tickets" class="text-2xl font-bold text-slate-900">0</h3>
+            <p class="text-[11px] text-slate-500">Open &amp; Active Queries</p>
+          </div>
+        </div>
+
+        <!-- Tenant management hub cards removed: these modules are all available in the Admin sidebar -->
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 1: OPERATIONAL DASHBOARD VIEW       -->
+      <!-- ========================================== -->
+      <div id="view-dashboard" class="tab-content hidden space-y-5">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <button class="open-record-payment-modal action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">payments</span>
+            <span>Record Payment</span>
+          </button>
+          <button class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">person_add</span>
+            <span>Register Student</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" id="main-dash-stats-grid">
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Students</span>
+              <span class="w-8 h-8 rounded-[12px] bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">groups</span></span>
+            </div>
+            <h3 id="stat-total-students" class="text-2xl font-bold text-slate-900">0</h3>
+            <p id="stat-total-students-sub" class="text-[11px] text-slate-500">Active Members</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Today's Attendance</span>
+              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">fact_check</span></span>
+            </div>
+            <h3 id="stat-attendance-rate" class="text-2xl font-bold text-slate-900">0%</h3>
+            <p id="stat-attendance-counts" class="text-[11px] text-slate-500 font-medium">
+              <span class="text-emerald-700 font-semibold" id="stat-present-count">0 Present</span> •
+              <span class="text-red-600 font-semibold" id="stat-absent-count">0 Absent</span>
+            </p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">New Admissions</span>
+              <span class="w-8 h-8 rounded-[12px] bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
+            </div>
+            <h3 id="stat-new-admissions" class="text-2xl font-bold text-indigo-700">0</h3>
+            <p class="text-[11px] text-slate-500">Enrolled This Month</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" onclick="openPendingAdmissionsModal()">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Admissions</span>
+              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
+            </div>
+            <h3 id="stat-pending-admissions" class="text-2xl font-bold text-amber-600">0</h3>
+            <p class="text-[11px] text-slate-500 font-medium">Applications To Verify</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-revenue-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Earnings</span>
+              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
+            </div>
+            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
+            <p class="text-[11px] text-slate-500">Collected Tuition Fees</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-dues-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Total Dues</span>
+              <span class="w-8 h-8 rounded-[12px] bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
+            </div>
+            <h3 id="stat-total-dues-display" class="text-2xl font-bold text-red-600">₹0</h3>
+            <p class="text-[11px] text-slate-500">Outstanding Balances</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-belt-card">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Belt Candidates</span>
+              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">military_tech</span></span>
+            </div>
+            <h3 id="stat-belt-candidates" class="text-2xl font-bold text-slate-900">0 Ready</h3>
+            <p class="text-[11px] text-slate-500">Pending Grading Exams</p>
+          </div>
+
+          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" onclick="switchTab('support')">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Support</span>
+              <span class="w-8 h-8 rounded-[12px] bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
+            </div>
+            <h3 id="stat-open-tickets" class="text-2xl font-bold text-slate-900">0</h3>
+            <p class="text-[11px] text-slate-500">Active Member Queries</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 2: STUDENT ATTENDANCE TRACKER       -->
+      <!-- ========================================== -->
+      <div id="view-attendance" class="tab-content space-y-5">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <button id="mark-all-present-btn" class="action-btn-write px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] transition flex items-center gap-1">
+            <span class="material-symbols-outlined text-sm">done_all</span>
+            <span>Mark All Present</span>
+          </button>
+          <button id="send-holiday-notice-btn" onclick="openHolidayNoticeModal()" class="action-btn-write px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs rounded-[12px] transition flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm text-amber-600">beach_access</span>
+            <span>Holiday Notice</span>
+          </button>
+          <button id="export-attendance-csv" class="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1">
+            <span class="material-symbols-outlined text-sm">download</span>
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
+          <div class="flex items-center gap-2.5 w-full md:w-auto flex-wrap">
+            <div class="flex items-center gap-1.5">
+              <label class="text-xs font-bold text-slate-600">Date:</label>
+              <input type="date" id="attendance-date" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800" />
+              <button id="btn-attendance-today" type="button" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition">Today</button>
+            </div>
+            <div class="relative flex-1 sm:w-56">
+              <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+              <input type="text" id="attendance-search-input" placeholder="Search athlete or ID..." class="input-with-icon w-full pr-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+            </div>
+            <select id="attendance-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700">
+              <option value="all">All Belt Ranks</option>
+              <option value="White Belt">White Belt</option>
+              <option value="Yellow Belt">Yellow Belt</option>
+              <option value="Orange Belt">Orange Belt</option>
+              <option value="Green Belt">Green Belt</option>
+              <option value="Blue Belt">Blue Belt</option>
+              <option value="Purple Belt">Purple Belt</option>
+              <option value="Brown Belt">Brown Belt</option>
+              <option value="Black Belt">Black Belt</option>
+            </select>
+            <select id="attendance-branch-filter" onchange="renderAttendance()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700">
+              <option value="all">All Branches</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs font-bold shrink-0 flex-wrap">
+            <span class="text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">Present: <strong id="count-present">0</strong></span>
+            <span class="text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">Excused: <strong id="count-excused">0</strong></span>
+            <span class="text-red-700 bg-red-50 px-3 py-1.5 rounded-xl border border-red-200">Absent: <strong id="count-absent">0</strong></span>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-6">Student</th>
+                  <th class="py-3.5 px-6">Student ID</th>
+                  <th class="py-3.5 px-6">Branch & Rank</th>
+                  <th class="py-3.5 px-6">Status</th>
+                  <th class="py-3.5 px-6 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="attendance-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 2.5: STAFF ATTENDANCE MANAGEMENT    -->
+      <!-- ========================================== -->
+      <div id="view-staff-attendance" class="tab-content space-y-5">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <input type="date" id="staff-attendance-date" onchange="renderStaffAttendance()" class="px-3 py-2 bg-white border border-slate-200 rounded-[12px] text-xs font-semibold" />
+          <button type="button" onclick="exportDataset('staff_attendance', 'csv')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">download</span>
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-6">Staff Member</th>
+                  <th class="py-3.5 px-6">Staff ID & Role</th>
+                  <th class="py-3.5 px-6">Branch</th>
+                  <th class="py-3.5 px-6">Status</th>
+                  <th class="py-3.5 px-6">Check-In Time</th>
+                  <th class="py-3.5 px-6 text-right">Mark Attendance</th>
+                </tr>
+              </thead>
+              <tbody id="staff-attendance-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 3: SCAN FOR ATTENDANCE VIEW         -->
+      <!-- ========================================== -->
+      <div id="view-kiosk" class="tab-content space-y-5">
+        <div class="flex items-center justify-end">
+          <button id="toggle-camera-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">videocam</span>
+            <span>Toggle Camera Scanner</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="relative w-full aspect-video bg-slate-900 rounded-2xl overflow-hidden flex flex-col items-center justify-center border-2 border-dashed border-red-500 shadow-inner">
+              <video id="qr-video" class="hidden w-full h-full object-cover" autoplay playsinline muted></video>
+              <canvas id="qr-canvas" class="hidden"></canvas>
+              <div id="camera-placeholder" class="flex flex-col items-center text-center p-6 space-y-3">
+                <span class="material-symbols-outlined text-red-500 text-6xl animate-pulse">qr_code_scanner</span>
+                <p class="text-sm font-bold text-white" id="camera-status-text">Starting camera scanner...</p>
+                <button id="retry-camera-btn" onclick="toggleCameraScanner()" class="hidden px-4 py-2 bg-red-600 text-white text-xs font-bold rounded-xl hover:bg-red-700">Retry Camera</button>
+              </div>
+            </div>
+            <div class="pt-2 flex items-center gap-2">
+              <input type="text" id="manual-qr-input" placeholder="e.g. OxyFitSTD2026001" class="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold" />
+              <button id="manual-qr-submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Log Attendance</button>
+            </div>
+          </div>
+
+          <div class="space-y-6">
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <h3 class="font-extrabold text-sm text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600">verified</span>
+                <span>Last Scanned Result</span>
+              </h3>
+              <div id="kiosk-last-result" class="text-center p-6 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                <p class="text-xs text-slate-500 font-medium">No QR code scanned yet in this session.</p>
+              </div>
+            </div>
+
+            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+              <h3 class="font-extrabold text-sm text-slate-900">Today's Attendance Scan Log</h3>
+              <div id="kiosk-recent-list" class="divide-y divide-slate-100 text-xs"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 4: TRAINING SCHEDULE & TIMINGS      -->
+      <!-- ========================================== -->
+      <div id="view-schedule" class="tab-content space-y-5">
+        <div class="bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 flex-wrap flex-1">
+            <div class="relative flex-1 min-w-[180px] max-w-xs">
+              <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+              <input type="text" id="schedule-search-input" onkeyup="renderTrainingSchedule()" placeholder="Search day, session, instructor..." class="input-with-icon w-full text-xs bg-slate-50 border border-slate-200 rounded-[12px]" />
+            </div>
+            <select id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-[12px] min-w-[150px]">
+              <option value="all">All Branches</option>
+            </select>
+          </div>
+          <button id="btn-add-schedule-slot" type="button" onclick="openScheduleEditorModal(null)" class="hidden action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+            <span class="material-symbols-outlined text-sm">add_circle</span>
+            <span>+ Add Schedule Slot</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-800">
+              <thead class="bg-slate-100 text-slate-700 uppercase font-semibold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-5 w-32">Day</th>
+                  <th class="py-3.5 px-5 w-36">Timing</th>
+                  <th class="py-3.5 px-5">Training Session</th>
+                  <th class="py-3.5 px-5">Program / Focus</th>
+                  <th class="py-3.5 px-5">Instructor</th>
+                  <th class="py-3.5 px-5">Branch</th>
+                  <th class="py-3.5 px-5">Status</th>
+                  <th class="py-3.5 px-5 text-right schedule-manage-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="training-schedule-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 5: STUDENT DIRECTORY VIEW          -->
+      <!-- ========================================== -->
+      <div id="view-directory" class="tab-content space-y-5">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <input type="file" id="students-csv-file-input" accept=".csv" class="hidden" />
+          <button id="btn-import-students-csv" type="button" class="action-btn-write px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-blue-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+            <span>Import Students (CSV)</span>
+          </button>
+          <button id="btn-export-students-csv" type="button" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-emerald-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Export CSV</span>
+          </button>
+          <button type="button" onclick="exportDataset('students', 'excel')" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-emerald-700 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+            <span>Export Excel</span>
+          </button>
+          <button class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">person_add</span>
+            <span>+ Add Student</span>
+          </button>
+        </div>
+
+        <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col lg:flex-row items-center gap-3">
+          <div class="relative flex-1 w-full">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+            <input type="text" id="dir-search-input" placeholder="Search by athlete name, Student ID, phone, email..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+          </div>
+          <div class="flex items-center gap-2 w-full lg:w-auto flex-wrap">
+            <select id="dir-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+              <option value="all">All Belt Ranks</option>
+              <option value="White Belt">White Belt</option>
+              <option value="Yellow Belt">Yellow Belt</option>
+              <option value="Orange Belt">Orange Belt</option>
+              <option value="Green Belt">Green Belt</option>
+              <option value="Blue Belt">Blue Belt</option>
+              <option value="Purple Belt">Purple Belt</option>
+              <option value="Brown Belt">Brown Belt</option>
+              <option value="Black Belt">Black Belt</option>
+            </select>
+            <select id="dir-status-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+              <option value="all">All Accounts</option>
+              <option value="active">Active Only</option>
+              <option value="inactive">Inactive Only</option>
+            </select>
+            <select id="dir-branch-filter" onchange="renderDirectory()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+              <option value="all">All Branches</option>
+            </select>
+            <select id="dir-sort-select" onchange="renderDirectory()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+              <option value="newest">Sort: Newest</option>
+              <option value="name_asc">Name (A-Z)</option>
+              <option value="id_asc">Student ID</option>
+              <option value="belt">Belt Rank</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="student-bulk-actions-bar" class="hidden bg-slate-900 text-white p-3.5 rounded-xl border border-slate-800 flex items-center justify-between gap-3 text-xs font-bold shadow-lg">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm text-red-500">check_box</span>
+            <span id="selected-students-count" class="font-extrabold text-white">0 Students Selected</span>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" onclick="bulkChangeStudentBranch()" class="action-btn-write px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
+              <span class="material-symbols-outlined text-xs">storefront</span> Change Branch
+            </button>
+            <button type="button" onclick="bulkExportSelectedStudents()" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1">
+              <span class="material-symbols-outlined text-xs">download</span> Export Selected
+            </button>
+            <button type="button" onclick="bulkSendIdCardsEmail()" class="action-btn-write px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
+              <span class="material-symbols-outlined text-xs">badge</span> Bulk ID Cards Email
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700 table-auto">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3 px-3 sm:px-4 w-10 text-center">
+                    <input type="checkbox" id="select-all-students-checkbox" onclick="toggleSelectAllStudents(this)" class="rounded-lg border-slate-300 text-red-600 cursor-pointer" />
+                  </th>
+                  <th class="py-3 px-3 sm:px-4">Student ID</th>
+                  <th class="py-3 px-3 sm:px-4">Athlete Name</th>
+                  <th class="py-3 px-3 sm:px-4">Branch & Belt</th>
+                  <th class="py-3 px-3 sm:px-4 hidden md:table-cell">Contact</th>
+                  <th class="py-3 px-3 sm:px-4">Status</th>
+                  <th class="py-3 px-3 sm:px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="student-directory-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+          <div id="directory-pagination" class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs"></div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 6: ID CARDS (TABULAR FORMAT)        -->
+      <!-- ========================================== -->
+      <div id="view-idcards" class="tab-content space-y-5">
+        <div class="bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="relative flex-1 max-w-xs w-full">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+            <input type="text" id="idcards-search-input" onkeyup="renderIDCards()" placeholder="Search Name or ID..." class="input-with-icon w-full text-xs border border-slate-300 rounded-[12px] bg-white" />
+          </div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-[12px] min-w-[150px]">
+              <option value="all">All (Students &amp; Staff)</option>
+              <option value="student">Students Only</option>
+              <option value="staff">Staff Only</option>
+            </select>
+            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-[12px] min-w-[150px]">
+              <option value="all">All Branches</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-600 uppercase font-semibold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-5">ID Code</th>
+                  <th class="py-3.5 px-5">Member / Staff</th>
+                  <th class="py-3.5 px-5">Type &amp; Rank / Role</th>
+                  <th class="py-3.5 px-5">Branch</th>
+                  <th class="py-3.5 px-5">Verify Link</th>
+                  <th class="py-3.5 px-5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="idcards-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
+      <!-- ========================================== -->
+      <div id="view-financials" class="tab-content space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="h-11 px-3.5 bg-emerald-50 border border-emerald-200 rounded-[12px] flex items-center gap-2">
+              <span class="material-symbols-outlined text-emerald-600 text-lg shrink-0">account_balance_wallet</span>
+              <div>
+                <span class="text-[10px] font-semibold text-emerald-700 uppercase block leading-tight">Total Earnings</span>
+                <strong id="ledger-total-earnings" class="text-xs font-semibold text-emerald-950 leading-tight">₹0</strong>
+              </div>
+            </div>
+
+            <div class="h-11 px-3.5 bg-rose-50 border border-rose-200 rounded-[12px] flex items-center gap-2">
+              <span class="material-symbols-outlined text-rose-600 text-lg shrink-0">shopping_bag</span>
+              <div>
+                <span class="text-[10px] font-semibold text-rose-700 uppercase block leading-tight">Total Expenses</span>
+                <strong id="ledger-total-expenses" class="text-xs font-semibold text-rose-950 leading-tight">₹0</strong>
+              </div>
+            </div>
+
+            <div class="h-11 px-3.5 bg-amber-50 border border-amber-200 rounded-[12px] flex items-center gap-2">
+              <span class="material-symbols-outlined text-amber-600 text-lg shrink-0">pending_actions</span>
+              <div>
+                <span class="text-[10px] font-semibold text-amber-700 uppercase block leading-tight">Total Dues</span>
+                <strong id="ledger-total-dues" class="text-xs font-semibold text-amber-950 leading-tight">₹0</strong>
+              </div>
+            </div>
+
+            <div class="h-11 px-3.5 bg-blue-50 border border-blue-200 rounded-[12px] flex items-center gap-2">
+              <span class="material-symbols-outlined text-blue-600 text-lg shrink-0">balance</span>
+              <div>
+                <span class="text-[10px] font-semibold text-blue-700 uppercase block leading-tight">Net Ledger Balance</span>
+                <strong id="ledger-net-balance" class="text-xs font-semibold text-blue-950 leading-tight">₹0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-download-financial-pdf" onclick="downloadFinancialLedgerPDF()" class="h-10 px-3.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm text-red-400 shrink-0">picture_as_pdf</span>
+              <span>PDF Statement</span>
+            </button>
+
+            <button type="button" onclick="exportDataset('ledger', 'csv')" class="h-10 px-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold text-xs rounded-[12px] transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm text-emerald-600 shrink-0">download</span>
+              <span>CSV</span>
+            </button>
+
+            <button class="open-record-payment-modal action-btn-write h-10 px-4 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm shrink-0">payments</span>
+              <span>Record Payment</span>
+            </button>
+
+            <button id="btn-fin-add-expense" onclick="openAddExpenseModal()" class="action-btn-write h-10 px-3.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm shrink-0">add_circle</span>
+              <span>+ Add Expense</span>
+            </button>
+
+            <button id="btn-fin-add-vendor" onclick="openAddVendorModal()" class="action-btn-write h-10 px-3.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm shrink-0">store</span>
+              <span>+ Add Vendor</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Unified Financial & Expenses Multi-Tabs -->
+        <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
+          <button type="button" id="fin-tab-invoices" onclick="switchFinanceTab('invoices')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-red-600 text-white">Fee Receipts &amp; Invoices</button>
+          <button type="button" id="fin-tab-ledger" onclick="switchFinanceTab('ledger')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">General Ledger (Credits &amp; Debits)</button>
+          <button type="button" id="fin-tab-expenses" onclick="switchFinanceTab('expenses')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Operational Expenses</button>
+          <button type="button" id="fin-tab-vendors" onclick="switchFinanceTab('vendors')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Registered Vendors</button>
+        </div>
+
+        <div id="fin-sec-invoices" class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-6">Invoice #</th>
+                  <th class="py-3.5 px-6">Student Name</th>
+                  <th class="py-3.5 px-6">Category &amp; Branch</th>
+                  <th class="py-3.5 px-6">Original Fee</th>
+                  <th class="py-3.5 px-6">Discount</th>
+                  <th class="py-3.5 px-6">Final Paid</th>
+                  <th class="py-3.5 px-6">Status</th>
+                  <th class="py-3.5 px-6 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="financials-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="fin-sec-ledger" class="hidden bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
+                <tr>
+                  <th class="py-3.5 px-6">Entry #</th>
+                  <th class="py-3.5 px-6">Date</th>
+                  <th class="py-3.5 px-6">Type</th>
+                  <th class="py-3.5 px-6">Category &amp; Description</th>
+                  <th class="py-3.5 px-6">Party &amp; Branch</th>
+                  <th class="py-3.5 px-6 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-entries-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="fin-sec-expenses" class="hidden space-y-4">
+          <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center gap-3">
+            <div class="relative flex-1 w-full">
+              <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+              <input type="text" id="expense-search-input" onkeyup="renderExpenses()" placeholder="Search payee, vendor, reference #, description..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+            </div>
+            <select id="expense-category-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-semibold text-slate-700">
+              <option value="all">All Categories</option>
+              <option value="Utilities">Utilities &amp; Rent</option>
+              <option value="Equipment">Martial Arts Equipment</option>
+              <option value="Salaries">Staff Salaries</option>
+              <option value="Marketing">Marketing &amp; Ads</option>
+              <option value="Maintenance">Maintenance &amp; Repairs</option>
+              <option value="Misc">Miscellaneous</option>
+            </select>
+            <select id="expense-branch-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-semibold text-slate-700">
+              <option value="all">All Branches</option>
+            </select>
+          </div>
+
+          <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto table-scroll-container">
+              <table class="w-full text-left text-xs text-slate-700">
+                <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-3.5 px-6">Expense Ref #</th>
+                    <th class="py-3.5 px-6">Category</th>
+                    <th class="py-3.5 px-6">Payee / Vendor</th>
+                    <th class="py-3.5 px-6">Branch</th>
+                    <th class="py-3.5 px-6">Date</th>
+                    <th class="py-3.5 px-6">Amount</th>
+                    <th class="py-3.5 px-6">Approval</th>
+                    <th class="py-3.5 px-6 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="expenses-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="fin-sec-vendors" class="hidden bg-white rounded-[12px] border border-slate-200 shadow-sm p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <h3 class="font-semibold text-sm text-slate-900">Registered Vendors Directory</h3>
+            <button onclick="openAddVendorModal()" class="action-btn-write px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] inline-flex items-center gap-1">
+              <span class="material-symbols-outlined text-sm">store</span>
+              <span>+ Add Vendor</span>
+            </button>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-[12px] table-scroll-container">
+            <table class="w-full text-left text-xs text-slate-700">
+              <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[10px] border-b border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-4">Vendor Name</th>
+                  <th class="py-2.5 px-4">Category</th>
+                  <th class="py-2.5 px-4">Phone &amp; Email</th>
+                  <th class="py-2.5 px-4">Branch</th>
+                  <th class="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="vendors-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 7.6: MULTIPLE BRANCH MANAGEMENT     -->
+      <!-- ========================================== -->
+      <div id="view-branches" class="tab-content space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-600 flex items-center gap-2">
+            <span class="material-symbols-outlined text-slate-400 text-base">drag_indicator</span>
+            <span>Drag any branch to the top position to set it as the <strong>Default Branch</strong> (top is always default).</span>
+          </div>
+          <button id="btn-create-branch-header" onclick="openAddBranchModal()" class="hidden root-only-nav action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+            <span class="material-symbols-outlined text-sm shrink-0">add_business</span>
+            <span>+ Create New Branch</span>
+          </button>
+        </div>
+
+        <div class="space-y-3" id="branches-container"></div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 8: STAFF DIRECTORY (TABULAR FORMAT) -->
+      <!-- ========================================== -->
+      <div id="view-manager-users" class="tab-content space-y-5">
+        <div class="flex items-center justify-end">
+          <button onclick="openAddStaffModal()" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+            <span class="material-symbols-outlined text-sm shrink-0">person_add</span>
+            <span>+ Create Staff Account</span>
+          </button>
+        </div>
+
+        <div id="manager-users-container" class="space-y-4">
+          <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+            <div class="relative w-full md:w-80">
+              <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+              <input type="text" id="staff-search-input" onkeyup="renderManagerUsers()" placeholder="Search staff name, ID, username..." class="input-with-icon w-full pr-3.5 py-2 text-xs border border-slate-300 rounded-[12px] bg-white" />
+            </div>
+
+            <div class="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
+              <select id="staff-role-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+                <option value="all">All Roles</option>
+                <option value="manager">Manager</option>
+                <option value="branch_manager">Branch Manager</option>
+                <option value="receptionist">Receptionist</option>
+                <option value="staff">Staff</option>
+                <option value="viewer">Viewer</option>
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+              <select id="staff-branch-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+                <option value="all">All Branches</option>
+              </select>
+              <select id="staff-status-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+                <option value="all">All Status</option>
+                <option value="active">Active</option>
+                <option value="disabled">Disabled</option>
+                <option value="retired">Retired</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto table-scroll-container">
+              <table class="w-full text-left text-xs text-slate-700">
+                <thead class="bg-slate-50 text-slate-600 uppercase font-semibold text-[11px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-3.5 px-5">Staff ID</th>
+                    <th class="py-3.5 px-5">Staff Member</th>
+                    <th class="py-3.5 px-5">Role</th>
+                    <th class="py-3.5 px-5">Branch &amp; Designation</th>
+                    <th class="py-3.5 px-5">Salary</th>
+                    <th class="py-3.5 px-5">Status</th>
+                    <th class="py-3.5 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="staff-directory-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE: APPLICATION CONSOLE (3 TABS)       -->
+      <!-- ========================================== -->
+      <div id="view-belt-exam" class="tab-content space-y-5">
+        <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
+          <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">how_to_reg</span>
+            <span>New Admission Applications</span>
+            <span id="admissions-console-count-badge" class="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px]">0</span>
+          </button>
+          <button type="button" id="app-console-tab-beltexams" onclick="switchAppConsoleTab('beltexams')" class="px-4 py-2.5 rounded-xl font-extrabold text-xs transition bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">military_tech</span>
+            <span>Belt Exam Applications</span>
+            <span id="beltexam-console-count-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-mono text-[10px]">0</span>
+          </button>
+          <button type="button" id="app-console-tab-customforms" onclick="switchAppConsoleTab('customforms')" class="px-4 py-2.5 rounded-xl font-extrabold text-xs transition bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-2">
+            <span class="material-symbols-outlined text-sm">dynamic_form</span>
+            <span>Custom Forms & Dynamic Links</span>
+          </button>
+        </div>
+
+        <!-- TAB 1: NEW ADMISSION APPLICATIONS -->
+        <div id="app-console-sec-admissions" class="space-y-6">
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2 text-slate-900">
+                <span class="material-symbols-outlined text-red-600">link</span>
+                <h3 class="font-extrabold text-sm uppercase tracking-wider">Public Admission Application URL</h3>
+              </div>
+              <a href="/admission" id="public-admission-open-link" target="_blank" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-sm">open_in_new</span>
+                <span>Open Public Portal</span>
+              </a>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="text" readonly id="public-admission-url-display" value="" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold text-slate-800" />
+              <button type="button" onclick="copyAdmissionUrl()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition shrink-0 flex items-center gap-1">
+                <span class="material-symbols-outlined text-sm">content_copy</span>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-extrabold text-sm text-slate-900">Submissions Queue</h3>
+                <select id="adm-status-filter" onchange="loadPendingAdmissions()" class="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+                  <option value="all">All</option>
+                  <option value="pending" selected>Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+              <div id="console-admissions-list" class="space-y-2 max-h-[550px] overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div id="console-admission-detail">
+                <div class="h-full flex flex-col items-center justify-center text-slate-400 space-y-2 py-16">
+                  <span class="material-symbols-outlined text-5xl text-slate-300">how_to_reg</span>
+                  <p class="text-xs font-bold text-slate-700">Select an Application to Review</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: BELT EXAM APPLICATIONS -->
+        <div id="app-console-sec-beltexams" class="hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2 text-slate-900">
+                  <span class="material-symbols-outlined text-amber-600">link</span>
+                  <h3 class="font-extrabold text-sm uppercase tracking-wider">Public Exam URL</h3>
+                </div>
+                <a href="/belt-exam" target="_blank" class="px-3 py-1.5 bg-slate-900 text-white font-bold text-[11px] rounded-lg flex items-center gap-1">
+                  <span class="material-symbols-outlined text-xs">open_in_new</span>
+                  <span>Open</span>
+                </a>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="text" readonly id="belt-exam-url-display" value="" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs font-bold text-slate-800" />
+                <button type="button" onclick="copyBeltExamUrl()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition shrink-0 flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">content_copy</span>
+                  <span>Copy</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-red-600">tune</span>
+                  <h3 class="font-extrabold text-sm text-slate-900 uppercase tracking-wider">Exam Application Rules & Expiry</h3>
+                </div>
+                <span id="belt-exam-active-status-badge" class="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-xs rounded-full border border-emerald-200">Active</span>
+              </div>
+
+              <form id="belt-exam-config-form" class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Public Form Status</label>
+                  <select id="be-cfg-enabled" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900">
+                    <option value="false" selected>Inactive (Applications Closed)</option>
+                    <option value="true">Active (Accepting Submissions)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Max Submissions (0 = Unlimited)</label>
+                  <input type="number" id="be-cfg-limit" min="0" value="0" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900" />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Link Expiry Date</label>
+                  <input type="date" id="be-cfg-expiry" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900" />
+                </div>
+                <div class="sm:col-span-3 flex justify-end pt-2">
+                  <button type="submit" class="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-lg shadow transition flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">save</span>
+                    <span>Save Configuration</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h3 class="font-extrabold text-base text-slate-900">Submitted Belt Exam Applications</h3>
+                <p class="text-xs text-slate-500">Review candidate submissions, update target belts, and approve promotions.</p>
+              </div>
+              <div class="flex items-center gap-3 flex-wrap">
+                <input type="text" id="be-search-input" onkeyup="renderBeltExamApplications()" placeholder="Search candidate, ID..." class="px-3.5 py-2 text-xs border border-slate-300 rounded-xl bg-white w-48" />
+                <select id="be-status-filter" onchange="renderBeltExamApplications()" class="px-3.5 py-2 bg-white border border-slate-300 rounded-xl font-bold text-xs text-slate-700">
+                  <option value="all">All Status</option>
+                  <option value="pending" selected>Pending Review</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">Ref ID</th>
+                    <th class="py-3 px-4">Student Candidate</th>
+                    <th class="py-3 px-4">Branch</th>
+                    <th class="py-3 px-4">Current Belt</th>
+                    <th class="py-3 px-4">Target Belt</th>
+                    <th class="py-3 px-4">Date</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="belt-exam-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: DYNAMIC CUSTOM APPLICATION FORMS & LINKS -->
+        <div id="app-console-sec-customforms" class="hidden space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900">Configured Application Links</h3>
+                <p class="text-xs text-slate-500">Shareable branch-specific admission, exam, and custom application links with configurable expiry.</p>
+              </div>
+              <button type="button" onclick="openCustomFormModal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow text-xs flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-sm">add_link</span>
+                <span>+ Create Application Link</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">Form Title & Type</th>
+                    <th class="py-3 px-4">Branch</th>
+                    <th class="py-3 px-4">Shareable Link</th>
+                    <th class="py-3 px-4">Expires</th>
+                    <th class="py-3 px-4">Submissions</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="application-forms-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 8.5: SUPPORT TICKETS (OPS PORTAL)   -->
+      <!-- ========================================== -->
+      <div id="view-support" class="tab-content space-y-5">
+        <div class="flex items-center justify-end gap-2">
+          <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
+            <option value="all">All Tickets</option>
+            <option value="open">Open</option>
+            <option value="in_progress">In Progress</option>
+            <option value="resolved">Resolved</option>
+            <option value="closed">Closed</option>
+          </select>
+          <button type="button" onclick="openCreateSupportTicketModal('ops')" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-[12px] shadow flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">add_comment</span>
+            <span>+ New Support Ticket</span>
+          </button>
+        </div>
+        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+              <tr>
+                <th class="py-3 px-4">Ticket ID</th>
+                <th class="py-3 px-4">Requester</th>
+                <th class="py-3 px-4">Category & Subject</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4">Created</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ops-support-tickets-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 8.6: MEMBER / CANDIDATE PORTAL      -->
+      <!-- ========================================== -->
+      <div id="view-member-portal" class="tab-content space-y-5">
+
+        <!-- Member Section 1: My Profile (Default Landing) -->
+        <div id="member-sec-profile" class="member-sec-panel space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+            <div class="lg:col-span-2 bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-red-600">badge</span>
+                  <span>Membership Details</span>
+                </h3>
+                <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-[12px] bg-emerald-50 text-emerald-700 border border-emerald-200">Live Member Record</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-[12px] border border-slate-200">
+                <div><span class="text-slate-400 block">Institution</span><strong id="mp-inst" class="font-medium text-slate-800">-</strong></div>
+                <div><span class="text-slate-400 block">Branch</span><strong id="mp-branch" class="font-medium text-slate-800">-</strong></div>
+                <div><span class="text-slate-400 block">Plan</span><strong id="mp-plan" class="font-medium text-slate-800">-</strong></div>
+                <div><span class="text-slate-400 block">Attendance Days</span><strong id="mp-attendance" class="font-medium text-emerald-700">0</strong></div>
+                <div><span class="text-slate-400 block">Join Date</span><strong id="mp-join-date" class="font-medium text-slate-800">-</strong></div>
+                <div><span class="text-slate-400 block">Monthly Fee</span><strong id="mp-fee" class="font-medium text-slate-900">₹0</strong></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <button type="button" onclick="switchMemberSection('fees')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-[12px] inline-flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">payments</span>
+                  <span>Fees &amp; Payment</span>
+                </button>
+                <button type="button" onclick="switchMemberSection('support')" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold rounded-[12px] inline-flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">support_agent</span>
+                  <span>Raise Support Case</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Member Profile Card at Right (Consistent with Header/Staff Profile Card) -->
+            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div class="flex items-center gap-3.5 border-b border-slate-100 pb-3">
+                <img id="mp-avatar" src="https://www.oxyfit.app/logo.png" alt="Member" class="w-14 h-14 rounded-[12px] object-cover border border-red-500 bg-white shrink-0" />
+                <div class="min-w-0">
+                  <h3 id="mp-name" class="text-base font-semibold text-slate-900 truncate">Member Name</h3>
+                  <div id="mp-code" class="font-mono text-xs text-red-600">-</div>
+                  <div id="mp-rank" class="text-xs text-slate-500">-</div>
+                </div>
+              </div>
+              <div class="space-y-2 text-xs text-slate-600">
+                <div class="flex items-center justify-between"><span class="text-slate-400">Role:</span><span class="role-badge role-member">MEMBER</span></div>
+                <div class="flex items-center justify-between"><span class="text-slate-400">Portal Access:</span><strong class="text-emerald-700">Active</strong></div>
+              </div>
+              <div class="space-y-2">
+                <a id="mp-verify-link" href="/verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-[12px] flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">qr_code_2</span>
+                  <span>View Public Verification Profile</span>
+                </a>
+                <button type="button" onclick="openUserProfileModal()" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-[12px] border border-slate-200 flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">manage_accounts</span>
+                  <span>Account &amp; Password Settings</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Member Section 2: Fees & Payment -->
+        <div id="member-sec-fees" class="member-sec-panel hidden space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div class="space-y-4">
+                <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
+                  <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">payments</span><span>Fee Payment</span></h3>
+                  <span id="mp-gateway-badge" class="text-xs px-2.5 py-0.5 rounded-[12px] bg-slate-100 text-slate-600">Bank Transfer</span>
+                </div>
+                <div id="mp-bank-details-box" class="p-3.5 rounded-[12px] bg-slate-50 border border-slate-200 text-xs space-y-1"></div>
+              </div>
+              <form id="member-pay-form" class="space-y-3 text-xs">
+                <div>
+                  <label class="text-slate-700 block mb-1">Payment Mode * <span class="text-red-500 font-bold">(Must select)</span></label>
+                  <div id="mp-pay-mode-group" class="space-y-1.5">
+                    <label class="flex items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" name="mp-pay-mode" value="upi" class="accent-red-600" />
+                      <span class="font-medium text-slate-800">UPI — Scan QR / Transfer to Institution UPI ID</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" name="mp-pay-mode" value="bank_transfer" class="accent-red-600" />
+                      <span class="font-medium text-slate-800">Bank / UPI Manual Transfer (submit UTR)</span>
+                    </label>
+                    <label id="mp-pay-gateway-option" class="hidden items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" name="mp-pay-mode" value="gateway" class="accent-red-600" />
+                      <span class="font-medium text-slate-800">Online Gateway (Card / UPI via <span id="mp-gw-provider-label">Gateway</span>)</span>
+                    </label>
+                  </div>
+                </div>
+                <div><label class="text-slate-700 block mb-1">Amount (₹) *</label><input type="number" id="mp-pay-amount" required min="1" value="2500" class="w-full" oninput="renderUpiQrCode()" /></div>
+                <div id="mp-upi-qr-box" class="hidden">
+                  <div id="mp-upi-qr-canvas" class="mx-auto w-fit p-2 bg-white border border-slate-200 rounded-[12px]"></div>
+                  <p class="text-center text-[11px] text-slate-500 mt-1.5">Scan with any UPI app (GPay / PhonePe / Paytm) • Payee: <strong class="font-mono" id="mp-upi-vpa-label">institution UPI ID</strong></p>
+                </div>
+                <div id="mp-pay-customer-upi-wrap" class="hidden"><label class="text-slate-700 block mb-1">Your UPI ID (optional, for records)</label><input type="text" id="mp-pay-customer-upi" placeholder="yourname@okhdfc" class="w-full font-mono" /></div>
+                <div id="mp-pay-ref-wrap"><label class="text-slate-700 block mb-1">Transaction / UTR Reference *</label><input type="text" id="mp-pay-ref" placeholder="Enter Bank/UPI Reference (UTR)" class="w-full font-mono" /></div>
+                <div class="flex gap-2">
+                  <button type="submit" id="mp-btn-pay-bank" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-[12px]">Submit Payment</button>
+                  <button type="button" id="mp-btn-pay-gateway" onclick="submitMemberGatewayPayment()" class="hidden flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-[12px]">Pay Online Now</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+              <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Payment History</div>
+              <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                    <tr><th class="py-2.5 px-4">Receipt #</th><th class="py-2.5 px-4">Category</th><th class="py-2.5 px-4">Amount</th><th class="py-2.5 px-4">Date</th></tr>
+                  </thead>
+                  <tbody id="mp-invoices-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Member Section 3: Support Cases -->
+        <div id="member-sec-support" class="member-sec-panel hidden space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div class="border-b border-slate-100 pb-3">
+                <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">support_agent</span><span>Submit Support Case</span></h3>
+                <p class="text-xs text-slate-500">Generates a tracked Support Ticket ID automatically.</p>
+              </div>
+              <form id="member-support-form" class="space-y-3 text-xs flex-1 flex flex-col justify-between">
+                <div class="space-y-3">
+                  <div>
+                    <label class="text-slate-700 block mb-1">Category</label>
+                    <select id="mp-tkt-category" class="w-full">
+                      <option value="Membership & Profile">Membership &amp; Profile</option>
+                      <option value="Fee Payment & Receipt">Fee Payment &amp; Receipt</option>
+                      <option value="Attendance & Schedule">Attendance &amp; Schedule</option>
+                      <option value="General Query">General Query</option>
+                    </select>
+                  </div>
+                  <div><label class="text-slate-700 block mb-1">Subject *</label><input type="text" id="mp-tkt-subject" required placeholder="Brief summary of your query" class="w-full" /></div>
+                  <div><label class="text-slate-700 block mb-1">Details *</label><textarea id="mp-tkt-desc" rows="4" required placeholder="Describe your query or issue..." class="w-full"></textarea></div>
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-[12px]">Submit Support Case</button>
+              </form>
+            </div>
+
+            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+              <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">My Support Cases</div>
+              <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                    <tr><th class="py-2.5 px-4">Ticket ID</th><th class="py-2.5 px-4">Subject</th><th class="py-2.5 px-4">Status</th><th class="py-2.5 px-4">Reply</th></tr>
+                  </thead>
+                  <tbody id="mp-tickets-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Member Section 4: Attendance & Training Schedule -->
+        <div id="member-sec-attendance" class="member-sec-panel hidden space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+              <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Attendance Check-Ins</div>
+              <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                    <tr><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Time</th><th class="py-2.5 px-4">Branch</th><th class="py-2.5 px-4">Status</th></tr>
+                  </thead>
+                  <tbody id="mp-attendance-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+              <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Branch Training Schedule</div>
+              <div class="overflow-x-auto flex-1">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                    <tr><th class="py-2.5 px-4">Day</th><th class="py-2.5 px-4">Timing</th><th class="py-2.5 px-4">Session</th></tr>
+                  </thead>
+                  <tbody id="mp-schedule-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ========================================== -->
+      <!-- MODULE 9: SYSTEM ADMINISTRATION PANEL      -->
+      <!-- ========================================== -->
+      <div id="view-admin-settings" class="tab-content space-y-5">
+        <div class="space-y-5">
+          <!-- Area 0.5: Root-Only Multi-Branch Management (Single Organization) -->
+          <div id="admin-sec-branches" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-teal-600">apartment</span>
+                  <span>Multi-Branch Management (Root Only)</span>
+                </h3>
+                <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete academy branches.</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="openAddRootBranchModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow flex items-center gap-1.5 shrink-0">
+                  <span class="material-symbols-outlined text-sm">add_business</span>
+                  <span>+ Create Branch</span>
+                </button>
+              </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-[12px]">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">Branch Name & Code</th>
+                    <th class="py-3 px-4">City / Contact</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="root-branches-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 1: Branding & Config (Global or Tenant-Specific) -->
+          <div id="admin-sec-branding" class="admin-tab-area p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600">tune</span>
+                <span>Branding & Application Configuration</span>
+              </h3>
+              <span id="branding-scope-badge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform / Tenant Scoped</span>
+            </div>
+            <form id="admin-config-form" class="space-y-3 text-xs">
+              <div class="root-only-nav grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <div class="sm:col-span-2 text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">shield_lock</span>
+                  <span>Core Platform Branding (Root Administrator Only)</span>
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Core Application Title</label>
+                  <input type="text" id="cfg-app-title" class="w-full" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Application Version (Central)</label>
+                  <input type="text" id="cfg-app-version" readonly class="w-full bg-slate-100 font-mono" title="Managed centrally via Version & Releases" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-semibold text-slate-700 block mb-1">Core Platform Logo URL</label>
+                  <input type="url" id="cfg-logo-url" class="w-full" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Institution / Subtitle Name</label>
+                  <input type="text" id="cfg-app-subtitle" required class="w-full" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Brand Accent Color</label>
+                  <input type="text" id="cfg-primary-color" value="#d90429" placeholder="#d90429" class="w-full font-mono" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Receipt Header Title</label>
+                  <input type="text" id="cfg-receipt-header" placeholder="OXYFIT" class="w-full" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">WhatsApp Default Signature</label>
+                  <input type="text" id="cfg-wa-signature" placeholder="OxyFit" class="w-full" />
+                </div>
+              </div>
+              <div class="pt-2">
+                <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save Branding Configuration</button>
+              </div>
+            </form>
+
+            <div class="p-4 bg-slate-50 rounded-[12px] border border-slate-200 flex items-center justify-between gap-4">
+              <div>
+                <h4 class="font-semibold text-xs text-slate-900">Belt Examination Portal Visibility &amp; Access</h4>
+                <p class="text-[11px] text-slate-500">Controls both login link visibility and backend direct access to /belt-exam</p>
+              </div>
+              <input type="checkbox" id="cfg-belt-exam-enabled" onchange="toggleBeltExamActivation(this.checked)" class="w-5 h-5 text-red-600 rounded-[12px] border-slate-300 cursor-pointer" />
+            </div>
+
+            <!-- Root-Only Ecosystem ID Variables Config -->
+            <form id="root-id-format-form" class="root-only-nav p-4 bg-slate-50 border border-slate-200 rounded-[12px] space-y-3 text-xs">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                <div>
+                  <h4 class="font-semibold text-xs text-slate-900 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm text-indigo-600">tag</span>
+                    <span>Ecosystem ID Variables (Root Global Standard)</span>
+                  </h4>
+                  <p class="text-[11px] text-slate-500">Standardized ID format applied across Staff, Students, Tickets, Admissions, Exams &amp; Finance.</p>
+                </div>
+                <span id="idfmt-live-preview" class="font-mono text-[11px] font-semibold bg-white text-red-600 px-2.5 py-1 rounded-[12px] border border-slate-200">OxyFitB001STD202612001</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div><label class="font-semibold text-slate-700 block mb-1">Org Prefix</label><input type="text" id="idfmt-org" value="OxyFit" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Branch Prefix</label><input type="text" id="idfmt-branch-prefix" value="B" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Branch Digits</label><input type="number" id="idfmt-branch-digits" value="3" min="1" max="5" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Date Format</label>
+                  <select id="idfmt-date-format" onchange="renderIdFormatPreview()" class="w-full font-mono">
+                    <option value="YYYYMM">YYYYMM</option>
+                    <option value="YYYY">YYYY</option>
+                    <option value="YYMM">YYMM</option>
+                    <option value="YYYYMMDD">YYYYMMDD</option>
+                    <option value="NONE">None</option>
+                  </select>
+                </div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Sequence Digits</label><input type="number" id="idfmt-seq-digits" value="3" min="2" max="6" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
+              </div>
+              <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-[11px]">
+                <div><label class="text-slate-600 block mb-0.5">Staff</label><input type="text" id="idfmt-ent-staff" value="STF" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Student</label><input type="text" id="idfmt-ent-student" value="STD" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Ticket</label><input type="text" id="idfmt-ent-ticket" value="TKT" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Admission</label><input type="text" id="idfmt-ent-admission" value="ADM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Exam</label><input type="text" id="idfmt-ent-exam" value="EXM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Invoice</label><input type="text" id="idfmt-ent-invoice" value="INV" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Expense</label><input type="text" id="idfmt-ent-expense" value="EXP" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Ledger</label><input type="text" id="idfmt-ent-ledger" value="LED" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-600 block mb-0.5">Salary</label><input type="text" id="idfmt-ent-salary" value="SAL" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+              </div>
+              <div id="idfmt-sample-badges" class="flex flex-wrap gap-2 text-[10px] font-mono text-slate-600"></div>
+              <div class="flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-[12px] shadow transition">Save ID Format Variables</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Area 2A: DEDICATED RBAC POLICY PAGE (FULL NAMED PERMISSIONS + 1-CLICK TOGGLE) -->
+          <div id="admin-sec-rbac" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="font-bold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-amber-600">verified_user</span>
+                  <span>RBAC Policy Management</span>
+                </h3>
+                <p class="text-xs text-slate-500">Single-click permission toggles with full descriptive names and instant server persistence.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="rbac-scope-badge" class="text-[11px] bg-amber-50 text-amber-800 font-semibold px-2.5 py-1 rounded-full border border-amber-200">Global / Tenant Scope</span>
+              </div>
+            </div>
+
+            <div id="rbac-summary-cards" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"></div>
+
+            <div id="rbac-policy-manager-card" class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 class="font-bold text-xs text-slate-900 uppercase tracking-wider">Role-Based Permission Matrix</h4>
+                  <p class="text-[11px] text-slate-500" id="rbac-ceiling-hint">Root configures all platform roles including Admin; Tenant Admin manages subordinate roles inside their tenant.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="text-xs font-semibold text-slate-600 shrink-0">Role:</label>
+                  <select id="rbac-active-role-select" onchange="selectRbacRole(this.value)" class="bg-white border border-slate-300 text-xs font-semibold min-w-[180px]"></select>
+                </div>
+              </div>
+              <div id="rbac-role-selector-tabs" class="flex flex-wrap gap-1.5"></div>
+              <div id="rbac-full-permissions-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+            </div>
+          </div>
+
+          <!-- Area 2B: DEDICATED USER MANAGEMENT PAGE -->
+          <div id="admin-sec-users" class="admin-tab-area hidden p-5 rounded-[12px] bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600">manage_accounts</span>
+                <div>
+                  <h3 class="font-semibold text-base text-slate-900">User Management</h3>
+                  <p class="text-xs text-slate-500" id="adm-users-scope-desc">Manage administrators, managers, and staff accounts across permitted scopes (Admin pinned at top).</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] bg-red-50 text-red-600 font-semibold px-2.5 py-1 rounded-[12px] border border-red-200" id="adm-users-scope-badge">Tenant &amp; Branch Scoped</span>
+                <button type="button" onclick="openCreateUserModal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm shrink-0">person_add</span>
+                  <span>+ Create User Account</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-2.5 bg-slate-50 p-3 rounded-[12px] border border-slate-200">
+              <div class="relative flex-1 w-full">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+                <input type="text" id="adm-users-search" onkeyup="renderAdminUsersTable()" placeholder="Search name, @username, Staff ID, email..." class="input-with-icon w-full text-xs bg-white border border-slate-300 rounded-[12px]" />
+              </div>
+              <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-[12px] min-w-[150px]">
+                <option value="all">All Roles</option>
+                <option value="admin">Admin</option>
+                <option value="tenant_admin">Tenant Admin</option>
+                <option value="manager">Manager</option>
+                <option value="branch_manager">Branch Manager</option>
+                <option value="receptionist">Receptionist</option>
+                <option value="staff">Staff</option>
+                <option value="viewer">Viewer</option>
+                <option value="member">Member</option>
+              </select>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-[12px] table-scroll-container">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">User &amp; Last Login</th>
+                    <th class="py-2.5 px-4">Staff ID</th>
+                    <th class="py-2.5 px-4">Role</th>
+                    <th class="py-2.5 px-4">Branch Scope</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 5: SMTP Config & Templates Manager -->
+          <div id="admin-sec-smtp" class="admin-tab-area hidden p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-blue-600">mail</span>
+                <span>SMTP Email Configuration & Profiles</span>
+              </h3>
+              <span class="text-[11px] text-slate-400 font-medium">Real socket SMTP client with TLS/SSL & branch profile support</span>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap text-xs">
+              <button type="button" onclick="applySmtpPreset('gmail')" class="px-3 py-1.5 bg-red-50 text-red-700 font-bold rounded-xl border border-red-200">Gmail / Google</button>
+              <button type="button" onclick="applySmtpPreset('hostinger')" class="px-3 py-1.5 bg-purple-50 text-purple-700 font-bold rounded-xl border border-purple-200">Hostinger</button>
+              <button type="button" onclick="applySmtpPreset('zoho')" class="px-3 py-1.5 bg-emerald-50 text-emerald-700 font-bold rounded-xl border border-emerald-200">Zoho Mail</button>
+              <button type="button" onclick="applySmtpPreset('outlook')" class="px-3 py-1.5 bg-blue-50 text-blue-700 font-bold rounded-xl border border-blue-200">Outlook / 365</button>
+              <button type="button" onclick="applySmtpPreset('custom')" class="px-3 py-1.5 bg-slate-100 text-slate-700 font-bold rounded-xl border border-slate-300">Custom cPanel</button>
+            </div>
+
+            <form id="admin-smtp-config-form" class="space-y-4 text-xs">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div><label class="font-semibold text-slate-700 block mb-1">SMTP Host *</label><input type="text" id="smtp-host" required placeholder="smtp.gmail.com" class="w-full font-mono" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">SMTP Port *</label><input type="number" id="smtp-port" required placeholder="465" class="w-full font-mono" /></div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Encryption *</label>
+                  <select id="smtp-encryption" class="w-full font-bold">
+                    <option value="ssl">SSL (Port 465)</option>
+                    <option value="tls">STARTTLS (Port 587)</option>
+                    <option value="none">Plain (Port 25)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label class="font-semibold text-slate-700 block mb-1">SMTP Username / Email *</label><input type="email" id="smtp-user" required class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">SMTP Password *</label><input type="password" id="smtp-pass" required class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Sender Display Name</label><input type="text" id="smtp-from-name" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Sender Email Address</label><input type="email" id="smtp-from-email" class="w-full" /></div>
+              </div>
+              <div id="smtp-gmail-guide-box" class="hidden p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+                Use a Google 16-character App Password when 2-Step Verification is enabled.
+              </div>
+              <div class="flex items-center justify-between pt-3 border-t border-slate-100 gap-3 flex-wrap">
+                <button type="button" id="btn-test-smtp-config" class="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-lg transition flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">send</span>
+                  <span>Test Connection & Send Test Email</span>
+                </button>
+                <button type="submit" class="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save SMTP Configuration</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Area 5.5: Tenant-Level WhatsApp Business & Experimental QR Configuration -->
+          <div id="admin-sec-whatsapp" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-emerald-600">chat</span>
+                  <span>WhatsApp Integration & Configuration</span>
+                </h3>
+                <p class="text-[11px] text-slate-500">Tenant-isolated WhatsApp delivery channel (Official Cloud API, Approved BSP, or Experimental Free QR Bridge)</p>
+              </div>
+              <span id="wa-connection-badge" class="status-badge status-unmarked">Not Checked</span>
+            </div>
+
+            <!-- Free vs Paid Provider Selector Cards (Click Card to Select) -->
+            <div class="space-y-1.5">
+              <div class="text-xs font-medium text-slate-600">Select Provider Mode (click any card to switch configuration):</div>
+              <div id="wa-providers-comparison" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+            </div>
+
+            <form id="whatsapp-config-form" class="space-y-4 text-xs">
+              <input type="hidden" id="wa-provider" value="meta_cloud_api" />
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div id="wa-field-sender-name">
+                  <label class="font-semibold text-slate-700 block mb-1">Sender Display Name</label>
+                  <input type="text" id="wa-sender-name" placeholder="OxyFit" class="w-full" />
+                </div>
+                <div id="wa-field-sender-phone">
+                  <label class="font-semibold text-slate-700 block mb-1">Sender Phone Number</label>
+                  <input type="text" id="wa-sender-phone" placeholder="+91 70409 25257" class="w-full font-mono" />
+                </div>
+                <div id="wa-field-phone-id">
+                  <label class="font-semibold text-slate-700 block mb-1">Phone Number ID (Meta API)</label>
+                  <input type="text" id="wa-phone-id" placeholder="e.g. 102938475612345" class="w-full font-mono" />
+                </div>
+                <div id="wa-field-waba-id">
+                  <label class="font-semibold text-slate-700 block mb-1">Business Account ID (WABA)</label>
+                  <input type="text" id="wa-waba-id" placeholder="e.g. 987654321098765" class="w-full font-mono" />
+                </div>
+                <div id="wa-field-api-token">
+                  <label class="font-semibold text-slate-700 block mb-1">API Access Token *</label>
+                  <input type="password" id="wa-api-token" placeholder="EAAG... or Provider Secret" class="w-full font-mono" />
+                </div>
+                <div id="wa-field-api-base-url">
+                  <label class="font-semibold text-slate-700 block mb-1">Gateway / QR Bridge URL</label>
+                  <input type="url" id="wa-api-base-url" placeholder="https://wa-gateway.yourdomain.com" class="w-full font-mono" />
+                </div>
+                <div id="wa-field-signature">
+                  <label class="font-semibold text-slate-700 block mb-1">Message Signature</label>
+                  <input type="text" id="wa-signature" placeholder="OxyFit Team" class="w-full" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Status</label>
+                  <select id="wa-status" class="w-full font-semibold">
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="wa-field-consent" class="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                <input type="checkbox" id="wa-consent-required" checked class="w-4 h-4 text-emerald-600" />
+                <label for="wa-consent-required" class="font-medium text-slate-700">Require student/parent communication consent & approved template compliance</label>
+              </div>
+
+              <!-- Optional Experimental WhatsApp Web QR Pairing Container -->
+              <div id="wa-qr-pairing-panel" class="hidden p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 class="font-semibold text-amber-900">Experimental WhatsApp Web QR Linked Device</h4>
+                    <p class="text-[11px] text-amber-800">Displays connected device and logged-in account with number when paired.</p>
+                  </div>
+                  <button type="button" onclick="requestWhatsAppQr()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shrink-0">Generate QR Code</button>
+                </div>
+                <div id="wa-qr-connected-info" class="hidden p-3.5 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connected Device</span><strong id="wa-qr-device-name" class="text-slate-900">WhatsApp Web</strong></div>
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-In Account</span><strong id="wa-qr-account-name" class="text-slate-900">-</strong></div>
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone Number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">-</strong></div>
+                </div>
+                <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-amber-200 rounded-[12px] flex flex-col items-center gap-2"></div>
+                <div id="wa-qr-bridge-hint" class="hidden p-3 bg-white border border-amber-300 rounded-[12px] text-[11px] text-amber-900 space-y-1"></div>
+              </div>
+
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button type="button" onclick="testWhatsAppConnection()" class="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold rounded-xl flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">verified</span>
+                    <span>Verify / Reconnect</span>
+                  </button>
+                  <button type="button" onclick="disconnectWhatsApp()" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">link_off</span>
+                    <span>Disconnect</span>
+                  </button>
+                </div>
+                <button type="submit" class="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow">Save WhatsApp Config</button>
+              </div>
+            </form>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Time</th>
+                    <th class="py-2.5 px-4">Recipient</th>
+                    <th class="py-2.5 px-4">Category</th>
+                    <th class="py-2.5 px-4">Message</th>
+                    <th class="py-2.5 px-4">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="whatsapp-logs-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 5.6: Dynamic Message Templates Manager (Create/Edit via Lightbox Modal Only) -->
+          <div id="admin-sec-templates" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-indigo-600">article</span>
+                  <span>Dynamic Multi-Channel Message Templates</span>
+                </h3>
+                <p class="text-[11px] text-slate-500">Customise Email & WhatsApp templates with dynamic variables in a focused lightbox editor.</p>
+              </div>
+              <button type="button" onclick="openTemplateEditorModal(null)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-sm">add_circle</span>
+                <span>+ Create Template</span>
+              </button>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Template</th>
+                    <th class="py-2.5 px-4">Channel</th>
+                    <th class="py-2.5 px-4">WhatsApp Body Preview</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="message-templates-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 5.7: Centralised Notification Management -->
+          <div id="admin-sec-notifications" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-rose-600">notifications_active</span>
+                  <span>Centralised Notification Management</span>
+                </h3>
+                <p class="text-[11px] text-slate-500">Mandatory WhatsApp + Optional Email delivery tracking, failure alerts & one-click retries.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="openGlobalNotificationsModal('bulk')" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">campaign</span>
+                  <span>Bulk Broadcast</span>
+                </button>
+                <button type="button" onclick="loadNotificationsCenter()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">refresh</span>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl"><div class="text-[10px] font-semibold uppercase text-slate-500">Total Dispatches</div><div class="text-lg font-bold text-slate-900 mt-1" id="nt-stat-total">0</div></div>
+              <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl"><div class="text-[10px] font-semibold uppercase text-emerald-700">Delivered / Sent</div><div class="text-lg font-bold text-emerald-700 mt-1" id="nt-stat-sent">0</div></div>
+              <div class="p-3.5 bg-red-50 border border-red-200 rounded-xl"><div class="text-[10px] font-semibold uppercase text-red-700">Failed Alerts</div><div class="text-lg font-bold text-red-700 mt-1" id="nt-stat-failed">0</div></div>
+              <div class="p-3.5 bg-amber-50 border border-amber-200 rounded-xl"><div class="text-[10px] font-semibold uppercase text-amber-700">Pending</div><div class="text-lg font-bold text-amber-700 mt-1" id="nt-stat-pending">0</div></div>
+            </div>
+
+            <!-- Dynamic Email & WhatsApp Tags Reference & Quick Copy -->
+            <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-[12px] space-y-2 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-indigo-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-sm text-indigo-600">sell</span><span>Supported Dynamic Email &amp; WhatsApp Tags (click to copy or insert in Broadcast)</span></span>
+              </div>
+              <div id="nt-dynamic-tags-bar" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Time & Event</th>
+                    <th class="py-2.5 px-4">Recipient</th>
+                    <th class="py-2.5 px-4">WhatsApp</th>
+                    <th class="py-2.5 px-4">Email</th>
+                    <th class="py-2.5 px-4">Error / Info</th>
+                    <th class="py-2.5 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="notifications-center-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 5.8: Workflow Automation & Scheduled Follow-Ups -->
+          <div id="admin-sec-workflows" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-cyan-600">account_tree</span>
+                  <span>Workflow Automation & Scheduled Follow-Ups</span>
+                </h3>
+                <p class="text-[11px] text-slate-500">Automated triggers for Admissions, Attendance, Fee Collection & Examinations with duplicate prevention.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="openWorkflowEditorModal()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">add_circle</span>
+                  <span>+ Create Workflow</span>
+                </button>
+                <button type="button" onclick="runScheduledWorkflowsNow()" class="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">play_arrow</span>
+                  <span>Run Scheduled</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Workflow</th>
+                    <th class="py-2.5 px-4">Trigger & Schedule</th>
+                    <th class="py-2.5 px-4">Channel & Scope</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="workflows-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+
+            <div class="space-y-2">
+              <h4 class="font-semibold text-xs text-slate-900 uppercase tracking-wider">Workflow Execution History</h4>
+              <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-60 overflow-y-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                    <tr>
+                      <th class="py-2 px-3">Executed At</th>
+                      <th class="py-2 px-3">Trigger</th>
+                      <th class="py-2 px-3">Status</th>
+                      <th class="py-2 px-3">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody id="workflow-logs-table-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Area 6.1: Online Payment Gateway Configuration (Root Only) -->
+          <div id="admin-sec-payments" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">credit_card</span><span>Platform Online Payment Gateway (Root Only)</span></h3>
+                <p class="text-xs text-slate-500">Enable online fee payments for members across tenants.</p>
+              </div>
+            </div>
+            <form id="admin-payment-gateway-form" class="space-y-3 text-xs">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="text-slate-700 block mb-1">Gateway Provider</label>
+                  <select id="pg-provider" class="w-full"><option value="razorpay">Razorpay</option><option value="stripe">Stripe</option><option value="cashfree">Cashfree</option></select>
+                </div>
+                <div>
+                  <label class="text-slate-700 block mb-1">Mode</label>
+                  <select id="pg-mode" class="w-full"><option value="test">Test / Sandbox</option><option value="live">Production Live</option></select>
+                </div>
+                <div><label class="text-slate-700 block mb-1">Public Key / Key ID</label><input type="text" id="pg-key-id" placeholder="rzp_live_..." class="w-full font-mono" /></div>
+                <div><label class="text-slate-700 block mb-1">Secret Key</label><input type="password" id="pg-key-secret" placeholder="Enter gateway secret" class="w-full font-mono" /></div>
+              </div>
+              <label class="flex items-center gap-2 text-slate-700 cursor-pointer"><input type="checkbox" id="pg-enabled" onchange="togglePaymentGatewayEnabled(this.checked)" /><span>Enable Online Payment Gateway for Member Portal</span></label>
+              <div class="text-[11px] text-slate-400 -mt-1.5">Toggling applies instantly — no Save button needed. Fields below still save on submit.</div>
+              <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-xl shadow">Save Payment Gateway</button>
+            </form>
+          </div>
+
+          <!-- Area 6.2: Tenant Bank & UPI Payment Details -->
+          <div id="admin-sec-bank" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3">
+              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank & UPI Payment Details</span></h3>
+              <p class="text-xs text-slate-500">Shown to members and students for fee transfers inside the Member Portal.</p>
+            </div>
+            <form id="tenant-bank-details-form" class="space-y-3 text-xs">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label class="text-slate-700 block mb-1">Bank Name</label><input type="text" id="bank-name" placeholder="e.g. HDFC Bank" class="w-full" /></div>
+                <div><label class="text-slate-700 block mb-1">Account Holder Name</label><input type="text" id="bank-account-name" placeholder="e.g. OxyFit" class="w-full" /></div>
+                <div><label class="text-slate-700 block mb-1">Account Number</label><input type="text" id="bank-account-number" placeholder="Account number" class="w-full font-mono" /></div>
+                <div><label class="text-slate-700 block mb-1">IFSC Code</label><input type="text" id="bank-ifsc" placeholder="HDFC0001234" class="w-full font-mono uppercase" /></div>
+                <div><label class="text-slate-700 block mb-1">UPI ID (VPA)</label><input type="text" id="bank-upi-id" placeholder="academy@hdfcbank" class="w-full font-mono" /></div>
+                <div><label class="text-slate-700 block mb-1">Payment Instructions</label><input type="text" id="bank-instructions" placeholder="Share UTR reference after transfer" class="w-full" /></div>
+              </div>
+              <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow">Save Bank Details</button>
+            </form>
+          </div>
+
+          <!-- Area 6.3: Support Tickets Management (System Administration) -->
+          <div id="admin-sec-support" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">support_agent</span><span>Support Tickets & Queries</span></h3>
+                <p class="text-xs text-slate-500">Manage member, student, and staff support tickets across permitted scopes.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="admin-support-status-filter" onchange="loadSupportTickets('admin')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
+                  <option value="all">All Status</option>
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+                <button type="button" onclick="openCreateSupportTicketModal('admin')" class="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-xl shadow">+ Create Ticket</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Ticket ID</th>
+                    <th class="py-2.5 px-4">Requester</th>
+                    <th class="py-2.5 px-4">Category & Subject</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4">Created</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-support-tickets-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 6: Email Delivery Logs -->
+          <div id="admin-sec-emails" class="admin-tab-area hidden p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-blue-600">outgoing_mail</span>
+                  <span>Email Delivery Logs & Retry Console</span>
+                </h3>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="loadAdminEmailLogs()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">refresh</span>
+                  <span>Refresh</span>
+                </button>
+                <button type="button" onclick="clearAllEmailLogs()" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-xs rounded-xl flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">delete_sweep</span>
+                  <span>Clear Logs</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-lg"><div class="text-[11px] font-bold text-slate-500 uppercase">Total</div><div class="text-xl font-extrabold text-slate-900 mt-1" id="email-stat-total">0</div></div>
+              <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg"><div class="text-[11px] font-bold text-emerald-700 uppercase">Sent</div><div class="text-xl font-extrabold text-emerald-700 mt-1" id="email-stat-sent">0</div></div>
+              <div class="p-3.5 bg-red-50 border border-red-200 rounded-lg"><div class="text-[11px] font-bold text-red-700 uppercase">Failed</div><div class="text-xl font-extrabold text-red-700 mt-1" id="email-stat-failed">0</div></div>
+              <div class="p-3.5 bg-blue-50 border border-blue-200 rounded-lg"><div class="text-[11px] font-bold text-blue-700 uppercase">Success Rate</div><div class="text-xl font-extrabold text-blue-700 mt-1" id="email-stat-rate">100%</div></div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="email-filter-status" onchange="filterAdminEmailLogs()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+                  <option value="all">All Statuses</option>
+                  <option value="sent">Sent</option>
+                  <option value="failed">Failed</option>
+                  <option value="pending">Pending</option>
+                </select>
+                <select id="email-filter-category" onchange="filterAdminEmailLogs()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+                  <option value="all">All Categories</option>
+                  <option value="id_card">ID Card</option>
+                  <option value="receipt">Receipt</option>
+                  <option value="attendance_present">Attendance</option>
+                  <option value="admission_approved">Admission</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <input type="text" id="email-search-input" oninput="filterAdminEmailLogs()" placeholder="Search recipient, email, subject..." class="w-full sm:w-64 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Date & Time</th>
+                    <th class="py-2.5 px-4">Recipient</th>
+                    <th class="py-2.5 px-4">Category</th>
+                    <th class="py-2.5 px-4">Subject</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-email-logs-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 6.6: Controlled Platform Version & Releases (Root User Only) -->
+          <div id="admin-sec-versions" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-slate-700">new_releases</span>
+                  <span>Centralised Version & Release Management</span>
+                </h3>
+                <p class="text-[11px] text-slate-500">Single source of truth for platform version & controlled release changelog (never auto-bumped on page loads).</p>
+              </div>
+              <span class="px-3 py-1 bg-slate-900 text-white font-mono text-xs font-extrabold rounded-full" id="ver-current-badge">v<?= htmlspecialchars(APP_VERSION) ?></span>
+            </div>
+
+            <form id="version-release-form" class="root-only-nav bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Increment Type</label>
+                  <select id="ver-bump-type" class="w-full font-bold">
+                    <option value="patch">Patch Release (e.g. 1.4.6 → 1.4.7)</option>
+                    <option value="minor">Minor Release (e.g. 1.4.6 → 1.5.0)</option>
+                    <option value="major">Major Release (e.g. 1.4.6 → 2.0.0)</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-semibold text-slate-700 block mb-1">Release Title *</label>
+                  <input type="text" id="ver-release-title" required placeholder="e.g. Multi-Tenant WhatsApp & Workflow Release" class="w-full" />
+                </div>
+              </div>
+              <div>
+                <label class="font-semibold text-slate-700 block mb-1">Release Notes</label>
+                <textarea id="ver-release-notes" rows="2" placeholder="Summary of changes..." class="w-full"></textarea>
+              </div>
+              <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow">Publish Controlled Version Release</button>
+            </form>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Version</th>
+                    <th class="py-2.5 px-4">Release Title & Notes</th>
+                    <th class="py-2.5 px-4">Released By</th>
+                    <th class="py-2.5 px-4 text-right">Released At</th>
+                  </tr>
+                </thead>
+                <tbody id="version-history-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 6.8: Centralised Data Export Center (Tabular Format) -->
+          <div id="admin-sec-exports" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-teal-600">download</span>
+                  <span>Data Export Center</span>
+                </h3>
+                <p class="text-xs text-slate-500">RBAC and branch-scoped CSV, Excel, and PDF data exports in a unified table.</p>
+              </div>
+              <div id="root-full-db-export-bar" class="root-only-nav flex items-center gap-2 flex-wrap">
+                <span class="text-[11px] font-semibold text-red-700 uppercase">Full DB (Root):</span>
+                <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-[12px]">SQL Dump</button>
+                <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-[12px]">JSON Backup</button>
+                <button type="button" onclick="downloadFullDatabaseBackup('csv')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-[12px]">CSV Global</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Dataset Module</th>
+                    <th class="py-2.5 px-4">Scope & Permissions</th>
+                    <th class="py-2.5 px-4 text-right">Download Format</th>
+                  </tr>
+                </thead>
+                <tbody id="exports-center-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 7: CENTRALISED SYSTEM & AUDIT LOGS (14 TABS) -->
+          <div id="admin-sec-logs" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-rose-600">assignment</span>
+                  <span>System & Audit Logs</span>
+                </h3>
+                <p class="text-xs text-slate-500" id="logs-isolation-hint">Centralised audit, security, activity, communication & background job logs.</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="loadSystemLogsTab(appState.activeLogsTab || 'overview')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">refresh</span>
+                  <span>Refresh</span>
+                </button>
+                <button type="button" onclick="exportSystemLogs('csv')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">download</span>
+                  <span>Export CSV</span>
+                </button>
+                <button type="button" onclick="exportSystemLogs('pdf')" class="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg">Export PDF</button>
+                <button id="btn-admin-clear-logs" onclick="clearAllAdminLogs()" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-semibold text-xs rounded-lg flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">delete_sweep</span>
+                  <span>Clear Activity</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 14 Log Category Tabs -->
+            <div id="system-logs-tabs-bar" class="flex flex-wrap gap-1.5 pb-1 border-b border-slate-100 text-[11px]"></div>
+
+            <!-- Overview Metrics Row -->
+            <div id="system-logs-overview-cards" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs"></div>
+
+            <!-- Centralised Filter Toolbar -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
+              <div class="lg:col-span-2">
+                <input type="text" id="syslog-search" oninput="debounceSystemLogsLoad()" placeholder="Search events, actors, details..." class="w-full" />
+              </div>
+              <div>
+                <input type="date" id="syslog-date-from" onchange="loadSystemLogsTab()" title="From Date" class="w-full" />
+              </div>
+              <div>
+                <input type="date" id="syslog-date-to" onchange="loadSystemLogsTab()" title="To Date" class="w-full" />
+              </div>
+              <div>
+                <select id="syslog-user-filter" onchange="loadSystemLogsTab()" class="w-full font-semibold">
+                  <option value="all">All Users</option>
+                </select>
+              </div>
+              <div class="flex gap-1.5">
+                <select id="syslog-status-filter" onchange="loadSystemLogsTab()" class="w-full font-semibold">
+                  <option value="all">All Status</option>
+                  <option value="success">Success</option>
+                  <option value="failed">Failed / Blocked</option>
+                  <option value="pending">Pending</option>
+                </select>
+              </div>
+              <div class="lg:col-span-2">
+                <select id="syslog-branch-filter" onchange="loadSystemLogsTab()" class="w-full font-semibold">
+                  <option value="all">All Permitted Branches</option>
+                </select>
+              </div>
+              <div id="syslog-inst-filter-wrap" class="hidden lg:col-span-2">
+                <select id="syslog-inst-filter" onchange="loadSystemLogsTab()" class="w-full font-semibold">
+                  <option value="">Active Tenant Only</option>
+                  <option value="all">All Tenants (Root View)</option>
+                </select>
+              </div>
+              <div class="lg:col-span-2 flex items-center gap-2">
+                <input type="number" id="syslog-retention-days" min="7" max="3650" value="90" class="w-24 font-mono" title="Retention Days" />
+                <button type="button" onclick="saveLogRetentionPolicy(false)" class="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-lg text-xs shrink-0">Save Retention (Days)</button>
+                <button type="button" onclick="saveLogRetentionPolicy(true)" class="px-3 py-2 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-xs shrink-0">Prune Expired</button>
+              </div>
+            </div>
+
+            <!-- Unified Log Table -->
+            <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-[540px] overflow-y-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200 sticky top-0">
+                  <tr>
+                    <th class="py-2.5 px-3">Timestamp</th>
+                    <th class="py-2.5 px-3">Actor & Branch</th>
+                    <th class="py-2.5 px-3">Category</th>
+                    <th class="py-2.5 px-3">Event Summary</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3 text-right">Details / IP</th>
+                  </tr>
+                </thead>
+                <tbody id="system-logs-unified-body" class="divide-y divide-slate-100 font-medium"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Area 8: ROOT DANGER ZONE (3-STEP DEEP CLEAN WIPE WIZARD) -->
+          <div id="admin-sec-danger" class="admin-tab-area root-only-nav hidden p-5 rounded-[12px] bg-white border border-red-200 shadow-sm space-y-5">
+            <div class="border-b border-red-100 pb-3 flex items-center justify-between">
+              <div>
+                <h3 class="font-semibold text-base text-red-700 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-red-600">warning</span>
+                  <span>Root Danger Zone — Deep Clean &amp; Factory Reset Wizard</span>
+                </h3>
+                <p class="text-xs text-slate-600">Permanently destroy all operational data, settings, custom users, branches, logs, and reset to a fresh database.</p>
+              </div>
+              <span class="px-2.5 py-1 bg-red-100 text-red-700 text-[11px] font-semibold rounded-[12px]" id="wipe-step-badge">Step 1 of 3</span>
+            </div>
+
+            <!-- Wizard Step 1: Warning & Optional Backup -->
+            <div id="wipe-wizard-step-1" class="space-y-4 text-xs">
+              <div class="p-4 bg-red-50 border border-red-200 rounded-[12px] space-y-2 text-red-900">
+                <strong class="block font-semibold">What will be permanently destroyed:</strong>
+                <ul class="list-disc pl-5 space-y-1 text-red-800">
+                  <li>All Students, Attendance Records, Pending Admissions, Belt Exams, &amp; Custom Forms</li>
+                  <li>All Financials, Fee Receipts, Expenses, Vendors, Ledger Entries, &amp; Support Tickets</li>
+                  <li>All Non-Reserved Staff / Manager / Member Users &amp; Extra Branches (preserving only single <code>root</code>, default <code>admin</code>, and primary <code>HQ</code> branch)</li>
+                  <li>All SMTP, WhatsApp, Notification, Workflow, Audit &amp; Activity Logs</li>
+                </ul>
+              </div>
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <strong class="text-slate-900 block">Recommended: Download Full Backup First</strong>
+                  <span class="text-slate-500">Save an offline SQL or JSON copy before wiping.</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 text-white rounded-[12px] font-medium">Download SQL</button>
+                  <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 text-white rounded-[12px] font-medium">Download JSON</button>
+                </div>
+              </div>
+              <label class="flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
+                <input type="checkbox" id="wipe-purge-backups" checked />
+                <span>Also permanently delete server backup files in <code>/backups</code></span>
+              </label>
+              <div class="flex justify-end pt-2 border-t border-slate-100">
+                <button type="button" onclick="setDangerWipeStep(2)" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px]">Continue to Confirmation &rarr;</button>
+              </div>
+            </div>
+
+            <!-- Wizard Step 2: Type Phrase -->
+            <div id="wipe-wizard-step-2" class="hidden space-y-4 text-xs">
+              <div class="p-4 bg-amber-50 border border-amber-200 rounded-[12px] text-amber-900">
+                To prevent accidental destruction, type the exact phrase <strong class="font-mono select-all">DESTROY ALL DATA</strong> below.
+              </div>
+              <div>
+                <label class="font-semibold text-slate-700 block mb-1">Confirmation Phrase *</label>
+                <input type="text" id="wipe-confirm-phrase" placeholder="Type DESTROY ALL DATA" class="w-full font-mono uppercase" />
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <button type="button" onclick="setDangerWipeStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
+                <button type="button" onclick="validateWipeStep2()" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px]">Verify Phrase &rarr;</button>
+              </div>
+            </div>
+
+            <!-- Wizard Step 3: Verify Root Password -->
+            <form id="danger-wipe-wizard-form" class="hidden space-y-4 text-xs wipe-wizard-step" data-step="3">
+              <div class="p-4 bg-red-50 border border-red-200 rounded-[12px] text-red-900 font-medium">
+                Final Authorization Required: Enter your <strong>Root Password</strong> to execute immediate irreversible database destruction and fresh reset.
+              </div>
+              <div>
+                <label class="font-semibold text-slate-700 block mb-1">Root Administrator Password *</label>
+                <input type="password" id="wipe-root-password" required placeholder="Enter Root password" class="w-full" />
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <button type="button" onclick="setDangerWipeStep(2)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
+                <button type="submit" class="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold rounded-[12px] shadow">Permanently Wipe &amp; Reset Fresh DB</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      </div>
+    </main>
+
+    <!-- MOBILE STATIC BOTTOM NAVIGATION BAR -->
+    <nav id="mobile-bottom-nav" class="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 shadow-lg">
+      <div id="mobile-ops-bottom-links" class="hidden flex items-center justify-around">
+        <a href="#" data-tab="dashboard" data-mob-tab="dashboard" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-bold">
+          <span class="material-symbols-outlined text-xl">dashboard</span>
+          <span class="text-[10px]">Dashboard</span>
+        </a>
+        <a href="#" data-tab="attendance" data-mob-tab="attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">event_available</span>
+          <span class="text-[10px]">Attendance</span>
+        </a>
+        <a href="#" data-tab="kiosk" data-mob-tab="kiosk" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">qr_code_scanner</span>
+          <span class="text-[10px]">Scan</span>
+        </a>
+        <a href="#" data-tab="financials" data-mob-tab="financials" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">account_balance_wallet</span>
+          <span class="text-[10px]">Ledger</span>
+        </a>
+        <a href="#" data-tab="directory" data-mob-tab="directory" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">school</span>
+          <span class="text-[10px]">Students</span>
+        </a>
+      </div>
+      <div id="mobile-admin-bottom-links" class="hidden flex items-center justify-around">
+        <a href="#" data-tab="admin-dashboard" data-mob-tab="admin-dashboard" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-semibold">
+          <span class="material-symbols-outlined text-xl">analytics</span>
+          <span class="text-[10px]">Overview</span>
+        </a>
+        <a href="#" data-tab="admin-settings" data-admin-sec="rbac" data-mob-tab="admin-rbac" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">verified_user</span>
+          <span class="text-[10px]">RBAC</span>
+        </a>
+        <a href="#" data-tab="admin-settings" data-admin-sec="users" data-mob-tab="admin-users" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">manage_accounts</span>
+          <span class="text-[10px]">Users</span>
+        </a>
+        <a href="#" data-tab="admin-settings" data-admin-sec="branches" data-mob-tab="admin-branches" class="root-only-nav flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">apartment</span>
+          <span class="text-[10px]">Branches</span>
+        </a>
+        <a href="#" data-tab="admin-settings" data-admin-sec="logs" data-mob-tab="admin-logs" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">assignment</span>
+          <span class="text-[10px]">Logs</span>
+        </a>
+      </div>
+      <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
+        <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold">
+          <span class="material-symbols-outlined text-xl">person</span>
+          <span class="text-[10px]">Profile</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="fees" data-mob-tab="member-fees" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">payments</span>
+          <span class="text-[10px]">Fees</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="support" data-mob-tab="member-support" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">support_agent</span>
+          <span class="text-[10px]">Support</span>
+        </a>
+        <a href="#" data-tab="member-portal" data-member-sec="attendance" data-mob-tab="member-attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">calendar_month</span>
+          <span class="text-[10px]">Schedule</span>
+        </a>
+      </div>
+    </nav>
+
+    </div><!-- /#app-main-column -->
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODALS                                     -->
+  <!-- ========================================== -->
+
+  <!-- MODAL: GLOBAL NOTIFICATION CENTER (HEADER BELL) -->
+  <div id="global-notifications-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-4 sm:p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-2xl">notifications_active</span>
+          <div>
+            <h3 class="font-bold text-base text-slate-900">Global Notification Center</h3>
+            <p class="text-xs text-slate-500">Real-time notifications, read states, individual alerts & bulk tenant broadcasts</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="markAllNotificationsRead()" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-lg border border-red-200 transition flex items-center gap-1">
+            <span class="material-symbols-outlined text-sm">done_all</span>
+            <span>Mark All Read</span>
+          </button>
+          <button type="button" onclick="closeSpecificModal('global-notifications-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Notification Center Mode Tabs (Global Header = History & Bulk Broadcast Only) -->
+      <div class="px-4 py-2 bg-slate-100 border-b border-slate-200 flex items-center gap-2 text-xs font-semibold overflow-x-auto shrink-0">
+        <button type="button" id="gnt-tab-history" onclick="switchGlobalNotifTab('history')" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white">Notification History</button>
+        <button type="button" id="gnt-tab-bulk" onclick="switchGlobalNotifTab('bulk')" class="px-3.5 py-1.5 rounded-lg bg-white text-slate-700 hover:bg-slate-200">Bulk Notification Broadcast</button>
+      </div>
+
+      <!-- TAB 1: HISTORY & DELIVERY STATUS -->
+      <div id="gnt-sec-history" class="flex-1 overflow-hidden flex flex-col min-h-0">
+        <div class="p-3 bg-white border-b border-slate-100 flex flex-wrap items-center gap-2 text-xs shrink-0">
+          <select id="gnt-filter-status" onchange="loadGlobalNotificationsHistory()" class="px-2.5 text-xs font-semibold">
+            <option value="all">All Delivery States</option>
+            <option value="unread">Unread Only</option>
+            <option value="sent">Delivered / Sent</option>
+            <option value="failed">Failed Alerts</option>
+            <option value="pending">Pending</option>
+          </select>
+          <select id="gnt-filter-channel" onchange="loadGlobalNotificationsHistory()" class="px-2.5 text-xs font-semibold">
+            <option value="all">All Channels</option>
+            <option value="both">WhatsApp + Email</option>
+            <option value="whatsapp">WhatsApp Only</option>
+            <option value="email">Email Only</option>
+          </select>
+          <select id="gnt-filter-event" onchange="loadGlobalNotificationsHistory()" class="px-2.5 text-xs font-semibold">
+            <option value="all">All Events</option>
+            <option value="fee_overdue">Payment Reminder</option>
+            <option value="fee_paid">Payment Receipt</option>
+            <option value="admission_submitted">Admission Update</option>
+            <option value="attendance_present">Attendance Present</option>
+            <option value="attendance_absent">Attendance Absent</option>
+            <option value="exam_notification">Exam Reminder</option>
+            <option value="announcement">Announcement</option>
+          </select>
+          <button type="button" onclick="loadGlobalNotificationsHistory()" class="ml-auto px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-semibold text-slate-700">Refresh</button>
+        </div>
+        <div id="gnt-history-list" class="p-4 overflow-y-auto flex-1 space-y-2.5 text-xs"></div>
+      </div>
+
+      <!-- TAB 2: BULK NOTIFICATION COMPOSER ONLY -->
+      <form id="gnt-bulk-form" class="hidden p-5 overflow-y-auto flex-1 space-y-3.5 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Target Audience *</label>
+            <select id="gnt-bulk-audience" class="w-full font-semibold">
+              <option value="all_students">All Active Students</option>
+              <option value="fee_defaulters">Students with Pending / Overdue Fees</option>
+              <option value="exam_candidates">Belt Exam Candidates</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Branch Scope</label>
+            <select id="gnt-bulk-branch" class="w-full font-semibold">
+              <option value="all">All Permitted Branches</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Delivery Channel</label>
+            <select id="gnt-bulk-channel" class="w-full font-semibold">
+              <option value="both">WhatsApp + Email</option>
+              <option value="whatsapp">WhatsApp Only</option>
+              <option value="email">Email Only</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Insert Dynamic Tag (Email &amp; WhatsApp)</label>
+          <div id="gnt-dynamic-tags-bar" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Announcement Subject</label>
+          <input type="text" id="gnt-bulk-subject" placeholder="Important Academy Notice - {institutionName}" class="w-full" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Message Content *</label>
+          <textarea id="gnt-bulk-message" rows="3" required placeholder="Message sent respecting tenant boundaries and student consent..." class="w-full"></textarea>
+        </div>
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-sm">campaign</span>
+            <span>Dispatch Bulk Notification</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: INDIVIDUAL STUDENT / USER NOTIFICATION LIGHTBOX -->
+  <div id="individual-notification-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">send</span>
+          <div>
+            <h3 class="font-semibold text-base text-slate-900">Send Individual Notification</h3>
+            <p class="text-xs text-slate-500" id="ind-notif-subtitle">Manual notification for specific student or staff member</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('individual-notification-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="individual-notification-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <input type="hidden" id="ind-notif-target-type" value="student" />
+        <input type="hidden" id="ind-notif-target-id" value="" />
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+          <strong class="text-slate-900" id="ind-notif-target-name">Recipient</strong>
+          <span class="text-[11px] font-mono text-slate-500" id="ind-notif-target-meta">-</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Notification Type *</label>
+            <select id="ind-notif-event" onchange="onIndividualEventPresetChange()" class="w-full font-semibold">
+              <option value="fee_overdue">Payment Reminder</option>
+              <option value="admission_approved">Admission Status Update</option>
+              <option value="attendance_absent">Attendance Notification</option>
+              <option value="exam_notification">Examination Reminder</option>
+              <option value="announcement">Custom Message</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Channel *</label>
+            <select id="ind-notif-channel" class="w-full font-semibold">
+              <option value="both">WhatsApp + Email (If Available)</option>
+              <option value="whatsapp">WhatsApp Only</option>
+              <option value="email">Email Only</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Mobile Number</label>
+            <input type="text" id="ind-notif-phone" class="w-full font-mono" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Email (Optional)</label>
+            <input type="email" id="ind-notif-email" class="w-full" />
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Insert Dynamic Tag</label>
+          <div id="ind-dynamic-tags-bar" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Message *</label>
+          <textarea id="ind-notif-message" rows="3" required class="w-full"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeSpecificModal('individual-notification-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">send</span><span>Send Now</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TEMPLATE EDITOR LIGHTBOX -->
+  <div id="template-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-indigo-600 text-xl">article</span>
+          <div>
+            <h3 class="font-semibold text-base text-slate-900" id="template-modal-title">Create / Edit Message Template</h3>
+            <p class="text-xs text-slate-500">Customise WhatsApp & Email message content and dynamic placeholders</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('template-editor-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="message-template-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Template Code *</label>
+            <select id="mt-code" onchange="loadSelectedMessageTemplate(this.value)" class="w-full font-semibold">
+              <option value="admission_submitted">Application Submission</option>
+              <option value="admission_confirmation">Admission Confirmation</option>
+              <option value="admission_approved">Application Approval</option>
+              <option value="admission_rejected">Application Rejection</option>
+              <option value="attendance_present">Attendance Present</option>
+              <option value="attendance_absent">Attendance Absent</option>
+              <option value="fee_payment">Fee Payment Confirmation</option>
+              <option value="payment_receipt">Payment Receipt</option>
+              <option value="fee_overdue">Overdue Fee Reminder</option>
+              <option value="exam_notification">Examination Notification</option>
+              <option value="follow_up">Follow-Up Message</option>
+              <option value="announcement">General Announcement</option>
+            </select>
+          </div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Template Name *</label><input type="text" id="mt-name" required class="w-full" /></div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Channel *</label>
+            <select id="mt-channel" class="w-full font-semibold">
+              <option value="both">WhatsApp + Email</option>
+              <option value="whatsapp">WhatsApp Only</option>
+              <option value="email">Email Only</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="font-semibold text-slate-700 block mb-1">Email Subject *</label><input type="text" id="mt-subject" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Approved WhatsApp Template Name</label><input type="text" id="mt-wa-name" class="w-full font-mono" /></div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Insert Dynamic Variable</label>
+          <div class="flex flex-wrap gap-1.5" id="mt-variable-chips"></div>
+        </div>
+        <div><label class="font-semibold text-slate-700 block mb-1">WhatsApp Message Body *</label><textarea id="mt-wa-body" rows="3" required class="w-full"></textarea></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Email HTML Body</label><textarea id="mt-email-body" rows="3" class="w-full font-mono"></textarea></div>
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="mt-active" checked /><span>Template Active</span></label>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeSpecificModal('template-editor-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow">Save Template</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE USER LIGHTBOX -->
+  <div id="create-user-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">person_add</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Create User Account</h3><p class="text-xs text-slate-500">Assign tenant, branch scope, and system role</p></div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('create-user-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="admin-create-user-form" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="usr-name" oninput="autoFillUsernameFromName(this, 'usr-username')" required placeholder="e.g. Vikram Sharma" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Username (Auto-Generated / Editable) *</label><input type="text" id="usr-username" oninput="this.dataset.manual='1'" required placeholder="e.g. vikram.sharma" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="usr-email" required placeholder="e.g. vikram@academy.com" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Password *</label><input type="password" id="usr-password" required placeholder="Minimum 6 chars" class="w-full" /></div>
+        <div id="usr-institution-wrapper" class="hidden"><label class="font-semibold text-slate-700 block mb-1">Assigned Tenant</label><select id="usr-institution" class="w-full font-semibold"></select></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Primary Branch *</label><select id="usr-branch" class="w-full font-semibold"><option value="HQ">Main HQ Dojo</option></select></div>
+        <div class="sm:col-span-2">
+          <label class="font-semibold text-slate-700 block mb-1">Assign System Role *</label>
+          <select id="usr-role" class="w-full font-semibold">
+            <option value="tenant_admin" id="usr-role-tenant-admin-option">Tenant Administrator — Institution Admin (Root Only)</option>
+            <option value="manager">Manager — Multi-Branch Operations</option>
+            <option value="branch_manager">Branch Manager — Single Branch Management</option>
+            <option value="receptionist">Receptionist — Attendance & Front Desk</option>
+            <option value="staff">Staff / Instructor</option>
+            <option value="member">Member / Candidate Portal (Minimal Read-Only)</option>
+            <option value="viewer">Viewer — Read-Only Access</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeSpecificModal('create-user-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">person_add</span><span>Create User</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: WORKFLOW AUTOMATION LIGHTBOX -->
+  <div id="workflow-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-cyan-600 text-xl">account_tree</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Create Workflow Automation</h3><p class="text-xs text-slate-500">Configure event triggers, schedules, and notification channels</p></div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('workflow-editor-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="workflow-automation-form" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Workflow Name *</label><input type="text" id="wf-name" required placeholder="e.g. Overdue Fee Follow-up" class="w-full" /></div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Category *</label>
+          <select id="wf-category" class="w-full font-semibold">
+            <option value="admission">Admission Follow-ups</option>
+            <option value="attendance">Attendance Automation</option>
+            <option value="fee_collection">Fee Collection Automation</option>
+            <option value="examination">Examination Automation</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Trigger Event *</label>
+          <select id="wf-trigger" class="w-full font-semibold">
+            <option value="admission_submitted">Admission Submitted</option>
+            <option value="admission_incomplete_followup">Incomplete Admission Follow-Up (Scheduled)</option>
+            <option value="pending_approval_reminder">Pending Approval Admin Reminder (Scheduled)</option>
+            <option value="admission_approved">Application Approved</option>
+            <option value="admission_rejected">Application Rejected</option>
+            <option value="attendance_present">Attendance Marked Present</option>
+            <option value="attendance_absent">Attendance Marked Absent</option>
+            <option value="attendance_daily_summary">Daily Attendance Summary (Scheduled)</option>
+            <option value="fee_paid">Fee Payment Received</option>
+            <option value="fee_overdue">Fee Overdue Reminder (Scheduled)</option>
+            <option value="exam_submitted">Examination Submitted</option>
+            <option value="exam_notification">Examination Result / Schedule</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Schedule</label>
+          <select id="wf-schedule" class="w-full font-semibold">
+            <option value="immediate">Immediate on Event</option>
+            <option value="0 9 * * *">Daily Scheduled (09:00)</option>
+          </select>
+        </div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Message Template Code</label><input type="text" id="wf-template" value="fee_overdue" class="w-full font-mono" /></div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Channel & Branch Scope</label>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="wf-channel" class="font-semibold"><option value="both">WhatsApp + Email</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select>
+            <select id="wf-branch" class="font-semibold"><option value="all">All Branches</option></select>
+          </div>
+        </div>
+        <div class="sm:col-span-2 flex items-center justify-between pt-2 border-t border-slate-100">
+          <label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="wf-active" checked /><span>Workflow Active</span></label>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeSpecificModal('workflow-editor-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow">Save Workflow</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DYNAMIC APPLICATION LINK LIGHTBOX -->
+  <div id="custom-form-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">add_link</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Create Dynamic Application Link</h3><p class="text-xs text-slate-500">Shareable branch-specific admission, exam, or custom application link</p></div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('custom-form-modal')" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="custom-form-builder-form" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Form Title *</label><input type="text" id="cf-title" required placeholder="e.g. Summer Camp 2027 Registration" class="w-full" /></div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Form Type *</label>
+          <select id="cf-type" class="w-full font-semibold">
+            <option value="admission">New Admission Link</option>
+            <option value="exam">Belt Examination Link</option>
+            <option value="custom">Custom Application Form</option>
+          </select>
+        </div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="cf-branch" class="w-full font-semibold"><option value="HQ">Main HQ Dojo</option></select></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Link Expiration Date/Time</label><input type="datetime-local" id="cf-expires" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Max Submissions (0 = Unlimited)</label><input type="number" id="cf-max" min="0" value="0" class="w-full" /></div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Access Control</label>
+          <select id="cf-access" class="w-full font-semibold">
+            <option value="public">Public Link</option>
+            <option value="token">Invite-Only (Access Token Required)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Description / Instructions</label><input type="text" id="cf-desc" placeholder="Instructions shown on the public application page..." class="w-full" /></div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeSpecificModal('custom-form-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">add_link</span><span>Generate Link</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SYSTEM ACTIVITY LOGS -->
+  <div id="activity-logs-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] h-[580px] modal-box">
+      <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-2xl">notifications</span>
+          <div>
+            <h3 class="font-extrabold text-base text-slate-900">System Activity Logs</h3>
+            <p class="text-xs text-slate-500">Complete Audit Trail of Application Operations</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="markAllLogsAsRead()" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs rounded-xl border border-red-200 transition flex items-center gap-1">
+            <span class="material-symbols-outlined text-sm">done_all</span>
+            <span>Mark All Read</span>
+          </button>
+          <button id="close-logs-modal" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </div>
+      <div class="p-3 bg-slate-100 border-b border-slate-200 flex items-center gap-1.5 text-xs font-bold overflow-x-auto shrink-0">
+        <button data-log-filter="all" class="log-filter-btn px-3 py-1.5 rounded-xl bg-red-600 text-white">All Logs</button>
+        <button data-log-filter="attendance" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Attendance</button>
+        <button data-log-filter="enrollment" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Students</button>
+        <button data-log-filter="payment" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Financials</button>
+        <button data-log-filter="system" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">System</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-3 text-xs min-h-0" id="logs-modal-container"></div>
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end shrink-0">
+        <button id="btn-close-logs-modal" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow">Close Logs</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: STUDENT DETAILS LIGHTBOX -->
+  <div id="student-details-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[700px] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-4">
+          <img id="sd-header-photo" src="" alt="Student" class="w-14 h-14 rounded-full object-cover border-2 border-red-500 shadow" />
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="font-extrabold text-lg text-slate-900" id="sd-header-name">Student Name</h3>
+              <span id="sd-header-belt" class="belt-badge text-[10px] py-0.5 px-2">Belt</span>
+            </div>
+            <div class="text-xs text-slate-500 font-mono flex items-center gap-2 mt-0.5">
+              <span>ID: <strong class="text-red-600" id="sd-header-id">OxyFitSTD2026001</strong></span>
+              <span>•</span>
+              <span id="sd-header-status" class="status-badge status-active text-[9px]">Active</span>
+            </div>
+          </div>
+        </div>
+        <button id="close-sd-modal" class="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <div class="flex border-b border-slate-200 bg-slate-100 text-xs font-bold px-6 gap-2 shrink-0 overflow-x-auto">
+        <button data-sd-tab="profile" class="sd-tab-btn px-4 py-3 border-b-2 border-red-600 text-red-600 flex items-center gap-1.5 font-bold">
+          <span class="material-symbols-outlined text-sm">person</span><span>Profile & Contact</span>
+        </button>
+        <button data-sd-tab="fees" id="sd-tab-btn-fees" class="sd-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">
+          <span class="material-symbols-outlined text-sm">payments</span><span>Fees & Payments</span>
+        </button>
+        <button data-sd-tab="idcard" class="sd-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">
+          <span class="material-symbols-outlined text-sm">badge</span><span>Digital ID Card</span>
+        </button>
+        <button data-sd-tab="attendance" class="sd-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">
+          <span class="material-symbols-outlined text-sm">fact_check</span><span>Attendance History</span>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto flex-1 h-[530px] space-y-6 text-xs text-slate-700">
+        <div id="sd-tab-profile" class="sd-tab-content space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <span class="text-[10px] font-bold text-slate-400 uppercase">Personal Information</span>
+              <div class="space-y-1.5">
+                <div class="flex justify-between"><span class="text-slate-500">Gender:</span> <strong id="sd-gender" class="text-slate-900">Male</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Date of Birth:</span> <strong id="sd-dob" class="text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Registration Date:</span> <strong id="sd-joindate" class="text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Account Status:</span> <strong id="sd-account-status" class="text-slate-900">ACTIVE</strong></div>
+              </div>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <span class="text-[10px] font-bold text-slate-400 uppercase">Primary Contact</span>
+              <div class="space-y-1.5">
+                <div class="flex justify-between"><span class="text-slate-500">Contact Person:</span> <strong id="sd-contact-name" class="text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Phone Number:</span> <strong id="sd-phone" class="font-mono text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Email Address:</span> <strong id="sd-email" class="text-slate-900">N/A</strong></div>
+              </div>
+            </div>
+          </div>
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <span class="text-[10px] font-bold text-slate-400 uppercase">Full Residential Address</span>
+            <p id="sd-full-address" class="font-medium text-slate-800 leading-relaxed">N/A</p>
+          </div>
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <span class="text-[10px] font-bold text-slate-400 uppercase">Emergency Contact</span>
+            <div class="flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-900" id="sd-emerg-name">N/A</div>
+                <div class="text-[10px] text-slate-500" id="sd-emerg-rel">Parent / Guardian</div>
+              </div>
+              <div class="font-mono font-bold text-red-600" id="sd-emerg-phone">N/A</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="sd-tab-fees" class="sd-tab-content hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Plan Fee</span><div class="text-xl font-extrabold text-slate-900 mt-1" id="sd-plan-fee">₹0</div></div>
+            <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200"><span class="text-[10px] font-bold text-emerald-700 uppercase">Total Paid</span><div class="text-xl font-extrabold text-emerald-800 mt-1" id="sd-total-paid">₹0</div></div>
+          </div>
+          <div class="border border-slate-200 rounded-2xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]"><tr><th class="py-2.5 px-4">Invoice #</th><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Method</th><th class="py-2.5 px-4">Paid</th><th class="py-2.5 px-4 text-right">Receipt</th></tr></thead>
+              <tbody id="sd-invoices-list" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="sd-tab-idcard" class="sd-tab-content hidden space-y-4">
+          <div class="flex justify-center" id="sd-idcard-mount"></div>
+        </div>
+
+        <div id="sd-tab-attendance" class="sd-tab-content hidden space-y-4">
+          <div class="border border-slate-200 rounded-2xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]"><tr><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Time</th><th class="py-2.5 px-4">Status</th></tr></thead>
+              <tbody id="sd-attendance-list" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <div id="sd-status-toggle-box"></div>
+        <button id="btn-close-sd-modal" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow">Close Details</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT STUDENT PROFILE -->
+  <div id="edit-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] modal-box">
+      <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3">
+          <span class="material-symbols-outlined text-amber-600 text-2xl">edit_square</span>
+          <div><h3 class="font-extrabold text-base text-slate-900">Edit Student Profile</h3><p class="text-xs text-slate-500">Update athlete records</p></div>
+        </div>
+        <button id="close-edit-student-modal" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="edit-student-form" class="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+        <input type="hidden" id="edit-student-id-hidden" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="edit-student-name" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Gender *</label><select id="edit-student-gender" required class="w-full"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="edit-student-dob" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="edit-student-belt" required class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Phone *</label><input type="tel" id="edit-student-phone" required class="w-full font-mono" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Email *</label><input type="email" id="edit-student-email" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Emergency Contact Person</label><input type="text" id="edit-student-emerg-name" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Emergency Phone</label><input type="tel" id="edit-student-emerg-phone" class="w-full font-mono" /></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Address</label><input type="text" id="edit-student-address" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">City</label><input type="text" id="edit-student-city" class="w-full" /></div>
+          <div class="grid grid-cols-2 gap-2"><div><label class="font-semibold text-slate-700 block mb-1">State</label><input type="text" id="edit-student-state" class="w-full" /></div><div><label class="font-semibold text-slate-700 block mb-1">Pincode</label><input type="text" id="edit-student-pincode" class="w-full font-mono" /></div></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Membership Plan</label><select id="edit-student-plan" class="w-full"><option value="Monthly Plan">Monthly Plan</option><option value="Quarterly Plan (3 Months)">Quarterly Plan (3 Months)</option><option value="Half-Yearly Plan (6 Months)">Half-Yearly Plan (6 Months)</option><option value="Annual Plan (12 Months)">Annual Plan (12 Months)</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Monthly Fee (₹)</label><input type="number" id="edit-student-monthly-fee" class="w-full font-mono font-bold" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Account Status</label><select id="edit-student-status" class="w-full font-bold"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="edit-student-branch" required class="w-full font-bold"><option value="HQ">HQ Dojo</option></select></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Photo URL</label><input type="url" id="edit-student-avatar" class="w-full" /></div>
+        </div>
+        <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+          <button type="button" id="btn-cancel-edit-student" class="px-4 py-2 bg-slate-200 text-slate-700 font-bold rounded-xl">Cancel</button>
+          <button type="submit" class="px-6 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RESET PASSWORD -->
+  <div id="reset-password-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">lock_reset</span><span>Change Account Password</span></h3>
+        <button id="close-reset-pass-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="reset-password-form" class="space-y-3.5 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Current Password *</label><input type="password" id="reset-old-pass" required class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required placeholder="Minimum 6 characters" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Confirm New Password *</label><input type="password" id="reset-confirm-pass" required class="w-full" /></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-reset-pass" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MANAGER PASSWORD VERIFICATION -->
+  <div id="manager-verify-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">lock_reset</span><span>Manager Security Verification</span></h3>
+        <button id="close-mgr-verify-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="mgr-verify-form" class="space-y-4 text-xs">
+        <div id="mgr-verify-error" class="hidden p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 font-bold text-center">Incorrect Manager password.</div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Manager Password</label><input type="password" id="mgr-verify-password" required class="w-full" /></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-mgr-verify" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow">Verify & Access</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM -->
+  <div id="kai-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box relative">
+      <div class="flex items-start gap-4">
+        <div id="lb-icon-box" class="w-12 h-12 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-2xl" id="lb-icon">info</span>
+        </div>
+        <div class="space-y-1 overflow-hidden flex-1">
+          <h3 class="font-extrabold text-base text-slate-900 tracking-tight" id="lb-title">System Message</h3>
+          <p class="text-xs text-slate-600 font-medium leading-relaxed" id="lb-message">Notification details...</p>
+        </div>
+      </div>
+      <div id="lb-fields-container" class="hidden space-y-3 pt-2"></div>
+      <div id="lb-error-box" class="hidden p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl"></div>
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 text-xs font-bold" id="lb-actions">
+        <button id="lb-btn-cancel" type="button" class="hidden px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl">Cancel</button>
+        <button id="lb-btn-confirm" type="button" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow flex items-center gap-1.5">
+          <span id="lb-confirm-text">OK</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: USER PROFILE -->
+  <div id="user-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-lg text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">account_circle</span><span>User Profile</span></h3>
+        <button id="close-user-profile-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="flex items-center gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
+        <div class="w-12 h-12 rounded-xl bg-red-100 text-red-600 font-extrabold flex items-center justify-center border border-red-200 shrink-0"><span class="material-symbols-outlined text-2xl">person</span></div>
+        <div class="overflow-hidden space-y-1">
+          <h4 class="font-extrabold text-base text-slate-900" id="prof-display-name">User Name</h4>
+          <div class="text-xs font-mono font-bold text-slate-500" id="prof-display-username">@username</div>
+          <span id="prof-role-badge" class="role-badge role-admin">ADMIN</span>
+        </div>
+      </div>
+      <form id="user-profile-form" class="space-y-3 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Full Name</label><input type="text" id="prof-input-name" required class="w-full font-bold" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Email Address</label><input type="email" id="prof-input-email" required class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Username</label><input type="text" id="prof-input-username" readonly class="w-full font-mono bg-slate-100" /></div>
+        <div class="pt-2 flex items-center justify-between gap-2">
+          <button type="button" onclick="closeSpecificModal('user-profile-modal'); triggerLogout();" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold rounded-xl flex items-center gap-1">
+            <span class="material-symbols-outlined text-sm">logout</span>
+            <span>Sign Out</span>
+          </button>
+          <div class="flex gap-2">
+            <button type="button" id="btn-cancel-profile" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow">Save Profile</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD STUDENT -->
+  <div id="add-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-xl bg-red-50 border border-red-200 flex items-center justify-center text-red-600 shrink-0"><span class="material-symbols-outlined text-2xl">person_add</span></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Register New Student</h3><p class="text-xs text-slate-500 font-medium">Create Athlete Profile & Generate Digital ID Card</p></div>
+        </div>
+        <button id="close-add-student-modal" class="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+
+      <form id="add-student-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+        <div class="bg-red-50/60 p-4 rounded-xl border border-red-200 space-y-1.5">
+          <label class="font-extrabold text-red-900 block text-xs">Select Dojo Branch * (Mandatory)</label>
+          <select id="new-student-branch" required class="w-full font-bold"><option value="">-- Choose Dojo Branch --</option></select>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <label class="font-semibold text-slate-800 block text-xs">Student Profile Photo</label>
+          <div class="flex items-center gap-4">
+            <div class="w-16 h-16 rounded-full bg-white border border-slate-200 overflow-hidden shrink-0"><img id="photo-preview-img" src="https://www.oxyfit.app/logo.png" alt="Preview" class="w-full h-full object-cover" /></div>
+            <div class="space-y-1.5 flex-1">
+              <input type="file" id="new-student-photo-file" accept="image/png, image/jpeg, image/jpg" class="w-full text-xs" />
+              <input type="url" id="new-student-photo-url" placeholder="https://domain.com/photo.jpg" class="w-full" />
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div><label class="font-semibold text-slate-700 block mb-1">First Name *</label><input type="text" id="new-student-first-name" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Middle Name</label><input type="text" id="new-student-middle-name" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Last Name *</label><input type="text" id="new-student-last-name" required class="w-full" /></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="new-student-belt" class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Gender</label><select id="new-student-gender" class="w-full font-bold"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="new-student-dob" class="w-full" /></div>
+        </div>
+
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+          <label class="font-semibold text-slate-800 block text-[11px] uppercase">Residential Address</label>
+          <input type="text" id="new-student-address" placeholder="Street Address" class="w-full" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input type="text" id="new-student-city" placeholder="City" />
+            <input type="text" id="new-student-state" placeholder="State" />
+            <input type="text" id="new-student-pincode" placeholder="Pincode" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <label class="font-semibold text-slate-800 block text-[11px] uppercase">Primary Contact *</label>
+            <input type="text" id="new-student-contact-name" placeholder="Contact Person Name" class="w-full" />
+            <input type="text" id="new-student-contact-phone" required placeholder="Primary Phone *" class="w-full font-bold" />
+            <input type="email" id="new-student-contact-email" required placeholder="Primary Email *" class="w-full font-bold" />
+          </div>
+          <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <label class="font-semibold text-slate-800 block text-[11px] uppercase">Emergency Contact</label>
+            <input type="text" id="new-student-emerg-name" placeholder="Emergency Name" class="w-full" />
+            <input type="text" id="new-student-emerg-phone" placeholder="Emergency Phone" class="w-full" />
+            <input type="text" id="new-student-emerg-rel" placeholder="Relation" class="w-full" />
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <h4 class="font-semibold text-slate-900 uppercase text-[11px]">Membership Plan & Fee Calculator</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="font-semibold text-slate-700 block mb-1">Membership</label><select id="new-student-plan" class="w-full font-bold"><option value="2500">Monthly Plan (₹2,500)</option><option value="7000">Quarterly Plan (₹7,000)</option><option value="13000">Half-Yearly Plan (₹13,000)</option></select></div>
+            <div><label class="font-semibold text-slate-700 block mb-1">Discount (₹)</label><input type="number" id="new-student-discount" value="0" min="0" class="w-full font-bold" /></div>
+          </div>
+          <div class="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-200">
+            <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-800 text-xs">
+              <input type="checkbox" id="new-student-uniform-check" checked class="w-4 h-4" />
+              <span>Uniform Kit Fee</span>
+            </label>
+            <span class="font-extrabold text-slate-900 text-xs">+ ₹2,500</span>
+          </div>
+          <div class="p-3 bg-white rounded-xl border border-slate-200 text-xs space-y-1">
+            <div class="flex justify-between text-slate-600"><span>Registration Fee:</span> <strong id="calc-reg-display">₹1,000</strong></div>
+            <div class="flex justify-between text-slate-600"><span>Membership Plan Fee:</span> <strong id="calc-orig">₹2,500</strong></div>
+            <div class="flex justify-between text-slate-600" id="calc-uniform-row"><span>Uniform Fee:</span> <strong>+ ₹2,500</strong></div>
+            <div class="flex justify-between text-red-600"><span>Discount:</span> <strong id="calc-disc">- ₹0</strong></div>
+            <div class="flex justify-between text-slate-900 font-extrabold text-sm border-t border-slate-100 pt-1"><span>Final Total Payable:</span> <strong id="calc-final" class="text-red-600">₹6,000</strong></div>
+          </div>
+        </div>
+
+        <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+          <button type="button" onclick="document.getElementById('add-student-modal').classList.add('hidden')" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>
+          <button type="submit" class="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-full shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">badge</span><span>Complete Enrollment</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RECORD PAYMENT -->
+  <div id="record-payment-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600"><span class="material-symbols-outlined text-2xl">payments</span></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Record Fee Payment</h3><p class="text-xs text-slate-500">Issue Official Invoice & Post to Financial Ledger</p></div>
+        </div>
+        <button id="close-record-payment-modal" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="record-payment-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+        <div class="space-y-1.5 relative">
+          <label class="font-semibold text-slate-700 block mb-1">Search & Select Student *</label>
+          <input type="text" id="pay-student-search-input" placeholder="Search student name or ID..." class="w-full" />
+          <input type="hidden" id="pay-student-selected-id" />
+          <div id="pay-student-suggestions-dropdown" class="hidden absolute left-0 right-0 top-16 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 max-h-56 overflow-y-auto text-xs space-y-1"></div>
+          <select id="pay-student-select" required class="w-full font-bold mt-2"></select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Fee Category *</label>
+            <select id="pay-fee-type" class="w-full font-bold">
+              <option value="tuition">Tuition Fee</option>
+              <option value="admission">Admission Fee</option>
+              <option value="exam">Examination Fee</option>
+              <option value="other">Other Income</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Payment Method</label>
+            <select id="pay-method" class="w-full font-bold">
+              <option value="UPI / GPay">UPI / GPay / Paytm</option>
+              <option value="Cash">Cash Receipt</option>
+              <option value="Credit Card">Credit / Debit Card</option>
+              <option value="Net Banking">Net Banking</option>
+            </select>
+          </div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Original Fee (₹)</label><input type="number" id="pay-orig-amount" value="2500" class="w-full font-bold" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Discount (₹)</label><input type="number" id="pay-discount-amount" value="0" min="0" class="w-full font-bold" /></div>
+        </div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Transaction Reference (Optional)</label><input type="text" id="pay-txn-ref" placeholder="UTR / Cheque / Receipt Ref" class="w-full font-mono" /></div>
+        <div class="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center">
+          <span class="font-bold text-emerald-900">Final Payment Amount:</span>
+          <span id="pay-final-amount" class="text-lg font-extrabold text-emerald-700">₹2,500</span>
+        </div>
+        <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+          <button type="button" onclick="document.getElementById('record-payment-modal').classList.add('hidden')" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>
+          <button type="submit" class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">receipt_long</span><span>Record & Generate Receipt</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PAYMENT RECEIPT -->
+  <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[95vh] overflow-y-auto modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Official Payment Receipt</span></h3>
+        <button id="close-receipt-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="receipt-card-wrapper"></div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs font-medium">
+        <button id="btn-download-receipt-pdf" class="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">download</span><span>Download PDF</span></button>
+        <button id="btn-send-whatsapp" class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">chat</span><span>WhatsApp</span></button>
+        <button id="btn-send-email" class="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">mail</span><span>Email</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PENDING ADMISSIONS REVIEW -->
+  <div id="pending-admissions-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-5xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[740px] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-red-100 border border-red-200 flex items-center justify-center text-red-600"><span class="material-symbols-outlined text-2xl">how_to_reg</span></div>
+          <div>
+            <h3 class="font-extrabold text-lg text-slate-900 flex items-center gap-2">
+              <span>Online Student Admissions</span>
+              <span id="adm-modal-count-badge" class="bg-red-600 text-white font-mono text-[10px] font-extrabold px-2 py-0.5 rounded-full">0 Pending</span>
+            </h3>
+            <p class="text-xs text-slate-500">Verification & Enrollment Approval Workflow</p>
+          </div>
+        </div>
+        <button id="close-admissions-modal" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+        <div class="w-full md:w-80 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50 flex flex-col shrink-0 max-h-60 md:max-h-none overflow-hidden">
+          <div class="p-3 border-b border-slate-200 bg-slate-100 flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>Pending Applications</span>
+            <button onclick="loadPendingAdmissions()" class="text-slate-500 hover:text-red-600"><span class="material-symbols-outlined text-base">refresh</span></button>
+          </div>
+          <div id="admissions-list-container" class="p-3 overflow-y-auto flex-1 space-y-2"></div>
+        </div>
+        <div class="flex-1 p-6 overflow-y-auto bg-white space-y-6" id="admission-detail-pane"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DOCUMENT PREVIEW -->
+  <div id="doc-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[700px] max-h-[92vh] modal-box">
+      <div class="p-4 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2"><span class="material-symbols-outlined text-red-600">description</span><span class="font-extrabold text-sm text-slate-900" id="doc-preview-title">Document Preview</span></div>
+        <div class="flex items-center gap-2">
+          <a id="doc-preview-download-btn" href="#" download="document" class="px-3 py-1.5 bg-red-600 text-white font-bold text-xs rounded-xl flex items-center gap-1"><span class="material-symbols-outlined text-sm">download</span><span>Download</span></a>
+          <button id="close-doc-preview-modal" class="p-1.5 rounded-lg bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        </div>
+      </div>
+      <div class="flex-1 p-4 bg-slate-100 flex items-center justify-center overflow-auto" id="doc-preview-body"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: CSV IMPORT REVIEW -->
+  <div id="csv-import-review-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-5xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[720px] max-h-[92vh] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-blue-100 border border-blue-200 flex items-center justify-center text-blue-600"><span class="material-symbols-outlined text-2xl">table_view</span></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Bulk Student CSV Import Verification</h3><p class="text-xs text-slate-500">Validate records before committing to database</p></div>
+        </div>
+        <button id="close-csv-modal" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center gap-3 text-xs shrink-0 flex-wrap">
+        <span class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-bold">Total: <strong id="csv-total-count">0</strong></span>
+        <span class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-emerald-800">Valid: <strong id="csv-valid-count">0</strong></span>
+        <span class="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 font-bold text-red-800">Errors: <strong id="csv-error-count">0</strong></span>
+      </div>
+      <div class="flex-1 p-6 overflow-y-auto">
+        <div class="table-scroll-container border border-slate-200 rounded-2xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 text-slate-600 uppercase font-bold text-[10px]">
+              <tr><th class="py-3 px-3">Status</th><th class="py-3 px-3">Full Name</th><th class="py-3 px-3">Belt</th><th class="py-3 px-3">Phone</th><th class="py-3 px-3">Email</th><th class="py-3 px-3">Gender</th><th class="py-3 px-3">DOB</th><th class="py-3 px-3">Message</th></tr>
+            </thead>
+            <tbody id="csv-review-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <button id="btn-cancel-csv-import" class="px-5 py-2.5 bg-white text-slate-700 font-bold text-xs rounded-xl border border-slate-200">Cancel</button>
+        <button id="btn-confirm-csv-import" class="px-6 py-2.5 bg-red-600 text-white font-extrabold text-xs rounded-xl shadow flex items-center gap-2"><span class="material-symbols-outlined text-base">cloud_upload</span><span id="btn-confirm-csv-label">Import Valid Students</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SEND EMAIL -->
+  <div id="send-email-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600"><span class="material-symbols-outlined text-2xl">forward_to_inbox</span></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Send Email Notification</h3><p class="text-xs text-slate-500">Dispatch email via configured SMTP profile</p></div>
+        </div>
+        <button onclick="closeSendEmailModal()" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="header-send-email-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="font-bold text-slate-700 block mb-1">Recipient Student *</label><select id="send-email-student-select" class="w-full font-bold"></select></div>
+          <div><label class="font-bold text-slate-700 block mb-1">Template / Category *</label><select id="send-email-category-select" class="w-full font-bold"></select></div>
+          <div><label class="font-bold text-slate-700 block mb-1">Recipient Name *</label><input type="text" id="send-email-target-name" required class="w-full" /></div>
+          <div><label class="font-bold text-slate-700 block mb-1">Recipient Email *</label><input type="email" id="send-email-target-email" required class="w-full font-mono" /></div>
+        </div>
+        <div><label class="font-bold text-slate-700 block mb-1">Subject *</label><input type="text" id="send-email-subject" required class="w-full font-bold" /></div>
+        <div><label class="font-bold text-slate-700 block mb-1">Message *</label><textarea id="send-email-body" rows="5" required class="w-full"></textarea></div>
+        <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+          <button type="button" onclick="closeSendEmailModal()" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>
+          <button type="submit" id="btn-dispatch-email-submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow flex items-center gap-2"><span class="material-symbols-outlined text-sm">send</span><span id="btn-dispatch-email-label">Dispatch Email</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EMAIL PREVIEW -->
+  <div id="email-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div><h3 class="font-extrabold text-base text-slate-900">Email Preview</h3><p class="text-[11px] text-slate-500 font-mono" id="email-preview-subject-header"></p></div>
+        <button onclick="closeEmailPreviewModal()" class="p-1.5 rounded-lg bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined text-lg">close</span></button>
+      </div>
+      <div class="p-6 overflow-y-auto bg-slate-100 flex-1 flex justify-center" id="email-preview-container"></div>
+      <div class="p-4 bg-white border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
+        <div class="text-slate-500 text-[11px]" id="email-preview-meta-info"></div>
+        <button type="button" onclick="closeEmailPreviewModal()" class="px-5 py-2 bg-red-600 text-white font-bold rounded-xl">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: HOLIDAY NOTICE -->
+  <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Academy Holiday Notice</span></h3>
+        <button onclick="closeHolidayNoticeModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="holiday-notice-form" class="space-y-3.5 text-xs">
+        <div><label class="font-semibold text-slate-700 block mb-1">Holiday Title *</label><input type="text" id="holiday-name-input" required class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Holiday Date *</label><input type="date" id="holiday-date-input" required class="w-full font-bold" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Notes</label><textarea id="holiday-notes-input" rows="2" class="w-full"></textarea></div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeHolidayNoticeModal()" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow">Dispatch Holiday Alert</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: STAFF SALARY INVOICE -->
+  <div id="staff-invoice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">receipt_long</span><span>Generate Staff Salary Invoice</span></h3>
+        <button onclick="closeStaffInvoiceModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="staff-invoice-form" class="space-y-3.5 text-xs">
+        <input type="hidden" id="staff-invoice-user-id" />
+        <div><label class="font-semibold text-slate-700 block mb-1">Staff Member</label><input type="text" id="staff-invoice-name" readonly class="w-full bg-slate-100 font-bold" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Staff ID</label><input type="text" id="staff-invoice-id" readonly class="w-full bg-slate-100 font-mono font-bold text-blue-600" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Payroll Month *</label><input type="text" id="staff-invoice-month" required class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Salary Amount (₹) *</label><input type="number" id="staff-invoice-amount" required class="w-full font-mono font-bold" /></div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeStaffInvoiceModal()" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow">Generate & Post Ledger</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD STAFF ACCOUNT -->
+  <div id="add-staff-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600"><span class="material-symbols-outlined text-2xl">person_add</span></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Create New Staff Account</h3><p class="text-xs text-slate-500">Register Staff & Branch Access Credentials</p></div>
+        </div>
+        <button onclick="closeAddStaffModal()" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="add-staff-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="new-staff-name" oninput="autoFillUsernameFromName(this, 'new-staff-username')" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Username *</label><input type="text" id="new-staff-username" oninput="this.dataset.manual='1'" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="new-staff-email" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Mobile Phone *</label><input type="text" id="new-staff-phone" required class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Password *</label><input type="password" id="new-staff-password" required placeholder="Minimum 6 characters" class="w-full" /></div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Operational Role *</label>
+            <select id="new-staff-role" class="w-full font-bold">
+              <option value="receptionist">Receptionist (Front Desk)</option>
+              <option value="branch_manager">Branch Manager</option>
+              <option value="manager">Manager (Multi-Branch)</option>
+              <option value="staff">Staff / Instructor</option>
+              <option value="viewer">Viewer (Read Only)</option>
+              <option value="member">Member / Candidate</option>
+            </select>
+          </div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Designation</label><input type="text" id="new-staff-designation" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Department</label><input type="text" id="new-staff-department" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Branch Dojo</label><select id="new-staff-branch" class="w-full"></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Joining Date</label><input type="date" id="new-staff-joining" class="w-full" /></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Monthly Salary (₹)</label><input type="number" id="new-staff-salary" value="25000" class="w-full font-bold" /></div>
+        </div>
+        <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
+          <button type="button" onclick="closeAddStaffModal()" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>
+          <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs rounded-xl shadow">Create Staff Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: STAFF MEMBER PROFILE -->
+  <div id="staff-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[720px] modal-box">
+      <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-4">
+          <img id="sp-header-photo" src="https://www.oxyfit.app/logo.png" alt="Staff" class="w-14 h-14 rounded-full object-cover border-2 border-blue-500 shadow" />
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="font-extrabold text-lg text-slate-900" id="sp-header-name">Staff Name</h3>
+              <span id="sp-header-role" class="bg-blue-600 text-white text-[10px] font-bold py-0.5 px-2 rounded-full uppercase">Role</span>
+            </div>
+            <div class="text-xs text-slate-600 font-mono flex items-center gap-2 mt-0.5">
+              <span>Staff ID: <strong class="text-blue-600" id="sp-header-id">OxyFitSTF202601</strong></span>
+              <span>•</span>
+              <span>Tenure: <strong class="text-emerald-600" id="sp-header-tenure">0 Days</strong></span>
+              <span>•</span>
+              <span id="sp-header-status" class="status-badge status-active text-[9px]">Active</span>
+            </div>
+          </div>
+        </div>
+        <button id="close-sp-modal" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+
+      <div class="flex border-b border-slate-200 bg-slate-100 text-xs font-bold px-6 gap-2 shrink-0 overflow-x-auto">
+        <button data-sp-tab="overview" class="sp-tab-btn px-4 py-3 border-b-2 border-blue-600 text-blue-600 flex items-center gap-1.5 font-bold">Overview</button>
+        <button data-sp-tab="salary" class="sp-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">Salary Transactions</button>
+        <button id="sp-tab-btn-payslips" data-sp-tab="payslips" class="sp-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">Payslips</button>
+        <button data-sp-tab="access" class="sp-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 flex items-center gap-1.5 font-bold">Account & Access</button>
+      </div>
+
+      <div class="p-6 overflow-y-auto flex-1 text-xs space-y-6">
+        <div id="sp-tab-content-overview" class="sp-tab-content space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <span class="text-[10px] font-bold text-slate-400 uppercase block">Employment Details</span>
+              <div class="space-y-1.5">
+                <div><strong>Designation:</strong> <span id="sp-overview-designation"></span></div>
+                <div><strong>Department:</strong> <span id="sp-overview-department"></span></div>
+                <div><strong>Branch Dojo:</strong> <span id="sp-overview-branch"></span></div>
+                <div><strong>Joining Date:</strong> <span id="sp-overview-joining"></span></div>
+                <div><strong>Tenure:</strong> <span id="sp-overview-tenure-full" class="font-bold text-emerald-700"></span></div>
+              </div>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <span class="text-[10px] font-bold text-slate-400 uppercase block">Contact Information</span>
+              <div class="space-y-1.5">
+                <div><strong>Username:</strong> <span id="sp-overview-username" class="font-mono"></span></div>
+                <div><strong>Email:</strong> <span id="sp-overview-email"></span></div>
+                <div><strong>Phone:</strong> <span id="sp-overview-phone"></span></div>
+                <div><strong>Monthly Salary:</strong> <span id="sp-overview-salary" class="font-bold"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="sp-tab-content-salary" class="sp-tab-content hidden space-y-4">
+          <div class="flex items-center justify-between"><h4 class="font-extrabold text-sm text-slate-900">Salary Disbursement Ledger</h4><span class="text-xs font-bold text-emerald-700" id="sp-salary-total-paid"></span></div>
+          <div class="border border-slate-200 rounded-xl overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200"><tr><th class="py-2.5 px-4">Ref ID</th><th class="py-2.5 px-4">Month</th><th class="py-2.5 px-4">Paid</th><th class="py-2.5 px-4">Method</th><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4 text-right">Status</th></tr></thead>
+              <tbody id="sp-salary-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="sp-tab-content-payslips" class="sp-tab-content hidden space-y-4">
+          <div class="flex items-center justify-between">
+            <h4 class="font-extrabold text-sm text-slate-900">Computerized Payslips</h4>
+            <button id="sp-btn-generate-payslip" onclick="openStaffInvoiceModal(window.currentStaffProfileId)" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow">Generate New Payslip</button>
+          </div>
+          <div id="sp-payslips-list-container" class="space-y-3"></div>
+        </div>
+
+        <div id="sp-tab-content-access" class="sp-tab-content hidden space-y-4">
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+            <h4 class="font-extrabold text-xs text-slate-900 uppercase">Account Control & Status</h4>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+              <div><strong class="text-slate-900 block">Account Login Status</strong><p class="text-[11px] text-slate-500">Disabled staff cannot log in.</p></div>
+              <button id="sp-btn-toggle-status" class="px-4 py-2 font-bold text-xs rounded-xl shadow"></button>
+            </div>
+            <div id="sp-admin-delete-container" class="pt-3 border-t border-slate-200 hidden">
+              <div class="flex items-center justify-between">
+                <div><strong class="text-red-700 block">Delete Staff Account</strong><p class="text-[11px] text-slate-500">Permanently delete staff record.</p></div>
+                <button id="sp-btn-delete-staff" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow">Delete Staff</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RAISE SUPPORT TICKET (SEARCHABLE CANDIDATE / STAFF PICKER REQUIRED) -->
+  <div id="support-ticket-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">support_agent</span>
+          <div>
+            <h3 class="font-semibold text-base text-slate-900">Raise Support Ticket</h3>
+            <p class="text-xs text-slate-500">Select a valid student/candidate or staff member to attach ticket</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="support-ticket-create-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <input type="hidden" id="tkt-scope-hidden" value="ops" />
+        <div class="space-y-1.5">
+          <label class="font-semibold text-slate-700 block">Search &amp; Select Candidate / Staff Member *</label>
+          <input type="text" id="tkt-person-search" oninput="filterSupportTicketPersonOptions()" placeholder="Type name, student ID, or staff username..." class="w-full" />
+          <select id="tkt-person-select" required size="4" class="w-full font-medium"></select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Category *</label>
+            <select id="tkt-category" class="w-full font-medium">
+              <option value="general">General</option>
+              <option value="fees">Fees &amp; Billing</option>
+              <option value="membership">Membership / Status</option>
+              <option value="attendance">Attendance</option>
+              <option value="technical">Technical</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Priority</label>
+            <select id="tkt-priority" class="w-full font-medium">
+              <option value="low">Low</option>
+              <option value="normal" selected>Normal</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Subject *</label>
+          <input type="text" id="tkt-subject" required placeholder="Brief summary of the request" class="w-full" />
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Details *</label>
+          <textarea id="tkt-description" rows="3" required placeholder="Enter full query details..." class="w-full"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px] shadow">Submit Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TRAINING SCHEDULE EDITOR (ADMIN / MANAGER / BRANCH MANAGER / ROOT) -->
+  <div id="schedule-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">calendar_month</span>
+          <div>
+            <h3 class="font-semibold text-base text-slate-900" id="sched-modal-title">Edit Training Schedule</h3>
+            <p class="text-xs text-slate-500">Configure training days, start/end timings, and program focus</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <form id="schedule-editor-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <input type="hidden" id="sched-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Day of Week *</label>
+            <select id="sched-day" required class="w-full font-medium">
+              <option value="Monday">Monday</option>
+              <option value="Tuesday">Tuesday</option>
+              <option value="Wednesday">Wednesday</option>
+              <option value="Thursday">Thursday</option>
+              <option value="Friday">Friday</option>
+              <option value="Saturday">Saturday</option>
+              <option value="Sunday">Sunday</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Branch Scope</label>
+            <select id="sched-branch" class="w-full font-medium"><option value="all">All Branches</option></select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Start Time *</label>
+            <input type="time" id="sched-start" required value="17:30" class="w-full font-mono" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">End Time *</label>
+            <input type="time" id="sched-end" required value="19:00" class="w-full font-mono" />
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-slate-700 block mb-1">Session Title *</label>
+          <input type="text" id="sched-title" required placeholder="e.g. Kata Training" class="w-full" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Program / Focus</label>
+            <input type="text" id="sched-focus" placeholder="e.g. Athlete Development" class="w-full" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Instructor</label>
+            <input type="text" id="sched-instructor" placeholder="e.g. Chief Sensei" class="w-full" />
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+          <label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="sched-active" checked /><span>Session Active</span></label>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px] shadow">Save Schedule</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: DIGITAL ID CARD QUICK VIEW -->
+  <div id="idcard-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col modal-box">
+      <div class="p-4 bg-slate-50 flex items-center justify-between border-b border-slate-200">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-red-600 text-xl">badge</span>
+          <h3 class="font-semibold text-sm text-slate-900">Digital ID Card Preview</h3>
+        </div>
+        <button type="button" onclick="closeSpecificModal('idcard-preview-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="idcard-preview-mount" class="p-5 flex justify-center bg-slate-50"></div>
+    </div>
+  </div>
+
+  <!-- BOTTOM-RIGHT SYNCING NOTIFIER -->
+  <div id="global-loading-pill" class="hidden fixed bottom-5 right-5 z-[9995] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700 text-xs font-medium flex items-center gap-2">
+    <span class="material-symbols-outlined text-sm animate-spin text-red-400">sync</span>
+    <span>Syncing data...</span>
+  </div>
+
+  <!-- FLOATING UPDATE SNACKBAR WITH DYNAMIC CHANGELOG DROPDOWN -->
+  <div id="update-notification-snackbar" class="hidden fixed bottom-6 right-6 z-[1300] max-w-md w-[calc(100%-2rem)] bg-slate-900 text-white rounded-[12px] p-4 shadow-2xl border border-slate-700 space-y-3">
+    <div class="flex items-start gap-3">
+      <div class="w-9 h-9 rounded-[12px] bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0"><span class="material-symbols-outlined text-lg">system_update</span></div>
+      <div class="flex-1 min-w-0 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <h4 class="font-semibold text-sm text-white truncate">New Code Update Published</h4>
+            <span id="update-snackbar-version" class="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-600/25 text-emerald-300 border border-emerald-500/40 rounded-[12px] shrink-0"></span>
+          </div>
+          <button type="button" onclick="dismissUpdateSnackbar()" class="text-slate-400 hover:text-white p-1 shrink-0"><span class="material-symbols-outlined text-sm">close</span></button>
+        </div>
+        <p id="update-snackbar-title" class="text-xs text-slate-300"></p>
+      </div>
+    </div>
+
+    <div class="border-t border-slate-800 pt-2">
+      <button type="button" id="update-snackbar-toggle-btn" onclick="toggleUpdateChangelogDropdown()" class="w-full flex items-center justify-between text-xs text-indigo-300 hover:text-indigo-200 font-medium py-1">
+        <span class="flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">list_alt</span><span id="update-snackbar-toggle-label">Updates &amp; Fixes</span></span>
+        <span id="update-snackbar-chevron" class="material-symbols-outlined text-sm transition-transform">expand_more</span>
+      </button>
+      <div id="update-snackbar-dropdown" class="hidden mt-1.5 p-2.5 bg-slate-800/80 border border-slate-700 rounded-[12px] max-h-40 overflow-y-auto">
+        <ul id="update-snackbar-points" class="list-disc pl-4 space-y-1 text-[11px] text-slate-200"></ul>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-800">
+      <button type="button" onclick="dismissUpdateSnackbar()" class="px-3.5 py-1.5 bg-slate-800 text-slate-300 font-medium text-xs rounded-[12px]">Later</button>
+      <button type="button" onclick="window.location.reload()" class="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px]">Refresh Now</button>
+    </div>
+  </div>
+
+  <script src="app.js?v=<?= htmlspecialchars(APP_VERSION . '_' . SERVER_BUILD_ID) ?>"></script>
+</body>
+</html>
