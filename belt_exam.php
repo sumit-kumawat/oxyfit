@@ -29,7 +29,7 @@ if (!$beltExamEnabled) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Belt Examination Application • OxyFit</title>
-  <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png" />
+  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
 
   <!-- Google Fonts & Icons -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -60,7 +60,7 @@ if (!$beltExamEnabled) {
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
-        <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
+        <img src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
         <div>
           <h1 class="font-extrabold text-base text-slate-900 tracking-tight leading-none group-hover:text-red-600 transition">
             OXYFIT
@@ -172,7 +172,7 @@ if (!$beltExamEnabled) {
           <!-- DYNAMIC CANDIDATE DETAILS CARD -->
           <div id="candidate-details-card" class="hidden bg-emerald-50/50 border border-emerald-200 rounded-2xl p-5 space-y-4">
             <div class="flex items-center gap-4 flex-wrap sm:flex-nowrap">
-              <img id="cand-avatar" src="https://www.oxyfit.app/logo.png" alt="Athlete Photo"
+              <img id="cand-avatar" src="assets/user.jpg" alt="Athlete Photo"
                 class="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500 shadow-sm shrink-0" />
               <div class="flex-1 space-y-1">
                 <div class="flex items-center justify-between gap-2 flex-wrap">

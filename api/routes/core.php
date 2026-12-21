@@ -692,7 +692,7 @@ function handleCoreRoutes($path, $method) {
                 trim($body['address'] ?? ''),
                 trim($body['city'] ?? ''),
                 trim($body['state'] ?? ''),
-                trim($body['logoUrl'] ?? 'https://www.oxyfit.app/logo.png'),
+                trim($body['logoUrl'] ?? 'assets/oxyfit-logo.png'),
                 trim($body['primaryColor'] ?? '#d90429'),
                 trim($body['plan'] ?? 'enterprise'),
                 (int)($body['maxBranches'] ?? 50),
@@ -1024,7 +1024,7 @@ function handleCoreRoutes($path, $method) {
         $newId = generateUuid('usr');
         $now = date('c');
         $userPermsJson = !empty($body['userPermissions']) && is_array($body['userPermissions']) ? json_encode($body['userPermissions']) : null;
-        $defaultAvatar = 'https://www.oxyfit.app/logo.png';
+        $defaultAvatar = 'assets/user.jpg';
         $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
         $linkedStdId = trim((string)($body['linkedStudentId'] ?? ''));
 

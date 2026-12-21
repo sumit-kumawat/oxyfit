@@ -8,7 +8,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Official ID Verification - OxyFit</title>
-  <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png" />
+  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -17,7 +17,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col items-center justify-center p-4">
   <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden">
     <div class="p-4 bg-slate-900 text-white flex items-center gap-3">
-      <img id="verify-inst-logo" src="https://www.oxyfit.app/logo.png" alt="Logo" class="w-9 h-9 rounded-lg bg-white p-1 object-contain shrink-0" />
+      <img id="verify-inst-logo" src="assets/oxyfit-icon.png" alt="Logo" class="w-9 h-9 rounded-lg bg-white p-1 object-contain shrink-0" />
       <div class="min-w-0">
         <div id="verify-inst-name" class="text-sm font-semibold truncate">OxyFit</div>
         <div class="text-xs text-slate-300">Official Digital ID Verification</div>
@@ -34,7 +34,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
 
     <div id="verify-card" class="hidden p-6 space-y-5">
       <div class="flex items-center gap-4">
-        <img id="verify-avatar" src="https://www.oxyfit.app/logo.png" alt="Profile" class="w-20 h-20 rounded-xl object-cover border-2 border-red-600 bg-white shrink-0" />
+        <img id="verify-avatar" src="assets/user.jpg" alt="Profile" class="w-20 h-20 rounded-xl object-cover border-2 border-red-600 bg-white shrink-0" />
         <div class="min-w-0 space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
             <span id="verify-type-badge" class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">Member</span>
@@ -93,9 +93,9 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
           if (data.error) document.getElementById('verify-error-text').textContent = data.error;
           return;
         }
-        document.getElementById('verify-inst-logo').src = m.institutionLogo || 'https://www.oxyfit.app/logo.png';
+        document.getElementById('verify-inst-logo').src = m.institutionLogo || 'assets/oxyfit-icon.png';
         document.getElementById('verify-inst-name').textContent = m.institutionName || 'OxyFit';
-        document.getElementById('verify-avatar').src = m.avatar || 'https://www.oxyfit.app/logo.png';
+        document.getElementById('verify-avatar').src = m.avatar || 'assets/user.jpg';
         document.getElementById('verify-type-badge').textContent = m.memberType || 'Student';
         document.getElementById('verify-name').textContent = m.name || '-';
         document.getElementById('verify-code').textContent = m.memberCode || m.studentId || m.staffId || id;

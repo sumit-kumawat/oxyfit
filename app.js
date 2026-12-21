@@ -18,10 +18,10 @@ let appState = {
   directoryPageSize: 25,
   config: {
     appTitle: 'OxyFit Manager',
-    appSubtitle: 'OxyFit',
+    appSubtitle: 'Where Champions Are Made',
     appVersion: 'v1.4.6',
-    logoUrl: 'https://www.oxyfit.app/logo.png',
-    faviconUrl: 'https://www.oxyfit.app/logo.png',
+    logoUrl: 'assets/oxyfit-logo.png',
+    faviconUrl: 'assets/oxyfit-icon.png',
     regFee: 1000,
     monthlyFee: 2500,
     quarterlyFee: 7000,
@@ -71,9 +71,9 @@ let appState = {
   isAuthenticated: false
 };
 
-const DEFAULT_AVATAR = 'https://www.oxyfit.app/logo.png';
-const DEFAULT_INSTITUTE_LOGO = 'https://www.oxyfit.app/logo.png';
-const DEFAULT_LOGO = 'https://www.oxyfit.app/logo.png';
+const DEFAULT_AVATAR = 'assets/user.jpg';
+const DEFAULT_INSTITUTE_LOGO = 'assets/oxyfit-icon.png';
+const DEFAULT_LOGO = 'assets/oxyfit-logo.png';
 const syncChannel = 'BroadcastChannel' in window ? new BroadcastChannel('kai_manager_sync') : null;
 let cameraStream = null;
 let animFrameId = null;
@@ -1397,7 +1397,7 @@ function setupSyncChannel() {
 function updateDynamicBrandingUI() {
   const cfg = appState.config;
   const title = cfg.appTitle || 'OxyFit Manager';
-  const subtitle = cfg.appSubtitle || 'OxyFit';
+  const subtitle = cfg.appSubtitle || 'Where Champions Are Made';
   const version = cfg.appVersion || 'v1.4.6';
   const logo = cfg.logoUrl || DEFAULT_LOGO;
 

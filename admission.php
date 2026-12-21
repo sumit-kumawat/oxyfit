@@ -24,7 +24,7 @@ if (!checkDBConnection()) {
   <title>Online Student Admission - OxyFit</title>
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png">
+  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png">
 
   <!-- Google Fonts & Material Symbols -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -67,7 +67,7 @@ if (!checkDBConnection()) {
       <div class="flex items-center gap-3">
         <div
           class="w-12 h-12 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200">
-          <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo"
+          <img src="assets/oxyfit-logo.png" alt="OxyFit Logo"
             class="max-w-full max-h-full object-contain"
             onerror="this.onerror=null; this.style.display='none';" />
         </div>
@@ -337,7 +337,7 @@ if (!checkDBConnection()) {
               <div
                 class="w-24 h-24 rounded-2xl overflow-hidden border-2 border-red-500 bg-white shadow-sm shrink-0 flex items-center justify-center">
                 <img id="photo-preview"
-                  src="https://www.oxyfit.app/logo.png"
+                  src="assets/oxyfit-logo.png"
                   alt="Preview" class="w-full h-full object-cover" />
               </div>
               <div class="flex-1 space-y-1.5 text-center sm:text-left">
@@ -487,7 +487,7 @@ if (!checkDBConnection()) {
   <!-- CLIENT-SIDE APPLICATION SCRIPT -->
   <script>
     let attachedDocuments = [];
-    let currentPhotoBase64 = 'https://www.oxyfit.app/logo.png';
+    let currentPhotoBase64 = 'assets/user.jpg';
 
     // WIZARD NAVIGATION STATE & LOGIC
     let currentWizardStep = 1;

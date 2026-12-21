@@ -337,14 +337,14 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'role' => $user['role'],
                 'branchId' => $mBranch,
                 'institutionName' => $instInfo['name'] ?? 'OxyFit',
-                'institutionLogo' => $instInfo['logoUrl'] ?? 'https://www.oxyfit.app/logo.png',
+                'institutionLogo' => $instInfo['logoUrl'] ?? 'assets/oxyfit-logo.png',
                 'belt' => $student['belt'] ?? 'Member',
                 'membershipPlan' => $student['membershipPlan'] ?? 'Standard',
                 'monthlyFee' => (float)($student['monthlyFee'] ?? 2500),
                 'accountStatus' => $student['accountStatus'] ?? ($user['status'] ?? 'active'),
                 'joinDate' => $student['joinDate'] ?? ($user['joiningDate'] ?? ''),
                 'attendanceDays' => $attendanceCount,
-                'avatar' => ($student['avatar'] ?? '') ?: ($user['avatar'] ?? 'https://www.oxyfit.app/logo.png')
+                'avatar' => ($student['avatar'] ?? '') ?: ($user['avatar'] ?? 'assets/user.jpg')
             ],
             'invoices' => $invoices,
             'attendanceLogs' => $attendanceLogs,

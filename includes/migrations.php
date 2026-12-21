@@ -326,7 +326,7 @@ function seedDefaultSystemData(PDO $pdo) {
             'Central Honbu Dojo',
             'Jaipur',
             'Rajasthan',
-            'https://www.oxyfit.app/logo.png',
+            'assets/oxyfit-logo.png',
             '#d90429',
             'enterprise',
             'active',
@@ -520,10 +520,10 @@ function seedDefaultSystemData(PDO $pdo) {
 
     $defaultConfigs = [
         'appTitle' => 'OxyFit Manager',
-        'appSubtitle' => 'OxyFit',
+        'appSubtitle' => 'Where Champions Are Made',
         'system_name' => 'OxyFit',
-        'logoUrl' => 'https://www.oxyfit.app/logo.png',
-        'faviconUrl' => 'https://www.oxyfit.app/logo.png',
+        'logoUrl' => 'assets/oxyfit-logo.png',
+        'faviconUrl' => 'assets/oxyfit-icon.png',
         'id_format_config' => json_encode(getDefaultEcosystemIdConfig()),
         'regFee' => '1000',
         'monthlyFee' => '2500',

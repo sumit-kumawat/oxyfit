@@ -74,7 +74,7 @@ function handlePublicRoutes($path, $method) {
             'success' => true,
             'version' => APP_VERSION,
             'systemName' => $cfg['appSubtitle'] ?? $cfg['system_name'] ?? 'OxyFit',
-            'logoUrl' => $cfg['logoUrl'] ?? 'https://www.oxyfit.app/logo.png',
+            'logoUrl' => $cfg['logoUrl'] ?? 'assets/oxyfit-logo.png',
             'branches' => $branches,
             'beltExamEnabled' => $gate['enabled'],
             'beltExamReason' => $gate['reason'],
@@ -99,7 +99,7 @@ function handlePublicRoutes($path, $method) {
         if ($id === '' || !$db) {
             jsonError('Verification record not found.', 404);
         }
-        $defaultLogo = 'https://www.oxyfit.app/logo.png';
+        $defaultLogo = 'assets/oxyfit-logo.png';
         $stmt = $db->prepare("SELECT s.id, s.institutionId, s.studentId, s.name, s.belt, s.branchId, s.accountStatus, s.joinDate, s.matHours, s.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, b.name AS branchName FROM students s LEFT JOIN institutions i ON i.id = s.institutionId LEFT JOIN branches b ON (b.code = s.branchId OR b.id = s.branchId) AND b.institutionId = s.institutionId WHERE LOWER(s.studentId) = LOWER(?) OR s.id = ? LIMIT 1");
         $stmt->execute([$id, $id]);
         $student = $stmt->fetch();

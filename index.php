@@ -25,7 +25,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
   <meta content="width=device-width, initial-scale=1.0" name="viewport" />
   <title id="html-title">OxyFit — Portal</title>
   <meta name="description" content="OxyFit — Fitness & Membership Management SaaS Portal." />
-  <link id="html-favicon" rel="icon" type="image/png" href="https://www.oxyfit.app/favicon.png" />
+  <link id="html-favicon" rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
 
   <!-- Fonts & Icons -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -71,14 +71,13 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
         <div class="w-16 h-16 rounded-[12px] bg-white p-2 flex items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer" title="Refresh Page" onclick="location.reload()">
-          <img id="login-logo" src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain"
-            onerror="this.onerror=null; this.src='https://www.oxyfit.app/logo.png';" />
+          <img id="login-logo" src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
         </div>
         <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
           <span id="login-app-title">OxyFit Manager</span>
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-[12px] border border-slate-200 bg-slate-50 text-slate-600 font-bold" id="login-app-version">v<?= htmlspecialchars(APP_VERSION) ?></span>
         </h1>
-        <p class="text-xs text-slate-500 font-medium" id="login-app-subtitle">OxyFit • Portal</p>
+        <p class="text-xs text-slate-500 font-medium" id="login-app-subtitle">Where Champions Are Made</p>
       </div>
 
       <form id="login-form" class="space-y-4" onsubmit="return false;">
@@ -144,8 +143,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
         <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2.5 cursor-pointer group min-w-0" id="sidebar-logo-container" title="Click to refresh portal data">
             <div class="w-8 h-8 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0">
-              <img id="nav-logo" src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain"
-                onerror="this.onerror=null; this.src='https://www.oxyfit.app/logo.png';" />
+              <img id="nav-logo" src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
             <div class="min-w-0">
               <h1 class="font-bold text-[15px] tracking-tight text-slate-900 flex items-center gap-1.5 group-hover:text-red-600 transition truncate">
@@ -350,7 +348,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
             <span class="material-symbols-outlined text-lg">menu</span>
           </button>
           <div class="flex items-center gap-1.5 bg-white p-1 rounded-[12px] border border-slate-200 shadow-sm cursor-pointer h-9" onclick="location.reload()">
-            <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="w-6 h-6 object-contain" />
+            <img src="assets/oxyfit-icon.png" alt="OxyFit Icon" class="w-6 h-6 object-contain" />
             <span class="font-bold text-xs text-slate-900 pr-1">OxyFit</span>
           </div>
         </div>
@@ -1479,7 +1477,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
             <!-- Member Profile Card at Right (Consistent with Header/Staff Profile Card) -->
             <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center gap-3.5 border-b border-slate-100 pb-3">
-                <img id="mp-avatar" src="https://www.oxyfit.app/logo.png" alt="Member" class="w-14 h-14 rounded-[12px] object-cover border border-red-500 bg-white shrink-0" />
+                <img id="mp-avatar" src="assets/user.jpg" alt="Member" class="w-14 h-14 rounded-[12px] object-cover border border-red-500 bg-white shrink-0" />
                 <div class="min-w-0">
                   <h3 id="mp-name" class="text-base font-semibold text-slate-900 truncate">Member Name</h3>
                   <div id="mp-code" class="font-mono text-xs text-red-600">-</div>
@@ -3307,7 +3305,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
           <label class="font-semibold text-slate-800 block text-xs">Student Profile Photo</label>
           <div class="flex items-center gap-4">
-            <div class="w-16 h-16 rounded-full bg-white border border-slate-200 overflow-hidden shrink-0"><img id="photo-preview-img" src="https://www.oxyfit.app/logo.png" alt="Preview" class="w-full h-full object-cover" /></div>
+            <div class="w-16 h-16 rounded-full bg-white border border-slate-200 overflow-hidden shrink-0"><img id="photo-preview-img" src="assets/user.jpg" alt="Preview" class="w-full h-full object-cover" /></div>
             <div class="space-y-1.5 flex-1">
               <input type="file" id="new-student-photo-file" accept="image/png, image/jpeg, image/jpg" class="w-full text-xs" />
               <input type="url" id="new-student-photo-url" placeholder="https://domain.com/photo.jpg" class="w-full" />
@@ -3655,7 +3653,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[720px] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-4">
-          <img id="sp-header-photo" src="https://www.oxyfit.app/logo.png" alt="Staff" class="w-14 h-14 rounded-full object-cover border-2 border-blue-500 shadow" />
+          <img id="sp-header-photo" src="assets/user.jpg" alt="Staff" class="w-14 h-14 rounded-full object-cover border-2 border-blue-500 shadow" />
           <div>
             <div class="flex items-center gap-2">
               <h3 class="font-extrabold text-lg text-slate-900" id="sp-header-name">Staff Name</h3>

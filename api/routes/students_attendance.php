@@ -75,7 +75,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                 $gChk = validateGovIdNumber($body['govIdType'] ?? 'Aadhaar Card', $body['govIdNumber']);
                 if (!$gChk['valid']) jsonError($gChk['error']);
             }
-            $defaultAvatar = 'https://www.oxyfit.app/logo.png';
+            $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
 
             dbRunInTransaction(function (PDO $tx) use ($id, $instId, $studentId, $name, $firstName, $middleName, $lastName, $body, $branchId, $monthlyFee, $now, $user, $emailCheck, $avatarVal) {
@@ -126,7 +126,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                 $gChk = validateGovIdNumber($body['govIdType'] ?? $existing['govIdType'] ?? 'Aadhaar Card', $body['govIdNumber']);
                 if (!$gChk['valid']) jsonError($gChk['error']);
             }
-            $defaultAvatar = 'https://www.oxyfit.app/logo.png';
+            $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? $existing['avatar'] ?? '')) ?: $defaultAvatar;
 
             $db->prepare("UPDATE students SET name = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, address = ?, city = ?, state = ?, pincode = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, updatedAt = ? WHERE id = ?")

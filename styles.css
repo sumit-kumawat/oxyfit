@@ -142,7 +142,7 @@ h1, h2, h3, h4, strong, b {
 /* Login View Background Image */
 #view-login {
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.70) 50%, rgba(15, 23, 42, 0.88) 100%),
-              url('https://www.oxyfit.app/assets/gallery/Competition/Comp7.jpeg') center/cover no-repeat fixed !important;
+              url('assets/bg.png') center/cover no-repeat fixed !important;
   overflow-y: auto;
 }
 

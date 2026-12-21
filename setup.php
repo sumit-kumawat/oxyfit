@@ -439,7 +439,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Installation Wizard • OxyFit Manager</title>
-  <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png" />
+  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -452,7 +452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <header class="max-w-4xl mx-auto w-full flex items-center justify-between py-4 border-b border-slate-200 mb-6">
     <div class="flex items-center gap-3">
       <div class="w-11 h-11 rounded-[12px] bg-white p-1.5 shadow-sm border border-slate-200 flex items-center justify-center">
-        <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" />
+        <img src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" />
       </div>
       <div>
         <h1 class="font-bold text-lg text-slate-900 tracking-tight flex items-center gap-2">

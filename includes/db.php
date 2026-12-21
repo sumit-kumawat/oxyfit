@@ -134,7 +134,7 @@ function renderDatabaseErrorPage() {
       <meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>503 Database Unavailable | OxyFit</title>
-      <link rel="icon" type="image/png" href="https://www.oxyfit.app/logo.png">
+      <link rel="icon" type="image/png" href="assets/oxyfit-icon.png">
       <script src="https://cdn.tailwindcss.com"></script>
       <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
       <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
@@ -144,7 +144,7 @@ function renderDatabaseErrorPage() {
       <header class="max-w-4xl mx-auto w-full flex items-center justify-between py-4 border-b border-slate-200">
         <div class="flex items-center gap-3">
           <div class="w-12 h-12 rounded-[12px] bg-white p-1.5 shadow-md border border-slate-200 flex items-center justify-center">
-            <img src="https://www.oxyfit.app/logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" />
+            <img src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" />
           </div>
           <div>
             <h1 class="font-extrabold text-lg text-slate-900 tracking-tight flex items-center gap-2">
