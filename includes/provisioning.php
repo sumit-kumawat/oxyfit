@@ -61,13 +61,13 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $bootstrapNotes['root'] = $rootPlain;
         }
     } else {
-        // Normalize reserved root attributes & enforce single root
-        $pdo->prepare("UPDATE users SET username = 'root', role = 'root', isSystemReserved = 1, staffId = NULL, updatedAt = ? WHERE id = ?")
+        // Normalize reserved root attributes & enforce single root (keep account usable)
+        $pdo->prepare("UPDATE users SET username = 'root', role = 'root', isSystemReserved = 1, staffId = NULL, status = 'active', updatedAt = ? WHERE id = ?")
             ->execute([$now, $existingRoot['id']]);
         if ($forceReset && $suppliedRootPass) {
             $rootEmailUpd = trim((string)($opts['rootEmail'] ?? ($existingRoot['email'] ?? 'root@platform.local')));
             $rootNameUpd = trim((string)($opts['rootName'] ?? ($existingRoot['name'] ?? 'Platform Root Administrator')));
-            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, updatedAt = ? WHERE id = ?")
+            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, status = 'active', updatedAt = ? WHERE id = ?")
                 ->execute([password_hash($suppliedRootPass, PASSWORD_BCRYPT, ['cost' => 12]), $rootEmailUpd, $rootNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingRoot['id']]);
         }
     }
@@ -104,12 +104,12 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $bootstrapNotes['admin'] = $adminPlain;
         }
     } else {
-        $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, staffId = NULL, updatedAt = ? WHERE id = ?")
+        $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, staffId = NULL, status = 'active', updatedAt = ? WHERE id = ?")
             ->execute([$now, $existingAdmin['id']]);
         if ($forceReset && $suppliedAdminPass) {
             $admEmailUpd = trim((string)($opts['adminEmail'] ?? ($existingAdmin['email'] ?? 'admin@oxyfit.app')));
             $admNameUpd = trim((string)($opts['adminName'] ?? ($existingAdmin['name'] ?? 'OxyFit Administrator')));
-            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, updatedAt = ? WHERE id = ?")
+            $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, status = 'active', updatedAt = ? WHERE id = ?")
                 ->execute([password_hash($suppliedAdminPass, PASSWORD_BCRYPT, ['cost' => 12]), $admEmailUpd, $admNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingAdmin['id']]);
         }
     }

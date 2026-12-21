@@ -45,6 +45,19 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
 - Keep `.htaccess` intact — it blocks direct web access to `config/`, `includes/`, `.sqlite`, `db.json`,
   `backups/` and other sensitive files.
 
+## Re-running the installer on a live deployment
+
+- Open `setup.php?force=1` (or delete `config/installed.lock` + `config/database.php` first).
+  The wizard will re-verify the schema and **overwrite the `root` / `admin` passwords with the
+  values you enter in the form** — so after finishing, logging in with those exact values works.
+- For a **true fresh install** (e.g. after uploading a new zip over an existing deployment),
+  first delete the stale runtime files in the domain root, or the old database/lock is reused:
+  - `db.json` (legacy import source)
+  - `kai_manager.sqlite`, `kai_manager.sqlite-wal`, `kai_manager.sqlite-shm` (SQLite runtime)
+  - `config/installed.lock` and `config/database.php` (lock + old connection settings)
+  - `config/.bootstrap_credentials.json` (old one-time generated passwords)
+  Then run the wizard; in Step 1 choose "Fresh Install" when prompted.
+
 ## Troubleshooting (live host)
 
 ### "404 Not Found" on `/admission`, `/belt-exam`, `/verify` or links inside the portal
@@ -57,12 +70,19 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
 - The 404 is the host's "resource not found" page, not the app's: it means the rewrite
   never fired.
 
-### "root / admin cannot log in by default"
-- The wizard always **shows the one-time credentials on the final step** (ROOT password +
-  admin password when auto-generated). Download the .TXT/.JSON backup there.
-- The auto-generated admin password is only available on that final step; after the wizard
-  closes, the only server-side copy is `config/.bootstrap_credentials.json`
-  (delete it after you set a known password via the UI).
-- If logins fail with generic errors, the cause is almost always the deployment path above:
-  login posts to `/api/login`, which requires the `.htaccess` rewrite (or a sub-folder URL
-  that matches it). Once URLs resolve, logins work with the credentials from the wizard.
+### "Invalid username or password" for root / admin after install
+- Since the latest build, the wizard **verifies both logins before finishing**: it re-reads the
+  `root` and `admin` rows and checks that the exact passwords from the form authenticate. If
+  they didn't, the installer fails loudly instead of showing a finish screen.
+- If logins still fail on an **existing** deployment (the wizard ran once long ago, or a new
+  zip was extracted over the old one), re-run it with `setup.php?force=1` and enter the desired
+  `root` / `admin` passwords — the finish screen shows "Verified" next to each account when
+  the stored hash matches the form value.
+- A reserved account left `disabled`/`retired` in the DB is also re-activated by the installer,
+  so status can no longer silently block root/admin logins.
+- The auto-generated admin password (when left blank in the form) is only available on that
+  final step; after the wizard closes, the only server-side copy is
+  `config/.bootstrap_credentials.json` (delete it after you set a known password).
+- If logins fail with generic errors on old deployments, the cause is almost always the
+  deployment path: login posts to `/api/login`, which requires the `.htaccess` rewrite (or a
+  sub-folder URL that matches it). Once URLs resolve, logins work with the wizard's credentials.

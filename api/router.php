@@ -5,9 +5,9 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/functions.php';
 
 // Strict Same-Origin / Allowlist CORS Headers (never reflect arbitrary origins with credentials)
 $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));

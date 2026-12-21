@@ -364,6 +364,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'requireChange' => false
             ]);
 
+            // Post-install credential verification: prove the form-provided passwords actually work now
+            $credChecks = [];
+            foreach ([
+                ['root', 'root', $rootPass],
+                ['admin', 'admin', $effectiveAdminPass]
+            ] as $chk) {
+                $chkStmt = $pdo->prepare("SELECT password, status FROM users WHERE LOWER(username) = ? LIMIT 1");
+                $chkStmt->execute([$chk[1]]);
+                $chkRow = $chkStmt->fetch(PDO::FETCH_ASSOC);
+                $credChecks[$chk[1]] = [
+                    'found' => (bool)$chkRow,
+                    'status' => $chkRow['status'] ?? '',
+                    'passwordMatches' => !empty($chkRow) && password_verify($chk[2], $chkRow['password'] ?? ''),
+                    'active' => in_array($chkRow['status'] ?? '', ['active', ''], true)
+                ];
+            }
+            foreach ($credChecks as $credName => $credRes) {
+                if (!$credRes['found'] || !$credRes['passwordMatches'] || !$credRes['active']) {
+                    throw new Exception("Verification failed for reserved '{$credName}' account after install — credentials were not written correctly. Re-run this step or contact support before launching.");
+                }
+            }
+
             // Ensure directories exist cleanly
             foreach ([__DIR__ . '/config', __DIR__ . '/uploads', __DIR__ . '/backups'] as $ensureDir) {
                 if (!is_dir($ensureDir)) {
@@ -423,10 +445,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'name' => $adminName ?: 'OxyFit Administrator',
                     'email' => $adminEmail ?: 'admin@oxyfit.app',
                     'password' => $effectiveAdminPass
-                ]
+                ],
+                'credentialsVerified' => true
             ];
 
-            $success = "Installation Completed! Database verified ({$postAudit['existingCount']} tables ready) and ROOT account initialized.";
+            $success = "Installation Completed! Database verified ({$postAudit['existingCount']} tables ready), ROOT account initialized, and both reserved logins (root + admin) were verified against the passwords you provided.";
         } catch (Throwable $t) {
             $error = "Installation Error: " . $t->getMessage();
         }
@@ -519,11 +542,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="space-y-1.5">
               <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">ROOT Credentials</div>
               <div>Username (Fixed): <strong class="font-mono text-red-600">root</strong></div>
-              <div>Password: <strong class="font-mono text-red-600"><?= htmlspecialchars($installSummary['rootAccount']['password']) ?></strong></div>
+              <div>Password: <strong class="font-mono text-red-600"><?= htmlspecialchars($installSummary['rootAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
               <div>Name: <strong><?= htmlspecialchars($installSummary['rootAccount']['name']) ?></strong></div>
               <div>Email: <strong class="font-mono"><?= htmlspecialchars($installSummary['rootAccount']['email']) ?></strong></div>
               <div class="pt-1 mt-2 border-t border-slate-100">Default Admin Login: <strong class="font-mono">admin</strong></div>
-              <div>Admin Password (One-Time): <strong class="font-mono text-amber-600"><?= htmlspecialchars($installSummary['defaultAdminAccount']['password']) ?></strong></div>
+              <div>Admin Password (One-Time): <strong class="font-mono text-amber-600"><?= htmlspecialchars($installSummary['defaultAdminAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
             </div>
             <div class="space-y-1.5">
               <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">Database Details</div>
