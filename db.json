@@ -4,7 +4,7 @@
             "id": "1",
             "username": "admin",
             "password": "$2y$12$N5D\/HdkuckJPNoTaIFSpiOYpG4yygWGxpXH6tqw8NEg8Bk0uRFv2S",
-            "name": "KAI Administrator",
+            "name": "OxyFit Administrator",
             "email": "admin@oxyfit.app",
             "role": "admin",
             "branchId": "HQ",
@@ -23,7 +23,7 @@
                 "logs"
             ],
             "monthlySalary": 50000,
-            "staffId": "KAISTF1001"
+            "staffId": "OXYFITSTF1001"
         }
     ],
     "students": [],
@@ -35,10 +35,10 @@
         {
             "id": "1790090071848",
             "title": "User Logged In",
-            "subtitle": "User KAI Administrator (admin) logged in successfully.",
+            "subtitle": "User OxyFit Administrator (admin) logged in successfully.",
             "timestamp": "22\/09\/2026, 03:14 PM",
             "type": "system",
-            "user": "KAI Administrator",
+            "user": "OxyFit Administrator",
             "action": "",
             "isRead": false
         }
@@ -66,12 +66,12 @@
             "user": {
                 "id": "1",
                 "username": "admin",
-                "name": "KAI Administrator",
+                "name": "OxyFit Administrator",
                 "email": "admin@oxyfit.app",
                 "role": "admin",
                 "branchId": "HQ",
                 "status": "active",
-                "staffId": "KAISTF1001",
+                "staffId": "OXYFITSTF1001",
                 "permissions": [
                     "attendance",
                     "directory",

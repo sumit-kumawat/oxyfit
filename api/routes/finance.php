@@ -456,7 +456,7 @@ function handleFinanceRoutes($path, $method) {
 
         $dateStr = date('Y-m-d');
         if ($format === 'excel' || $format === 'xls') {
-            outputExcelDownload("KAI_{$dataset}_{$dateStr}.xls", ucfirst($dataset), $headers, $rows);
+            outputExcelDownload("OXYFIT_{$dataset}_{$dateStr}.xls", ucfirst($dataset), $headers, $rows);
         } elseif ($format === 'pdf') {
             $pdfBytes = generateSimpleReportPdf(
                 'OxyFit - ' . strtoupper($dataset) . ' Report',
@@ -466,11 +466,11 @@ function handleFinanceRoutes($path, $method) {
                 array_map(fn($r) => array_slice($r, 0, 7), $rows)
             );
             header('Content-Type: application/pdf');
-            header("Content-Disposition: attachment; filename=\"KAI_{$dataset}_{$dateStr}.pdf\"");
+            header("Content-Disposition: attachment; filename=\"OXYFIT_{$dataset}_{$dateStr}.pdf\"");
             echo $pdfBytes;
             exit;
         } else {
-            outputCsvDownload("KAI_{$dataset}_{$dateStr}.csv", $headers, $rows);
+            outputCsvDownload("OXYFIT_{$dataset}_{$dateStr}.csv", $headers, $rows);
         }
     }
 

@@ -231,8 +231,8 @@ function getRequestBearerToken() {
     if (preg_match('/Bearer\s+(.*)$/i', $authHeader, $matches)) {
         return trim($matches[1]);
     }
-    if (!empty($_COOKIE['kai_session'])) {
-        return trim($_COOKIE['kai_session']);
+    if (!empty($_COOKIE['oxyfit_session'])) {
+        return trim($_COOKIE['oxyfit_session']);
     }
     if (!empty($_SESSION['token'])) {
         return trim($_SESSION['token']);
@@ -386,7 +386,7 @@ function authenticateUser($username, $password) {
 
     $_SESSION['user'] = $dto;
     $_SESSION['token'] = $token;
-    @setcookie('kai_session', $token, [
+    @setcookie('oxyfit_session', $token, [
         'expires' => time() + (15 * 60),
         'path' => '/',
         'httponly' => true,

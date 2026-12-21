@@ -69,7 +69,7 @@ async function startSession(tenantId) {
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: Browsers.macOS('KAI Manager'),
+      browser: Browsers.macOS('OxyFit Manager'),
       printQRInTerminal: false,
       syncFullHistory: false
     });
@@ -243,5 +243,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`KAI WhatsApp Web Multi-Device Bridge listening on http://127.0.0.1:${PORT}`);
+  console.log(`OXYFIT WhatsApp Web Multi-Device Bridge listening on http://127.0.0.1:${PORT}`);
 });

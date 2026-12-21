@@ -1,17 +1,17 @@
 <?php
-// KAI Manager - Comprehensive Automated Integration & Security Test Suite
+// OxyFit Manager - Comprehensive Automated Integration & Security Test Suite
 // Tests Authentication, RBAC, Multi-Branch Isolation, Financial Ledger, Attendance, Applications, Exports & Health.
 
 error_reporting(E_ALL);
 ini_set('display_errors', '1');
 
-$testDbFile = '/tmp/kai_test_' . uniqid() . '.sqlite';
+$testDbFile = '/tmp/oxyfit_test_' . uniqid() . '.sqlite';
 $testRootPass = 'RootTest#' . bin2hex(random_bytes(4));
 $testAdminPass = 'AdminTest#' . bin2hex(random_bytes(4));
 putenv("DB_DRIVER=sqlite");
 putenv("SQLITE_FILE={$testDbFile}");
-putenv("KAI_ROOT_PASSWORD={$testRootPass}");
-putenv("KAI_ADMIN_PASSWORD={$testAdminPass}");
+putenv("OXYFIT_ROOT_PASSWORD={$testRootPass}");
+putenv("OXYFIT_ADMIN_PASSWORD={$testAdminPass}");
 
 $port = random_int(18000, 29000);
 $baseUrl = "http://127.0.0.1:{$port}";
@@ -19,7 +19,7 @@ $rootDir = realpath(__DIR__ . '/..');
 
 // Start PHP built-in server in background
 $cmd = sprintf(
-    'DB_DRIVER=sqlite SQLITE_FILE=%s JSON_DB_FILE=/tmp/kai_no_json.json KAI_ROOT_PASSWORD=%s KAI_ADMIN_PASSWORD=%s php -S 127.0.0.1:%d -t %s %s > /tmp/kai_test_server.log 2>&1 & echo $!',
+    'DB_DRIVER=sqlite SQLITE_FILE=%s JSON_DB_FILE=/tmp/oxyfit_no_json.json OXYFIT_ROOT_PASSWORD=%s OXYFIT_ADMIN_PASSWORD=%s php -S 127.0.0.1:%d -t %s %s > /tmp/oxyfit_test_server.log 2>&1 & echo $!',
     escapeshellarg($testDbFile),
     escapeshellarg($testRootPass),
     escapeshellarg($testAdminPass),
@@ -52,7 +52,7 @@ for ($i = 0; $i < 30; $i++) {
 
 if (!$ready) {
     fwrite(STDERR, "Failed to start local PHP test server on {$baseUrl}\n");
-    fwrite(STDERR, @file_get_contents('/tmp/kai_test_server.log') . "\n");
+    fwrite(STDERR, @file_get_contents('/tmp/oxyfit_test_server.log') . "\n");
     exit(1);
 }
 
@@ -99,7 +99,7 @@ function assertTrue($cond, $name, $detail = '') {
     }
 }
 
-echo "=== Running KAI Manager Automated Test Suite ===\n";
+echo "=== Running OxyFit Manager Automated Test Suite ===\n";
 
 // 1. Public Routes & HTML Portals
 $r = httpReq('GET', '/api/version');
@@ -134,10 +134,10 @@ assertTrue($rDb['code'] === 200 && isset($rDb['json']['users'][0]) && !isset($rD
 assertTrue(!in_array('root', $dbUsernames, true) && in_array('admin', $dbUsernames, true), 'Root account is completely hidden from Default Admin user listings');
 
 // Verify reserved core account uniqueness & immutability
-$rDupRoot = httpReq('POST', '/api/staff', ['name' => 'Fake Root', 'username' => 'root', 'email' => 'x@kai.test', 'password' => 'Pass@1234', 'role' => 'manager', 'branchId' => 'HQ'], $rootToken);
+$rDupRoot = httpReq('POST', '/api/staff', ['name' => 'Fake Root', 'username' => 'root', 'email' => 'x@oxyfit.test', 'password' => 'Pass@1234', 'role' => 'manager', 'branchId' => 'HQ'], $rootToken);
 assertTrue($rDupRoot['code'] === 403, 'Duplicate root username creation is blocked (403)');
 
-$rDupAdmin = httpReq('POST', '/api/staff', ['name' => 'Fake Admin', 'username' => 'admin', 'email' => 'y@kai.test', 'password' => 'Pass@1234', 'role' => 'manager', 'branchId' => 'HQ'], $rootToken);
+$rDupAdmin = httpReq('POST', '/api/staff', ['name' => 'Fake Admin', 'username' => 'admin', 'email' => 'y@oxyfit.test', 'password' => 'Pass@1234', 'role' => 'manager', 'branchId' => 'HQ'], $rootToken);
 assertTrue($rDupAdmin['code'] === 403, 'Duplicate reserved admin username creation is blocked (403)');
 
 $rDelAdmin = httpReq('POST', '/api/staff/delete', ['staffId' => 'admin'], $rootToken);
@@ -164,7 +164,7 @@ assertTrue($rBr2['code'] === 200 && !empty($rBr2['json']['success']), 'Root crea
 $rRemovedBranchAdmin = httpReq('POST', '/api/staff', [
     'name' => 'Legacy Branch Admin',
     'username' => 'legacy_ba',
-    'email' => 'ba@kai.test',
+    'email' => 'ba@oxyfit.test',
     'password' => 'Pass@123',
     'role' => 'branch_admin',
     'branchId' => 'NORTH'
@@ -174,7 +174,7 @@ assertTrue($rRemovedBranchAdmin['code'] === 400, 'Removed branch_admin role is r
 $rStaff1 = httpReq('POST', '/api/staff', [
     'name' => 'North Branch Manager',
     'username' => 'north_mgr',
-    'email' => 'north@kai.test',
+    'email' => 'north@oxyfit.test',
     'password' => 'North@123',
     'role' => 'branch_manager',
     'branchId' => 'NORTH',
@@ -185,7 +185,7 @@ assertTrue($rStaff1['code'] === 200 && !empty($rStaff1['json']['staffId']), 'Cre
 $rStaff2 = httpReq('POST', '/api/staff', [
     'name' => 'North Viewer',
     'username' => 'north_viewer',
-    'email' => 'viewer@kai.test',
+    'email' => 'viewer@oxyfit.test',
     'password' => 'Viewer@123',
     'role' => 'viewer',
     'branchId' => 'NORTH'
@@ -197,8 +197,8 @@ $viewerToken = httpReq('POST', '/api/login', ['username' => 'north_viewer', 'pas
 assertTrue($northToken !== '' && $viewerToken !== '', 'Both branch_manager and viewer can authenticate');
 
 // Verify staff & receptionist roles & default RBAC enforcement
-$rRecCreate = httpReq('POST', '/api/staff', ['name' => 'HQ Receptionist', 'username' => 'hq_recep', 'email' => 'rec@kai.test', 'password' => 'Rec@1234', 'role' => 'receptionist', 'branchId' => 'NORTH'], $adminToken);
-$rStfCreate = httpReq('POST', '/api/staff', ['name' => 'HQ Coach', 'username' => 'hq_coach', 'email' => 'coach@kai.test', 'password' => 'Coach@123', 'role' => 'staff', 'branchId' => 'NORTH'], $adminToken);
+$rRecCreate = httpReq('POST', '/api/staff', ['name' => 'HQ Receptionist', 'username' => 'hq_recep', 'email' => 'rec@oxyfit.test', 'password' => 'Rec@1234', 'role' => 'receptionist', 'branchId' => 'NORTH'], $adminToken);
+$rStfCreate = httpReq('POST', '/api/staff', ['name' => 'HQ Coach', 'username' => 'hq_coach', 'email' => 'coach@oxyfit.test', 'password' => 'Coach@123', 'role' => 'staff', 'branchId' => 'NORTH'], $adminToken);
 $recToken = httpReq('POST', '/api/login', ['username' => 'hq_recep', 'password' => 'Rec@1234'])['json']['token'] ?? '';
 $stfToken = httpReq('POST', '/api/login', ['username' => 'hq_coach', 'password' => 'Coach@123'])['json']['token'] ?? '';
 $rStfNoFin = httpReq('GET', '/api/financials', null, $stfToken);
@@ -216,7 +216,7 @@ $rStdN = httpReq('POST', '/api/students', [
     'firstName' => 'Aarav',
     'lastName' => 'Verma',
     'phone' => '9876543210',
-    'email' => 'aarav@kai.test',
+    'email' => 'aarav@oxyfit.test',
     'belt' => 'White Belt',
     'monthlyFee' => 2500
 ], $adminToken);
@@ -228,7 +228,7 @@ $rStdS = httpReq('POST', '/api/students', [
     'firstName' => 'Rohan',
     'lastName' => 'Patil',
     'phone' => '9876500000',
-    'email' => 'rohan@kai.test',
+    'email' => 'rohan@oxyfit.test',
     'belt' => 'Yellow Belt',
     'monthlyFee' => 3000
 ], $adminToken);
@@ -358,7 +358,7 @@ $cap2d = httpReq('GET', '/api/public/captcha')['json'];
 $ans2d = (int)$cap2d['num1'] + (int)$cap2d['num2'];
 $rAdm = httpReq('POST', '/api/public/admissions', [
     'firstName' => 'Kabir', 'lastName' => 'Singh', 'parentName' => 'Raj Singh',
-    'email' => 'kabir@kai.test', 'phone' => '9811122233', 'govIdNumber' => '123456789012',
+    'email' => 'kabir@oxyfit.test', 'phone' => '9811122233', 'govIdNumber' => '123456789012',
     'branchId' => 'NORTH',
     'captchaToken' => $cap2d['captchaToken'], 'captchaAnswer' => $ans2d
 ]);
@@ -428,7 +428,7 @@ $rInstB = httpReq('POST', '/api/institutions', ['id' => 'inst_beta', 'name' => '
 assertTrue($rInstB['code'] === 200 && !empty($rInstB['json']['success']), 'Root User creates second tenant (inst_beta)');
 
 $rTenantAdm = httpReq('POST', '/api/staff', [
-    'name' => 'Beta Tenant Admin', 'username' => 'beta_admin', 'email' => 'beta@kai.test',
+    'name' => 'Beta Tenant Admin', 'username' => 'beta_admin', 'email' => 'beta@oxyfit.test',
     'password' => 'Beta@1234', 'role' => 'tenant_admin', 'institutionId' => 'inst_beta', 'branchId' => 'BETA_HQ'
 ], $rootToken);
 assertTrue($rTenantAdm['code'] === 200 && !empty($rTenantAdm['json']['id']), 'Root User assigns Tenant Administrator to inst_beta');
@@ -453,7 +453,7 @@ assertTrue($rRootToggleAdmin['code'] === 200, 'Root User controls permissions as
 
 // Manager & Staff account verification
 $rMgrCreate = httpReq('POST', '/api/staff', [
-    'name' => 'HQ Manager', 'username' => 'hq_manager', 'email' => 'mgr@kai.test',
+    'name' => 'HQ Manager', 'username' => 'hq_manager', 'email' => 'mgr@oxyfit.test',
     'password' => 'Mgr@1234', 'role' => 'manager', 'branchId' => 'HQ', 'branchIds' => ['HQ', 'NORTH']
 ], $adminToken);
 $mgrToken = httpReq('POST', '/api/login', ['username' => 'hq_manager', 'password' => 'Mgr@1234'])['json']['token'] ?? '';
@@ -730,7 +730,7 @@ assertTrue(
     $rMemOverview['code'] === 200 &&
     $rMemPay['code'] === 200 &&
     $rMemTicket['code'] === 200 &&
-    preg_match('/^KAIB\d{3}TKT\d{6}\d{3}$/', $ticketCode) === 1 &&
+    preg_match('/^OXYFITB\d{3}TKT\d{6}\d{3}$/', $ticketCode) === 1 &&
     $rAdmTicketUpd['code'] === 200,
     'Member Portal overview, online payment, unique TKT support submission, and Admin resolution succeed end-to-end'
 );
@@ -781,7 +781,7 @@ assertTrue(
 $rAdminOrder = httpReq('GET', '/api/staff', null, $adminToken);
 $firstAdminRow = $rAdminOrder['json']['users'][0]['username'] ?? '';
 $rRootIdFmt = httpReq('POST', '/api/admin/id-formats', [
-    'orgPrefix' => 'KAI',
+    'orgPrefix' => 'OXYFIT',
     'branchPrefix' => 'B',
     'branchDigits' => 3,
     'dateFormat' => 'YYYYMM',
@@ -795,9 +795,9 @@ assertTrue(
     $firstAdminRow === 'admin' &&
     $rNonRootIdFmt['code'] === 403 &&
     $rRootIdFmt['code'] === 200 &&
-    strpos($rRootIdFmt['json']['previews']['student'] ?? '', 'KAIB001STD') === 0 &&
-    strpos($rRootIdFmt['json']['previews']['staff'] ?? '', 'KAIB001STF') === 0 &&
-    strpos($rRootIdFmt['json']['previews']['ticket'] ?? '', 'KAIB001TKT') === 0 &&
+    strpos($rRootIdFmt['json']['previews']['student'] ?? '', 'OXYFITB001STD') === 0 &&
+    strpos($rRootIdFmt['json']['previews']['staff'] ?? '', 'OXYFITB001STF') === 0 &&
+    strpos($rRootIdFmt['json']['previews']['ticket'] ?? '', 'OXYFITB001TKT') === 0 &&
     $rRootResetPwd['code'] === 200 &&
     $rClearLogsOk['code'] === 200 && !empty($rClearLogsOk['json']['success']),
     'Admin sticks at top of users, Root controls ecosystem ID format variables & password reset, and Clear Activity Logs succeeds'
@@ -853,7 +853,7 @@ assertTrue(
 // First-Time Setup Schema Creation + Custom Root Email/Password Provisioning
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/provisioning.php';
-$setupTestDb = '/tmp/kai_setup_verify_' . uniqid() . '.sqlite';
+$setupTestDb = '/tmp/oxyfit_setup_verify_' . uniqid() . '.sqlite';
 $setupPdo = new PDO('sqlite:' . $setupTestDb, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 runDatabaseMigrations($setupPdo);
 ensureReservedAccounts($setupPdo, [

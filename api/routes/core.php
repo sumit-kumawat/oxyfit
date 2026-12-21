@@ -35,7 +35,7 @@ function handleCoreRoutes($path, $method) {
             session_unset();
             session_destroy();
         }
-        @setcookie('kai_session', '', time() - 3600, '/');
+        @setcookie('oxyfit_session', '', time() - 3600, '/');
         jsonResponse(['success' => true, 'message' => 'Session terminated successfully.']);
     }
 

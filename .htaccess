@@ -1,4 +1,4 @@
-# KAI Manager - Apache cPanel / Hostinger Production Security & Routing
+# OxyFit Manager - Apache cPanel / Hostinger Production Security & Routing
 
 Options -Indexes
 DirectoryIndex index.php
@@ -16,7 +16,7 @@ DirectoryIndex index.php
     # Block direct HTTP access to internal directories, secrets, SQLite/JSON DBs, backups & dotfiles
     RewriteRule ^(config|includes|scripts|tests|backups|whatsapp-bridge)(/|$) - [F,L]
     RewriteRule ^(schema\.sql|seed\.php|db\.json|version\.txt|router\.php)$ - [F,L]
-    RewriteRule ^kai_manager\.sqlite - [F,L]
+    RewriteRule ^oxyfit_manager\.sqlite - [F,L]
     RewriteRule ^\. - [F,L]
 
     # Route public portals

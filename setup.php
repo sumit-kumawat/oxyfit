@@ -104,7 +104,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
     $dbName = trim($_POST['db_name'] ?? '');
     $dbUser = trim($_POST['db_user'] ?? '');
     $dbPass = trim($_POST['db_pass'] ?? '');
-    $sqliteFile = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/kai_manager.sqlite');
+    $sqliteFile = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/oxyfit_manager.sqlite');
 
     if ($dbDriver === 'sqlite') {
         if (!extension_loaded('pdo_sqlite')) {
@@ -218,7 +218,7 @@ $dbPort = trim($_POST['db_port'] ?? '');
 $dbName = trim($_POST['db_name'] ?? '');
 $dbUser = trim($_POST['db_user'] ?? '');
 $dbPass = (string)($_POST['db_pass'] ?? '');
-$sqliteFileInput = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/kai_manager.sqlite');
+$sqliteFileInput = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/oxyfit_manager.sqlite');
 
 $rootName = trim($_POST['root_name'] ?? 'ROOT');
 $rootEmail = trim($_POST['root_email'] ?? '');
@@ -393,15 +393,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $sqliteExport = ($sqliteFileInput === __DIR__ . '/kai_manager.sqlite')
-                ? "__DIR__ . '/../kai_manager.sqlite'"
+            $sqliteExport = ($sqliteFileInput === __DIR__ . '/oxyfit_manager.sqlite')
+                ? "__DIR__ . '/../oxyfit_manager.sqlite'"
                 : var_export($sqliteFileInput, true);
             $configContent = "<?php\n" .
                 "// OxyFit Manager - Production Database Configuration\n\n" .
                 "define('DB_DRIVER', getenv('DB_DRIVER') ?: " . var_export($dbDriver, true) . ");\n" .
                 "define('DB_HOST', getenv('DB_HOST') ?: " . var_export($dbHost ?: '127.0.0.1', true) . ");\n" .
                 "define('DB_PORT', getenv('DB_PORT') ?: " . var_export($dbPortValue, true) . ");\n" .
-                "define('DB_NAME', getenv('DB_NAME') ?: " . var_export($dbName ?: 'kai_manager', true) . ");\n" .
+                "define('DB_NAME', getenv('DB_NAME') ?: " . var_export($dbName ?: 'oxyfit_manager', true) . ");\n" .
                 "define('DB_USER', getenv('DB_USER') ?: " . var_export($dbUser ?: 'root', true) . ");\n" .
                 "define('DB_PASS', getenv('DB_PASS') ?: " . var_export($dbPass, true) . ");\n" .
                 "define('DB_CHARSET', 'utf8mb4');\n\n" .
@@ -633,7 +633,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'kai-manager-credentials-backup.' + ext;
+            a.download = 'oxyfit-manager-credentials-backup.' + ext;
             document.body.appendChild(a);
             a.click();
             a.remove();
@@ -710,7 +710,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <div id="sqlite-fields-wrap" class="hidden">
               <label class="block text-xs font-semibold text-slate-700 mb-1">SQLite Database Path</label>
-              <input type="text" name="sqlite_file" id="sqlite_file" value="<?= htmlspecialchars(__DIR__ . '/kai_manager.sqlite') ?>" class="w-full font-mono" />
+              <input type="text" name="sqlite_file" id="sqlite_file" value="<?= htmlspecialchars(__DIR__ . '/oxyfit_manager.sqlite') ?>" class="w-full font-mono" />
             </div>
 
             <div id="mysql-fields-wrap" class="space-y-3.5">
@@ -939,7 +939,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       } else if (currentStep === 3) {
         const drv = document.querySelector('input[name="db_driver"]:checked')?.value || 'mysql';
         const host = drv === 'sqlite' ? 'SQLite' : (document.getElementById('db_host')?.value || 'localhost');
-        const dbName = drv === 'sqlite' ? (document.getElementById('sqlite_file')?.value || 'kai_manager.sqlite') : (document.getElementById('db_name')?.value || '-');
+        const dbName = drv === 'sqlite' ? (document.getElementById('sqlite_file')?.value || 'oxyfit_manager.sqlite') : (document.getElementById('db_name')?.value || '-');
         const modeVal = document.querySelector('input[name="db_mode"]:checked')?.value || 'sync';
         document.getElementById('summary-db').textContent = `${drv.toUpperCase()} (${host} / ${dbName})`;
         document.getElementById('summary-db-mode').textContent = modeVal === 'fresh' ? 'Fresh Setup (Clear older tables & create fresh)' : 'Verify / Create Missing Tables & Columns';

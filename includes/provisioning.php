@@ -33,7 +33,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
     $rootStmt->execute();
     $existingRoot = $rootStmt->fetch(PDO::FETCH_ASSOC);
 
-    $suppliedRootPass = !empty($opts['rootPassword']) ? (string)$opts['rootPassword'] : getEnvCredential('KAI_ROOT_PASSWORD');
+    $suppliedRootPass = !empty($opts['rootPassword']) ? (string)$opts['rootPassword'] : getEnvCredential('OXYFIT_ROOT_PASSWORD');
     $forceReset = !empty($opts['forceReset']);
 
     if (!$existingRoot) {
@@ -77,7 +77,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
     $adminStmt->execute();
     $existingAdmin = $adminStmt->fetch(PDO::FETCH_ASSOC);
 
-    $suppliedAdminPass = !empty($opts['adminPassword']) ? (string)$opts['adminPassword'] : getEnvCredential('KAI_ADMIN_PASSWORD');
+    $suppliedAdminPass = !empty($opts['adminPassword']) ? (string)$opts['adminPassword'] : getEnvCredential('OXYFIT_ADMIN_PASSWORD');
 
     if (!$existingAdmin) {
         $adminPlain = $suppliedAdminPass ?: generateStrongInitialSecret(16);
@@ -119,7 +119,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         $noticePath = __DIR__ . '/../config/.bootstrap_credentials.json';
         $payload = json_encode([
             'generatedAt' => $now,
-            'warning' => 'One-time initial passwords generated because KAI_ROOT_PASSWORD / KAI_ADMIN_PASSWORD env vars were unset. Change immediately upon login and delete this file.',
+            'warning' => 'One-time initial passwords generated because OXYFIT_ROOT_PASSWORD / OXYFIT_ADMIN_PASSWORD env vars were unset. Change immediately upon login and delete this file.',
             'credentials' => $bootstrapNotes
         ], JSON_PRETTY_PRINT);
         @file_put_contents($noticePath, $payload);

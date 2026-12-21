@@ -4,9 +4,9 @@
  */
 
 :root {
-  --kai-red: #d90429;
-  --kai-red-hover: #b90322;
-  --kai-dark: #0f172a;
+  --oxyfit-red: #d90429;
+  --oxyfit-red-hover: #b90322;
+  --oxyfit-dark: #0f172a;
   --surface: #f8fafc;
   --border-light: rgba(226, 232, 240, 0.9);
   --glass-bg: rgba(255, 255, 255, 0.88);
@@ -26,7 +26,7 @@
 .rounded-full,
 .modal-box,
 .table-scroll-container,
-.kai-idcard-light,
+.oxyfit-idcard-light,
 i.student-id-card,
 .student-id-card,
 .header-control-pill,
@@ -34,7 +34,7 @@ i.student-id-card,
 .rbac-action-tooltip,
 .modern-search-input,
 .sidebar-nav-item,
-.kai-toast,
+.oxyfit-toast,
 button:not(.no-radius-override),
 [role="button"]:not(.no-radius-override) {
   border-radius: 12px !important;
@@ -632,18 +632,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 /* Digital ID Card Styling */
-.kai-idcard-light {
+.oxyfit-idcard-light {
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
   box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
   color: #0f172a;
 }
-.kai-idcard-light .card-header-bar {
+.oxyfit-idcard-light .card-header-bar {
   border-bottom: 2px solid #fee2e2;
   background: linear-gradient(180deg, #ffffff 0%, #fffbfb 100%);
 }
-.kai-idcard-light .card-details-box {
+.oxyfit-idcard-light .card-details-box {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 12px;

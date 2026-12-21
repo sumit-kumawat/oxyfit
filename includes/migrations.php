@@ -320,7 +320,7 @@ function seedDefaultSystemData(PDO $pdo) {
         $stmt->execute([
             'inst_default',
             'OxyFit',
-            'KAI',
+            'OXYFIT',
             'info@oxyfit.app',
             '+91 70409 25257',
             'Central Honbu Dojo',
@@ -763,7 +763,7 @@ function importLegacyJsonIntoSql(PDO $pdo, array $raw) {
         foreach ($raw['students'] as $s) {
             $stmt->execute([
                 (string)($s['id'] ?? uniqid('std_')),
-                $s['studentId'] ?? uniqid('KAISTD'),
+                $s['studentId'] ?? uniqid('OXYFITSTD'),
                 $s['name'] ?? 'Student',
                 $s['firstName'] ?? '',
                 $s['middleName'] ?? '',

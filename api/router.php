@@ -13,7 +13,7 @@ require_once __DIR__ . '/../includes/auth.php';
 $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
 $serverHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
 $serverHostNoPort = explode(':', $serverHost)[0];
-$envAllowed = array_filter(array_map('trim', explode(',', (string)(getenv('KAI_ALLOWED_ORIGINS') ?: ''))));
+$envAllowed = array_filter(array_map('trim', explode(',', (string)(getenv('OXYFIT_ALLOWED_ORIGINS') ?: ''))));
 $originAllowed = false;
 if ($origin !== '') {
     $parsedHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
@@ -59,7 +59,7 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
     $isAuthorizedCron = (php_sapi_name() === 'cli');
     if (!$isAuthorizedCron) {
         $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ($_GET['secret'] ?? '')));
-        $envSecret = trim((string)(getenv('KAI_CRON_SECRET') ?: ''));
+        $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
         $dbSecret = '';
         if ($dbTmp = getDB()) {
             try { $dbSecret = trim((string)$dbTmp->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn()); } catch (Throwable $e) {}

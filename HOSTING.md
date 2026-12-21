@@ -53,7 +53,7 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
 - For a **true fresh install** (e.g. after uploading a new zip over an existing deployment),
   first delete the stale runtime files in the domain root, or the old database/lock is reused:
   - `db.json` (legacy import source)
-  - `kai_manager.sqlite`, `kai_manager.sqlite-wal`, `kai_manager.sqlite-shm` (SQLite runtime)
+  - `oxyfit_manager.sqlite`, `oxyfit_manager.sqlite-wal`, `oxyfit_manager.sqlite-shm` (SQLite runtime)
   - `config/installed.lock` and `config/database.php` (lock + old connection settings)
   - `config/.bootstrap_credentials.json` (old one-time generated passwords)
   Then run the wizard; in Step 1 choose "Fresh Install" when prompted.

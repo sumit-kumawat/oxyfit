@@ -1,7 +1,7 @@
 <?php
 // OxyFit - Secure CLI Account Provisioning Tool
 // Usage:
-//   KAI_ROOT_PASSWORD='YourStrongRootPassword' KAI_ADMIN_PASSWORD='YourStrongAdminPassword' php scripts/provision_accounts.php --force
+//   OXYFIT_ROOT_PASSWORD='YourStrongRootPassword' OXYFIT_ADMIN_PASSWORD='YourStrongAdminPassword' php scripts/provision_accounts.php --force
 
 if (php_sapi_name() !== 'cli') {
     http_response_code(403);
@@ -20,11 +20,11 @@ if (!$db) {
 $force = in_array('--force', $argv ?? [], true);
 $requireChange = in_array('--require-change', $argv ?? [], true);
 
-$rootPass = getEnvCredential('KAI_ROOT_PASSWORD');
-$adminPass = getEnvCredential('KAI_ADMIN_PASSWORD');
+$rootPass = getEnvCredential('OXYFIT_ROOT_PASSWORD');
+$adminPass = getEnvCredential('OXYFIT_ADMIN_PASSWORD');
 
 if ($force && (!$rootPass && !$adminPass)) {
-    fwrite(STDERR, "Set KAI_ROOT_PASSWORD and/or KAI_ADMIN_PASSWORD environment variables when passing --force.\n");
+    fwrite(STDERR, "Set OXYFIT_ROOT_PASSWORD and/or OXYFIT_ADMIN_PASSWORD environment variables when passing --force.\n");
     exit(1);
 }
 

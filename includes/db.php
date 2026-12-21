@@ -5,16 +5,20 @@ if (file_exists(__DIR__ . '/../config/database.php')) {
     require_once __DIR__ . '/../config/database.php';
 }
 require_once __DIR__ . '/migrations.php';
+// Load helper functions (getDefaultEcosystemIdConfig, etc.) before seeding can run.
+// require_once keeps the db<->functions cycle safe: all files only define functions
+// at include time; getDB()/migrations execute after every include has completed.
+require_once __DIR__ . '/functions.php';
 
 function getDbLastError() {
-    global $__kai_db_last_error;
-    return $__kai_db_last_error ?? null;
+    global $__oxyfit_db_last_error;
+    return $__oxyfit_db_last_error ?? null;
 }
 
 function getDB($forceReconnect = false) {
     static $pdo = null;
     static $migrated = false;
-    global $__kai_db_last_error;
+    global $__oxyfit_db_last_error;
 
     if ($forceReconnect) {
         $pdo = null;
@@ -38,9 +42,9 @@ function getDB($forceReconnect = false) {
             $dsn = "mysql:host=" . DB_HOST . ";port=" . (defined('DB_PORT') ? DB_PORT : '3306') . ";dbname=" . DB_NAME . ";charset=" . (defined('DB_CHARSET') ? DB_CHARSET : 'utf8mb4');
             $mysqlOpts = $options + [PDO::ATTR_TIMEOUT => 3];
             $pdo = new PDO($dsn, DB_USER, defined('DB_PASS') ? DB_PASS : '', $mysqlOpts);
-            $__kai_db_last_error = null;
+            $__oxyfit_db_last_error = null;
         } catch (PDOException $e) {
-            $__kai_db_last_error = $e->getMessage();
+            $__oxyfit_db_last_error = $e->getMessage();
             $pdo = null;
             if ($driver === 'mysql') {
                 return null;
@@ -50,15 +54,15 @@ function getDB($forceReconnect = false) {
 
     // 2. Use SQLite if driver is 'sqlite' or 'auto' fallback
     if ($pdo === null && ($driver === 'sqlite' || $driver === 'auto')) {
-        $sqlitePath = defined('SQLITE_FILE') ? SQLITE_FILE : (__DIR__ . '/../kai_manager.sqlite');
+        $sqlitePath = defined('SQLITE_FILE') ? SQLITE_FILE : (__DIR__ . '/../oxyfit_manager.sqlite');
         try {
             $pdo = new PDO('sqlite:' . $sqlitePath, null, null, $options);
             $pdo->exec('PRAGMA journal_mode = WAL;');
             $pdo->exec('PRAGMA foreign_keys = ON;');
             $pdo->exec('PRAGMA busy_timeout = 5000;');
-            $__kai_db_last_error = null;
+            $__oxyfit_db_last_error = null;
         } catch (PDOException $e) {
-            $__kai_db_last_error = $e->getMessage();
+            $__oxyfit_db_last_error = $e->getMessage();
             $pdo = null;
             return null;
         }
@@ -70,7 +74,7 @@ function getDB($forceReconnect = false) {
         try {
             runDatabaseMigrations($pdo);
         } catch (Throwable $me) {
-            $__kai_db_last_error = $me->getMessage();
+            $__oxyfit_db_last_error = $me->getMessage();
             error_log('[DB Migration Error] ' . $me->getMessage());
         }
     }

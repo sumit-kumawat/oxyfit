@@ -127,7 +127,7 @@ function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBod
         $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
         $safeFromName = str_replace(["\r", "\n"], '', $fromName);
         $safeToName = str_replace(["\r", "\n"], '', $toName ?: $toEmail);
-        $msgId = '<' . bin2hex(random_bytes(8)) . '@' . ($ehloHost ?: 'kai-erp.local') . '>';
+        $msgId = '<' . bin2hex(random_bytes(8)) . '@' . ($ehloHost ?: 'oxyfit-erp.local') . '>';
 
         $headers = [
             "Date: " . date('r'),

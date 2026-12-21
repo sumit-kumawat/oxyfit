@@ -39,9 +39,9 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
       theme: {
         extend: {
           colors: {
-            "kai-red": "#d90429",
-            "kai-red-hover": "#b90322",
-            "kai-dark": "#0f172a",
+            "oxyfit-red": "#d90429",
+            "oxyfit-red-hover": "#b90322",
+            "oxyfit-dark": "#0f172a",
             "surface": "#f8fafc",
             "border-light": "#e2e8f0"
           },
@@ -71,13 +71,13 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
         <div class="w-16 h-16 rounded-[12px] bg-white p-2 flex items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer" title="Refresh Page" onclick="location.reload()">
-          <img id="login-logo" src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
+          <img id="login-logo" src="assets/oxyfit-icon.png" alt="OxyFit Icon" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
         <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
           <span id="login-app-title">OxyFit Manager</span>
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-[12px] border border-slate-200 bg-slate-50 text-slate-600 font-bold" id="login-app-version">v<?= htmlspecialchars(APP_VERSION) ?></span>
         </h1>
-        <p class="text-xs text-slate-500 font-medium" id="login-app-subtitle">Where Champions Are Made</p>
+        <p class="text-xs text-slate-500 font-medium" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></p>
       </div>
 
       <form id="login-form" class="space-y-4" onsubmit="return false;">
@@ -3230,7 +3230,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
   </div>
 
   <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM -->
-  <div id="kai-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="oxyfit-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box relative">
       <div class="flex items-start gap-4">
         <div id="lb-icon-box" class="w-12 h-12 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">

@@ -20,7 +20,7 @@ let appState = {
     appTitle: 'OxyFit Manager',
     appSubtitle: 'Where Champions Are Made',
     appVersion: 'v1.4.6',
-    logoUrl: 'assets/oxyfit-logo.png',
+    logoUrl: 'assets/oxyfit-icon.png',
     faviconUrl: 'assets/oxyfit-icon.png',
     regFee: 1000,
     monthlyFee: 2500,
@@ -73,8 +73,8 @@ let appState = {
 
 const DEFAULT_AVATAR = 'assets/user.jpg';
 const DEFAULT_INSTITUTE_LOGO = 'assets/oxyfit-icon.png';
-const DEFAULT_LOGO = 'assets/oxyfit-logo.png';
-const syncChannel = 'BroadcastChannel' in window ? new BroadcastChannel('kai_manager_sync') : null;
+const DEFAULT_LOGO = 'assets/oxyfit-icon.png';
+const syncChannel = 'BroadcastChannel' in window ? new BroadcastChannel('oxyfit_manager_sync') : null;
 let cameraStream = null;
 let animFrameId = null;
 let currentPhotoBase64 = '';
@@ -105,7 +105,7 @@ function getApiUrl(endpoint) {
 }
 
 function getAuthHeaders(extra = {}) {
-  const token = localStorage.getItem('kai_token') || sessionStorage.getItem('kai_token') || '';
+  const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token') || '';
   const headers = { ...extra };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (appState.activeBranchId) headers['X-Branch-Id'] = appState.activeBranchId;
@@ -784,7 +784,7 @@ function setupLogoRefreshHandler() {
 // AUTHENTICATION & SESSION MANAGEMENT
 // ==========================================
 function clearSessionStore() {
-  const token = localStorage.getItem('kai_token') || sessionStorage.getItem('kai_token');
+  const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
   if (token) {
     fetch(getApiUrl('/api/logout'), { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => {});
   }
@@ -801,7 +801,7 @@ function clearSessionStore() {
 }
 
 async function checkAuth() {
-  const token = localStorage.getItem('kai_token') || sessionStorage.getItem('kai_token');
+  const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
   if (token) {
     try {
       const res = await fetch(getApiUrl('/api/verify-session'), {
@@ -838,10 +838,10 @@ function applyAuthenticatedSession(user, token, pushHistory) {
   }
   appState.isAuthenticated = true;
 
-  localStorage.setItem('kai_token', token);
-  localStorage.setItem('kai_user', JSON.stringify(user));
-  sessionStorage.setItem('kai_token', token);
-  sessionStorage.setItem('kai_user', JSON.stringify(user));
+  localStorage.setItem('oxyfit_token', token);
+  localStorage.setItem('oxyfit_user', JSON.stringify(user));
+  sessionStorage.setItem('oxyfit_token', token);
+  sessionStorage.setItem('oxyfit_user', JSON.stringify(user));
 
   const vLogin = document.getElementById('view-login');
   const aWrap = document.getElementById('app-wrapper');
@@ -1171,7 +1171,7 @@ function setupManagerSecurityModal() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.success) {
-      sessionStorage.setItem('kai_manager_verified', 'true');
+      sessionStorage.setItem('oxyfit_manager_verified', 'true');
       closeSpecificModal('manager-verify-modal');
       switchTab('manager-users');
     } else {
@@ -1182,7 +1182,7 @@ function setupManagerSecurityModal() {
 
 function handleManagerUserManagementClick() {
   if (isSuperAdminRole(appState.userRole)) { switchAdminSection('users'); return; }
-  if (sessionStorage.getItem('kai_manager_verified') === 'true') { switchTab('manager-users'); return; }
+  if (sessionStorage.getItem('oxyfit_manager_verified') === 'true') { switchTab('manager-users'); return; }
   document.getElementById('mgr-verify-error')?.classList.add('hidden');
   document.getElementById('mgr-verify-password').value = '';
   pushModalStack('manager-verify-modal');
@@ -1200,12 +1200,12 @@ function setupLightboxSystem() {
 }
 
 function handleLightboxCancel() {
-  document.getElementById('kai-lightbox-modal')?.classList.add('hidden');
+  document.getElementById('oxyfit-lightbox-modal')?.classList.add('hidden');
   if (lightboxResolve) { lightboxResolve(null); lightboxResolve = null; }
 }
 
 function handleLightboxConfirm() {
-  const modal = document.getElementById('kai-lightbox-modal');
+  const modal = document.getElementById('oxyfit-lightbox-modal');
   const fieldsContainer = document.getElementById('lb-fields-container');
   const errorBox = document.getElementById('lb-error-box');
   if (fieldsContainer && !fieldsContainer.classList.contains('hidden')) {
@@ -1236,7 +1236,7 @@ function showLightbox(opts = {}) {
   return new Promise((resolve) => {
     lightboxResolve = resolve;
     const { title = 'System Message', message = '', type = 'info', confirmText = 'OK', cancelText = 'Cancel', fields = [], isPrompt = false } = opts;
-    const modal = document.getElementById('kai-lightbox-modal');
+    const modal = document.getElementById('oxyfit-lightbox-modal');
     if (!modal) { resolve(null); return; }
     document.getElementById('lb-title').textContent = title;
     document.getElementById('lb-message').textContent = message;
@@ -1296,7 +1296,7 @@ function showLightbox(opts = {}) {
 // DATABASE LOAD & SAVE
 // ==========================================
 async function loadDatabase() {
-  const token = localStorage.getItem('kai_token') || sessionStorage.getItem('kai_token');
+  const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
   if (!token) return;
   setLoadingState(true);
   try {
@@ -1405,8 +1405,8 @@ function updateDynamicBrandingUI() {
   const fav = document.getElementById('html-favicon');
   if (fav) fav.href = cfg.faviconUrl || logo;
   document.querySelectorAll('#dash-title, #login-app-title').forEach(el => el.textContent = title);
-  document.querySelectorAll('#dash-subtitle, #login-app-subtitle').forEach(el => el.textContent = subtitle);
-  document.querySelectorAll('#app-version-badge, #login-app-version').forEach(el => el.textContent = version);
+  document.querySelectorAll('#dash-subtitle').forEach(el => el.textContent = subtitle);
+  document.querySelectorAll('#app-version-badge, #login-app-version-line').forEach(el => el.textContent = version);
   document.querySelectorAll('#login-logo').forEach(el => el.src = logo);
 
   const navTitle = document.getElementById('nav-app-title');
@@ -2602,7 +2602,7 @@ function buildDigitalIdCardHtml({ recordId, cardType, code, name, avatar, badgeH
   const typeLabel = cardType === 'staff' ? 'Authorized Staff ID' : 'Athlete Member ID';
   const verifyHref = `${window.location.origin}/verify?id=${encodeURIComponent(code || '')}`;
   return `
-    <div class="kai-idcard-light p-5 bg-white w-full max-w-sm flex flex-col justify-between space-y-4">
+    <div class="oxyfit-idcard-light p-5 bg-white w-full max-w-sm flex flex-col justify-between space-y-4">
       <div class="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
           <img src="${escHtml(inst.logo)}" class="w-8 h-8 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>
@@ -6376,9 +6376,9 @@ function setupInactivityWatchdog() {
 }
 
 function showToast(message) {
-  document.querySelector('.kai-toast')?.remove();
+  document.querySelector('.oxyfit-toast')?.remove();
   const t = document.createElement('div');
-  t.className = 'kai-toast fixed bottom-20 right-6 lg:bottom-8 lg:right-8 bg-slate-900 text-white px-5 py-3 rounded-[12px] shadow-2xl z-[1200] flex items-center gap-3 border border-slate-700 text-xs font-medium';
+  t.className = 'oxyfit-toast fixed bottom-20 right-6 lg:bottom-8 lg:right-8 bg-slate-900 text-white px-5 py-3 rounded-[12px] shadow-2xl z-[1200] flex items-center gap-3 border border-slate-700 text-xs font-medium';
   t.innerHTML = `<span class="material-symbols-outlined text-red-500 text-sm">notifications</span><span>${escHtml(message)}</span>`;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 3500);

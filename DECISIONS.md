@@ -1,4 +1,4 @@
-# KAI Manager Architectural Decisions & Remediation Log
+# OxyFit Manager Architectural Decisions & Remediation Log
 
 ## Decision 1: Role-Based Sidebar Isolation (Eliminating Admin Menu Duplication)
 - **Problem**: When logged in as `admin`, both operational user menu items and system administration items were visible in the sidebar, causing duplication and visual clutter.

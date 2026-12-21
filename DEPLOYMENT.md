@@ -1,4 +1,4 @@
-# KAI Manager — Production Deployment & Operations Guide
+# OxyFit Manager — Production Deployment & Operations Guide
 
 ## 1. System Requirements
 - **PHP**: 8.1+ (tested on PHP 8.6.0)
@@ -14,10 +14,10 @@ Database connection settings are managed in `config/database.php` and support en
 | `DB_DRIVER` | `auto` | `mysql` (strict MySQL), `sqlite` (SQLite file), or `auto` (tries MySQL, falls back to SQLite) |
 | `DB_HOST` | `127.0.0.1` | MySQL hostname |
 | `DB_PORT` | `3306` | MySQL port |
-| `DB_NAME` | `kai_manager` | MySQL database name |
+| `DB_NAME` | `oxyfit_manager` | MySQL database name |
 | `DB_USER` | `root` | MySQL username |
 | `DB_PASS` | *(empty)* | MySQL password |
-| `SQLITE_FILE` | `<root>/kai_manager.sqlite` | SQLite database file path when `DB_DRIVER` is `sqlite` or falls back in `auto` mode |
+| `SQLITE_FILE` | `<root>/oxyfit_manager.sqlite` | SQLite database file path when `DB_DRIVER` is `sqlite` or falls back in `auto` mode |
 
 ### Initial Setup & Schema Migration
 1. For MySQL production environments, set `DB_DRIVER=mysql` and credentials in your environment or `config/database.php`.
@@ -38,7 +38,7 @@ Asynchronous email retries, WhatsApp dispatches, and scheduled housekeeping are 
 
 Add a cron entry on the server (or in cPanel Cron Jobs):
 ```cron
-* * * * * php /path/to/kai/api/cron.php >> /var/log/kai-cron.log 2>&1
+* * * * * php /path/to/oxyfit/api/cron.php >> /var/log/oxyfit-cron.log 2>&1
 ```
 
 Manual verification via CLI:

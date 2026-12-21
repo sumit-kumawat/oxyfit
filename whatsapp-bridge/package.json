@@ -1,8 +1,8 @@
 {
-  "name": "kai-whatsapp-web-bridge",
+  "name": "oxyfit-whatsapp-web-bridge",
   "version": "1.0.0",
   "private": true,
-  "description": "Multi-tenant Experimental WhatsApp Web Multi-Device QR Bridge for KAI Manager",
+  "description": "Multi-tenant Experimental WhatsApp Web Multi-Device QR Bridge for OxyFit Manager",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

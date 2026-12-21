@@ -1,10 +1,10 @@
 <?php
-// KAI Manager - Local PHP Server & Universal API Routing Handler
+// OxyFit Manager - Local PHP Server & Universal API Routing Handler
 
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
 // Block direct HTTP access to sensitive config, SQLite/JSON data, scripts & dotfiles
-if (preg_match('#^/(config/|includes/|scripts/|tests/|backups/|schema\.sql$|db\.json$|kai_manager\.sqlite|version\.txt$|\.)#i', $uri)) {
+if (preg_match('#^/(config/|includes/|scripts/|tests/|backups/|schema\.sql$|db\.json$|oxyfit_manager\.sqlite|version\.txt$|\.)#i', $uri)) {
     http_response_code(403);
     exit('403 Forbidden');
 }

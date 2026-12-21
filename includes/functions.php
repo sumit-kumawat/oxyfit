@@ -150,10 +150,10 @@ function verifyCaptcha($token, $answer) {
     return false;
 }
 
-// Ecosystem ID Format Configuration & Generator (e.g. KAIB001STDYYYYMM001)
+// Ecosystem ID Format Configuration & Generator (e.g. OXYFITB001STDYYYYMM001)
 function getDefaultEcosystemIdConfig() {
     return [
-        'orgPrefix' => 'KAI',
+        'orgPrefix' => 'OXYFIT',
         'branchPrefix' => 'B',
         'branchDigits' => 3,
         'dateFormat' => 'YYYYMM',
@@ -181,7 +181,7 @@ function getEcosystemIdConfig(?PDO $db = null) {
             if ($raw) {
                 $decoded = json_decode((string)$raw, true);
                 if (is_array($decoded)) {
-                    $cfg['orgPrefix'] = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($decoded['orgPrefix'] ?? $cfg['orgPrefix']))) ?: 'KAI';
+                    $cfg['orgPrefix'] = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($decoded['orgPrefix'] ?? $cfg['orgPrefix']))) ?: 'OXYFIT';
                     $cfg['branchPrefix'] = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($decoded['branchPrefix'] ?? $cfg['branchPrefix']))) ?: 'B';
                     $cfg['branchDigits'] = max(1, min(5, (int)($decoded['branchDigits'] ?? $cfg['branchDigits'])));
                     $df = strtoupper(trim((string)($decoded['dateFormat'] ?? $cfg['dateFormat'])));
@@ -287,7 +287,7 @@ function buildEcosystemDateSegment($dateFormat) {
 function generateFormattedEcosystemId(?PDO $db, $entityKey, $branchId = 'HQ', $institutionId = 'inst_default') {
     $db = $db ?: getDB();
     $cfg = getEcosystemIdConfig($db);
-    $org = $cfg['orgPrefix'] ?? 'KAI';
+    $org = $cfg['orgPrefix'] ?? 'OXYFIT';
     $branchSeg = resolveBranchSerialCode($db, $branchId ?: 'HQ', $institutionId ?: 'inst_default', $cfg);
     $entCode = $cfg['entities'][$entityKey] ?? strtoupper(substr($entityKey, 0, 3));
     $dateSeg = buildEcosystemDateSegment($cfg['dateFormat'] ?? 'YYYYMM');

@@ -1012,15 +1012,15 @@ function handleCommsAdminRoutes($path, $method) {
             ], $filtered);
             logAudit('exports', 'system_logs_exported', 'system_logs', $tab, "Exported system logs tab '{$tab}' ({$format}).", ['count' => count($exportRows)], $user);
             if ($format === 'excel' || $format === 'xls') {
-                outputExcelDownload("KAI_SystemLogs_{$tab}_" . date('Y-m-d') . ".xls", ucfirst($tab), $headers, $exportRows);
+                outputExcelDownload("OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".xls", ucfirst($tab), $headers, $exportRows);
             } elseif ($format === 'pdf') {
                 $pdf = generateSimpleReportPdf("System & Audit Logs ({$tab})", "Generated: " . date('Y-m-d H:i'), ['Total Matching Events: ' . count($exportRows)], array_slice($headers, 0, 7), array_map(fn($r) => array_slice($r, 0, 7), $exportRows));
                 header('Content-Type: application/pdf');
-                header("Content-Disposition: attachment; filename=\"KAI_SystemLogs_{$tab}_" . date('Y-m-d') . ".pdf\"");
+                header("Content-Disposition: attachment; filename=\"OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".pdf\"");
                 echo $pdf;
                 exit;
             } else {
-                outputCsvDownload("KAI_SystemLogs_{$tab}_" . date('Y-m-d') . ".csv", $headers, $exportRows);
+                outputCsvDownload("OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".csv", $headers, $exportRows);
             }
         }
 
@@ -1182,14 +1182,14 @@ function handleCommsAdminRoutes($path, $method) {
                 } catch (Throwable $e) {}
             }
             header('Content-Type: application/sql; charset=utf-8');
-            header('Content-Disposition: attachment; filename="KAI_Full_Database_' . date('Y-m-d_His') . '.sql"');
+            header('Content-Disposition: attachment; filename="OXYFIT_Full_Database_' . date('Y-m-d_His') . '.sql"');
             echo $sqlOut;
             exit;
         }
 
         if ($format === 'csv') {
             header('Content-Type: text/csv; charset=utf-8');
-            header('Content-Disposition: attachment; filename="KAI_Full_Database_' . date('Y-m-d_His') . '.csv"');
+            header('Content-Disposition: attachment; filename="OXYFIT_Full_Database_' . date('Y-m-d_His') . '.csv"');
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             foreach ($tables as $t) {
@@ -1227,7 +1227,7 @@ function handleCommsAdminRoutes($path, $method) {
             } catch (Throwable $e) {}
         }
         header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="KAI_Backup_' . date('Y-m-d_His') . '.json"');
+        header('Content-Disposition: attachment; filename="OXYFIT_Backup_' . date('Y-m-d_His') . '.json"');
         echo json_encode($dump, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         exit;
     }

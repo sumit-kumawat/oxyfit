@@ -1,4 +1,4 @@
--- KAI Manager Multi-Tenant SaaS Database Schema
+-- OxyFit Manager Multi-Tenant SaaS Database Schema
 -- Compatible with MySQL 5.7+ / MariaDB 10.2+ / Shared Hosting (cPanel / Hostinger)
 
 CREATE TABLE IF NOT EXISTS `config` (

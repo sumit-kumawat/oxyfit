@@ -432,7 +432,7 @@ function handlePublicRoutes($path, $method) {
             jsonError('Applicant name is required.');
         }
 
-        $appId = 'KAIAPP' . date('Y') . strtoupper(bin2hex(random_bytes(3)));
+        $appId = 'OXYFITAPP' . date('Y') . strtoupper(bin2hex(random_bytes(3)));
         $now = date('c');
         $db->prepare("INSERT INTO custom_applications (id, applicationId, formId, institutionId, branchId, applicantName, email, phone, dataJson, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
            ->execute([
