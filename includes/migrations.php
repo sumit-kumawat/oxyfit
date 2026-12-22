@@ -59,7 +59,7 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE TABLE IF NOT EXISTS workflow_execution_logs (id TEXT PRIMARY KEY, workflowId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', targetKey TEXT UNIQUE NOT NULL, triggerEvent TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'executed', notificationId TEXT, details TEXT, executedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS version_history (id TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, title TEXT NOT NULL, notes TEXT, releasedBy TEXT, releasedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS training_schedules (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'all', dayOfWeek TEXT NOT NULL, startTime TEXT NOT NULL DEFAULT '17:30', endTime TEXT NOT NULL DEFAULT '19:00', sessionTitle TEXT NOT NULL, programFocus TEXT, instructorName TEXT, isActive INTEGER DEFAULT 1, sortOrder INTEGER DEFAULT 1, updatedBy TEXT, updatedAt TEXT)",
-            "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, resolvedBy TEXT, resolvedAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, resolvedBy TEXT, resolvedAt TEXT, screenshot TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, branchId, studentId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, branchId, staffId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_branch ON user_branches (userId, branchId)",
@@ -197,7 +197,9 @@ function runDatabaseMigrations(PDO $pdo) {
         ['sessions', 'activeBranchId', 'VARCHAR(50) NULL'],
         ['sessions', 'ipAddress', 'VARCHAR(60) NULL'],
         ['sessions', 'userAgent', 'VARCHAR(255) NULL'],
-        ['sessions', 'expiresAt', 'VARCHAR(100) NULL']
+        ['sessions', 'expiresAt', 'VARCHAR(100) NULL'],
+
+        ['support_tickets', 'screenshot', 'TEXT NULL']
     ];
 
     $existingColsCache = [];

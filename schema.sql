@@ -680,6 +680,7 @@ CREATE TABLE IF NOT EXISTS `support_tickets` (
   `assignedTo` VARCHAR(100) NULL,
   `resolvedBy` VARCHAR(100) NULL,
   `resolvedAt` VARCHAR(100) NULL,
+  `screenshot` TEXT NULL,
   `createdAt` VARCHAR(100) NOT NULL,
   `updatedAt` VARCHAR(100) NOT NULL,
   INDEX `idx_tkt_inst_status` (`institutionId`, `status`),

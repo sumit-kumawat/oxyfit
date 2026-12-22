@@ -62,6 +62,15 @@ function handleSupportAndMemberRoutes($path, $method) {
                 jsonError('Ticket subject and description are required.');
             }
 
+            // Optional screenshot: base64 data-URI or public http(s) URL (SSRF-guarded), stored alongside the ticket
+            $screenshot = (string)($body['screenshot'] ?? '');
+            if ($screenshot !== '') {
+                $shotCheck = validateUploadedFileData($screenshot, 5242880, ['image/jpeg', 'image/png', 'image/webp']);
+                if (!$shotCheck['valid']) {
+                    jsonError($shotCheck['error'] ?? 'Invalid screenshot file.', 400);
+                }
+            }
+
             $instId = $user['institutionId'] ?? 'inst_default';
             $branchId = $user['branchId'] ?? 'HQ';
             $relatedType = strtolower(trim((string)($body['relatedType'] ?? '')));
@@ -84,10 +93,16 @@ function handleSupportAndMemberRoutes($path, $method) {
                     }
                 }
             } else {
+                // Self bug-report path: a non-member may file their own bug ticket without attaching a
+                // related person when selfReport=true (or when the category is a Bug Report) and no
+                // relatedId was provided. The requester becomes the authenticated user themselves.
+                $isSelfBugReport = !empty($body['selfReport']) || stripos($category, 'bug report') === 0;
                 if ($relatedId === '') {
-                    jsonError('Please select a valid Candidate/Student or Staff member from the list.', 400);
-                }
-                $foundValid = false;
+                    if (!$isSelfBugReport) {
+                        jsonError('Please select a valid Candidate/Student or Staff member from the list.', 400);
+                    }
+                } else {
+                    $foundValid = false;
                 if ($relatedType === 'student' || $relatedType === '') {
                     $stStmt = $db->prepare("SELECT id, studentId, name, branchId FROM students WHERE (id = ? OR studentId = ?) AND institutionId = ? LIMIT 1");
                     $stStmt->execute([$relatedId, $relatedId, $instId]);
@@ -114,13 +129,14 @@ function handleSupportAndMemberRoutes($path, $method) {
                 if (!$foundValid) {
                     jsonError('Selected candidate or staff member is not valid in the database.', 400);
                 }
+                }
             }
 
             $ticketId = generateSupportTicketId($db, $branchId, $instId);
             $id = generateUuid('tkt');
             $now = date('c');
 
-            $db->prepare("INSERT INTO support_tickets (id, ticketId, institutionId, branchId, userId, studentId, requesterName, requesterRole, category, subject, description, priority, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)")
+            $db->prepare("INSERT INTO support_tickets (id, ticketId, institutionId, branchId, userId, studentId, requesterName, requesterRole, category, subject, description, priority, status, screenshot, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)")
                ->execute([
                    $id,
                    $ticketId,
@@ -134,16 +150,20 @@ function handleSupportAndMemberRoutes($path, $method) {
                    $subject,
                    $description,
                    $priority,
+                   $screenshot,
                    $now,
                    $now
                ]);
 
             logAudit('support', 'ticket_created', 'support_ticket', $ticketId, "Submitted support ticket {$ticketId}: {$subject}", ['category' => $category, 'priority' => $priority], $user, $instId, $branchId);
+            $isBug = stripos($category, 'bug report') === 0;
             jsonResponse([
                 'success' => true,
                 'id' => $id,
                 'ticketId' => $ticketId,
-                'message' => "Support ticket {$ticketId} submitted cleanly."
+                'message' => $isBug
+                    ? "Bug report {$ticketId} submitted cleanly — our team will look into it."
+                    : "Support ticket {$ticketId} submitted cleanly."
             ]);
         }
 

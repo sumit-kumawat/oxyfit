@@ -6704,6 +6704,12 @@ function renderSupportTicketsTable(scope = 'ops') {
       <td class="py-3 px-4">
         <div class="font-medium text-slate-900">${escHtml(t.subject)}</div>
         <div class="text-[11px] text-slate-500 line-clamp-1">${escHtml(t.description || '')}</div>
+        ${String(t.screenshot || '').startsWith('data:image/') || String(t.screenshot || '').startsWith('https://')
+          ? `<button type="button" onclick="viewTicketScreenshot('${escHtml(t.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-indigo-600 hover:underline">
+               <img src="${escHtml(t.screenshot)}" alt="Screenshot thumbnail" loading="lazy" class="w-8 h-8 object-cover rounded border border-slate-200 bg-slate-100" />
+               <span>View Screenshot</span>
+             </button>`
+          : ''}
       </td>
       <td class="py-3 px-4">${getTicketStatusBadge(t.status)}</td>
       <td class="py-3 px-4 font-mono text-[10px] text-slate-500">${escHtml(String(t.createdAt || '').slice(0, 10))}</td>
@@ -6830,6 +6836,138 @@ window.openReplySupportTicketModal = async function (ticketId, scope = 'ops') {
   } else {
     showLightbox({ title: 'Update Failed', message: data.error || 'Could not update ticket.', type: 'error' });
   }
+};
+
+// ==========================================
+// QUICK BUG REPORT WIZARD (2-step lightbox from sidebar footer)
+// ==========================================
+let _bugScreenshotData = '';
+
+window.openBugReportWizard = function () {
+  ['bug-type', 'bug-priority', 'bug-subject', 'bug-description'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.tagName === 'SELECT') el.selectedIndex = el.id === 'bug-priority' ? 1 : 0;
+    else el.value = '';
+  });
+  _bugScreenshotData = '';
+  const fileInp = document.getElementById('bug-screenshot-file');
+  if (fileInp) fileInp.value = '';
+  const urlInp = document.getElementById('bug-screenshot-url');
+  if (urlInp) urlInp.value = '';
+  document.getElementById('bug-screenshot-preview')?.classList.add('hidden');
+  goToBugStep(1);
+  pushModalStack('bug-report-wizard');
+};
+
+window.goToBugStep = function (n) {
+  if (n === 2) {
+    const subject = document.getElementById('bug-subject')?.value.trim();
+    const description = document.getElementById('bug-description')?.value.trim();
+    if (!subject || !description) {
+      showLightbox({ title: 'Missing Details', message: 'Please fill the bug type details (subject and description) before continuing.', type: 'error' });
+      return;
+    }
+  }
+  [1, 2].forEach(x => document.getElementById(`bug-wizard-step-${x}`)?.classList.toggle('hidden', x !== n));
+};
+
+window.onBugScreenshotFile = function (input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    showLightbox({ title: 'File Too Large', message: 'Screenshot must be under 5 MB.', type: 'error' });
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    _bugScreenshotData = e.target.result;
+    const urlInp = document.getElementById('bug-screenshot-url');
+    if (urlInp) urlInp.value = '';
+    document.getElementById('bug-screenshot-img').src = _bugScreenshotData;
+    document.getElementById('bug-screenshot-preview')?.classList.remove('hidden');
+  };
+  reader.readAsDataURL(file);
+};
+
+window.onBugScreenshotUrl = function (input) {
+  _bugScreenshotData = input.value.trim();
+  const fileInp = document.getElementById('bug-screenshot-file');
+  if (fileInp) fileInp.value = '';
+  const preview = document.getElementById('bug-screenshot-preview');
+  const img = document.getElementById('bug-screenshot-img');
+  if (_bugScreenshotData) {
+    img.src = _bugScreenshotData;
+    preview.classList.remove('hidden');
+  } else {
+    img.src = '';
+    preview.classList.add('hidden');
+  }
+};
+
+window.clearBugScreenshot = function () {
+  _bugScreenshotData = '';
+  const fileInp = document.getElementById('bug-screenshot-file');
+  if (fileInp) fileInp.value = '';
+  const urlInp = document.getElementById('bug-screenshot-url');
+  if (urlInp) urlInp.value = '';
+  document.getElementById('bug-screenshot-img').src = '';
+  document.getElementById('bug-screenshot-preview')?.classList.add('hidden');
+};
+
+window.submitBugReport = async function () {
+  const bugType = document.getElementById('bug-type')?.value || 'Bug';
+  const priority = document.getElementById('bug-priority')?.value || 'normal';
+  const subject = document.getElementById('bug-subject')?.value.trim();
+  const description = document.getElementById('bug-description')?.value.trim();
+  if (!subject || !description) {
+    showLightbox({ title: 'Missing Details', message: 'Please complete the bug summary and description.', type: 'error' });
+    return;
+  }
+  const btn = document.getElementById('bug-submit-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
+  const payload = {
+    subject,
+    description,
+    priority,
+    category: `Bug Report: ${bugType}`,
+    selfReport: true,
+    screenshot: _bugScreenshotData
+  };
+  try {
+    const res = await apiFetch('/api/support-tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      closeSpecificModal('bug-report-wizard');
+      showToast(data.message || 'Bug report submitted.');
+      loadSupportTickets('ops');
+      loadSupportTickets('admin');
+    } else {
+      showLightbox({ title: 'Submit Failed', message: data.error || 'Could not submit bug report.', type: 'error' });
+    }
+  } catch (e) {
+    console.warn('Bug report submit failed:', e);
+    showLightbox({ title: 'Submit Failed', message: 'Could not submit bug report. Please try again.', type: 'error' });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Submit Bug Report'; }
+  }
+};
+
+window.viewTicketScreenshot = function (ticketId) {
+  const t = (appState.supportTickets || []).find(x => String(x.id) === String(ticketId) || String(x.ticketId) === String(ticketId));
+  const shot = t && String(t.screenshot || '');
+  if (!shot) return;
+  const img = document.getElementById('ticket-screenshot-img');
+  if (!img) return;
+  img.src = shot;
+  const titleEl = document.getElementById('ticket-screenshot-title');
+  if (titleEl) titleEl.textContent = `Ticket ${t.ticketId || t.id} — ${t.subject || ''}`;
+  pushModalStack('ticket-screenshot-modal');
 };
 
 window.downloadFullDatabaseBackup = async function (format = 'json') {

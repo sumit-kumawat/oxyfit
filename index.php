@@ -83,7 +83,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
           <span id="login-app-title"><?= $esc($brand['appTitle']) ?></span>
         </h1>
-        <p class="text-xs text-slate-500 font-medium" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></p>
+        <span class="px-3.5 py-1 rounded-full text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 shadow-sm" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></span>
       </div>
 
       <form id="login-form" class="space-y-4" onsubmit="return false;">
@@ -135,25 +135,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 <?php endif; ?>
 
         <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center">
-          <a href="/admission" class="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-red-50 transition">
-            <span class="material-symbols-outlined text-sm">how_to_reg</span>
-            <span>Admission Form</span>
-          </a>
           <span id="login-belt-exam-sep" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-slate-300">|</span>
           <a id="login-belt-exam-link" href="/belt-exam" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
-          <a id="login-privacy-link" href="<?= $esc($brand['privacyUrl']) ?: 'javascript:;' ?>" target="<?= $brand['privacyUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['privacyUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Privacy Policy</a>
-          <a id="login-terms-link" href="<?= $esc($brand['termsUrl']) ?: 'javascript:;' ?>" target="<?= $brand['termsUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['termsUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Terms</a>
-          <a id="login-support-link" href="<?= $esc($brand['supportUrl']) ?: 'javascript:;' ?>" target="<?= $brand['supportUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['supportUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Support</a>
         </div>
       </form>
     </div>
 
-    <a id="login-footer-link" href="<?= $esc($brand['footerLink']) ?>" target="_blank" rel="noopener noreferrer" class="mt-4 w-full max-w-md block text-center bg-slate-900/90 hover:bg-slate-900 backdrop-blur-md px-5 py-3 rounded-[12px] border border-white/10 shadow-lg transition cursor-pointer">
-      <span class="oxyfit-brand-text text-xs font-semibold tracking-wide"><?= $esc($brand['footerText']) ?></span>
-    </a>
     <p id="legal-copy" class="<?= $brand['legalContent'] !== '' ? '' : 'hidden' ?> mt-3 w-full max-w-md text-center text-[10px] leading-relaxed text-white/70 px-2"><?= $esc($brand['legalContent']) ?></p>
   </div>
 
@@ -342,9 +332,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         </div>
 
-        <a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="block p-2.5 border-t border-slate-200 shrink-0 text-center hover:bg-slate-50 transition cursor-pointer">
-          <span class="oxyfit-brand-text text-[11px] font-bold tracking-wide">OxyFit</span>
-        </a>
+        <button type="button" id="sidebar-report-bug-btn" onclick="openBugReportWizard()" class="block p-2.5 border-t border-slate-200 shrink-0 text-center hover:bg-indigo-50/60 transition cursor-pointer group">
+          <span class="flex items-center justify-center gap-1.5 text-[11px] font-bold tracking-wide text-slate-500 group-hover:text-indigo-600">
+            <span class="material-symbols-outlined text-base">bug_report</span>
+            Report a Bug
+          </span>
+        </button>
       </div>
       <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
         <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold">
@@ -3895,6 +3888,102 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px] shadow">Submit Ticket</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: QUICK BUG REPORT (2-STEP WIZARD) -->
+  <div id="bug-report-wizard" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+      <div class="p-5 bg-indigo-50/60 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-indigo-600 text-xl">bug_report</span>
+          <div>
+            <h3 class="font-semibold text-base text-slate-900">Report a Bug</h3>
+            <p class="text-xs text-slate-500">Quickly share a bug, glitch, or error — 2 quick steps</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('bug-report-wizard')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+
+      <form id="bug-report-wizard-form" class="overflow-y-auto text-xs" onsubmit="return false;">
+        <!-- WIZARD STEP 1: WHAT'S WRONG -->
+        <div id="bug-wizard-step-1" class="p-5 space-y-3.5">
+          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-[12px]">Step 1 of 2 — What's wrong</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="font-semibold text-slate-700 block mb-1">Bug Type *</label>
+              <select id="bug-type" class="w-full font-medium">
+                <option value="Bug">Bug</option>
+                <option value="UI/UX Glitch">UI / UX Glitch</option>
+                <option value="Error">Error / Crash</option>
+                <option value="Other Issue">Other Issue</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-semibold text-slate-700 block mb-1">Priority</label>
+              <select id="bug-priority" class="w-full font-medium">
+                <option value="low">Low</option>
+                <option value="normal" selected>Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Where / What happened *</label>
+            <input type="text" id="bug-subject" required placeholder="Short summary, e.g. 'Fees table misaligns on mobile'" class="w-full" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Details *</label>
+            <textarea id="bug-description" rows="3" required placeholder="What did you expect vs. what happened?" class="w-full"></textarea>
+          </div>
+          <div class="flex justify-end pt-2 border-t border-slate-100">
+            <button type="button" onclick="goToBugStep(2)" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-[12px]">Continue &rarr;</button>
+          </div>
+        </div>
+
+        <!-- WIZARD STEP 2: SCREENSHOT + CONFIRM -->
+        <div id="bug-wizard-step-2" class="hidden p-5 space-y-3.5">
+          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-[12px]">Step 2 of 2 — Screenshot (optional)</span>
+          <div>
+            <label class="font-semibold text-slate-700 block mb-1">Attach Screenshot</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="file" id="bug-screenshot-file" accept="image/jpeg,image/png,image/webp" class="flex-1 text-xs" onchange="onBugScreenshotFile(this)" />
+            </div>
+            <div class="mt-2">
+              <label class="font-medium text-slate-600 block mb-1">…or paste a screenshot URL</label>
+              <input type="url" id="bug-screenshot-url" placeholder="https://…/screenshot.png" class="w-full" oninput="onBugScreenshotUrl(this)" />
+            </div>
+            <div id="bug-screenshot-preview" class="hidden mt-2">
+              <img id="bug-screenshot-img" src="" alt="Screenshot preview" class="max-h-40 rounded-[12px] border border-slate-200 shadow-sm object-contain bg-slate-50" />
+              <button type="button" onclick="clearBugScreenshot()" class="mt-1.5 px-2.5 py-1 bg-slate-100 text-slate-600 rounded-[12px] font-medium text-[11px] hover:bg-slate-200">Remove</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+            <button type="button" onclick="goToBugStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
+            <button type="button" id="bug-submit-btn" onclick="submitBugReport()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-[12px]">Submit Bug Report</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BUG TICKET SCREENSHOT VIEWER -->
+  <div id="ticket-screenshot-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+    <div class="bg-white w-full max-w-3xl rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="p-4 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-indigo-600">image</span>
+          <div>
+            <h3 class="font-semibold text-sm text-slate-900">Screenshot</h3>
+            <p class="text-xs text-slate-500" id="ticket-screenshot-title">Ticket attached screenshot</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSpecificModal('ticket-screenshot-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="overflow-auto bg-slate-50 p-4">
+        <img id="ticket-screenshot-img" src="" alt="Ticket screenshot" class="max-w-full max-h-[70vh] rounded-[12px] border border-slate-200 shadow-sm object-contain bg-white" />
+      </div>
     </div>
   </div>
 
