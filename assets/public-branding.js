@@ -1,0 +1,95 @@
+/**
+ * OxyFit — public-page branding bootstrap.
+ * Fetches /api/public/branding and applies it using safe DOM APIs only
+ * (textContent / href / src / style) — never innerHTML.
+ *
+ * Hooks (all optional; elements keep their own ids):
+ *   [data-pb-logo]      img  -> logoUrl (falls back to appIcon)
+ *   [data-pb-title]     text -> appTitle
+ *   [data-pb-footer-text]  text -> footerText
+ *   [data-pb-footer-link]   a  -> footerLink (element removed when empty)
+ *   [data-pb="support|privacy|terms"] a -> supportUrl / privacyUrl / termsUrl (hidden when empty)
+ *   [data-pb-legal-copy]   text -> legalContent (hidden when empty)
+ *   link[rel="icon"]      -> faviconUrl (falls back to logoUrl)
+ *   meta[name="theme-color"] -> primaryColor
+ *
+ * Set window.OXYFIT_PAGE_SUFFIX before including this script to control the
+ * document.title suffix (e.g. "Admissions"). Default: none (title only).
+ */
+(function () {
+  'use strict';
+
+  function safeAbsUrl(u) {
+    u = String(u || '').trim();
+    if (!u) return '';
+    // Only allow http(s) or site-relative URLs; block javascript:/data: schemes.
+    if (/^https?:\/\//i.test(u) || (u.startsWith('/') && !u.startsWith('//'))) return u;
+    return '';
+  }
+
+  async function applyBranding() {
+    let b = {};
+    try {
+      const res = await fetch('/api/public/branding', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      b = (await res.json()) || {};
+    } catch (e) {
+      return; // Branding is progressive enhancement; the page still works offline.
+    }
+
+    const title = String(b.appTitle || '').trim();
+    const suffix = String(window.OXYFIT_PAGE_SUFFIX || '').trim();
+    if (title) document.title = suffix ? title + ' — ' + suffix : title;
+
+    const logo = safeAbsUrl(b.logoUrl || b.appIcon);
+    document.querySelectorAll('[data-pb-logo]').forEach((el) => {
+      if (logo) el.src = logo;
+    });
+
+    document.querySelectorAll('[data-pb-title]').forEach((el) => {
+      el.textContent = title || 'OxyFit';
+    });
+
+    document.querySelectorAll('[data-pb-footer-text]').forEach((el) => {
+      el.textContent = String(b.footerText || '').trim() || el.textContent;
+    });
+
+    const footerLink = document.querySelector('[data-pb-footer-link]');
+    if (footerLink) {
+      const fl = safeAbsUrl(b.footerLink);
+      if (fl) footerLink.href = fl;
+      else footerLink.remove();
+    }
+
+    document.querySelectorAll('[data-pb-legal-copy]').forEach((el) => {
+      const text = String(b.legalContent || '').trim();
+      el.textContent = text;
+      el.classList.toggle('hidden', text === '');
+    });
+
+    const linkMap = { support: b.supportUrl, privacy: b.privacyUrl, terms: b.termsUrl };
+    document.querySelectorAll('[data-pb]').forEach((el) => {
+      const url = safeAbsUrl(linkMap[el.getAttribute('data-pb')] || '');
+      if (url) {
+        el.href = url;
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    });
+
+    const favicon = safeAbsUrl(b.faviconUrl || b.logoUrl);
+    document.querySelectorAll('link[rel="icon"]').forEach((el) => {
+      if (favicon) el.href = favicon;
+    });
+
+    const theme = document.querySelector('meta[name="theme-color"]');
+    if (theme && b.primaryColor) theme.setAttribute('content', String(b.primaryColor));
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyBranding, { once: true });
+  } else {
+    applyBranding();
+  }
+})();

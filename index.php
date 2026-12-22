@@ -16,6 +16,11 @@ if (!checkDBConnection()) {
     exit;
 }
 $initialBeltExamGate = getBeltExamGateStatus(getDB());
+// Server-side root branding: title, subtitle, logo, favicon, icons, colors,
+// footer/support/privacy/terms links, login background, legal copy, Google OAuth.
+$brand = getSiteBrandingConfig(getDB(), 'inst_default', false);
+$esc = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+$googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 ?>
 <!DOCTYPE html>
 <html class="light" lang="en">
@@ -23,9 +28,11 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
 <head>
   <meta charset="utf-8" />
   <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-  <title id="html-title">OxyFit — Portal</title>
-  <meta name="description" content="OxyFit — Fitness & Membership Management SaaS Portal." />
-  <link id="html-favicon" rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
+  <title id="html-title"><?= $esc($brand['appTitle']) ?> — Portal</title>
+  <meta name="description" content="<?= $esc($brand['appTitle']) ?> — ERP Management Portal." />
+  <meta name="theme-color" content="<?= $esc($brand['primaryColor']) ?>" />
+  <link id="html-favicon" rel="icon" type="image/png" href="<?= $esc($brand['faviconUrl']) ?>" />
+  <link rel="apple-touch-icon" id="html-app-icon" href="<?= $esc($brand['appIcon']) ?>" />
 
   <!-- Fonts & Icons -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -67,15 +74,14 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
   <!-- ========================================== -->
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
   <!-- ========================================== -->
-  <div id="view-login" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4">
+  <div id="view-login" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4" style="<?= $brand['loginBackgroundUrl'] !== '' ? 'background-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');background-size:cover;background-position:center;' : '' ?>">
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
         <div class="w-16 h-16 rounded-[12px] bg-white p-2 flex items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer" title="Refresh Page" onclick="location.reload()">
-          <img id="login-logo" src="assets/oxyfit-icon.png" alt="OxyFit Icon" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
+          <img id="login-logo" src="<?= $esc($brand['appIcon']) ?>" alt="<?= $esc($brand['appTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
         <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
-          <span id="login-app-title">OxyFit Manager</span>
-          <span class="text-[10px] font-mono px-2 py-0.5 rounded-[12px] border border-slate-200 bg-slate-50 text-slate-600 font-bold" id="login-app-version">v<?= htmlspecialchars(APP_VERSION) ?></span>
+          <span id="login-app-title"><?= $esc($brand['appTitle']) ?></span>
         </h1>
         <p class="text-xs text-slate-500 font-medium" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></p>
       </div>
@@ -108,6 +114,26 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
           <span>Sign In to Portal</span>
         </button>
 
+<?php if ($googleSignInEnabled): ?>
+        <div class="pt-1">
+          <div class="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <span class="flex-1 border-t border-slate-200"></span>
+            <span>or</span>
+            <span class="flex-1 border-t border-slate-200"></span>
+          </div>
+          <button type="button" id="btn-google-login"
+            class="mt-3 w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-[12px] shadow-sm transition flex items-center justify-center gap-2">
+            <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.99 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18A11 11 0 0 0 1 12c0 1.77.43 3.45 1.18 4.93l2.85-2.22.85-.62z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 9.03 1 6.36 2.21 4.47 4.06l3.37 2.72c.87-2.6 3.3-4.4 4.16-4.4z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+        </div>
+<?php endif; ?>
+
         <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center">
           <a href="/admission" class="text-xs font-semibold text-red-600 hover:text-red-700 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-red-50 transition">
             <span class="material-symbols-outlined text-sm">how_to_reg</span>
@@ -118,13 +144,17 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
+          <a id="login-privacy-link" href="<?= $esc($brand['privacyUrl']) ?: 'javascript:;' ?>" target="<?= $brand['privacyUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['privacyUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Privacy Policy</a>
+          <a id="login-terms-link" href="<?= $esc($brand['termsUrl']) ?: 'javascript:;' ?>" target="<?= $brand['termsUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['termsUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Terms</a>
+          <a id="login-support-link" href="<?= $esc($brand['supportUrl']) ?: 'javascript:;' ?>" target="<?= $brand['supportUrl'] !== '' ? '_blank' : '_' ?>" rel="noopener noreferrer" class="<?= $brand['supportUrl'] !== '' ? '' : 'hidden' ?> text-xs font-semibold text-slate-500 hover:text-red-600 p-1.5 rounded-[12px] hover:bg-slate-100 transition">Support</a>
         </div>
       </form>
     </div>
 
-    <a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="mt-4 w-full max-w-md block text-center bg-slate-900/90 hover:bg-slate-900 backdrop-blur-md px-5 py-3 rounded-[12px] border border-white/10 shadow-lg transition cursor-pointer">
-      <span class="oxyfit-brand-text text-xs font-semibold tracking-wide">OxyFit</span>
+    <a id="login-footer-link" href="<?= $esc($brand['footerLink']) ?>" target="_blank" rel="noopener noreferrer" class="mt-4 w-full max-w-md block text-center bg-slate-900/90 hover:bg-slate-900 backdrop-blur-md px-5 py-3 rounded-[12px] border border-white/10 shadow-lg transition cursor-pointer">
+      <span class="oxyfit-brand-text text-xs font-semibold tracking-wide"><?= $esc($brand['footerText']) ?></span>
     </a>
+    <p id="legal-copy" class="<?= $brand['legalContent'] !== '' ? '' : 'hidden' ?> mt-3 w-full max-w-md text-center text-[10px] leading-relaxed text-white/70 px-2"><?= $esc($brand['legalContent']) ?></p>
   </div>
 
   <!-- MAIN AUTHENTICATED STATIC SHELL WRAPPER -->
@@ -143,14 +173,14 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
         <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2.5 cursor-pointer group min-w-0" id="sidebar-logo-container" title="Click to refresh portal data">
             <div class="w-8 h-8 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0">
-              <img id="nav-logo" src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
+              <img id="nav-logo" src="<?= $esc($brand['logoUrl']) ?>" alt="<?= $esc($brand['appTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
             <div class="min-w-0">
               <h1 class="font-bold text-[15px] tracking-tight text-slate-900 flex items-center gap-1.5 group-hover:text-red-600 transition truncate">
-                <span id="nav-app-title" class="truncate font-bold">OxyFit Manager</span>
+                <span id="nav-app-title" class="truncate font-bold"><?= $esc($brand['appTitle']) ?></span>
                 <span id="app-version-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 font-semibold shrink-0">v<?= htmlspecialchars(APP_VERSION) ?></span>
               </h1>
-              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]" id="nav-app-subtitle">OxyFit</p>
+              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]" id="nav-app-subtitle"><?= $esc($brand['footerText']) ?></p>
             </div>
           </div>
           <button type="button" onclick="toggleMobileSidebar(false)" class="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600">
@@ -1683,7 +1713,7 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Core Application Title</label>
-                  <input type="text" id="cfg-app-title" class="w-full" />
+                  <input type="text" id="cfg-app-title" class="w-full" maxlength="120" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Application Version (Central)</label>
@@ -1691,29 +1721,100 @@ $initialBeltExamGate = getBeltExamGateStatus(getDB());
                 </div>
                 <div class="sm:col-span-2">
                   <label class="font-semibold text-slate-700 block mb-1">Core Platform Logo URL</label>
-                  <input type="url" id="cfg-logo-url" class="w-full" />
+                  <input type="text" id="cfg-logo-url" class="w-full" placeholder="assets/oxyfit-logo.png" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Favicon URL</label>
+                  <input type="text" id="cfg-favicon-url" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">App / PWA Icon URL</label>
+                  <input type="text" id="cfg-app-icon" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Footer Text</label>
+                  <input type="text" id="cfg-footer-text" class="w-full" maxlength="200" placeholder="OxyFit" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Footer Link URL</label>
+                  <input type="text" id="cfg-footer-link" class="w-full" placeholder="https://www.oxyfit.app" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Support Link URL</label>
+                  <input type="text" id="cfg-support-url" class="w-full" placeholder="https://help.oxyfit.app" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Privacy Policy URL</label>
+                  <input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.app/privacy" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Terms of Service URL</label>
+                  <input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.app/terms" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Login Background Image URL</label>
+                  <input type="text" id="cfg-login-background-url" class="w-full" placeholder="assets/login-bg.jpg" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Contact Phone</label>
+                  <input type="text" id="cfg-contact-phone" class="w-full" maxlength="40" placeholder="+917040925257" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Contact Email</label>
+                  <input type="text" id="cfg-contact-email" class="w-full" maxlength="160" placeholder="info@oxyfit.app" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-semibold text-slate-700 block mb-1">Legal / Copyright Copy (footer, max 20000 chars)</label>
+                  <textarea id="cfg-legal-content" rows="3" class="w-full font-mono"></textarea>
                 </div>
               </div>
+
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Institution / Subtitle Name</label>
-                  <input type="text" id="cfg-app-subtitle" required class="w-full" />
+                  <input type="text" id="cfg-app-subtitle" required class="w-full" maxlength="120" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Brand Accent Color</label>
-                  <input type="text" id="cfg-primary-color" value="#d90429" placeholder="#d90429" class="w-full font-mono" />
+                  <input type="text" id="cfg-primary-color" value="#d90429" placeholder="#d90429" class="w-full font-mono" pattern="^#[0-9a-fA-F]{6}$" />
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Receipt Header Title</label>
-                  <input type="text" id="cfg-receipt-header" placeholder="OXYFIT" class="w-full" />
+                  <input type="text" id="cfg-receipt-header" placeholder="OXYFIT" class="w-full" maxlength="200" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">WhatsApp Default Signature</label>
-                  <input type="text" id="cfg-wa-signature" placeholder="OxyFit" class="w-full" />
+                  <input type="text" id="cfg-wa-signature" placeholder="OxyFit" class="w-full" maxlength="200" />
                 </div>
               </div>
+
+              <!-- Root-Only Google Sign-In (OAuth) Configuration -->
+              <div class="root-only-nav p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">fingerprint</span>
+                  <span>Google Sign-In (Root Administrator Only)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input type="checkbox" id="cfg-google-oauth-enabled" class="w-4 h-4 text-red-600 rounded" />
+                  <label for="cfg-google-oauth-enabled" class="font-semibold text-slate-700">Enable Google Sign-In on the login panel</label>
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Google OAuth Client ID</label>
+                  <input type="text" id="cfg-google-client-id" class="w-full font-mono" placeholder="1234567890-abc.apps.googleusercontent.com" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Google OAuth Client Secret</label>
+                  <input type="password" id="cfg-google-client-secret" class="w-full font-mono" placeholder="••••••••" autocomplete="off" />
+                  <p class="text-[10px] text-slate-400 mt-0.5">Leave the masked value unchanged to keep the current secret. Entering a new secret replaces it.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[10px] font-semibold text-slate-500 shrink-0">Redirect URI to register in Google Cloud Console:</span>
+                  <code id="google-redirect-uri-display" class="font-mono text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 truncate"><?= $esc($brand['siteUrl']) ?>/api/auth/google/callback</code>
+                </div>
+              </div>
+
               <div class="pt-2">
                 <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save Branding Configuration</button>
               </div>

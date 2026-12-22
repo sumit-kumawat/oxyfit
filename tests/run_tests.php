@@ -109,7 +109,7 @@ $r = httpReq('GET', '/api/public/form-config');
 assertTrue($r['code'] === 200 && !empty($r['json']['branches']), 'Public /api/public/form-config returns active branches');
 
 $rAdmHtml = httpReq('GET', '/admission');
-assertTrue($rAdmHtml['code'] === 200 && strpos($rAdmHtml['raw'], 'Join Karate Academy India') !== false, 'Public /admission page renders cleanly');
+assertTrue($rAdmHtml['code'] === 200 && strpos($rAdmHtml['raw'], 'Join OxyFit') !== false, 'Public /admission page renders cleanly');
 
 $rExamHtml = httpReq('GET', '/belt-exam');
 assertTrue(($r['json']['beltExamEnabled'] ?? true) === false && $rExamHtml['code'] === 403, 'Belt Exam Portal starts hidden & blocked (403) until enabled by Admin/Manager');
@@ -580,7 +580,7 @@ assertTrue(
 );
 httpReq('POST', '/api/admin/config', ['beltExamEnabled' => 'true', 'belt_exam_active' => '1'], $rootToken);
 $rGateRestored = httpReq('GET', '/belt-exam');
-assertTrue($rGateRestored['code'] === 200 && strpos($rGateRestored['raw'], 'Karate Belt Examination Application') !== false, 'Re-enabling Belt Exam restores direct /belt-exam portal access (200)');
+assertTrue($rGateRestored['code'] === 200 && strpos($rGateRestored['raw'], 'Belt Examination Application') !== false, 'Re-enabling Belt Exam restores direct /belt-exam portal access (200)');
 
 // Auto-username generation, role-change restrictions, soft-retire, & tenant_admin lock
 $rAutoUser = httpReq('POST', '/api/staff', [
@@ -950,7 +950,7 @@ assertTrue(
     !isSafeExternalHttpUrl('http://127.0.0.1:8080', false) &&
     !isSafeExternalHttpUrl('https://169.254.169.254/latest', true) &&
     !isSafeExternalHttpUrl('https://10.0.0.5/api', true) &&
-    isSafeExternalHttpUrl('https://api.example.com/v1/messages', true) &&
+    isSafeExternalHttpUrl('https://example.com/v1/messages', true) &&
     $rSsrfWaBlock['code'] === 400,
     'SSRF protection blocks private, loopback, and cloud metadata endpoints'
 );

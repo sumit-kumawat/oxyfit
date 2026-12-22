@@ -22,7 +22,81 @@ function getJsonBody() {
 }
 
 function getClientIp() {
-    return $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+    // Only trust X-Forwarded-For when the direct peer is a loopback/private proxy and the
+    // operator explicitly opted in via OXYFIT_TRUSTED_PROXIES (prevents rate-limit bypass).
+    $remote = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+    $trusted = array_filter(array_map('trim', explode(',', (string)(getenv('OXYFIT_TRUSTED_PROXIES') ?: ''))));
+    $xff = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+    if ($xff !== '' && in_array($remote, $trusted, true)) {
+        $first = trim(explode(',', $xff)[0]);
+        if (filter_var($first, FILTER_VALIDATE_IP)) {
+            return $first;
+        }
+    }
+    // Cloudflare / Hostinger edge proxy marker: only when peer is private/loopback
+    if ($xff !== '' && (strpos($remote, '127.') === 0 || strpos($remote, '10.') === 0 || strpos($remote, '192.168.') === 0)) {
+        $first = trim(explode(',', $xff)[0]);
+        if (filter_var($first, FILTER_VALIDATE_IP)) {
+            return $first;
+        }
+    }
+    return $remote;
+}
+
+// ==========================================
+// CSRF Protection (Double-Submit Cookie + Header)
+// ==========================================
+function getOrCreateCsrfToken($rotate = false) {
+    $existing = (string)($_COOKIE['oxyfit_csrf'] ?? '');
+    if (!$rotate && preg_match('/^[a-f0-9]{64}$/', $existing)) {
+        return $existing;
+    }
+    $token = bin2hex(random_bytes(32));
+    if (php_sapi_name() !== 'cli' && !headers_sent()) {
+        $secure = function_exists('oxyfit_is_https') ? oxyfit_is_https() : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        @setcookie('oxyfit_csrf', $token, [
+            'expires' => 0,
+            'path' => '/',
+            'secure' => $secure,
+            'httponly' => false,
+            'samesite' => 'Lax'
+        ]);
+        header('X-CSRF-Token: ' . $token);
+    }
+    $_COOKIE['oxyfit_csrf'] = $token;
+    return $token;
+}
+
+function verifyCsrfRequest() {
+    $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+        return true;
+    }
+    // Bearer-token authenticated API calls are not ambient-credential (no CSRF vector)
+    $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (stripos($authHeader, 'Bearer ') === 0 && trim(substr($authHeader, 7)) !== '') {
+        return true;
+    }
+    // Cookie-authenticated browser requests MUST present matching CSRF header
+    $hasSessionCookie = !empty($_COOKIE['oxyfit_session']);
+    if ($hasSessionCookie) {
+        $cookieToken = (string)($_COOKIE['oxyfit_csrf'] ?? '');
+        $headerToken = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        if ($cookieToken !== '' && $headerToken !== '' && hash_equals($cookieToken, $headerToken)) {
+            return true;
+        }
+        return false;
+    }
+    // Unauthenticated mutations: enforce same-origin when browser supplies Origin/Referer
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin !== '') {
+        $oHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+        $sHost = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
+        if ($oHost === '' || ($sHost !== '' && $oHost !== $sHost)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function getClientUserAgent() {
@@ -506,8 +580,24 @@ function isSafeExternalHttpUrl($url, $requireHttps = false) {
     if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
         return false;
     }
-    $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : @gethostbyname($host);
-    if (filter_var($ip, FILTER_VALIDATE_IP)) {
+    $ips = [];
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        $ips[] = $host;
+    } else {
+        // Resolve IPv4 + IPv6
+        $v4 = @gethostbyname($host);
+        if (filter_var($v4, FILTER_VALIDATE_IP)) $ips[] = $v4;
+        if (function_exists('dns_get_record')) {
+            $aaaa = @dns_get_record($host, DNS_AAAA);
+            if (is_array($aaaa)) {
+                foreach ($aaaa as $rec) {
+                    if (!empty($rec['ipv6']) && filter_var($rec['ipv6'], FILTER_VALIDATE_IP)) $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+    }
+    if (empty($ips)) return false;
+    foreach ($ips as $ip) {
         if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
             return false;
         }
@@ -515,14 +605,33 @@ function isSafeExternalHttpUrl($url, $requireHttps = false) {
     return true;
 }
 
+// Validate URL fields for branding/config (allow safe same-site relative paths or http(s) URLs)
+function sanitizeConfigUrl($url, $allowRelative = true) {
+    $url = trim((string)$url);
+    if ($url === '') return '';
+    if (strlen($url) > 2048) return '';
+    if ($allowRelative && strpos($url, '//') !== 0 && strpos($url, '..') === false && preg_match('/^(\/[A-Za-z0-9._~\-\/% ]*|assets\/[A-Za-z0-9._~\-\/% ]*|uploads\/[A-Za-z0-9._~\-\/% ]*)$/', $url)) {
+        return $url;
+    }
+    if (isSafeExternalHttpUrl($url, false)) {
+        return $url;
+    }
+    return '';
+}
+
 // Validate & Sanitize Base64 or File Upload Payload (with Magic-Byte Verification)
 function validateUploadedFileData($dataUri, $maxBytes = 5242880, $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']) {
     if (empty($dataUri)) return ['valid' => true, 'data' => ''];
-    if (strpos($dataUri, 'https://') === 0 || strpos($dataUri, 'http://') === 0) {
-        if (!filter_var($dataUri, FILTER_VALIDATE_URL)) {
-            return ['valid' => false, 'error' => 'Invalid URL format.'];
+    if (is_string($dataUri) && (strpos($dataUri, 'https://') === 0 || strpos($dataUri, 'http://') === 0)) {
+        if (!isSafeExternalHttpUrl($dataUri, false)) {
+            return ['valid' => false, 'error' => 'URL must be a valid public http(s) address.'];
         }
-        return ['valid' => true, 'data' => $dataUri];
+        $ext = strtolower(pathinfo((string)parse_url($dataUri, PHP_URL_PATH), PATHINFO_EXTENSION));
+        $urlMime = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf'][$ext] ?? '';
+        if ($urlMime !== '' && !in_array($urlMime, $allowedMimes, true)) {
+            return ['valid' => false, 'error' => 'URL points to an unsupported file type.'];
+        }
+        return ['valid' => true, 'data' => $dataUri, 'mime' => $urlMime ?: 'application/octet-stream'];
     }
     if (!preg_match('/^data:([a-zA-Z0-9\/+.-]+);base64,(.+)$/s', $dataUri, $m)) {
         return ['valid' => false, 'error' => 'Invalid file format.'];
@@ -792,4 +901,544 @@ function getLatestReleaseUpdateInfo(?PDO $db = null) {
         'updates' => $updates,
         'releasedAt' => $releasedAt
     ];
+}
+
+// ==========================================================================
+// SECRET ENCRYPTION AT REST (SMTP passwords, OAuth client secrets)
+// ==========================================================================
+
+/**
+ * Return the 32-byte application encryption key.
+ * Prefers OXYFIT_APP_KEY env var (base64), otherwise auto-generates and
+ * stores config/app_key.php (blocked from web by .htaccess config dir rule).
+ */
+function oxyfitGetAppKey() {
+    static $cachedKey = null;
+    if ($cachedKey !== null) {
+        return $cachedKey;
+    }
+
+    $envKey = getenv('OXYFIT_APP_KEY');
+    if ((!is_string($envKey) || $envKey === '') && isset($_SERVER['OXYFIT_APP_KEY'])) {
+        $envKey = (string)$_SERVER['OXYFIT_APP_KEY'];
+    }
+    if (is_string($envKey) && $envKey !== '') {
+        $decoded = base64_decode($envKey, true);
+        if ($decoded !== false && strlen($decoded) === 32) {
+            return $cachedKey = $decoded;
+        }
+        if (strlen($envKey) === 32) {
+            return $cachedKey = $envKey;
+        }
+    }
+
+    $keyFile = __DIR__ . '/../config/app_key.php';
+    if (!file_exists($keyFile)) {
+        $newKey = base64_encode(random_bytes(32));
+        $php = "<?php\n// Auto-generated application encryption key. Do not commit or share.\nreturn '" . $newKey . "';\n";
+        $prevUmask = umask(0077);
+        $written = @file_put_contents($keyFile, $php, LOCK_EX);
+        umask($prevUmask);
+        if ($written === false) {
+            @chmod($keyFile, 0600);
+        } else {
+            @chmod($keyFile, 0600);
+        }
+    }
+
+    $stored = @include $keyFile;
+    if (is_string($stored) && $stored !== '') {
+        $decoded = base64_decode($stored, true);
+        if ($decoded !== false && strlen($decoded) === 32) {
+            return $cachedKey = $decoded;
+        }
+        if (strlen($stored) === 32) {
+            return $cachedKey = $stored;
+        }
+    }
+
+    // Last-resort derivation from config/database.php path + server build info
+    // so encryption still functions on read-only hosts without app_key.php.
+    return $cachedKey = hash('sha256', __DIR__ . '|' . (defined('SERVER_BUILD_ID') ? SERVER_BUILD_ID : 'oxyfit'), true);
+}
+
+function isEncryptedSecret($value) {
+    return is_string($value) && strpos($value, 'enc:v1:') === 0;
+}
+
+/**
+ * Encrypt a secret for storage. Returns the prefixed ciphertext or the original
+ * value if encryption fails (never silently drops data).
+ */
+function oxyfitEncryptSecret($plaintext) {
+    $plaintext = (string)$plaintext;
+    if ($plaintext === '' || isEncryptedSecret($plaintext)) {
+        return $plaintext;
+    }
+    $key = oxyfitGetAppKey();
+    try {
+        if (function_exists('sodium_crypto_secretbox')) {
+            $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            $cipher = sodium_crypto_secretbox($plaintext, $nonce, $key);
+            return 'enc:v1:s:' . base64_encode($nonce . $cipher);
+        }
+        if (function_exists('openssl_encrypt')) {
+            $iv = random_bytes(12);
+            $tag = '';
+            $cipher = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+            if ($cipher !== false) {
+                return 'enc:v1:o:' . base64_encode($iv . $tag . $cipher);
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[oxyfit] Secret encryption failed: ' . $e->getMessage());
+    }
+    return $plaintext;
+}
+
+/**
+ * Decrypt a stored secret. Legacy plaintext values are returned unchanged.
+ * Returns '' when a ciphertext cannot be authenticated.
+ */
+function oxyfitDecryptSecret($value) {
+    $value = (string)$value;
+    if ($value === '' || !isEncryptedSecret($value)) {
+        return $value;
+    }
+    $body = substr($value, 7);
+    $key = oxyfitGetAppKey();
+    try {
+        if (strpos($body, 's:') === 0) {
+            $raw = base64_decode(substr($body, 2), true);
+            if ($raw === false || strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
+                return '';
+            }
+            $nonce = substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            $cipher = substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+            if (!function_exists('sodium_crypto_secretbox_open')) {
+                return '';
+            }
+            $plain = sodium_crypto_secretbox_open($cipher, $nonce, $key);
+            return $plain === false ? '' : $plain;
+        }
+        if (strpos($body, 'o:') === 0) {
+            $raw = base64_decode(substr($body, 2), true);
+            if ($raw === false || strlen($raw) <= 28) {
+                return '';
+            }
+            $iv = substr($raw, 0, 12);
+            $tag = substr($raw, 12, 16);
+            $cipher = substr($raw, 28);
+            $plain = openssl_decrypt($cipher, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+            return $plain === false ? '' : $plain;
+        }
+    } catch (Throwable $e) {
+        error_log('[oxyfit] Secret decryption failed: ' . $e->getMessage());
+    }
+    return '';
+}
+
+function maskSecretValue($value) {
+    return ((string)$value !== '') ? '••••••••' : '';
+}
+
+// ==========================================================================
+// SITE BRANDING (ROOT-CONTROLLED)
+// ==========================================================================
+
+/**
+ * Load raw config table into an associative array (values decoded from JSON
+ * only when they were stored as JSON primitives/objects; plain strings pass through).
+ */
+function oxyfitLoadConfigMap(?PDO $db = null) {
+    $map = [];
+    if (!$db) {
+        return $map;
+    }
+    try {
+        $rows = $db->query("SELECT `key`, `value` FROM config")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $k = (string)($r['key'] ?? '');
+            if ($k === '') continue;
+            $map[$k] = $r['value'];
+        }
+    } catch (Throwable $e) {}
+    return $map;
+}
+
+function oxyfitSafeText($value, $maxLen = 200) {
+    $value = trim((string)$value);
+    $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value) ?? '';
+    if (mb_strlen($value) > $maxLen) {
+        $value = mb_substr($value, 0, $maxLen);
+    }
+    return $value;
+}
+
+/**
+ * Resolve effective branding for the public site and app shell.
+ * Root-managed global config keys are canonical; the default institution row
+ * supplies legacy fallbacks (tenant overrides remain supported for tenant views).
+ *
+ * @param PDO|null $db
+ * @param string $institutionId
+ * @param bool $includeSecrets Only true for root-only admin responses.
+ * @return array
+ */
+function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default', $includeSecrets = false) {
+    $cfg = oxyfitLoadConfigMap($db);
+    $inst = [];
+    if ($db) {
+        try {
+            $stmt = $db->prepare("SELECT * FROM institutions WHERE id = ? LIMIT 1");
+            $stmt->execute([$institutionId ?: 'inst_default']);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                $inst = $row;
+            }
+        } catch (Throwable $e) {}
+    }
+
+    $pick = static function ($key, $instKey = null, $default = '') use ($cfg, $inst) {
+        $v = $cfg[$key] ?? null;
+        if (($v === null || $v === '') && $instKey !== null && isset($inst[$instKey]) && $inst[$instKey] !== '') {
+            $v = $inst[$instKey];
+        }
+        if ($v === null || $v === '') {
+            return $default;
+        }
+        return $v;
+    };
+
+    $siteUrl = function_exists('oxyfit_site_url') ? oxyfit_site_url() : '';
+    $version = defined('APP_VERSION') ? (string)APP_VERSION : '1.0.0';
+
+    $title = oxyfitSafeText($pick('appTitle', 'appTitle', 'OxyFit Manager'), 120);
+    if ($title === '') $title = 'OxyFit Manager';
+    $subtitle = oxyfitSafeText($pick('appSubtitle', 'appSubtitle', 'Where Champions Are Made'), 120);
+    if ($subtitle === '') $subtitle = 'Where Champions Are Made';
+
+    $logo = sanitizeConfigUrl($pick('logoUrl', 'logoUrl', 'assets/oxyfit-logo.png'));
+    if ($logo === '') $logo = 'assets/oxyfit-logo.png';
+    $favicon = sanitizeConfigUrl($pick('faviconUrl', 'faviconUrl', $logo));
+    if ($favicon === '') $favicon = 'assets/oxyfit-icon.png';
+    $appIcon = sanitizeConfigUrl($pick('appIcon', 'appIcon', $favicon));
+    if ($appIcon === '') $appIcon = 'assets/oxyfit-icon.png';
+
+    $primaryColor = trim((string)$pick('primaryColor', 'primaryColor', '#d90429'));
+    if (!preg_match('/^#[0-9a-fA-F]{6}$/', $primaryColor)) {
+        $primaryColor = '#d90429';
+    }
+
+    $footerText = oxyfitSafeText($pick('footerText', 'footerText', 'OxyFit'), 200);
+    $footerLinkRaw = $pick('footerLink', 'footerLink', 'https://www.oxyfit.app');
+    $footerLink = sanitizeConfigUrl($footerLinkRaw);
+    if ($footerLink === '') $footerLink = 'https://www.oxyfit.app';
+
+    $supportUrl = sanitizeConfigUrl($pick('supportUrl', '', ''));
+    $privacyUrl = sanitizeConfigUrl($pick('privacyUrl', '', ''));
+    $termsUrl = sanitizeConfigUrl($pick('termsUrl', '', ''));
+    $loginBackground = sanitizeConfigUrl($pick('loginBackgroundUrl', 'loginBackgroundUrl', ''));
+    $legalContent = (string)($cfg['legalContent'] ?? '');
+    if (mb_strlen($legalContent) > 20000) {
+        $legalContent = mb_substr($legalContent, 0, 20000);
+    }
+
+    $receiptHeader = oxyfitSafeText($pick('receiptHeader', 'receiptHeader', 'OXYFIT'), 200);
+    $receiptFooter = oxyfitSafeText($pick('receiptFooter', 'receiptFooter', ''), 500);
+    $whatsappSignature = oxyfitSafeText($pick('whatsappSignature', 'whatsappSignature', ''), 200);
+
+    $contactPhone = oxyfitSafeText($cfg['contactPhone'] ?? ($inst['phone'] ?? ''), 40);
+    $contactEmail = oxyfitSafeText($cfg['contactEmail'] ?? ($inst['email'] ?? ''), 160);
+
+    $googleEnabled = !empty($cfg['googleOAuthEnabled']) && (string)$cfg['googleOAuthEnabled'] !== '0' && (string)$cfg['googleOAuthEnabled'] !== 'false';
+    $googleClientId = oxyfitSafeText($cfg['googleClientId'] ?? '', 200);
+    $googleClientSecretRaw = (string)($cfg['googleClientSecret'] ?? '');
+    $googleClientSecretStored = $googleClientSecretRaw;
+    $googleClientSecretPlain = $googleClientSecretRaw !== '' ? oxyfitDecryptSecret($googleClientSecretRaw) : '';
+    $googleLoginReady = $googleEnabled && $googleClientId !== '' && $googleClientSecretPlain !== '';
+
+    $data = [
+        'appTitle' => $title,
+        'appSubtitle' => $subtitle,
+        'version' => $version,
+        'logoUrl' => $logo,
+        'faviconUrl' => $favicon,
+        'appIcon' => $appIcon,
+        'primaryColor' => $primaryColor,
+        'footerText' => $footerText,
+        'footerLink' => $footerLink,
+        'supportUrl' => $supportUrl,
+        'privacyUrl' => $privacyUrl,
+        'termsUrl' => $termsUrl,
+        'loginBackgroundUrl' => $loginBackground,
+        'legalContent' => $legalContent,
+        'receiptHeader' => $receiptHeader,
+        'receiptFooter' => $receiptFooter,
+        'whatsappSignature' => $whatsappSignature,
+        'contactPhone' => $contactPhone,
+        'contactEmail' => $contactEmail,
+        'siteUrl' => $siteUrl,
+        'googleOAuthEnabled' => $googleLoginReady,
+        'googleLoginConfigured' => $googleLoginReady,
+        'googleClientId' => $googleLoginReady ? $googleClientId : '',
+        'googleRedirectUri' => $siteUrl . '/api/auth/google/callback',
+    ];
+
+    if ($includeSecrets) {
+        $data['googleClientIdStored'] = $googleClientId;
+        $data['googleClientSecret'] = $googleClientSecretPlain;
+        $data['googleClientSecretMasked'] = maskSecretValue($googleClientSecretPlain);
+    }
+
+    return $data;
+}
+
+/**
+ * Branding payload safe to expose on unauthenticated pages / public APIs.
+ */
+function getPublicBrandingPayload(?PDO $db = null) {
+    $b = getSiteBrandingConfig($db, 'inst_default', false);
+    return [
+        'appTitle' => $b['appTitle'],
+        'appSubtitle' => $b['appSubtitle'],
+        'version' => $b['version'],
+        'logoUrl' => $b['logoUrl'],
+        'faviconUrl' => $b['faviconUrl'],
+        'appIcon' => $b['appIcon'],
+        'primaryColor' => $b['primaryColor'],
+        'footerText' => $b['footerText'],
+        'footerLink' => $b['footerLink'],
+        'supportUrl' => $b['supportUrl'],
+        'privacyUrl' => $b['privacyUrl'],
+        'termsUrl' => $b['termsUrl'],
+        'loginBackgroundUrl' => $b['loginBackgroundUrl'],
+        'legalContent' => $b['legalContent'],
+        'contactPhone' => $b['contactPhone'],
+        'contactEmail' => $b['contactEmail'],
+        'googleOAuthEnabled' => $b['googleOAuthEnabled'],
+        'googleClientId' => $b['googleClientId'],
+        'googleRedirectUri' => $b['googleRedirectUri'],
+    ];
+}
+
+/**
+ * Validate and normalise a map of admin/branding config keys for persistence.
+ * Only explicitly allowed keys are accepted; values are sanitised by type.
+ *
+ * @param array $input     Raw requested key => value pairs.
+ * @param array $existing  Current config map (key => stored value).
+ * @param bool  $allowSecrets Whether secret/smtp keys may be written (Root only).
+ * @return array ['updates' => array<string,string>, 'errors' => string[]]
+ */
+function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowSecrets = true) {
+    $updates = [];
+    $errors = [];
+
+    $urlKeys = [
+        'logoUrl' => 2048, 'faviconUrl' => 2048, 'appIcon' => 2048,
+        'footerLink' => 2048, 'supportUrl' => 2048, 'privacyUrl' => 2048,
+        'termsUrl' => 2048, 'loginBackgroundUrl' => 2048
+    ];
+    $textKeys = [
+        'appTitle' => 120, 'appSubtitle' => 120, 'footerText' => 200,
+        'receiptHeader' => 200, 'receiptFooter' => 500, 'whatsappSignature' => 200
+    ];
+
+    foreach ($urlKeys as $key => $maxLen) {
+        if (!array_key_exists($key, $input)) continue;
+        $raw = is_scalar($input[$key]) ? trim((string)$input[$key]) : '';
+        if ($raw === '') {
+            $updates[$key] = '';
+            continue;
+        }
+        if (strlen($raw) > $maxLen) {
+            $errors[] = "The value for {$key} is too long.";
+            continue;
+        }
+        $clean = sanitizeConfigUrl($raw);
+        if ($clean === '') {
+            $errors[] = "The value for {$key} is not a valid URL or safe path.";
+            continue;
+        }
+        $updates[$key] = $clean;
+    }
+
+    foreach ($textKeys as $key => $maxLen) {
+        if (!array_key_exists($key, $input)) continue;
+        if (!is_scalar($input[$key]) && $input[$key] !== null) {
+            $errors[] = "The value for {$key} must be text.";
+            continue;
+        }
+        $updates[$key] = oxyfitSafeText((string)($input[$key] ?? ''), $maxLen);
+    }
+
+    if (array_key_exists('primaryColor', $input)) {
+        $color = is_scalar($input['primaryColor']) ? trim((string)$input['primaryColor']) : '';
+        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
+            $errors[] = 'Brand accent color must be a hex color like #d90429.';
+        } else {
+            $updates['primaryColor'] = strtolower($color);
+        }
+    }
+
+    if (array_key_exists('legalContent', $input)) {
+        if (!is_scalar($input['legalContent']) && $input['legalContent'] !== null) {
+            $errors[] = 'Legal content must be text.';
+        } else {
+            $text = str_replace(["\r\n", "\r"], "\n", (string)($input['legalContent'] ?? ''));
+            $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text) ?? '';
+            $text = trim($text);
+            if (mb_strlen($text) > 20000) {
+                $errors[] = 'Legal content must be 20,000 characters or fewer.';
+            } else {
+                $updates['legalContent'] = $text;
+            }
+        }
+    }
+
+    if (array_key_exists('contactPhone', $input)) {
+        $phone = is_scalar($input['contactPhone']) ? trim((string)$input['contactPhone']) : '';
+        if ($phone !== '' && !preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $phone)) {
+            $errors[] = 'Contact phone number is invalid.';
+        } else {
+            $updates['contactPhone'] = $phone;
+        }
+    }
+
+    if (array_key_exists('contactEmail', $input)) {
+        $email = is_scalar($input['contactEmail']) ? trim((string)$input['contactEmail']) : '';
+        if ($email !== '') {
+            $ev = validateEmailValue($email, false);
+            if (empty($ev['valid'])) {
+                $errors[] = 'Contact email address is invalid.';
+            } else {
+                $updates['contactEmail'] = $ev['email'];
+            }
+        } else {
+            $updates['contactEmail'] = '';
+        }
+    }
+
+    if (array_key_exists('beltExamEnabled', $input)) {
+        $updates['beltExamEnabled'] = filter_var($input['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+        $updates['belt_exam_active'] = filter_var($input['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';
+    }
+    if (array_key_exists('belt_exam_active', $input)) {
+        $updates['belt_exam_active'] = filter_var($input['belt_exam_active'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';
+    }
+    if (array_key_exists('beltExamLimit', $input)) {
+        $limit = is_numeric($input['beltExamLimit']) ? (int)$input['beltExamLimit'] : -1;
+        if ($limit < 0 || $limit > 100000) {
+            $errors[] = 'Belt exam limit must be between 0 and 100000.';
+        } else {
+            $updates['beltExamLimit'] = (string)$limit;
+        }
+    }
+    if (array_key_exists('beltExamExpiry', $input)) {
+        $expiry = is_scalar($input['beltExamExpiry']) ? trim((string)$input['beltExamExpiry']) : '';
+        if ($expiry !== '') {
+            $dt = DateTime::createFromFormat('Y-m-d', $expiry);
+            if (!$dt || $dt->format('Y-m-d') !== $expiry) {
+                $errors[] = 'Belt exam expiry must be a valid date in YYYY-MM-DD format.';
+            } else {
+                $updates['beltExamExpiry'] = $expiry;
+            }
+        } else {
+            $updates['beltExamExpiry'] = '';
+        }
+    }
+
+    if (!$allowSecrets) {
+        return ['updates' => $updates, 'errors' => $errors];
+    }
+
+    if (array_key_exists('googleOAuthEnabled', $input)) {
+        $updates['googleOAuthEnabled'] = filter_var($input['googleOAuthEnabled'], FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+    }
+    if (array_key_exists('googleClientId', $input)) {
+        $cid = is_scalar($input['googleClientId']) ? trim((string)$input['googleClientId']) : '';
+        if ($cid !== '' && !preg_match('/^[A-Za-z0-9._\-]{6,190}\.apps\.googleusercontent\.com$/', $cid)) {
+            $errors[] = 'Google Client ID must end with .apps.googleusercontent.com.';
+        } else {
+            $updates['googleClientId'] = $cid;
+        }
+    }
+    $existingSecretStored = (string)($existing['googleClientSecret'] ?? '');
+    $existingSecretExists = $existingSecretStored !== '' && oxyfitDecryptSecret($existingSecretStored) !== '';
+    if (!empty($input['googleClientSecretClear'])) {
+        $updates['googleClientSecret'] = '';
+    } elseif (array_key_exists('googleClientSecret', $input)) {
+        $secret = is_scalar($input['googleClientSecret']) ? trim((string)$input['googleClientSecret']) : '';
+        $isMask = ($secret === '••••••••' || $secret === '********');
+        if ($isMask || $secret === '') {
+            if (!$existingSecretExists && $secret === '') {
+                // Nothing to preserve; leave unset unless explicitly clearing.
+            }
+        } elseif (!preg_match('/^[A-Za-z0-9_\-\/+]{6,200}$/', $secret)) {
+            $errors[] = 'Google Client Secret contains invalid characters.';
+        } else {
+            $updates['googleClientSecret'] = oxyfitEncryptSecret($secret);
+        }
+    }
+
+    if (array_key_exists('smtp', $input)) {
+        if (!is_array($input['smtp'])) {
+            $errors[] = 'SMTP configuration must be an object.';
+        } else {
+            $in = $input['smtp'];
+            $existingSmtp = [];
+            if (!empty($existing['smtp'])) {
+                $decodedExisting = is_string($existing['smtp']) ? json_decode($existing['smtp'], true) : $existing['smtp'];
+                if (is_array($decodedExisting)) $existingSmtp = $decodedExisting;
+            }
+            $host = is_scalar($in['host'] ?? null) ? trim((string)$in['host']) : '';
+            $port = is_numeric($in['port'] ?? null) ? (int)$in['port'] : 587;
+            $enc = strtolower(trim((string)($in['encryption'] ?? 'tls')));
+            $username = oxyfitSafeText($in['username'] ?? '', 200);
+            $fromName = oxyfitSafeText($in['fromName'] ?? '', 120);
+            $fromEmail = trim((string)($in['fromEmail'] ?? ''));
+            $passIn = is_scalar($in['password'] ?? null) ? trim((string)$in['password']) : '';
+
+            if ($host === '' || strlen($host) > 253 || !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/', $host)) {
+                $errors[] = 'SMTP host is invalid.';
+            }
+            if ($port < 1 || $port > 65535) {
+                $errors[] = 'SMTP port must be between 1 and 65535.';
+            }
+            if (!in_array($enc, ['tls', 'ssl', 'none', ''], true)) {
+                $errors[] = 'SMTP encryption must be tls, ssl, or none.';
+            }
+            if ($fromEmail !== '') {
+                $ev = validateEmailValue($fromEmail, false);
+                if (empty($ev['valid'])) {
+                    $errors[] = 'SMTP from email address is invalid.';
+                } else {
+                    $fromEmail = $ev['email'];
+                }
+            }
+            $passStored = '';
+            if ($passIn !== '' && $passIn !== '••••••••' && $passIn !== '********') {
+                $passStored = oxyfitEncryptSecret($passIn);
+            } elseif (!empty($existingSmtp['password'])) {
+                $passStored = (string)$existingSmtp['password'];
+            } elseif (!empty($existingSmtp['passwordEnc'])) {
+                $passStored = (string)$existingSmtp['passwordEnc'];
+            }
+            if (empty($errors)) {
+                $updates['smtp'] = json_encode([
+                    'host' => $host,
+                    'port' => $port,
+                    'encryption' => ($enc === 'none') ? '' : $enc,
+                    'username' => $username,
+                    'password' => $passStored,
+                    'fromName' => $fromName,
+                    'fromEmail' => $fromEmail,
+                    'isDefault' => true
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            }
+        }
+    }
+
+    return ['updates' => $updates, 'errors' => $errors];
 }

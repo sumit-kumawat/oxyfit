@@ -74,8 +74,82 @@ function buildSetupRequirements() {
     ];
 }
 
+// Privileged setup actions (fix_perms, test_db, forced re-install) require an
+// authenticated ROOT / SUPER_ADMIN session against the installed database.
+// Fresh installations (no DB yet) are exempt so the wizard keeps working.
+function setup_is_installed() {
+    $lockFile = __DIR__ . '/config/installed.lock';
+    $configFile = __DIR__ . '/config/database.php';
+    return file_exists($lockFile) && file_exists($configFile) && filesize($configFile) > 50;
+}
+
+function setup_is_root_session_installed() {
+    static $cached = null;
+    if ($cached !== null) return $cached;
+    $cfgFile = __DIR__ . '/config/database.php';
+    $db = null;
+    if (is_readable($cfgFile)) {
+        try {
+            $cfg = @include $cfgFile;
+            if (is_array($cfg)) {
+                require_once __DIR__ . '/includes/db.php';
+                $db = getDB(true);
+            }
+        } catch (Throwable $e) {
+            $db = null;
+        }
+    }
+    if (!$db instanceof PDO) {
+        $cached = false;
+        return false;
+    }
+    try {
+        $token = '';
+        $auth = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+        if (stripos($auth, 'Bearer ') === 0) $token = substr($auth, 7);
+        if ($token === '') $token = (string)($_COOKIE['oxyfit_session'] ?? '');
+        if ($token === '') $token = (string)($_SESSION['token'] ?? '');
+        if ($token === '' || !preg_match('/^[a-f0-9]{48}$/i', $token)) {
+            $cached = false;
+            return false;
+        }
+        $st = $db->prepare("SELECT s.expiresAt, s.userJson FROM sessions s WHERE s.token = ? AND s.expiresAt > ? LIMIT 1");
+        $st->execute([$token, date('c')]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            $cached = false;
+            return false;
+        }
+        $u = json_decode((string)$row['userJson'], true);
+        if (!is_array($u)) {
+            $cached = false;
+            return false;
+        }
+        $role = strtolower((string)($u['role'] ?? ($u['user']['role'] ?? '')));
+        $cached = in_array($role, ['root', 'super_admin'], true);
+    } catch (Throwable $e) {
+        $cached = false;
+    }
+    return (bool)$cached;
+}
+
+function setup_require_root_or_deny() {
+    // Fresh installs are allowed through so the wizard works on first run.
+    if (!setup_is_installed()) return;
+    header('Content-Type: application/json');
+    if (!setup_is_root_session_installed()) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'error' => 'This action requires an active Root (administrator) session in the portal. Sign in as root and retry from the installed application.'
+        ]);
+        exit;
+    }
+}
+
 // Action: Attempt to create & set directory permissions safely
 if (isset($_GET['action']) && $_GET['action'] === 'fix_perms') {
+    setup_require_root_or_deny();
     header('Content-Type: application/json');
     $dirs = [__DIR__ . '/config', __DIR__ . '/uploads', __DIR__ . '/backups'];
     foreach ($dirs as $d) {
@@ -95,6 +169,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'fix_perms') {
 
 // Action: AJAX DB Connection Test + Codebase Table/Column Inspection
 if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
+    setup_require_root_or_deny();
     header('Content-Type: application/json');
     require_once __DIR__ . '/includes/migrations.php';
 
@@ -187,9 +262,14 @@ if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
     }
 }
 
-// Permanent Lockdown Check unless explicitly forced or not yet installed
+// Permanent Lockdown Check unless explicitly forced or not yet installed.
+// Forcing the wizard against an already-installed system requires Root.
 $force = isset($_GET['force']) && $_GET['force'] === '1';
-if (!$force && file_exists($lockFile) && file_exists($configFile) && filesize($configFile) > 50) {
+$installed = setup_is_installed();
+if ($installed && $force) {
+    setup_require_root_or_deny();
+}
+if (!$force && $installed) {
     header("Location: index.php");
     exit;
 }

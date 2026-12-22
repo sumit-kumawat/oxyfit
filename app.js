@@ -104,9 +104,21 @@ function getApiUrl(endpoint) {
   return endpoint;
 }
 
+function getCsrfToken() {
+  const m = (typeof document !== 'undefined' && document.cookie ? document.cookie : '').split('; ').find(c => c.startsWith('oxyfit_csrf='));
+  return m ? decodeURIComponent(m.split('=').slice(1).join('=')) : '';
+}
+
+function withCsrfHeaders(extra = {}) {
+  const h = { ...extra };
+  const t = getCsrfToken();
+  if (t) h['X-CSRF-Token'] = t;
+  return h;
+}
+
 function getAuthHeaders(extra = {}) {
   const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token') || '';
-  const headers = { ...extra };
+  const headers = withCsrfHeaders(extra);
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (appState.activeBranchId) headers['X-Branch-Id'] = appState.activeBranchId;
   if (appState.activeInstitutionId) headers['X-Institution-Id'] = appState.activeInstitutionId;
@@ -194,6 +206,7 @@ async function initApp() {
     setupSyncChannel,
     setupNavigation,
     setupAuthHandlers,
+    setupGoogleAuthHandlers,
     setupAdminProfileDropdown,
     setupResetPasswordModal,
     setupUserProfileModal,
@@ -786,7 +799,7 @@ function setupLogoRefreshHandler() {
 function clearSessionStore() {
   const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
   if (token) {
-    fetch(getApiUrl('/api/logout'), { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => {});
+    fetch(getApiUrl('/api/logout'), { method: 'POST', headers: withCsrfHeaders({ 'Authorization': `Bearer ${token}` }) }).catch(() => {});
   }
   localStorage.clear();
   sessionStorage.clear();
@@ -905,7 +918,8 @@ async function performLogin(username, password) {
   try {
     const res = await fetch(getApiUrl('/api/login'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'same-origin',
       body: JSON.stringify({ username: userVal, password: passVal })
     });
     const data = await res.json().catch(() => null);
@@ -937,6 +951,98 @@ window.doLogin = performLogin;
 
 function setupAuthHandlers() {
   document.getElementById('login-form')?.addEventListener('submit', window.handleLoginSubmit);
+}
+
+// ==========================================
+// GOOGLE SIGN-IN (OAuth) — start button + ?google_code= exchange at boot
+// ==========================================
+function setupGoogleAuthHandlers() {
+  const loginErrEl = () => document.getElementById('login-error');
+  const showLoginError = (msg) => { const el = loginErrEl(); if (el && msg) { el.textContent = msg; el.classList.remove('hidden'); } };
+
+  document.getElementById('btn-google-login')?.addEventListener('click', async () => {
+    loginErrEl()?.classList.add('hidden');
+    try {
+      const res = await fetch(getApiUrl('/api/auth/google/start'), { credentials: 'same-origin' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.authUrl) {
+        window.location.href = data.authUrl;
+        return;
+      }
+      showLoginError((data && data.error) || 'Google sign-in is not available right now.');
+    } catch (e) {
+      showLoginError('Network error connecting to Google sign-in.');
+    }
+  });
+
+  // Handle the return from the Google OAuth callback: /?google_code=... or ?google_error=...
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const googleErr = params.get('google_error');
+    const googleCode = params.get('google_code');
+
+    if (googleErr) {
+      showLoginError(decodeURIComponent(googleErr));
+      showLoginScreen();
+    }
+
+    if (googleCode) {
+      // Guard: if a session token is already stored (localStorage/sessionStorage),
+      // skip the Google exchange and let the normal checkAuth() flow (run later in
+      // init) be the source of truth. The google_code param on this URL was almost
+      // certainly already consumed (single-use 60s marker), so re-exchanging it
+      // here would fail and wrongly bounce a valid stored user back to the login
+      // screen.
+      const hasStoredSession = !!(localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token'));
+      if (hasStoredSession || appState.isAuthenticated) {
+        const clean = new URLSearchParams(window.location.search);
+        clean.delete('google_code');
+        clean.delete('google_error');
+        const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+        window.history.replaceState(null, '', cleanUrl);
+      } else {
+      const clean = new URLSearchParams(window.location.search);
+      const code = clean.get('google_code') || googleCode;
+      clean.delete('google_code');
+      clean.delete('google_error');
+      const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+
+      (async () => {
+        let ok = false;
+        let msg = '';
+        let exData = null;
+        try {
+          const res = await fetch(getApiUrl('/api/auth/google/exchange'), {
+            method: 'POST',
+            headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'same-origin',
+            body: JSON.stringify({ code })
+          });
+          exData = await res.json().catch(() => null);
+          if (res.ok && exData && exData.success && exData.token && exData.user) {
+            ok = true;
+          } else {
+            msg = (exData && exData.error) || 'Google sign-in did not complete. Please try again.';
+          }
+        } catch (e) {
+          msg = 'Network error completing Google sign-in.';
+        }
+        if (ok) {
+          window.history.replaceState(null, '', cleanUrl);
+          applyAuthenticatedSession(exData.user, exData.token, true);
+          await loadDatabase();
+          await renderAllViews();
+        } else {
+          window.history.replaceState(null, '', cleanUrl);
+          showLoginScreen();
+          showLoginError(msg);
+        }
+      })();
+      } // else (!hasStoredSession)
+    }
+  } catch (e) {
+    console.warn('[Google Auth Boot]', e);
+  }
 }
 
 window.triggerLogout = async function (isInactivity = false) {
@@ -1166,7 +1272,8 @@ function setupManagerSecurityModal() {
     const pass = document.getElementById('mgr-verify-password').value;
     const res = await fetch(getApiUrl('/api/login'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'same-origin',
       body: JSON.stringify({ username: appState.currentUser.username, password: pass })
     });
     const data = await res.json().catch(() => ({}));
@@ -1400,40 +1507,111 @@ function updateDynamicBrandingUI() {
   const subtitle = cfg.appSubtitle || 'Where Champions Are Made';
   const version = cfg.appVersion || 'v1.4.6';
   const logo = cfg.logoUrl || DEFAULT_LOGO;
+  const appIcon = cfg.appIcon || logo;
+  const footerText = cfg.footerText || subtitle;
+  const footerLink = cfg.footerLink || '';
+  const legalContent = cfg.legalContent || '';
+  const googleSecretMasked = (cfg.googleClientSecret === '••••••••' || cfg.googleClientSecret === '') ? '••••••••' : '';
 
   document.title = `${title} - ${subtitle} (${version})`;
+  const htmlTitleEl = document.getElementById('html-title');
+  if (htmlTitleEl) htmlTitleEl.textContent = `${title} — Portal`;
+  const metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) metaDesc.setAttribute('content', `${title} — ${subtitle}`);
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor && cfg.primaryColor) themeColor.setAttribute('content', cfg.primaryColor);
+
   const fav = document.getElementById('html-favicon');
   if (fav) fav.href = cfg.faviconUrl || logo;
+  const appIconEl = document.getElementById('html-app-icon');
+  if (appIconEl) appIconEl.href = appIcon;
+
   document.querySelectorAll('#dash-title, #login-app-title').forEach(el => el.textContent = title);
   document.querySelectorAll('#dash-subtitle').forEach(el => el.textContent = subtitle);
-  document.querySelectorAll('#app-version-badge, #login-app-version-line').forEach(el => el.textContent = version);
-  document.querySelectorAll('#login-logo').forEach(el => el.src = logo);
+  document.querySelectorAll('#app-version-badge').forEach(el => el.textContent = version);
+  document.querySelectorAll('#login-logo').forEach(el => el.src = appIcon);
+  const loginVersionLine = document.getElementById('login-app-version-line');
+  if (loginVersionLine) loginVersionLine.textContent = version;
 
   const navTitle = document.getElementById('nav-app-title');
   const navSub = document.getElementById('nav-app-subtitle');
   const navLogo = document.getElementById('nav-logo');
-  if (navTitle) navTitle.textContent = 'OxyFit Manager';
-  if (navSub) navSub.textContent = 'OxyFit';
-  if (navLogo) navLogo.src = DEFAULT_INSTITUTE_LOGO;
+  if (navTitle) navTitle.textContent = title;
+  if (navSub) navSub.textContent = footerText;
+  if (navLogo) navLogo.src = logo;
+
+  // Login background image (server-rendered inline style; kept in sync live)
+  const loginView = document.getElementById('view-login');
+  if (loginView) {
+    if (cfg.loginBackgroundUrl) {
+      loginView.style.backgroundImage = `url("${String(cfg.loginBackgroundUrl).replace(/"/g, '\\"')}")`;
+      loginView.style.backgroundSize = 'cover';
+      loginView.style.backgroundPosition = 'center';
+    } else {
+      loginView.style.backgroundImage = '';
+    }
+  }
+
+  // External links: hidden when unconfigured, safe target/rel when configured
+  const linkRules = [
+    ['login-support-link', cfg.supportUrl],
+    ['login-privacy-link', cfg.privacyUrl],
+    ['login-terms-link', cfg.termsUrl],
+    ['login-footer-link', footerLink]
+  ];
+  linkRules.forEach(([id, url]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (url) {
+      el.classList.remove('hidden');
+      if (id !== 'login-footer-link') el.href = url;
+      el.target = '_blank';
+      el.rel = 'noopener noreferrer';
+    } else {
+      el.classList.add('hidden');
+    }
+  });
+
+  // Legal / copyright copy (plain text only — safe DOM, no innerHTML)
+  const legalEl = document.getElementById('legal-copy');
+  if (legalEl) {
+    legalEl.textContent = legalContent;
+    legalEl.classList.toggle('hidden', !legalContent);
+  }
 
   const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = String(v) === 'true' || v === true; };
   setV('cfg-app-title', title);
   setV('cfg-app-subtitle', subtitle);
   setV('cfg-app-version', version);
   setV('cfg-logo-url', logo);
+  setV('cfg-favicon-url', cfg.faviconUrl || '');
+  setV('cfg-app-icon', cfg.appIcon || '');
+  setV('cfg-footer-text', footerText);
+  setV('cfg-footer-link', footerLink);
+  setV('cfg-support-url', cfg.supportUrl || '');
+  setV('cfg-privacy-url', cfg.privacyUrl || '');
+  setV('cfg-terms-url', cfg.termsUrl || '');
+  setV('cfg-login-background-url', cfg.loginBackgroundUrl || '');
+  setV('cfg-legal-content', legalContent);
+  setV('cfg-contact-phone', cfg.contactPhone || '');
+  setV('cfg-contact-email', cfg.contactEmail || '');
   setV('cfg-primary-color', cfg.primaryColor || '#d90429');
   setV('cfg-receipt-header', cfg.receiptHeader || subtitle);
   setV('cfg-wa-signature', cfg.whatsappSignature || subtitle);
+  setChk('cfg-google-oauth-enabled', cfg.googleOAuthEnabled);
+  setV('cfg-google-client-id', cfg.googleClientId || '');
+  setV('cfg-google-client-secret', googleSecretMasked);
+  if (isSuperAdminRole(appState.userRole) && document.getElementById('admin-sec-branding')) {
+    document.querySelectorAll('#admin-sec-branding .root-only-nav').forEach(el => el.classList.remove('hidden'));
+  }
+
   const bBadge = document.getElementById('branding-scope-badge');
   if (bBadge) {
     bBadge.textContent = isSuperAdminRole(appState.userRole) ? 'Root Global Scope' : `Tenant Scope (${appState.activeInstitutionId})`;
   }
   const vBadge = document.getElementById('ver-current-badge');
   if (vBadge) vBadge.textContent = version;
-  setV('cfg-reg-fee', cfg.regFee || 1000);
-  setV('cfg-monthly-fee', cfg.monthlyFee || 2500);
-  setV('cfg-quarterly-fee', cfg.quarterlyFee || 7000);
-  setV('cfg-halfyearly-fee', cfg.halfYearlyFee || 13000);
 
   // Sync Application Console URLs & Belt Exam Config
   const admUrl = `${window.location.origin}/admission`;
@@ -6143,55 +6321,85 @@ function setupAdminSettingsForms() {
         showLightbox({ title: 'Restricted', message: 'Branding & Application Configuration is restricted to Root.', type: 'warning' });
         return;
       }
+      const v = (id) => document.getElementById(id)?.value.trim() || '';
       const cfg = {
-        appTitle: document.getElementById('cfg-app-title').value.trim(),
-        appSubtitle: document.getElementById('cfg-app-subtitle').value.trim(),
-        logoUrl: document.getElementById('cfg-logo-url').value.trim(),
-        primaryColor: document.getElementById('cfg-primary-color')?.value.trim() || '#d90429',
-        receiptHeader: document.getElementById('cfg-receipt-header')?.value.trim() || '',
-        whatsappSignature: document.getElementById('cfg-wa-signature')?.value.trim() || ''
+        appTitle: v('cfg-app-title'),
+        appSubtitle: v('cfg-app-subtitle'),
+        logoUrl: v('cfg-logo-url'),
+        faviconUrl: v('cfg-favicon-url'),
+        appIcon: v('cfg-app-icon'),
+        primaryColor: v('cfg-primary-color') || '#d90429',
+        footerText: v('cfg-footer-text'),
+        footerLink: v('cfg-footer-link'),
+        supportUrl: v('cfg-support-url'),
+        privacyUrl: v('cfg-privacy-url'),
+        termsUrl: v('cfg-terms-url'),
+        loginBackgroundUrl: v('cfg-login-background-url'),
+        legalContent: document.getElementById('cfg-legal-content')?.value || '',
+        receiptHeader: v('cfg-receipt-header'),
+        whatsappSignature: v('cfg-wa-signature'),
+        contactPhone: v('cfg-contact-phone'),
+        contactEmail: v('cfg-contact-email')
       };
+      // Google OAuth (root-only card)
+      cfg.googleOAuthEnabled = document.getElementById('cfg-google-oauth-enabled')?.checked ? 'true' : 'false';
+      cfg.googleClientId = v('cfg-google-client-id');
+      const secretVal = document.getElementById('cfg-google-client-secret')?.value.trim() || '';
+      // Masked value ('••••••••') or empty = keep the currently stored secret; a new value replaces it.
+      if (secretVal && secretVal !== '••••••••') cfg.googleClientSecret = secretVal;
+
       const res = await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
         Object.assign(appState.config, cfg);
+        if (secretVal && secretVal !== '••••••••') appState.config.googleClientSecret = '••••••••';
+        else if (secretVal === '') appState.config.googleClientSecret = '';
         updateDynamicBrandingUI();
         showToast('Branding configuration saved.');
       } else {
-        const d = await res.json().catch(() => ({}));
-        showLightbox({ title: 'Access Restricted', message: d.error || 'Failed to save configuration.', type: 'error' });
+        showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save configuration (HTTP ${res.status}).`, type: 'error' });
       }
-    }
-
-    if (form.id === 'admin-fees-form') {
-      e.preventDefault();
-      const fees = {
-        regFee: document.getElementById('cfg-reg-fee').value,
-        monthlyFee: document.getElementById('cfg-monthly-fee').value,
-        quarterlyFee: document.getElementById('cfg-quarterly-fee').value,
-        halfYearlyFee: document.getElementById('cfg-halfyearly-fee').value
-      };
-      await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fees) });
-      Object.assign(appState.config, fees);
-      showToast('Fee structure saved.');
     }
 
     if (form.id === 'admin-smtp-config-form') {
       e.preventDefault();
+      const v = (id) => document.getElementById(id)?.value.trim() || '';
+      // The password field is pre-filled with the '••••••••' mask (GET /api/data).
+      // Send '' (or a real new value) so the backend "keep existing" rule applies
+      // cleanly instead of storing the literal mask string.
+      const smtpPassRaw = document.getElementById('smtp-pass')?.value || '';
       const smtp = {
-        host: document.getElementById('smtp-host').value.trim(),
-        port: document.getElementById('smtp-port').value.trim(),
-        encryption: document.getElementById('smtp-encryption').value,
-        username: document.getElementById('smtp-user').value.trim(),
-        password: document.getElementById('smtp-pass').value.trim(),
-        fromName: document.getElementById('smtp-from-name').value.trim(),
-        fromEmail: document.getElementById('smtp-from-email').value.trim(),
+        host: v('smtp-host'),
+        port: v('smtp-port'),
+        encryption: document.getElementById('smtp-encryption')?.value || 'tls',
+        username: v('smtp-user'),
+        password: (smtpPassRaw === '••••••••' || smtpPassRaw === '********') ? '' : smtpPassRaw,
+        fromName: v('smtp-from-name'),
+        fromEmail: v('smtp-from-email'),
         isDefault: true
       };
-      await apiFetch('/api/smtp-profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...smtp, id: 'default', name: smtp.host }) });
-      if (isSuperAdminRole(appState.userRole)) {
-        await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ smtp }) });
+      if (!smtp.host) {
+        showLightbox({ title: 'SMTP Missing', message: 'Please provide the SMTP host before saving.', type: 'warning' });
+        return;
       }
-      appState.config.smtp = smtp;
+      if (isSuperAdminRole(appState.userRole)) {
+        // Root: persist through the global config pipeline (encrypts the password server-side)
+        const res = await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ smtp }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showLightbox({ title: 'SMTP Error', message: data.error || `Failed to save SMTP profile (HTTP ${res.status}).`, type: 'error' });
+          return;
+        }
+      } else {
+        // Staff: save a tenant SMTP profile
+        const res = await apiFetch('/api/smtp-profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...smtp, id: 'default', name: smtp.host }) });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showLightbox({ title: 'SMTP Error', message: data.error || `Failed to save SMTP profile (HTTP ${res.status}).`, type: 'error' });
+          return;
+        }
+      }
+      appState.config.smtp = { ...smtp, password: '••••••••' };
       showToast('SMTP profile saved.');
     }
   });

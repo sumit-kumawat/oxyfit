@@ -531,7 +531,7 @@ function seedDefaultSystemData(PDO $pdo) {
         'quarterlyFee' => '7000',
         'halfYearlyFee' => '13000',
         'uniformFee' => '2500',
-        'receiptHeader' => 'KARATE ACADEMY INDIA',
+        'receiptHeader' => 'OxyFit Manager',
         'receiptFooter' => 'Thank you for training with OxyFit! For queries contact +917040925257.',
         'contactPhone' => '+917040925257',
         'contactEmail' => 'info@oxyfit.app',

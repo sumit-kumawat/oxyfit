@@ -13,13 +13,15 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="/styles.css?v=<?= htmlspecialchars(APP_VERSION) ?>" />
+  <script>window.OXYFIT_PAGE_SUFFIX = 'ID Verification';</script>
+  <script src="/assets/public-branding.js" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col items-center justify-center p-4">
   <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden">
     <div class="p-4 bg-slate-900 text-white flex items-center gap-3">
-      <img id="verify-inst-logo" src="assets/oxyfit-icon.png" alt="Logo" class="w-9 h-9 rounded-lg bg-white p-1 object-contain shrink-0" />
+      <img id="verify-inst-logo" data-pb-logo src="assets/oxyfit-icon.png" alt="Logo" class="w-9 h-9 rounded-lg bg-white p-1 object-contain shrink-0" />
       <div class="min-w-0">
-        <div id="verify-inst-name" class="text-sm font-semibold truncate">OxyFit</div>
+        <div id="verify-inst-name" data-pb-title class="text-sm font-semibold truncate">OxyFit</div>
         <div class="text-xs text-slate-300">Official Digital ID Verification</div>
       </div>
     </div>

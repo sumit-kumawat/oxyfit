@@ -66,7 +66,8 @@ function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBod
     $port = (int)($profile['port'] ?? 587);
     $enc = strtolower(trim((string)($profile['encryption'] ?? 'tls')));
     $username = trim((string)($profile['username'] ?? ''));
-    $password = (string)($profile['passwordEnc'] ?? $profile['password'] ?? '');
+    $rawPassword = (string)($profile['passwordEnc'] ?? $profile['password'] ?? '');
+    $password = oxyfitDecryptSecret($rawPassword);
     $fromEmail = trim((string)($profile['fromEmail'] ?? $username));
     $fromName = trim((string)($profile['fromName'] ?? 'OxyFit'));
 
@@ -102,7 +103,8 @@ function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBod
             throw new Exception('Invalid SMTP greeting: ' . trim($greeting));
         }
 
-        $ehloHost = $_SERVER['SERVER_NAME'] ?? 'localhost';
+        $ehloHost = preg_replace('/[^A-Za-z0-9.\-]/', '', (string)($_SERVER['SERVER_NAME'] ?? 'localhost'));
+        if ($ehloHost === '') { $ehloHost = 'localhost'; }
         smtpSendCommand($sock, "EHLO {$ehloHost}", '250');
 
         if ($enc === 'tls' || $enc === 'starttls') {
@@ -154,6 +156,20 @@ function renderBrandedEmailHtml($subject, $subtitle, $recipientName, $contentHtm
     $safeSubject = htmlspecialchars($subject);
     $safeSubtitle = htmlspecialchars($subtitle ?: 'Official Portal Notification');
     $safeRecipient = htmlspecialchars($recipientName ?: 'Athlete');
+    $brandName = 'OxyFit';
+    $brandFooter = 'OxyFit Management Portal ERP';
+    try {
+        $brand = getSiteBrandingConfig(getDB());
+        $headerCandidate = trim((string)($brand['receiptHeader'] ?? ''));
+        if ($headerCandidate === '' || stripos($headerCandidate, 'KARATE ACADEMY') !== false) {
+            $headerCandidate = trim((string)($brand['appTitle'] ?? '')) ?: 'OxyFit';
+        }
+        $brandName = $headerCandidate;
+        $footerCandidate = trim((string)($brand['footerText'] ?? '')) ?: $brandName;
+        $brandFooter = $footerCandidate . ' Management Portal ERP';
+    } catch (Throwable $e) {}
+    $safeBrandName = htmlspecialchars($brandName);
+    $safeBrandFooter = htmlspecialchars($brandFooter);
 
     return "<!DOCTYPE html>
 <html>
@@ -161,7 +177,7 @@ function renderBrandedEmailHtml($subject, $subtitle, $recipientName, $contentHtm
 <body style=\"margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;\">
   <div style=\"max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
     <div style=\"background:#ffffff;padding:20px 24px;border-top:4px solid #d90429;border-bottom:1px solid #e2e8f0;\">
-      <h2 style=\"margin:0;font-size:18px;font-weight:800;color:#0f172a;\">KARATE ACADEMY INDIA</h2>
+      <h2 style=\"margin:0;font-size:18px;font-weight:800;color:#0f172a;\">{$safeBrandName}</h2>
       <p style=\"margin:4px 0 0 0;font-size:11px;font-weight:700;color:#d90429;text-transform:uppercase;letter-spacing:0.6px;\">{$safeSubtitle}</p>
     </div>
     <div style=\"padding:24px;font-size:13px;line-height:1.6;color:#334155;\">
@@ -169,7 +185,7 @@ function renderBrandedEmailHtml($subject, $subtitle, $recipientName, $contentHtm
       {$contentHtml}
     </div>
     <div style=\"background:#f8fafc;padding:14px 24px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;\">
-      OxyFit Management Portal ERP • Automated Notification
+      {$safeBrandFooter} • Automated Notification
     </div>
   </div>
 </body>

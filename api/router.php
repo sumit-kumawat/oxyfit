@@ -133,16 +133,21 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
                     } catch (Throwable $e) {}
                 }
             }
-            logActivity('Cron Code Pulled', "Code update check executed from remote (v{$newVer}).", 'system', 'cPanel Cron');
+            if ($updated) {
+                logActivity('Cron Code Pulled', "Code update v{$newVer} applied.", 'system', 'cPanel Cron');
+            } else {
+                error_log('[Cron Update] git pull failed (exit ' . $pullRet . '): ' . implode(" ", $pullOut));
+                logActivity('Cron Update Failed', 'Remote code update check failed. Details recorded in the server error log.', 'system', 'cPanel Cron');
+            }
             jsonResponse([
                 'success' => $updated,
                 'status' => $updated ? 'updated' : 'pull_error',
                 'updated' => $updated,
                 'version' => $newVer,
-                'updates' => $points,
+                'updates' => $updated ? $points : [],
                 'previousCommit' => substr($localCommit, 0, 8),
                 'remoteCommit' => substr($remoteCommit, 0, 8),
-                'message' => $updated ? "New code update v{$newVer} applied." : 'Git pull error: ' . implode(" ", $pullOut),
+                'message' => $updated ? "New code update v{$newVer} applied." : 'Git pull failed. Please check the server error log for details.',
                 'timestamp' => date('c')
             ]);
         }
@@ -157,6 +162,13 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
     }
 }
 
+// CSRF Protection: issue token cookie/header for every request, and reject cookie-authenticated
+// mutating requests that do not carry a matching X-CSRF-Token header.
+getOrCreateCsrfToken();
+if (!verifyCsrfRequest()) {
+    jsonError('CSRF validation failed. Refresh the page and try again.', 403);
+}
+
 // Route Dispatch Pipeline
 require_once __DIR__ . '/routes/public.php';
 require_once __DIR__ . '/routes/core.php';
@@ -164,17 +176,19 @@ require_once __DIR__ . '/routes/students_attendance.php';
 require_once __DIR__ . '/routes/finance.php';
 require_once __DIR__ . '/routes/comms_admin.php';
 require_once __DIR__ . '/routes/support_member.php';
+require_once __DIR__ . '/routes/auth_google.php';
 
 try {
     handlePublicRoutes($path, $method);
     handleCoreRoutes($path, $method);
+    handleGoogleAuthRoutes($path, $method);
     handleStudentsAttendanceRoutes($path, $method);
     handleFinanceRoutes($path, $method);
     handleCommsAdminRoutes($path, $method);
     handleSupportAndMemberRoutes($path, $method);
 } catch (Throwable $e) {
     error_log('[API Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    jsonError('Server Error: ' . $e->getMessage(), 500);
+    jsonError('A server error occurred. Please try again later.', 500);
 }
 
 jsonError("API endpoint route '{$path}' not found", 404);

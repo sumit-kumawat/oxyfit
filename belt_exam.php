@@ -52,6 +52,8 @@ if (!$beltExamEnabled) {
     }
   </script>
   <link rel="stylesheet" href="styles.css" />
+  <script>window.OXYFIT_PAGE_SUFFIX = 'Belt Examination';</script>
+  <script src="assets/public-branding.js" defer></script>
 </head>
 
 <body class="h-full font-sans text-slate-900 bg-slate-50 flex flex-col min-h-screen">
@@ -60,10 +62,10 @@ if (!$beltExamEnabled) {
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
-        <img src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
+        <img data-pb-logo src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
         <div>
           <h1 class="font-extrabold text-base text-slate-900 tracking-tight leading-none group-hover:text-red-600 transition">
-            OXYFIT
+            <span data-pb-title>OXYFIT</span>
           </h1>
           <span class="text-[11px] font-bold text-red-600 tracking-wider uppercase">Official Belt Exam Portal</span>
         </div>
@@ -323,8 +325,8 @@ if (!$beltExamEnabled) {
   <!-- FOOTER -->
   <footer class="bg-white border-t border-slate-200 py-6 mt-12 text-center text-xs text-slate-500">
     <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-      <div><strong>OxyFit</strong> • Official Mat Examination Portal</div>
-      <div><a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
+      <div><strong data-pb-footer-text>OxyFit</strong> • Official Mat Examination Portal</div>
+      <div><a data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
     </div>
   </footer>
 

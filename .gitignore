@@ -1,1 +1,27 @@
+# OS / editor noise
 *.DS_Store
+Thumbs.db
+
+# Secrets & per-installation config (NEVER commit — credentials leak risk)
+config/database.php
+config/app_key.php
+config/installed.lock
+.bootstrap_credentials.json
+.env
+
+# Runtime database files & state
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Per-installation runtime directories
+uploads/
+backups/
+logs/
+whatsapp-bridge/*.log
+
+# Keep the .gitkeep placeholders so directories still ship
+!**/.gitkeep
+
+# Build / deployment artifacts
+*.zip

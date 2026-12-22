@@ -282,11 +282,36 @@ function getCurrentUser() {
             $db->prepare("UPDATE sessions SET expiresAt = ? WHERE token = ?")->execute([$newExp, $token]);
         } catch (Throwable $e) {}
 
-        $headerBranch = $_SERVER['HTTP_X_BRANCH_ID'] ?? null;
-        $headerInst = $_SERVER['HTTP_X_INSTITUTION_ID'] ?? null;
+        $headerBranch = isset($_SERVER['HTTP_X_BRANCH_ID']) ? trim((string)$_SERVER['HTTP_X_BRANCH_ID']) : null;
+        $headerInst = isset($_SERVER['HTTP_X_INSTITUTION_ID']) ? trim((string)$_SERVER['HTTP_X_INSTITUTION_ID']) : null;
+        if ($headerBranch !== null && !preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $headerBranch)) $headerBranch = null;
+        if ($headerInst !== null && !preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $headerInst)) $headerInst = null;
+
+        // Non-root users must never be able to switch institution context via spoofed headers
+        $liveRole = strtolower((string)($liveUser['role'] ?? ''));
+        $isPrivileged = in_array($liveRole, ['root', 'super_admin'], true);
+        if (!$isPrivileged) {
+            $headerInst = null;
+            if ($headerBranch !== null && $headerBranch !== 'all') {
+                $allowedBranches = array_map('strval', getUserBranchIds($db, $liveUser));
+                if (!empty($allowedBranches) && !in_array($headerBranch, $allowedBranches, true) && $headerBranch !== (string)($liveUser['branchId'] ?? '')) {
+                    $headerBranch = null;
+                }
+            }
+            if ($headerBranch === 'all' && !in_array($liveRole, ['admin', 'tenant_admin', 'manager'], true)) {
+                $headerBranch = null;
+            }
+        }
 
         $activeBranch = $headerBranch ?: ($sessionRow['activeBranchId'] ?? ($liveUser['branchId'] ?? 'HQ'));
         $activeInst = $headerInst ?: ($sessionRow['institutionId'] ?? ($liveUser['institutionId'] ?? 'inst_default'));
+        if ($isPrivileged && $headerInst !== null) {
+            try {
+                $chk = $db->prepare("SELECT id FROM institutions WHERE id = ? LIMIT 1");
+                $chk->execute([$headerInst]);
+                if (!$chk->fetchColumn()) $activeInst = $liveUser['institutionId'] ?? 'inst_default';
+            } catch (Throwable $e) { $activeInst = $liveUser['institutionId'] ?? 'inst_default'; }
+        }
 
         $dto = sanitizeUserDto($liveUser, $db, $activeBranch, $activeInst);
         $dto['sessionToken'] = $token;
@@ -389,6 +414,7 @@ function authenticateUser($username, $password) {
     @setcookie('oxyfit_session', $token, [
         'expires' => time() + (15 * 60),
         'path' => '/',
+        'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
         'httponly' => true,
         'samesite' => 'Lax'
     ]);

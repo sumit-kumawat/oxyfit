@@ -49,6 +49,8 @@ if (!checkDBConnection()) {
     }
   </script>
   <link rel="stylesheet" href="styles.css">
+  <script>window.OXYFIT_PAGE_SUFFIX = 'Admissions';</script>
+  <script src="assets/public-branding.js" defer></script>
 
   <style>
     body {
@@ -67,13 +69,13 @@ if (!checkDBConnection()) {
       <div class="flex items-center gap-3">
         <div
           class="w-12 h-12 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200">
-          <img src="assets/oxyfit-logo.png" alt="OxyFit Logo"
+          <img id="adm-header-logo" data-pb-logo src="assets/oxyfit-logo.png" alt="OxyFit Logo"
             class="max-w-full max-h-full object-contain"
             onerror="this.onerror=null; this.style.display='none';" />
         </div>
         <div>
           <h1 class="font-extrabold text-base tracking-tight text-slate-900 flex items-center gap-2">
-            <span>OXYFIT</span>
+            <span id="adm-header-title" data-pb-title>OXYFIT</span>
             <span
               class="text-[10px] font-mono px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600 font-bold uppercase">Admissions
               2026</span>
@@ -476,10 +478,10 @@ if (!checkDBConnection()) {
   <footer class="bg-white border-t border-slate-200 py-6 mt-12 text-center text-xs text-slate-500">
     <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
       <div>
-        <strong>OxyFit Management Portal</strong>
+        <strong id="adm-footer-text" data-pb-footer-text>OxyFit Management Portal</strong>
       </div>
       <div>
-        <a href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
+        <a id="adm-footer-link" data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
       </div>
     </div>
   </footer>

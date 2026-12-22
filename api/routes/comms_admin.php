@@ -37,8 +37,13 @@ function handleCommsAdminRoutes($path, $method) {
                 }
                 $existingPass = (string)($chkRow['passwordEnc'] ?? '');
             }
-            $inputPass = trim((string)($body['password'] ?? ''));
-            $finalPass = ($inputPass !== '' && $inputPass !== '••••••••') ? $inputPass : $existingPass;
+            $inputPass = is_scalar($body['password'] ?? null) ? trim((string)$body['password']) : '';
+            if ($inputPass !== '' && $inputPass !== '••••••••' && $inputPass !== '********') {
+                if (strlen($inputPass) > 200 || preg_match('/[\r\n]/', $inputPass)) jsonError('SMTP password is invalid.');
+                $finalPass = oxyfitEncryptSecret($inputPass);
+            } else {
+                $finalPass = $existingPass;
+            }
 
             if (!empty($body['isDefault'])) {
                 $db->prepare("UPDATE smtp_profiles SET isDefault = 0 WHERE institutionId = ?")->execute([$instId]);
@@ -83,15 +88,27 @@ function handleCommsAdminRoutes($path, $method) {
             jsonError('Valid test recipient email address is required.');
         }
 
+        $host = trim((string)($body['host'] ?? ''));
+        if ($host === '' || strlen($host) > 253 || !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/', $host)) {
+            jsonError('Valid SMTP host is required.');
+        }
+        $port = (int)($body['port'] ?? 587);
+        if ($port < 1 || $port > 65535) jsonError('SMTP port must be between 1 and 65535.');
+        $encryption = strtolower(trim((string)($body['encryption'] ?? 'tls')));
+        if (!in_array($encryption, ['tls', 'ssl', 'none', ''], true)) jsonError('Invalid SMTP encryption.');
+        $fromEmailRaw = trim((string)($body['fromEmail'] ?? $body['username'] ?? ''));
+        if ($fromEmailRaw !== '' && preg_match('/[\r\n<>]/', $fromEmailRaw)) jsonError('Invalid sender email address.');
+        $testPass = is_scalar($body['password'] ?? null) ? (string)$body['password'] : '';
+        if ($testPass === '••••••••' || $testPass === '********') $testPass = '';
         $profile = [
             'id' => 'test',
-            'host' => trim($body['host'] ?? ''),
-            'port' => (int)($body['port'] ?? 587),
-            'encryption' => strtolower(trim($body['encryption'] ?? 'tls')),
-            'username' => trim($body['username'] ?? ''),
-            'passwordEnc' => (string)($body['password'] ?? ''),
-            'fromName' => trim($body['fromName'] ?? 'OxyFit'),
-            'fromEmail' => trim($body['fromEmail'] ?? $body['username'] ?? '')
+            'host' => $host,
+            'port' => $port,
+            'encryption' => $encryption === 'none' ? '' : $encryption,
+            'username' => trim((string)($body['username'] ?? '')),
+            'passwordEnc' => oxyfitEncryptSecret($testPass),
+            'fromName' => trim((string)($body['fromName'] ?? 'OxyFit')),
+            'fromEmail' => $fromEmailRaw
         ];
 
         try {
@@ -100,8 +117,9 @@ function handleCommsAdminRoutes($path, $method) {
             logAudit('communications', 'smtp_test_success', 'smtp', $profile['host'], "SMTP test succeeded to {$testEmail}.", [], $user);
             jsonResponse(['success' => true, 'message' => "SMTP connection verified! Test email delivered to {$testEmail}."]);
         } catch (Throwable $e) {
-            logAudit('communications', 'smtp_test_failed', 'smtp', $profile['host'], "SMTP test failed: " . $e->getMessage(), [], $user);
-            jsonError('SMTP Connection Failed: ' . $e->getMessage(), 400);
+            error_log('[OxyFit] SMTP test failed for host ' . $profile['host'] . ': ' . $e->getMessage());
+            logAudit('communications', 'smtp_test_failed', 'smtp', $profile['host'], "SMTP test failed for host {$profile['host']}.", [], $user);
+            jsonError('SMTP connection failed. Please verify the host, port, encryption, username and password, then try again.', 400);
         }
     }
 

@@ -35,7 +35,13 @@ function handleCoreRoutes($path, $method) {
             session_unset();
             session_destroy();
         }
-        @setcookie('oxyfit_session', '', time() - 3600, '/');
+        @setcookie('oxyfit_session', '', [
+            'expires' => time() - 3600,
+            'path' => '/',
+            'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
         jsonResponse(['success' => true, 'message' => 'Session terminated successfully.']);
     }
 
@@ -60,8 +66,8 @@ function handleCoreRoutes($path, $method) {
         $currentPass = (string)($body['currentPassword'] ?? '');
         $newPass = (string)($body['newPassword'] ?? '');
 
-        if (strlen($newPass) < 6) {
-            jsonError('New password must be at least 6 characters long.');
+        if (strlen($newPass) < 8) {
+            jsonError('New password must be at least 8 characters long.');
         }
 
         $stmt = $db->prepare("SELECT password FROM users WHERE id = ?");
@@ -292,15 +298,24 @@ function handleCoreRoutes($path, $method) {
                 $waLogs = $wlStmt->fetchAll();
             }
 
-            // Config (skip ephemeral captcha_ keys and redact smtp password for non-admins)
+            // Config (skip ephemeral captcha_ keys; secrets are NEVER returned to any client)
             $configRows = $db->query("SELECT `key`, `value` FROM config WHERE `key` NOT LIKE 'captcha_%'")->fetchAll();
             $config = [];
             foreach ($configRows as $r) {
                 $decoded = json_decode($r['value'], true);
                 $config[$r['key']] = $decoded !== null ? $decoded : $r['value'];
             }
-            if (!$isSuper && isset($config['smtp']) && is_array($config['smtp'])) {
-                $config['smtp']['password'] = '••••••••';
+            if (isset($config['smtp']) && is_array($config['smtp'])) {
+                $config['smtp']['password'] = !empty($config['smtp']['password']) ? '••••••••' : '';
+                if (isset($config['smtp']['passwordEnc'])) {
+                    $config['smtp']['passwordEnc'] = !empty($config['smtp']['passwordEnc']) ? '••••••••' : '';
+                }
+            }
+            if (isset($config['googleClientSecret'])) {
+                $config['googleClientSecret'] = ((string)$config['googleClientSecret'] !== '') ? '••••••••' : '';
+            }
+            if (isset($config['cron_secret'])) {
+                unset($config['cron_secret']);
             }
 
             // Apply active institution branding overrides cleanly
@@ -526,12 +541,13 @@ function handleCoreRoutes($path, $method) {
                 $driver = $tx->getAttribute(PDO::ATTR_DRIVER_NAME);
                 $replacePrefix = $driver === 'mysql' ? 'REPLACE INTO' : 'INSERT OR REPLACE INTO';
 
-                // 1. Config update (Admin/Super Admin only)
-                if (!empty($body['config']) && isSuperAdminRole($user['role'])) {
+                // 1. Config update (Admin/Super Admin only) — strict whitelist, no secrets
+                if (!empty($body['config']) && is_array($body['config']) && isSuperAdminRole($user['role'])) {
+                    $existingMap = oxyfitLoadConfigMap($tx);
+                    $san = oxyfitSanitizeConfigUpdates($body['config'], $existingMap, false);
                     $stmt = $tx->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
-                    foreach ($body['config'] as $k => $v) {
-                        if (strpos($k, 'captcha_') === 0) continue;
-                        $stmt->execute([$k, is_array($v) || is_bool($v) ? json_encode($v) : (string)$v]);
+                    foreach ($san['updates'] as $k => $v) {
+                        $stmt->execute([$k, (string)$v]);
                     }
                 }
 
@@ -1552,23 +1568,41 @@ function handleCoreRoutes($path, $method) {
             if (!$inst) jsonError('Tenant institution not found.', 404);
 
             $beltExamFlag = isset($body['beltExamEnabled']) ? ((filter_var($body['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0)) : (int)($inst['beltExamEnabled'] ?? 1);
+            $name = oxyfitSafeText($body['name'] ?? $inst['name'], 120);
+            $appTitle = oxyfitSafeText($body['appTitle'] ?? ($inst['appTitle'] ?? 'OxyFit Manager'), 120);
+            $appSubtitle = oxyfitSafeText($body['appSubtitle'] ?? ($inst['appSubtitle'] ?? $inst['name']), 120);
+            $logoRaw = trim((string)($body['logoUrl'] ?? ($inst['logoUrl'] ?? '')));
+            $logoUrl = $logoRaw === '' ? '' : sanitizeConfigUrl($logoRaw);
+            if ($logoRaw !== '' && $logoUrl === '') jsonError('Logo URL is not a valid URL or safe path.', 422);
+            $primaryColor = trim((string)($body['primaryColor'] ?? ($inst['primaryColor'] ?? '#d90429')));
+            if (!preg_match('/^#[0-9a-fA-F]{6}$/', $primaryColor)) jsonError('Brand accent color must be a hex color like #d90429.', 422);
+            $receiptHeader = oxyfitSafeText($body['receiptHeader'] ?? ($inst['receiptHeader'] ?? $inst['name']), 200);
+            $receiptFooter = oxyfitSafeText($body['receiptFooter'] ?? ($inst['receiptFooter'] ?? ''), 500);
+            $waSig = oxyfitSafeText($body['whatsappSignature'] ?? ($inst['whatsappSignature'] ?? $inst['name']), 200);
+            $phone = oxyfitSafeText($body['phone'] ?? ($inst['phone'] ?? ''), 40);
+            $emailVal = trim((string)($body['email'] ?? ($inst['email'] ?? '')));
+            if ($emailVal !== '') {
+                $ev = validateEmailValue($emailVal, false);
+                if (empty($ev['valid'])) jsonError('Institution email address is invalid.', 422);
+                $emailVal = $ev['email'];
+            }
             $db->prepare("UPDATE institutions SET name = ?, appTitle = ?, appSubtitle = ?, logoUrl = ?, primaryColor = ?, receiptHeader = ?, receiptFooter = ?, whatsappSignature = ?, beltExamEnabled = ?, phone = ?, email = ?, updatedAt = ? WHERE id = ?")
                ->execute([
-                   trim($body['name'] ?? $inst['name']),
-                   trim($body['appTitle'] ?? ($inst['appTitle'] ?? 'OxyFit Manager')),
-                   trim($body['appSubtitle'] ?? ($inst['appSubtitle'] ?? $inst['name'])),
-                   trim($body['logoUrl'] ?? $inst['logoUrl']),
-                   trim($body['primaryColor'] ?? $inst['primaryColor']),
-                   trim($body['receiptHeader'] ?? ($inst['receiptHeader'] ?? $inst['name'])),
-                   trim($body['receiptFooter'] ?? ($inst['receiptFooter'] ?? '')),
-                   trim($body['whatsappSignature'] ?? ($inst['whatsappSignature'] ?? $inst['name'])),
+                   $name,
+                   $appTitle,
+                   $appSubtitle,
+                   $logoUrl,
+                   strtolower($primaryColor),
+                   $receiptHeader,
+                   $receiptFooter,
+                   $waSig,
                    $beltExamFlag,
-                   trim($body['phone'] ?? $inst['phone']),
-                   trim($body['email'] ?? $inst['email']),
+                   $phone,
+                   $emailVal,
                    date('c'),
                    $targetInst
                ]);
-            logAudit('settings', 'tenant_branding_updated', 'institution', $targetInst, "Updated tenant-specific branding & settings for {$targetInst}.", $body, $user);
+            logAudit('settings', 'tenant_branding_updated', 'institution', $targetInst, "Updated tenant-specific branding & settings for {$targetInst}.", [], $user);
             jsonResponse(['success' => true, 'message' => 'Tenant branding and configuration saved successfully.']);
         }
     }
@@ -1593,49 +1627,94 @@ function handleCoreRoutes($path, $method) {
             if (!$canToggleBeltExam) {
                 jsonError('403 Forbidden. Administration or manager role required to configure Belt Exam Portal.', 403);
             }
+            $sanTenant = oxyfitSanitizeConfigUpdates($body, oxyfitLoadConfigMap($db), false);
+            if (!empty($sanTenant['errors'])) {
+                jsonError(implode(' ', $sanTenant['errors']), 422);
+            }
             $instId = $user['institutionId'] ?? 'inst_default';
             if (isset($body['beltExamEnabled'])) {
                 $isEn = filter_var($body['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN);
                 $db->prepare("UPDATE institutions SET beltExamEnabled = ?, updatedAt = ? WHERE id = ?")
                    ->execute([$isEn ? 1 : 0, date('c'), $instId]);
-                if ($instId === 'inst_default') {
-                    $cStmt = $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
-                    $cStmt->execute(['beltExamEnabled', $isEn ? 'true' : 'false']);
-                    $cStmt->execute(['belt_exam_active', $isEn ? '1' : '0']);
-                }
             }
             if ($instId === 'inst_default') {
                 $cStmt = $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
-                foreach (['beltExamLimit', 'beltExamExpiry'] as $bk) {
-                    if (array_key_exists($bk, $body)) $cStmt->execute([$bk, (string)$body[$bk]]);
+                foreach (['beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry'] as $bk) {
+                    if (array_key_exists($bk, $sanTenant['updates'])) {
+                        $cStmt->execute([$bk, (string)$sanTenant['updates'][$bk]]);
+                    }
                 }
             }
             logAudit('settings', 'tenant_config_updated', 'institution', $instId, 'Updated Belt Exam Portal configuration.', array_keys($body), $user);
             jsonResponse(['success' => true, 'message' => 'Belt Exam configuration updated successfully.']);
         }
 
+        // Root global configuration — strict whitelist + validation (no arbitrary keys/secrets)
+        $allowedRootKeys = [
+            'appTitle', 'appSubtitle', 'logoUrl', 'faviconUrl', 'appIcon', 'primaryColor',
+            'footerText', 'footerLink', 'supportUrl', 'privacyUrl', 'termsUrl', 'legalContent',
+            'loginBackgroundUrl', 'receiptHeader', 'receiptFooter', 'whatsappSignature',
+            'contactPhone', 'contactEmail',
+            'beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry',
+            'googleOAuthEnabled', 'googleClientId', 'googleClientSecret', 'googleClientSecretClear',
+            'smtp'
+        ];
         $feeConfigKeys = ['regFee', 'monthlyFee', 'monthly_fee', 'quarterlyFee', 'halfYearlyFee', 'uniformFee'];
-        if ($isRoot) {
-            foreach ($feeConfigKeys as $fk) {
-                if (array_key_exists($fk, $body)) {
-                    jsonError('403 Forbidden. Tuition Fees Management is removed from Root permissions.', 403);
-                }
+        foreach (array_keys($body) as $k) {
+            if (in_array($k, $feeConfigKeys, true)) {
+                jsonError('403 Forbidden. Tuition Fees Management is removed from Root permissions.', 403);
+            }
+            if (!in_array($k, $allowedRootKeys, true)) {
+                jsonError("Unsupported configuration key: {$k}.");
             }
         }
-        if (!hasPermission($user, 'settings', 'configure') && !$isRoot) {
-            jsonError('403 Forbidden.', 403);
+        $existingMap = oxyfitLoadConfigMap($db);
+        $san = oxyfitSanitizeConfigUpdates($body, $existingMap, true);
+        if (!empty($san['errors'])) {
+            jsonError(implode(' ', $san['errors']), 422);
         }
-        $stmt = $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
-        foreach ($body as $k => $v) {
-            if (strpos($k, 'captcha_') === 0) continue;
-            $stmt->execute([$k, is_array($v) || is_bool($v) ? json_encode($v) : (string)$v]);
+        if (empty($san['updates'])) {
+            jsonError('No valid configuration values were provided.', 422);
         }
-        if (isset($body['beltExamEnabled'])) {
-            $isEn = filter_var($body['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN);
-            $db->prepare("UPDATE institutions SET beltExamEnabled = ?, updatedAt = ? WHERE id = 'inst_default'")->execute([$isEn ? 1 : 0, date('c')]);
-        }
-        logAudit('settings', 'config_updated', 'config', 'system', 'Root User updated global system configuration.', array_keys($body), $user);
-        jsonResponse(['success' => true, 'message' => 'Global configuration updated successfully.']);
+        dbRunInTransaction(function (PDO $tx) use ($san, $body, $replacePrefix) {
+            $stmt = $tx->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
+            foreach ($san['updates'] as $k => $v) {
+                $stmt->execute([$k, (string)$v]);
+            }
+            // Keep institution legacy/fallback branding columns aligned with root global values
+            if (isset($san['updates']['appTitle']) || isset($san['updates']['appSubtitle']) || isset($san['updates']['logoUrl']) || isset($san['updates']['receiptHeader']) || isset($san['updates']['receiptFooter']) || isset($san['updates']['whatsappSignature']) || isset($san['updates']['primaryColor'])) {
+                $sets = [];
+                $params = [];
+                $colMap = [
+                    'appTitle' => 'appTitle', 'appSubtitle' => 'appSubtitle', 'logoUrl' => 'logoUrl',
+                    'primaryColor' => 'primaryColor', 'receiptHeader' => 'receiptHeader',
+                    'receiptFooter' => 'receiptFooter', 'whatsappSignature' => 'whatsappSignature'
+                ];
+                foreach ($colMap as $key => $col) {
+                    if (array_key_exists($key, $san['updates'])) {
+                        $sets[] = "{$col} = ?";
+                        $params[] = (string)$san['updates'][$key];
+                    }
+                }
+                if (!empty($sets)) {
+                    $sets[] = "updatedAt = ?";
+                    $params[] = date('c');
+                    $params[] = 'inst_default';
+                    $tx->prepare("UPDATE institutions SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+                }
+            }
+            if (isset($san['updates']['beltExamEnabled'])) {
+                $isEn = ($san['updates']['beltExamEnabled'] === 'true');
+                $tx->prepare("UPDATE institutions SET beltExamEnabled = ?, updatedAt = ? WHERE id = 'inst_default'")->execute([$isEn ? 1 : 0, date('c')]);
+            }
+        });
+        $changedKeys = array_keys($san['updates']);
+        logAudit('settings', 'config_updated', 'config', 'system', 'Root User updated global system configuration.', $changedKeys, $user);
+        jsonResponse([
+            'success' => true,
+            'updatedKeys' => $changedKeys,
+            'message' => 'Global configuration updated successfully.'
+        ]);
     }
 
     // 13. Centralised Platform Versioning & Release History (Root User Only for Release)
@@ -1655,10 +1734,10 @@ function handleCoreRoutes($path, $method) {
         if ($method === 'POST') {
             $user = requireRoot();
             $body = getJsonBody();
-            $bumpType = $body['bumpType'] ?? 'patch';
-            $customVer = trim($body['version'] ?? '');
-            $title = trim($body['title'] ?? '');
-            $notes = trim($body['notes'] ?? '');
+            $bumpType = in_array($body['bumpType'] ?? 'patch', ['patch', 'minor', 'major'], true) ? (string)$body['bumpType'] : 'patch';
+            $customVer = oxyfitSafeText(is_scalar($body['version'] ?? '') ? (string)($body['version'] ?? '') : '', 20);
+            $title = oxyfitSafeText(is_scalar($body['title'] ?? '') ? (string)($body['title'] ?? '') : '', 160);
+            $notes = oxyfitSafeText(is_scalar($body['notes'] ?? '') ? (string)($body['notes'] ?? '') : '', 5000);
 
             $current = APP_VERSION;
             $newVersion = $customVer;
