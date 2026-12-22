@@ -1474,5 +1474,307 @@ $cfgPdo = null;
 $rGwNotReady = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'gateway'], $memToken);
 assertTrue($rGwNotReady['code'] === 400, 'Gateway payment initiation is blocked cleanly while provider credentials are incomplete');
 
+// ============================================================================
+// Admission Date Validation/Default + Date-Driven Fee Status + Dynamic Version
+// ============================================================================
+$todayYmd = date('Y-m-d');
+$pastYmd = date('Y-m-d', strtotime('-10 days'));
+$futureYmd = date('Y-m-d', strtotime('+10 days'));
+
+// A. Admission date & fee-status helper unit checks
+$feeUnitFuture = oxyfitComputeStudentFeeStatus(['joinDate' => $futureYmd, 'monthlyFee' => 2500], 0, $todayYmd);
+$feeUnitPastDue = oxyfitComputeStudentFeeStatus(['joinDate' => $pastYmd, 'monthlyFee' => 2000], 0, $todayYmd);
+$feeUnitPaid = oxyfitComputeStudentFeeStatus(['joinDate' => $pastYmd, 'monthlyFee' => 2000], 2000, $todayYmd);
+$feeUnitAdvance = oxyfitComputeStudentFeeStatus(['joinDate' => $pastYmd, 'monthlyFee' => 2000], 2600, $todayYmd);
+$feeUnitFallback = oxyfitComputeStudentFeeStatus([], 0, $todayYmd);
+$feeUnitUpcomingPaid = oxyfitComputeStudentFeeStatus(['joinDate' => $futureYmd, 'monthlyFee' => 2500], 9999, $todayYmd);
+assertTrue(
+    oxyfitIsValidYmdDate('2024-02-29') === true &&
+    oxyfitIsValidYmdDate('2026-02-29') === false &&
+    oxyfitIsValidYmdDate('2026-02-30') === false &&
+    oxyfitIsValidYmdDate('2026-1-1') === false &&
+    oxyfitIsValidYmdDate('not-a-date') === false &&
+    oxyfitIsValidYmdDate('') === false &&
+    oxyfitIsValidYmdDate($todayYmd) === true &&
+    oxyfitResolveAdmissionDate('', true) === $todayYmd &&
+    oxyfitResolveAdmissionDate('', false) === null &&
+    oxyfitResolveAdmissionDate('bad') === null &&
+    oxyfitResolveAdmissionDate('2026-01-01') === '2026-01-01' &&
+    oxyfitResolveAdmissionDate(['joinDate' => '2026-01-01']) === '2026-01-01' &&
+    oxyfitResolveAdmissionDate(['admissionDate' => '2026-05-05', 'joinDate' => '2026-01-01']) === '2026-05-05',
+    'Admission date helpers validate calendar dates and default empty manual input to today'
+);
+assertTrue(
+    $feeUnitFuture['key'] === 'upcoming' && $feeUnitFuture['isUpcoming'] === true &&
+    $feeUnitFuture['dueAmount'] == 0 && $feeUnitFuture['expected'] == 2500 &&
+    $feeUnitUpcomingPaid['key'] === 'upcoming' && $feeUnitUpcomingPaid['dueAmount'] == 0 &&
+    $feeUnitPastDue['key'] === 'due' && $feeUnitPastDue['dueAmount'] == 2000 &&
+    $feeUnitPaid['key'] === 'paid' && $feeUnitPaid['dueAmount'] == 0 && $feeUnitPaid['advanceAmount'] == 0 &&
+    $feeUnitAdvance['key'] === 'advance' && $feeUnitAdvance['advanceAmount'] == 600 &&
+    $feeUnitFallback['key'] === 'due' && $feeUnitFallback['expected'] == 2500 && $feeUnitFallback['dueAmount'] == 2500,
+    'Fee status helper derives upcoming/paid/due/advance from admission date and payments'
+);
+
+// B. Manual admission date: default today, validation, create + update persistence
+$uSuffix = substr(uniqid('', true), -6);
+$rStdDefaultDate = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ', 'firstName' => 'Date', 'lastName' => 'Default' . $uSuffix,
+    'phone' => '9811100' . substr(strval(mt_rand(100, 999)), 0, 3), 'monthlyFee' => 2000
+], $adminToken);
+assertTrue(
+    $rStdDefaultDate['code'] === 200 &&
+    ($rStdDefaultDate['json']['joinDate'] ?? '') === $todayYmd,
+    'Manual student admission date is required and defaults to current date when omitted'
+);
+$rStdBadDate1 = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ', 'firstName' => 'Bad', 'lastName' => 'Date1' . $uSuffix, 'joinDate' => '2026-02-30'
+], $adminToken);
+$rStdBadDate2 = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ', 'firstName' => 'Bad', 'lastName' => 'Date2' . $uSuffix, 'joinDate' => 'not-a-date'
+], $adminToken);
+assertTrue(
+    $rStdBadDate1['code'] === 400 && $rStdBadDate2['code'] === 400,
+    'Manual student creation rejects invalid admission dates'
+);
+
+$rStdPast = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ', 'firstName' => 'Past', 'lastName' => 'Dues' . $uSuffix,
+    'phone' => '9811100' . substr(strval(mt_rand(100, 999)), 0, 3),
+    'monthlyFee' => 2000, 'joinDate' => $pastYmd
+], $adminToken);
+$pastStdId = $rStdPast['json']['studentId'] ?? '';
+assertTrue(
+    $rStdPast['code'] === 200 && $pastStdId !== '' && ($rStdPast['json']['joinDate'] ?? '') === $pastYmd,
+    'Manual student creation persists explicit past admission date'
+);
+
+$rStdFuture = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ', 'firstName' => 'Future', 'lastName' => 'Join' . $uSuffix,
+    'phone' => '9811100' . substr(strval(mt_rand(100, 999)), 0, 3),
+    'monthlyFee' => 2000, 'admissionDate' => $futureYmd
+], $adminToken);
+$futureStdId = $rStdFuture['json']['studentId'] ?? '';
+assertTrue(
+    $rStdFuture['code'] === 200 && $futureStdId !== '' && ($rStdFuture['json']['joinDate'] ?? '') === $futureYmd,
+    'Manual student creation persists explicit upcoming admission date'
+);
+
+$rStdUpdateBad = httpReq('PUT', '/api/students', [
+    'studentId' => $pastStdId, 'branchId' => 'HQ', 'joinDate' => '2026-13-40'
+], $adminToken);
+assertTrue($rStdUpdateBad['code'] === 400, 'Student update rejects invalid admission date');
+$rStdUpdateOk = httpReq('PUT', '/api/students', [
+    'studentId' => $pastStdId, 'branchId' => 'HQ', 'joinDate' => date('Y-m-d', strtotime('-20 days'))
+], $adminToken);
+
+$rDbAfterCreate = httpReq('GET', '/api/db', null, $adminToken);
+$dbStudentsBySid = [];
+foreach (($rDbAfterCreate['json']['students'] ?? []) as $stRow) {
+    $dbStudentsBySid[(string)($stRow['studentId'] ?? '')] = $stRow;
+}
+$defaultStdId = $rStdDefaultDate['json']['studentId'] ?? '';
+assertTrue(
+    $rStdUpdateOk['code'] === 200 &&
+    ($dbStudentsBySid[$defaultStdId]['joinDate'] ?? '') === $todayYmd &&
+    ($dbStudentsBySid[$pastStdId]['joinDate'] ?? '') === date('Y-m-d', strtotime('-20 days')) &&
+    ($dbStudentsBySid[$futureStdId]['joinDate'] ?? '') === $futureYmd,
+    'Admission date defaults and edits persist to the student directory'
+);
+
+// C. /api/db fee status fields driven by admission date + payments
+$pastStdRow = $dbStudentsBySid[$pastStdId] ?? [];
+$futureStdRow = $dbStudentsBySid[$futureStdId] ?? [];
+assertTrue(
+    ($pastStdRow['feeStatusKey'] ?? '') === 'due' &&
+    ($pastStdRow['feeStatusLabel'] ?? '') === 'Due' &&
+    ($pastStdRow['feeDueAmount'] ?? -1) == 2000 &&
+    ($pastStdRow['feeAdvanceAmount'] ?? -1) == 0 &&
+    ($pastStdRow['feeExpectedAmount'] ?? 0) == 2000 &&
+    ($pastStdRow['feePaidAmount'] ?? -1) == 0 &&
+    ($pastStdRow['isUpcomingAdmission'] ?? true) === false &&
+    ($futureStdRow['feeStatusKey'] ?? '') === 'upcoming' &&
+    ($futureStdRow['feeStatusLabel'] ?? '') === 'Upcoming' &&
+    ($futureStdRow['feeDueAmount'] ?? -1) == 0 &&
+    ($futureStdRow['isUpcomingAdmission'] ?? false) === true,
+    'Students expose upcoming/due finance status derived from admission date'
+);
+
+$rPayDue = httpReq('POST', '/api/financials', [
+    'studentId' => $pastStdId, 'studentName' => 'Past Dues ' . $uSuffix, 'branchId' => 'HQ',
+    'origAmount' => 2000, 'finalPaid' => 2000, 'transactionRef' => 'ADMDATE-PAID-' . $uSuffix
+], $adminToken);
+$rDbAfterPaid = httpReq('GET', '/api/db', null, $adminToken);
+$paidStdRow = null;
+foreach (($rDbAfterPaid['json']['students'] ?? []) as $stRow) {
+    if (($stRow['studentId'] ?? '') === $pastStdId) { $paidStdRow = $stRow; break; }
+}
+assertTrue(
+    $rPayDue['code'] === 200 &&
+    ($paidStdRow['feeStatusKey'] ?? '') === 'paid' &&
+    ($paidStdRow['feePaidAmount'] ?? -1) == 2000 &&
+    ($paidStdRow['feeDueAmount'] ?? -1) == 0 &&
+    ($paidStdRow['feeAdvanceAmount'] ?? -1) == 0,
+    'Full payment moves past-admission student from Due to Paid'
+);
+
+$rPayExtra = httpReq('POST', '/api/financials', [
+    'studentId' => $pastStdId, 'studentName' => 'Past Dues ' . $uSuffix, 'branchId' => 'HQ',
+    'origAmount' => 400, 'finalPaid' => 400, 'transactionRef' => 'ADMDATE-ADV-' . $uSuffix
+], $adminToken);
+$rDbAfterAdvance = httpReq('GET', '/api/db', null, $adminToken);
+$advStdRow = null;
+foreach (($rDbAfterAdvance['json']['students'] ?? []) as $stRow) {
+    if (($stRow['studentId'] ?? '') === $pastStdId) { $advStdRow = $stRow; break; }
+}
+assertTrue(
+    $rPayExtra['code'] === 200 &&
+    ($advStdRow['feeStatusKey'] ?? '') === 'advance' &&
+    ($advStdRow['feeStatusLabel'] ?? '') === 'Advance' &&
+    ($advStdRow['feePaidAmount'] ?? -1) == 2400 &&
+    ($advStdRow['feeAdvanceAmount'] ?? -1) == 400 &&
+    ($advStdRow['feeDueAmount'] ?? -1) == 0,
+    'Overpayment moves past-admission student from Paid to Advance'
+);
+
+// D. Public admission date validation/default + approval carry-over
+$capIns = httpReq('GET', '/api/public/captcha')['json'];
+$rPubBadDate = httpReq('POST', '/api/public/admissions', [
+    'firstName' => 'Pub', 'lastName' => 'BadDate' . $uSuffix, 'parentName' => 'Parent',
+    'phone' => '9822200' . substr(strval(mt_rand(100, 999)), 0, 3), 'email' => '',
+    'govIdNumber' => '123456789012', 'branchId' => 'HQ',
+    'admissionDate' => '2026-02-30',
+    'captchaToken' => $capIns['captchaToken'] ?? '', 'captchaAnswer' => (int)($capIns['num1'] ?? 0) + (int)($capIns['num2'] ?? 0)
+], null);
+assertTrue($rPubBadDate['code'] === 400, 'Public admission rejects invalid admission date');
+
+$capDef = httpReq('GET', '/api/public/captcha')['json'];
+$rPubDefaultDate = httpReq('POST', '/api/public/admissions', [
+    'firstName' => 'Pub', 'lastName' => 'DefaultDate' . $uSuffix, 'parentName' => 'Parent',
+    'phone' => '9822200' . substr(strval(mt_rand(100, 999)), 0, 3), 'email' => '',
+    'govIdNumber' => '223456789012', 'branchId' => 'HQ',
+    'captchaToken' => $capDef['captchaToken'] ?? '', 'captchaAnswer' => (int)($capDef['num1'] ?? 0) + (int)($capDef['num2'] ?? 0)
+], null);
+$pubDefaultAppId = $rPubDefaultDate['json']['applicationId'] ?? '';
+
+$capFut = httpReq('GET', '/api/public/captcha')['json'];
+$rPubFutureDate = httpReq('POST', '/api/public/admissions', [
+    'firstName' => 'Pub', 'lastName' => 'FutureDate' . $uSuffix, 'parentName' => 'Parent',
+    'phone' => '9822200' . substr(strval(mt_rand(100, 999)), 0, 3), 'email' => '',
+    'govIdNumber' => '323456789012', 'branchId' => 'HQ',
+    'admissionDate' => $futureYmd,
+    'captchaToken' => $capFut['captchaToken'] ?? '', 'captchaAnswer' => (int)($capFut['num1'] ?? 0) + (int)($capFut['num2'] ?? 0)
+], null);
+$pubFutureAppId = $rPubFutureDate['json']['applicationId'] ?? '';
+
+$rDbPending = httpReq('GET', '/api/db', null, $adminToken);
+$pendingByApp = [];
+foreach (($rDbPending['json']['pendingAdmissions'] ?? []) as $paRow) {
+    $pendingByApp[(string)($paRow['applicationId'] ?? '')] = $paRow;
+}
+assertTrue(
+    $rPubDefaultDate['code'] === 200 && $rPubFutureDate['code'] === 200 &&
+    ($pendingByApp[$pubDefaultAppId]['admissionDate'] ?? '') === $todayYmd &&
+    ($pendingByApp[$pubFutureAppId]['admissionDate'] ?? '') === $futureYmd,
+    'Public admission stores default-today or explicit admission date on the pending application'
+);
+
+$rApproveFuture = httpReq('POST', '/api/admissions/approve', [
+    'admissionId' => $pubFutureAppId, 'assignedBelt' => 'White Belt', 'monthlyFee' => 2000, 'regFee' => 0
+], $adminToken);
+$rApproveOverride = httpReq('POST', '/api/admissions/approve', [
+    'admissionId' => $pubDefaultAppId, 'assignedBelt' => 'White Belt', 'monthlyFee' => 2000, 'regFee' => 0,
+    'admissionDate' => $pastYmd
+], $adminToken);
+assertTrue(
+    $rApproveFuture['code'] === 200 &&
+    ($rApproveFuture['json']['student']['joinDate'] ?? '') === $futureYmd &&
+    $rApproveOverride['code'] === 200 &&
+    ($rApproveOverride['json']['student']['joinDate'] ?? '') === $pastYmd,
+    'Admission approval carries pending admission date and honours manual date override'
+);
+
+// E. globalOverview finance breakdown consistent with students list
+$rDbOverview = httpReq('GET', '/api/db', null, $adminToken);
+$ovSnapStudents = $rDbOverview['json']['students'] ?? [];
+$ovSnap = $rDbOverview['json']['globalOverview'] ?? [];
+$ovCalcUpcoming = 0; $ovCalcPaid = 0; $ovCalcDue = 0; $ovCalcAdvance = 0;
+$ovCalcDues = 0.0; $ovCalcAdvanceAmt = 0.0; $ovCalcUpcomingExp = 0.0;
+foreach ($ovSnapStudents as $stRow) {
+    if (($stRow['accountStatus'] ?? 'active') === 'inactive') continue;
+    $k = $stRow['feeStatusKey'] ?? '';
+    if ($k === 'upcoming') { $ovCalcUpcoming++; $ovCalcUpcomingExp += (float)($stRow['feeExpectedAmount'] ?? 0); }
+    elseif ($k === 'due') { $ovCalcDue++; $ovCalcDues += (float)($stRow['feeDueAmount'] ?? 0); }
+    elseif ($k === 'advance') { $ovCalcAdvance++; $ovCalcAdvanceAmt += (float)($stRow['feeAdvanceAmount'] ?? 0); }
+    else { $ovCalcPaid++; }
+}
+assertTrue(
+    ($ovSnap['scope'] ?? '') === 'tenant' &&
+    (int)($ovSnap['upcomingStudents'] ?? -1) === $ovCalcUpcoming &&
+    (int)($ovSnap['paidStudents'] ?? -1) === $ovCalcPaid &&
+    (int)($ovSnap['dueStudents'] ?? -1) === $ovCalcDue &&
+    (int)($ovSnap['advanceStudents'] ?? -1) === $ovCalcAdvance &&
+    abs((float)($ovSnap['outstandingDues'] ?? -1) - $ovCalcDues) < 0.01 &&
+    abs((float)($ovSnap['totalAdvance'] ?? -1) - $ovCalcAdvanceAmt) < 0.01 &&
+    abs((float)($ovSnap['upcomingExpected'] ?? -1) - $ovCalcUpcomingExp) < 0.01 &&
+    $ovCalcUpcoming >= 1 && $ovCalcDue >= 1,
+    'globalOverview finance breakdown matches admission-date driven student statuses'
+);
+
+// F. Dynamic versioning: file read per request, auth gates, live bump + restore
+$verFileAbs = __DIR__ . '/../version.txt';
+$notesFileAbs = __DIR__ . '/../config/release_notes.json';
+$savedVerContent = file_get_contents($verFileAbs);
+$savedNotesContent = file_get_contents($notesFileAbs);
+$rVerBase = httpReq('GET', '/api/version');
+$currentVerFromFile = trim((string)$savedVerContent);
+$rVerAdminInfo = httpReq('GET', '/api/admin/versions', null, $rootToken);
+$rVerAdminUnauth = httpReq('GET', '/api/admin/versions');
+$rVerPostAdmin = httpReq('POST', '/api/admin/versions', ['bumpType' => 'patch', 'title' => 'Forbidden'], $adminToken);
+$expectedNextVer = incrementSemanticVersion($currentVerFromFile, 'patch');
+$newVerTitle = 'Dynamic Version Test ' . $uSuffix;
+$rVerBump = httpReq('POST', '/api/admin/versions', [
+    'bumpType' => 'patch',
+    'title' => $newVerTitle,
+    'notes' => "- Dynamic version bump " . $uSuffix
+], $rootToken);
+try {
+    $versionFileChangedOnDisk = trim((string)@file_get_contents($verFileAbs)) === $expectedNextVer;
+    $rVerAfterBump = httpReq('GET', '/api/version');
+    $rVerAdminAfter = httpReq('GET', '/api/admin/versions', null, $rootToken);
+    $rDbAfterBump = httpReq('GET', '/api/db', null, $adminToken);
+} finally {
+    if ($savedVerContent !== false) @file_put_contents($verFileAbs, $savedVerContent);
+    if ($savedNotesContent !== false) @file_put_contents($notesFileAbs, $savedNotesContent);
+}
+$rVerRestored = httpReq('GET', '/api/version');
+$historyHit = false;
+foreach (($rVerAdminAfter['json']['history'] ?? []) as $hRow) {
+    if (($hRow['version'] ?? '') === $expectedNextVer && ($hRow['title'] ?? '') === $newVerTitle) { $historyHit = true; break; }
+}
+assertTrue(
+    $rVerBase['code'] === 200 &&
+    ($rVerBase['json']['version'] ?? '') === $currentVerFromFile &&
+    ($rVerAdminInfo['code'] ?? 0) === 200 &&
+    ($rVerAdminInfo['json']['currentVersion'] ?? '') === $currentVerFromFile &&
+    !empty($rVerAdminInfo['json']['buildId']) &&
+    is_array($rVerAdminInfo['json']['history'] ?? null) &&
+    $rVerAdminUnauth['code'] === 401 &&
+    $rVerPostAdmin['code'] === 403 &&
+    $rVerBump['code'] === 200 &&
+    ($rVerBump['json']['version'] ?? '') === $expectedNextVer &&
+    $versionFileChangedOnDisk &&
+    ($rVerAfterBump['json']['version'] ?? '') === $expectedNextVer &&
+    ($rVerAdminAfter['json']['currentVersion'] ?? '') === $expectedNextVer &&
+    ($rDbAfterBump['json']['version'] ?? '') === $expectedNextVer &&
+    $historyHit,
+    'Version control updates dynamically and propagates to /api/version, /api/admin/versions and /api/db with root-only writes'
+);
+assertTrue(
+    $rVerRestored['code'] === 200 &&
+    ($rVerRestored['json']['version'] ?? '') === $currentVerFromFile &&
+    trim((string)file_get_contents($verFileAbs)) === $currentVerFromFile,
+    'Version bump test restores original version and release notes files'
+);
+
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";
 exit($failed > 0 ? 1 : 0);

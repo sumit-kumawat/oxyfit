@@ -184,11 +184,34 @@ function handleCoreRoutes($path, $method) {
             }
             $sStmt = $db->prepare("SELECT * FROM students WHERE {$sWhere} ORDER BY createdAt DESC");
             $sStmt->execute($sParams);
-            $students = array_map(function ($s) {
+            // Aggregate paid fees per student so each student carries an
+            // admission-date driven finance status (upcoming / paid / due / advance).
+            $feePaidByStudent = [];
+            try {
+                $fpParams = [];
+                $fpWhere = buildScopeWhere($user, '', $fpParams, $requestedBranch);
+                $fpStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$fpWhere}");
+                $fpStmt->execute($fpParams);
+                foreach ($fpStmt->fetchAll() as $fpRow) {
+                    $sidKey = (string)($fpRow['studentId'] ?? '');
+                    if ($sidKey === '') continue;
+                    $feePaidByStudent[$sidKey] = ($feePaidByStudent[$sidKey] ?? 0.0) + (float)($fpRow['paid'] ?? 0);
+                }
+            } catch (Throwable $e) {}
+
+            $students = array_map(function ($s) use ($feePaidByStudent) {
                 $s['contactPhone'] = $s['phone'];
                 $s['contactEmail'] = $s['email'];
                 $s['emergencyContactPerson'] = $s['emergName'];
                 $s['emergencyContactPhone'] = $s['emergPhone'];
+                $feeInfo = oxyfitComputeStudentFeeStatus($s, $feePaidByStudent[(string)($s['studentId'] ?? '')] ?? 0.0, date('Y-m-d'));
+                $s['feeStatusKey'] = $feeInfo['key'];
+                $s['feeStatusLabel'] = $feeInfo['label'];
+                $s['feeDueAmount'] = $feeInfo['dueAmount'];
+                $s['feeAdvanceAmount'] = $feeInfo['advanceAmount'];
+                $s['feeExpectedAmount'] = $feeInfo['expected'];
+                $s['feePaidAmount'] = $feeInfo['paid'];
+                $s['isUpcomingAdmission'] = $feeInfo['isUpcoming'];
                 return $s;
             }, $sStmt->fetchAll());
 
@@ -409,7 +432,7 @@ function handleCoreRoutes($path, $method) {
             if ($isSuper) {
                 $totalInstCount = (int)$db->query("SELECT COUNT(*) FROM institutions")->fetchColumn();
                 $totalBranchCount = (int)$db->query("SELECT COUNT(*) FROM branches")->fetchColumn();
-                $ovStudents = $db->query("SELECT studentId, accountStatus, monthlyFee FROM students")->fetchAll();
+                $ovStudents = $db->query("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students")->fetchAll();
                 $ovUsers = $db->query("SELECT status FROM users WHERE LOWER(username) != 'root'")->fetchAll();
                 $ovFin = $db->query("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials")->fetchAll();
                 $ovExp = (float)$db->query("SELECT COALESCE(SUM(amount), 0) FROM expenses")->fetchColumn();
@@ -424,7 +447,7 @@ function handleCoreRoutes($path, $method) {
                 $bCntStmt->execute([$tInst]);
                 $totalBranchCount = (int)$bCntStmt->fetchColumn();
 
-                $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee FROM students WHERE institutionId = ?");
+                $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students WHERE institutionId = ?");
                 $sOvStmt->execute([$tInst]);
                 $ovStudents = $sOvStmt->fetchAll();
 
@@ -461,14 +484,28 @@ function handleCoreRoutes($path, $method) {
             }
             $ovActiveStudents = 0;
             $ovDues = 0.0;
+            $ovUpcomingStudents = 0;
+            $ovPaidStudents = 0;
+            $ovDueStudents = 0;
+            $ovAdvanceStudents = 0;
+            $ovAdvanceTotal = 0.0;
+            $ovUpcomingAmount = 0.0;
             foreach ($ovStudents as $stRow) {
                 if (($stRow['accountStatus'] ?? 'active') !== 'inactive') {
                     $ovActiveStudents++;
-                    $expected = (float)($stRow['monthlyFee'] ?? 2500);
-                    if ($expected <= 0) $expected = 2500.0;
                     $paid = $paidByStudent[(string)$stRow['studentId']] ?? 0.0;
-                    if ($paid < $expected) {
-                        $ovDues += ($expected - $paid);
+                    $stStatus = oxyfitComputeStudentFeeStatus($stRow, $paid, $todayDate);
+                    if ($stStatus['key'] === 'upcoming') {
+                        $ovUpcomingStudents++;
+                        $ovUpcomingAmount += $stStatus['expected'];
+                    } elseif ($stStatus['key'] === 'due') {
+                        $ovDueStudents++;
+                        $ovDues += $stStatus['dueAmount'];
+                    } elseif ($stStatus['key'] === 'advance') {
+                        $ovAdvanceStudents++;
+                        $ovAdvanceTotal += $stStatus['advanceAmount'];
+                    } else {
+                        $ovPaidStudents++;
                     }
                 }
             }
@@ -488,7 +525,13 @@ function handleCoreRoutes($path, $method) {
                 'attendanceRate' => $ovActiveStudents > 0 ? (int)round(($ovPresent / $ovActiveStudents) * 100) : 0,
                 'totalRevenue' => $ovRevTotal,
                 'totalExpenses' => $ovExp + $ovSal,
-                'outstandingDues' => $ovDues
+                'outstandingDues' => $ovDues,
+                'upcomingStudents' => $ovUpcomingStudents,
+                'paidStudents' => $ovPaidStudents,
+                'dueStudents' => $ovDueStudents,
+                'advanceStudents' => $ovAdvanceStudents,
+                'totalAdvance' => round($ovAdvanceTotal, 2),
+                'upcomingExpected' => round($ovUpcomingAmount, 2)
             ];
 
             $schedules = [];

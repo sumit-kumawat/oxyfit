@@ -68,6 +68,8 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $studentId = trim($body['studentId'] ?? '') ?: generateStudentId($instId, $branchId);
             $id = (string)($body['id'] ?? generateUuid('std'));
             $monthlyFee = (float)($body['monthlyFee'] ?? 2500);
+            $admissionDate = oxyfitResolveAdmissionDate($body, true);
+            if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).');
 
             $emailCheck = validateEmailValue($body['email'] ?? $body['contactEmail'] ?? '', false);
             if (!$emailCheck['valid']) jsonError($emailCheck['error']);
@@ -78,7 +80,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
 
-            dbRunInTransaction(function (PDO $tx) use ($id, $instId, $studentId, $name, $firstName, $middleName, $lastName, $body, $branchId, $monthlyFee, $now, $user, $emailCheck, $avatarVal) {
+            dbRunInTransaction(function (PDO $tx) use ($id, $instId, $studentId, $name, $firstName, $middleName, $lastName, $body, $branchId, $monthlyFee, $admissionDate, $now, $user, $emailCheck, $avatarVal) {
                 $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, bloodGroup, belt, parentName, phone, email, emergName, emergPhone, emergRelation, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, medicalNotes, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0, ?, 'present', ?, ?, ?, ?)")
                    ->execute([
                        $id, $instId, $studentId, $name, $firstName, $middleName, $lastName,
@@ -90,7 +92,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                        $body['emergRelation'] ?? 'Parent / Guardian',
                        trim($body['address'] ?? ''), trim($body['city'] ?? 'Jaipur'),
                        trim($body['state'] ?? 'Rajasthan'), trim($body['pincode'] ?? ''),
-                       $avatarVal, $branchId, $body['joinDate'] ?? date('Y-m-d'),
+                       $avatarVal, $branchId, $admissionDate,
                        $monthlyFee, $now, $now, $body['medicalNotes'] ?? '', $body['membershipPlan'] ?? 'Monthly'
                    ]);
 
@@ -111,7 +113,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             });
 
             logAudit('students', 'student_created', 'student', $studentId, "Registered student {$name} ({$studentId}) on branch {$branchId}.", [], $user, $instId, $branchId);
-            jsonResponse(['success' => true, 'id' => $id, 'studentId' => $studentId, 'message' => "Student {$name} registered with ID {$studentId}."]);
+            jsonResponse(['success' => true, 'id' => $id, 'studentId' => $studentId, 'joinDate' => $admissionDate, 'message' => "Student {$name} registered with ID {$studentId}."]);
         } else {
             $id = trim($body['id'] ?? $body['studentId'] ?? '');
             $stmt = $db->prepare("SELECT * FROM students WHERE (id = ? OR studentId = ?) AND institutionId = ?");
@@ -128,8 +130,12 @@ function handleStudentsAttendanceRoutes($path, $method) {
             }
             $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? $existing['avatar'] ?? '')) ?: $defaultAvatar;
+            $admissionDate = array_key_exists('admissionDate', $body) || array_key_exists('joinDate', $body)
+                ? oxyfitResolveAdmissionDate($body, false)
+                : (oxyfitIsValidYmdDate($existing['joinDate'] ?? '') ? $existing['joinDate'] : date('Y-m-d'));
+            if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).');
 
-            $db->prepare("UPDATE students SET name = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, address = ?, city = ?, state = ?, pincode = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, updatedAt = ? WHERE id = ?")
+            $db->prepare("UPDATE students SET name = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, address = ?, city = ?, state = ?, pincode = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, joinDate = ?, updatedAt = ? WHERE id = ?")
                ->execute([
                    trim($body['name'] ?? $existing['name']),
                    $body['gender'] ?? $existing['gender'],
@@ -148,6 +154,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                    $branchId,
                    $avatarVal,
                    $body['notes'] ?? $existing['notes'],
+                   $admissionDate,
                    $now,
                    $existing['id']
                ]);
@@ -338,8 +345,13 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $regFee = (float)($body['regFee'] ?? 1000);
         $totalInitial = $monthlyFee + $regFee;
         $branchId = $admission['branchId'] ?? ($user['branchId'] ?? 'HQ');
+        $admissionDate = oxyfitResolveAdmissionDate($admission['admissionDate'] ?? '', false);
+        if (array_key_exists('admissionDate', $body) || array_key_exists('joinDate', $body)) {
+            $admissionDate = oxyfitResolveAdmissionDate($body, false);
+        }
+        if ($admissionDate === null) $admissionDate = date('Y-m-d');
 
-        $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $instId, $user) {
+        $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $admissionDate, $instId, $user) {
             $studentId = generateStudentId($instId, $branchId);
             $newId = (string)(time() . random_int(10, 99));
             $now = date('c');
@@ -354,7 +366,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                    $admission['address'] ?? '', $admission['city'] ?? 'Jaipur', $admission['state'] ?? 'Rajasthan',
                    $admission['pincode'] ?? '', $admission['govIdType'] ?? 'Aadhaar Card', $admission['govIdNumber'] ?? '',
                    $admission['avatar'] ?? '', $admission['documentsJson'] ?? '[]',
-                   $monthlyFee, $branchId, date('Y-m-d'),
+                   $monthlyFee, $branchId, $admissionDate,
                    $admission['medicalNotes'] ?? '', $admission['membershipPlan'] ?? 'Monthly',
                    $admission['applicationId'], $now, $now
                ]);
@@ -384,6 +396,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                     'belt' => $belt,
                     'branchId' => $branchId,
                     'monthlyFee' => $monthlyFee,
+                    'joinDate' => $admissionDate,
                     'accountStatus' => 'active'
                 ],
                 'invoiceId' => $fin['invoiceId']

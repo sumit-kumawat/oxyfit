@@ -482,6 +482,9 @@ function handlePublicRoutes($path, $method) {
             ];
         }
 
+        $admissionDate = oxyfitResolveAdmissionDate($body['admissionDate'] ?? $body['joinDate'] ?? '', true);
+        if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).', 400);
+
         $medicalNotes = oxyfitSafeText($body['medicalNotes'] ?? '', 1000);
         $address = oxyfitSafeText($body['address'] ?? '', 300);
         $city = oxyfitSafeText($body['city'] ?? 'Jaipur', 80) ?: 'Jaipur';
@@ -495,7 +498,7 @@ function handlePublicRoutes($path, $method) {
         $now = date('c');
 
         try {
-        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarCheck, $docs, $now) {
+        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $admissionDate, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarCheck, $docs, $now) {
             if ($formId) {
                 // Atomic quota enforcement: only increment while under the max limit.
                 $inc = $tx->prepare("UPDATE application_forms SET submissionCount = submissionCount + 1 WHERE id = ? AND (COALESCE(maxSubmissions, 0) = 0 OR submissionCount < maxSubmissions)");
@@ -504,7 +507,7 @@ function handlePublicRoutes($path, $method) {
                     throw new DomainException('MAX_SUBMISSIONS');
                 }
             }
-            $stmt = $tx->prepare("INSERT INTO pending_admissions (id, institutionId, formId, applicationId, name, firstName, middleName, lastName, email, phone, branchId, gender, dob, bloodGroup, belt, membershipPlan, medicalNotes, parentName, emergName, emergPhone, emergRelation, address, city, state, pincode, govIdType, govIdNumber, avatar, documentsJson, status, submittedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)");
+            $stmt = $tx->prepare("INSERT INTO pending_admissions (id, institutionId, formId, applicationId, name, firstName, middleName, lastName, email, phone, branchId, gender, dob, bloodGroup, belt, membershipPlan, admissionDate, medicalNotes, parentName, emergName, emergPhone, emergRelation, address, city, state, pincode, govIdType, govIdNumber, avatar, documentsJson, status, submittedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)");
             $stmt->execute([
                 $appId,
                 $institutionId,
@@ -522,6 +525,7 @@ function handlePublicRoutes($path, $method) {
                 $bloodGroup,
                 'White Belt',
                 $membershipPlan,
+                $admissionDate,
                 $medicalNotes,
                 $parentName,
                 '',

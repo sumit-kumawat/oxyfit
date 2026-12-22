@@ -19,7 +19,7 @@ let appState = {
   config: {
     appTitle: 'OxyFit Manager',
     appSubtitle: 'Where Champions Are Made',
-    appVersion: 'v1.4.6',
+    appVersion: '',
     logoUrl: 'assets/oxyfit-icon.png',
     faviconUrl: 'assets/oxyfit-icon.png',
     regFee: 1000,
@@ -1785,11 +1785,16 @@ function setupSyncChannel() {
   };
 }
 
+function formatVersionLabel(v) {
+  const clean = String(v || '').replace(/^v/i, '').trim();
+  return clean ? `v${clean}` : '';
+}
+
 function updateDynamicBrandingUI() {
   const cfg = appState.config;
   const title = cfg.appTitle || 'OxyFit Manager';
   const subtitle = cfg.appSubtitle || 'Where Champions Are Made';
-  const version = cfg.appVersion || 'v1.4.6';
+  const version = formatVersionLabel(cfg.appVersion || (window.activeServerVersion ? 'v' + window.activeServerVersion : ''));
   const logo = cfg.logoUrl || DEFAULT_LOGO;
   const appIcon = cfg.appIcon || logo;
   const footerText = cfg.footerText || subtitle;
@@ -1843,7 +1848,7 @@ function updateDynamicBrandingUI() {
 
   document.querySelectorAll('#dash-title').forEach(el => el.textContent = title);
   document.querySelectorAll('#dash-subtitle').forEach(el => el.textContent = subtitle);
-  document.querySelectorAll('#app-version-badge').forEach(el => el.textContent = version);
+  document.querySelectorAll('#app-version-badge').forEach(el => { if (version) el.textContent = version; });
 
   // Login view (separate controls)
   const loginTitleEl = document.getElementById('login-app-title');
@@ -1859,8 +1864,8 @@ function updateDynamicBrandingUI() {
   }
   const loginVersionLine = document.getElementById('login-app-version-line');
   if (loginVersionLine) {
-    loginVersionLine.textContent = version;
-    toggleEl(loginVersionLine, loginShowVersion, null, 'hidden');
+    if (version) loginVersionLine.textContent = version;
+    toggleEl(loginVersionLine, loginShowVersion && version !== '', null, 'hidden');
   }
 
   // Sidebar header (separate controls)
@@ -1995,7 +2000,7 @@ function updateDynamicBrandingUI() {
     bBadge.textContent = isSuperAdminRole(appState.userRole) ? 'Root Global Scope' : `Tenant Scope (${appState.activeInstitutionId})`;
   }
   const vBadge = document.getElementById('ver-current-badge');
-  if (vBadge) vBadge.textContent = version;
+  if (vBadge && version) vBadge.textContent = version;
 
   // Sync Application Console URLs & Belt Exam Config
   const admUrl = `${window.location.origin}/admission`;
@@ -2346,6 +2351,7 @@ function renderAdminDashboard() {
     setT('adm-kpi-total-revenue', `₹${Number(ov.totalRevenue || 0).toLocaleString('en-IN')}`);
     setT('adm-kpi-total-expenses', `₹${Number(ov.totalExpenses || 0).toLocaleString('en-IN')}`);
     setT('adm-kpi-outstanding-dues', `₹${Number(ov.outstandingDues || 0).toLocaleString('en-IN')}`);
+    setT('adm-kpi-dues-sub', `${ov.dueStudents || 0} Due • ${ov.upcomingStudents || 0} Upcoming • ${ov.advanceStudents || 0} Advance`);
   } else {
     const students = appState.students || [];
     const users = appState.users || [];
@@ -2358,9 +2364,8 @@ function renderAdminDashboard() {
     const salTotal = (appState.staffSalaries || []).reduce((sum, s) => sum + (parseFloat(s.paidAmount ?? s.amount) || 0), 0);
     let outstandingDues = 0;
     activeStudents.forEach(s => {
-      const paid = (appState.financials || []).filter(f => f.studentId === s.studentId).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-      const expected = parseFloat(s.monthlyFee) || 2500;
-      if (paid < expected) outstandingDues += (expected - paid);
+      const st = getStudentFeeStatus(s);
+      if (st.key === 'due') outstandingDues += st.dueAmount;
     });
     setT('adm-kpi-total-institutions', (appState.institutions || []).length);
     setT('adm-kpi-total-branches', (appState.allBranches || appState.branches || []).length);
@@ -2405,9 +2410,8 @@ function renderDashboard() {
 
   let totalDues = 0;
   active.forEach(s => {
-    const paid = (appState.financials || []).filter(f => f.studentId === s.studentId).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-    const expected = parseFloat(s.monthlyFee) || 2500;
-    if (paid < expected) totalDues += (expected - paid);
+    const st = getStudentFeeStatus(s);
+    if (st.key === 'due') totalDues += st.dueAmount;
   });
   setT('stat-total-dues-display', `₹${totalDues.toLocaleString('en-IN')}`);
 }
@@ -2415,7 +2419,58 @@ function renderDashboard() {
 // ==========================================
 // ATTENDANCE (STUDENT & STAFF)
 // ==========================================
-function getTodayDateStr() { return new Date().toISOString().split('T')[0]; }
+function getTodayDateStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function isValidYmdDate(v) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim());
+}
+
+/**
+ * Admission-date driven fee status:
+ *  - admission date in future => upcoming (no dues yet)
+ *  - admission date today/past => paid (paid == expected), due (paid < expected), advance (paid > expected)
+ * Prefers backend-computed fee fields (feeStatusKey/feeDueAmount/feeAdvanceAmount/feeExpectedAmount/feePaidAmount).
+ */
+function getStudentFeeStatus(student) {
+  const today = getTodayDateStr();
+  const expected = parseFloat(student.feeExpectedAmount) || parseFloat(student.monthlyFee) || 2500;
+  const backendKey = String(student.feeStatusKey || '').toLowerCase();
+  if (['upcoming', 'paid', 'due', 'advance'].includes(backendKey)) {
+    return {
+      key: backendKey,
+      label: student.feeStatusLabel || (backendKey.charAt(0).toUpperCase() + backendKey.slice(1)),
+      badgeClass: `status-${backendKey}`,
+      dueAmount: Number(student.feeDueAmount) || 0,
+      advanceAmount: Number(student.feeAdvanceAmount) || 0,
+      expected,
+      paid: Number(student.feePaidAmount) || 0,
+      admissionDate: student.joinDate || student.admissionDate || ''
+    };
+  }
+  const admRaw = String(student.joinDate || student.admissionDate || '').trim();
+  const admissionDate = isValidYmdDate(admRaw) ? admRaw : today;
+  const paid = (appState.financials || [])
+    .filter(f => String(f.studentId) === String(student.studentId))
+    .reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+  if (admissionDate > today) {
+    return { key: 'upcoming', label: 'Upcoming', badgeClass: 'status-upcoming', dueAmount: 0, advanceAmount: 0, expected, paid, admissionDate };
+  }
+  const diff = Math.round((paid - expected) * 100) / 100;
+  if (diff < 0) return { key: 'due', label: 'Due', badgeClass: 'status-due', dueAmount: Math.abs(diff), advanceAmount: 0, expected, paid, admissionDate };
+  if (diff > 0) return { key: 'advance', label: 'Advance', badgeClass: 'status-advance', dueAmount: 0, advanceAmount: diff, expected, paid, admissionDate };
+  return { key: 'paid', label: 'Paid', badgeClass: 'status-paid', dueAmount: 0, advanceAmount: 0, expected, paid, admissionDate };
+}
+
+function renderFeeStatusBadge(student) {
+  const st = getStudentFeeStatus(student);
+  return `<span class="status-badge ${st.badgeClass} text-[10px]" title="Admission date: ${escHtml(st.admissionDate)} • Expected ₹${Number(st.expected).toLocaleString('en-IN')} • Paid ₹${Number(st.paid).toLocaleString('en-IN')}">${escHtml(st.label)}</span>`;
+}
 
 function getStudentAttendanceStatus(student, dateStr) {
   const targetDate = dateStr || getTodayDateStr();
@@ -2972,7 +3027,7 @@ function renderDirectory() {
           <td class="py-3 px-3 sm:px-4">
             <div class="flex items-center gap-2.5 cursor-pointer" onclick="openStudentDetailsModal('${escHtml(s.id)}')">
               <img class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
-              <div><div class="font-bold text-xs text-slate-900 hover:text-red-600">${escHtml(s.name)}</div><div class="text-[10px] text-slate-400">Joined: ${escHtml(s.joinDate || '2026')}</div></div>
+              <div><div class="font-bold text-xs text-slate-900 hover:text-red-600">${escHtml(s.name)}</div><div class="text-[10px] text-slate-400">Admitted: ${escHtml(s.joinDate || 'N/A')}</div></div>
             </div>
           </td>
           <td class="py-3 px-3 sm:px-4">
@@ -2983,7 +3038,7 @@ function renderDirectory() {
             <div class="font-mono font-bold text-slate-900 text-[11px]">${escHtml(s.contactPhone || s.phone || 'N/A')}</div>
             <div class="text-[10px] text-slate-400 truncate max-w-[150px]">${escHtml(s.contactEmail || s.email || '')}</div>
           </td>
-          <td class="py-3 px-3 sm:px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'} text-[10px]">${isInactive ? 'Inactive' : 'Active'}</span></td>
+          <td class="py-3 px-3 sm:px-4"><div class="flex flex-col items-start gap-1"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'} text-[10px]">${isInactive ? 'Inactive' : 'Active'}</span>${renderFeeStatusBadge(s)}</div></td>
           <td class="py-3 px-3 sm:px-4 text-right">
             <div class="inline-flex items-center gap-1">
               <button onclick="openStudentDetailsModal('${escHtml(s.id)}')" class="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px] rounded-full">Details</button>
@@ -3087,6 +3142,13 @@ window.openStudentDetailsModal = async function (studentIdStr) {
   document.getElementById('sd-gender').textContent = student.gender || 'N/A';
   document.getElementById('sd-dob').textContent = student.dob || 'N/A';
   document.getElementById('sd-joindate').textContent = student.joinDate || 'N/A';
+  const sdFeeSt = getStudentFeeStatus(student);
+  const sdFeeBadge = document.getElementById('sd-fee-status-badge');
+  if (sdFeeBadge) { sdFeeBadge.textContent = sdFeeSt.label; sdFeeBadge.className = `status-badge ${sdFeeSt.badgeClass} text-[10px]`; }
+  const sdNote = document.getElementById('sd-fee-status-note');
+  if (sdNote) sdNote.textContent = sdFeeSt.key === 'upcoming' ? `Upcoming admission (${sdFeeSt.admissionDate}) — no dues yet` : sdFeeSt.key === 'due' ? `Pending dues: ₹${sdFeeSt.dueAmount.toLocaleString('en-IN')}` : sdFeeSt.key === 'advance' ? `Advance balance: ₹${sdFeeSt.advanceAmount.toLocaleString('en-IN')}` : 'All dues cleared';
+  const sdDueEl = document.getElementById('sd-fee-due');
+  if (sdDueEl) sdDueEl.textContent = `₹${Number(sdFeeSt.key === 'due' ? sdFeeSt.dueAmount : 0).toLocaleString('en-IN')}`;
   document.getElementById('sd-account-status').textContent = isInactive ? 'INACTIVE' : 'ACTIVE';
   document.getElementById('sd-contact-name').textContent = student.contactName || student.parentName || student.name;
   document.getElementById('sd-phone').textContent = student.contactPhone || student.phone || 'N/A';
@@ -3214,6 +3276,8 @@ window.openEditStudentModal = function (idStr) {
   document.getElementById('edit-student-name').value = student.name || '';
   document.getElementById('edit-student-gender').value = student.gender || 'Male';
   document.getElementById('edit-student-dob').value = student.dob || '';
+  const editAdmInput = document.getElementById('edit-student-join-date');
+  if (editAdmInput) editAdmInput.value = (isValidYmdDate(student.joinDate) ? student.joinDate : (isValidYmdDate(student.admissionDate) ? student.admissionDate : getTodayDateStr()));
   document.getElementById('edit-student-belt').value = student.belt || 'White Belt';
   document.getElementById('edit-student-phone').value = student.contactPhone || student.phone || '';
   document.getElementById('edit-student-email').value = student.contactEmail || student.email || '';
@@ -3537,9 +3601,8 @@ function renderFinancials() {
     (appState.staffSalaries || []).reduce((sum, s) => sum + (parseFloat(s.paidAmount ?? s.amount) || 0), 0);
   let totalDues = 0;
   (appState.students || []).filter(s => s.accountStatus !== 'inactive').forEach(s => {
-    const paid = (appState.financials || []).filter(f => f.studentId === s.studentId).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-    const exp = parseFloat(s.monthlyFee) || 2500;
-    if (paid < exp) totalDues += (exp - paid);
+    const st = getStudentFeeStatus(s);
+    if (st.key === 'due') totalDues += st.dueAmount;
   });
 
   const elEarn = document.getElementById('ledger-total-earnings');
@@ -6262,7 +6325,7 @@ function setupTemplatesNotificationsWorkflowsHandlers() {
         appState.config.appVersion = `v${window.activeServerVersion}`;
       }
       await loadDatabase();
-      renderVersionsSection();
+      await renderVersionsSection();
       updateDynamicBrandingUI();
       triggerSystemUpdateSnackbar({
         version: data.version,
@@ -6465,7 +6528,7 @@ window.runScheduledWorkflowsNow = async function () {
 };
 
 function computeNextSemanticVersion(currentVer, bumpType = 'patch') {
-  const parts = String(currentVer || '1.4.6').replace(/^v/i, '').trim().split('.').map(n => parseInt(n, 10) || 0);
+  const parts = String(currentVer || '0.0.0').replace(/^v/i, '').trim().split('.').map(n => parseInt(n, 10) || 0);
   while (parts.length < 3) parts.push(0);
   let [major, minor, patch] = parts;
   if (bumpType === 'major') {
@@ -6487,7 +6550,15 @@ function computeNextSemanticVersion(currentVer, bumpType = 'patch') {
 async function renderVersionsSection() {
   const res = await apiFetch('/api/admin/versions');
   const data = await res.json().catch(() => ({}));
-  const cur = String(data.currentVersion || appState.config.appVersion || '1.4.6').replace(/^v/i, '');
+  const cur = String(data.currentVersion || appState.config.appVersion || window.activeServerVersion || '0.0.0').replace(/^v/i, '').trim() || '0.0.0';
+  if (data.currentVersion) {
+    const latest = String(data.currentVersion).replace(/^v/i, '').trim();
+    const changed = appState.config.appVersion !== `v${latest}`;
+    appState.config.appVersion = `v${latest}`;
+    window.activeServerVersion = latest;
+    if (data.buildId) window.activeServerBuildId = data.buildId;
+    if (changed) updateDynamicBrandingUI();
+  }
   const sel = document.getElementById('ver-bump-type');
   if (sel) {
     sel.innerHTML = `
@@ -7110,6 +7181,8 @@ function setupFormsAndCalculators() {
     e.preventDefault();
     const branchId = document.getElementById('new-student-branch').value;
     if (!branchId) { showLightbox({ title: 'Branch Required', message: 'Please select a branch.', type: 'warning' }); return; }
+    const admDate = document.getElementById('new-student-join-date')?.value || '';
+    if (!isValidYmdDate(admDate)) { showLightbox({ title: 'Admission Date Required', message: 'Please select a valid admission date.', type: 'warning' }); return; }
     const emailVal = document.getElementById('new-student-contact-email').value.trim();
     if (emailVal && !isValidEmailAddress(emailVal)) {
       showLightbox({ title: 'Invalid Email', message: 'Please enter a valid email address.', type: 'warning' });
@@ -7126,6 +7199,7 @@ function setupFormsAndCalculators() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         branchId,
+        joinDate: document.getElementById('new-student-join-date')?.value || getTodayDateStr(),
         firstName: document.getElementById('new-student-first-name').value.trim(),
         middleName: document.getElementById('new-student-middle-name').value.trim(),
         lastName: document.getElementById('new-student-last-name').value.trim(),
@@ -7151,6 +7225,8 @@ function setupFormsAndCalculators() {
     if (res.ok && data.success) {
       closeSpecificModal('add-student-modal');
       e.target.reset();
+      const newAdmInput = document.getElementById('new-student-join-date');
+      if (newAdmInput) newAdmInput.value = getTodayDateStr();
       currentPhotoBase64 = '';
       await loadDatabase();
       await renderAllViews();
@@ -7162,6 +7238,8 @@ function setupFormsAndCalculators() {
 
   document.getElementById('edit-student-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editAdmDate = document.getElementById('edit-student-join-date')?.value || '';
+    if (!isValidYmdDate(editAdmDate)) { showLightbox({ title: 'Admission Date Required', message: 'Please select a valid admission date.', type: 'warning' }); return; }
     const editEmail = document.getElementById('edit-student-email').value.trim();
     if (editEmail && !isValidEmailAddress(editEmail)) {
       showLightbox({ title: 'Invalid Email', message: 'Please enter a valid email address.', type: 'warning' });
@@ -7175,6 +7253,8 @@ function setupFormsAndCalculators() {
         name: document.getElementById('edit-student-name').value.trim(),
         gender: document.getElementById('edit-student-gender').value,
         dob: document.getElementById('edit-student-dob').value,
+        joinDate: editAdmDate,
+        admissionDate: editAdmDate,
         belt: document.getElementById('edit-student-belt').value,
         phone: document.getElementById('edit-student-phone').value.trim(),
         email: editEmail,

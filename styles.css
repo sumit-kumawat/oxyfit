@@ -647,6 +647,24 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border: 1px solid #fde68a;
 }
 
+.status-due {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.status-upcoming {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.status-advance {
+  background-color: #ecfeff;
+  color: #0e7490;
+  border: 1px solid #a5f3fc;
+}
+
 .status-unmarked, .status-skipped {
   background-color: #f1f5f9;
   color: #64748b;

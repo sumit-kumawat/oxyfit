@@ -845,7 +845,7 @@ function getLatestReleaseUpdateInfo(?PDO $db = null) {
         }
     }
 
-    $currentVer = defined('APP_VERSION') ? ltrim((string)APP_VERSION, 'vV') : '1.4.6';
+    $currentVer = defined('APP_VERSION') ? ltrim((string)APP_VERSION, 'vV') : '0.0.0';
     $dbRow = null;
     if ($db) {
         try {
@@ -1073,6 +1073,110 @@ function oxyfitSafeText($value, $maxLen = 200) {
         $value = mb_substr($value, 0, $maxLen);
     }
     return $value;
+}
+
+/**
+ * Validate a strict YYYY-MM-DD date string.
+ */
+function oxyfitIsValidYmdDate($value) {
+    $value = trim((string)$value);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) return false;
+    $dt = DateTime::createFromFormat('!Y-m-d', $value);
+    if (!$dt) return false;
+    $errors = DateTime::getLastErrors();
+    if ($errors && (($errors['warning_count'] ?? 0) > 0 || ($errors['error_count'] ?? 0) > 0)) return false;
+    return $dt->format('Y-m-d') === $value;
+}
+
+/**
+ * Resolve an admission/join date from request input. Returns YYYY-MM-DD.
+ * Defaults to today when missing/empty. Returns null when a value was supplied
+ * but is not a valid YYYY-MM-DD date.
+ */
+function oxyfitResolveAdmissionDate($input, $defaultToday = true) {
+    if (is_array($input)) {
+        $raw = $input['admissionDate'] ?? $input['joinDate'] ?? '';
+    } else {
+        $raw = $input;
+    }
+    $raw = trim((string)$raw);
+    if ($raw === '') {
+        return $defaultToday ? date('Y-m-d') : null;
+    }
+    if (!oxyfitIsValidYmdDate($raw)) return null;
+    return $raw;
+}
+
+/**
+ * Compute fee/finance state for a student from admission/join date and payments.
+ * - admission date in the future => "upcoming" (no dues collected/shown)
+ * - admission date today or in the past:
+ *     paid == expected => "paid"
+ *     paid <  expected => "due" (pending dues = expected - paid)
+ *     paid >  expected => "advance" (excess = paid - expected)
+ *
+ * @param array $student Student row/array (joinDate, admissionDate, monthlyFee).
+ * @param float $paid Sum of final payments for this student.
+ * @param string|null $today Optional override date (YYYY-MM-DD).
+ * @return array{key:string,label:string,dueAmount:float,advanceAmount:float,expected:float,paid:float,admissionDate:string,isUpcoming:bool}
+ */
+function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = null) {
+    $today = ($today && oxyfitIsValidYmdDate($today)) ? $today : date('Y-m-d');
+    $admRaw = $student['admissionDate'] ?? $student['joinDate'] ?? '';
+    $adm = oxyfitIsValidYmdDate($admRaw) ? trim((string)$admRaw) : $today;
+
+    $expected = (float)($student['monthlyFee'] ?? 0);
+    if ($expected <= 0) $expected = 2500.0;
+    $paid = round((float)$paid, 2);
+
+    if ($adm > $today) {
+        return [
+            'key' => 'upcoming',
+            'label' => 'Upcoming',
+            'dueAmount' => 0.0,
+            'advanceAmount' => 0.0,
+            'expected' => $expected,
+            'paid' => $paid,
+            'admissionDate' => $adm,
+            'isUpcoming' => true,
+        ];
+    }
+
+    $diff = round($paid - $expected, 2);
+    if ($diff < 0) {
+        return [
+            'key' => 'due',
+            'label' => 'Due',
+            'dueAmount' => round(abs($diff), 2),
+            'advanceAmount' => 0.0,
+            'expected' => $expected,
+            'paid' => $paid,
+            'admissionDate' => $adm,
+            'isUpcoming' => false,
+        ];
+    }
+    if ($diff > 0) {
+        return [
+            'key' => 'advance',
+            'label' => 'Advance',
+            'dueAmount' => 0.0,
+            'advanceAmount' => $diff,
+            'expected' => $expected,
+            'paid' => $paid,
+            'admissionDate' => $adm,
+            'isUpcoming' => false,
+        ];
+    }
+    return [
+        'key' => 'paid',
+        'label' => 'Paid',
+        'dueAmount' => 0.0,
+        'advanceAmount' => 0.0,
+        'expected' => $expected,
+        'paid' => $paid,
+        'admissionDate' => $adm,
+        'isUpcoming' => false,
+    ];
 }
 
 /**

@@ -219,7 +219,7 @@ if (!checkDBConnection()) {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Gender *</label>
               <select id="adm-gender" required
@@ -232,6 +232,11 @@ if (!checkDBConnection()) {
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Date of Birth *</label>
               <input type="date" id="adm-dob" required
+                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-red-600 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Admission Date *</label>
+              <input type="date" id="adm-admission-date" required value="<?= date('Y-m-d') ?>"
                 class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-red-600 focus:outline-none" />
             </div>
             <div>
@@ -580,8 +585,9 @@ if (!checkDBConnection()) {
         const fn = document.getElementById('adm-first-name').value.trim();
         const ln = document.getElementById('adm-last-name').value.trim();
         const dob = document.getElementById('adm-dob').value;
-        if (!fn || !ln || !dob) {
-          showWizardError('Please complete all required personal details (First Name, Last Name, Date of Birth).');
+        const admissionDate = document.getElementById('adm-admission-date')?.value || '';
+        if (!fn || !ln || !dob || !admissionDate) {
+          showWizardError('Please complete all required personal details (First Name, Last Name, Date of Birth, Admission Date).');
           return false;
         }
       } else if (stepNum === 2) {
@@ -841,6 +847,7 @@ if (!checkDBConnection()) {
         formSlug: dynamicFormSlug || '',
         gender: document.getElementById('adm-gender').value,
         dob: document.getElementById('adm-dob').value,
+        admissionDate: document.getElementById('adm-admission-date')?.value || '',
         medicalNotes: document.getElementById('adm-medical').value.trim(),
         parentName: document.getElementById('adm-parent-name').value.trim(),
         phone: document.getElementById('adm-phone').value.trim(),

@@ -2811,9 +2811,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Increment Type</label>
                   <select id="ver-bump-type" class="w-full font-bold">
-                    <option value="patch">Patch Release (e.g. 1.4.6 → 1.4.7)</option>
-                    <option value="minor">Minor Release (e.g. 1.4.6 → 1.5.0)</option>
-                    <option value="major">Major Release (e.g. 1.4.6 → 2.0.0)</option>
+                    <option value="patch">Patch Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'patch')) ?>)</option>
+                    <option value="minor">Minor Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'minor')) ?>)</option>
+                    <option value="major">Major Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'major')) ?>)</option>
                   </select>
                 </div>
                 <div class="sm:col-span-2">
@@ -3575,7 +3575,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <div class="space-y-1.5">
                 <div class="flex justify-between"><span class="text-slate-500">Gender:</span> <strong id="sd-gender" class="text-slate-900">Male</strong></div>
                 <div class="flex justify-between"><span class="text-slate-500">Date of Birth:</span> <strong id="sd-dob" class="text-slate-900">N/A</strong></div>
-                <div class="flex justify-between"><span class="text-slate-500">Registration Date:</span> <strong id="sd-joindate" class="text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Admission Date:</span> <strong id="sd-joindate" class="text-slate-900">N/A</strong></div>
+                <div class="flex justify-between"><span class="text-slate-500">Fee Status:</span> <span id="sd-fee-status-badge" class="status-badge status-unmarked text-[10px]">—</span></div>
                 <div class="flex justify-between"><span class="text-slate-500">Account Status:</span> <strong id="sd-account-status" class="text-slate-900">ACTIVE</strong></div>
               </div>
             </div>
@@ -3608,6 +3609,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Plan Fee</span><div class="text-xl font-extrabold text-slate-900 mt-1" id="sd-plan-fee">₹0</div></div>
             <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200"><span class="text-[10px] font-bold text-emerald-700 uppercase">Total Paid</span><div class="text-xl font-extrabold text-emerald-800 mt-1" id="sd-total-paid">₹0</div></div>
+            <div class="p-4 bg-rose-50 rounded-xl border border-rose-200"><span class="text-[10px] font-bold text-rose-700 uppercase">Pending Due</span><div class="text-xl font-extrabold text-rose-800 mt-1" id="sd-fee-due">₹0</div></div>
+            <div class="p-4 bg-blue-50 rounded-xl border border-blue-200"><span class="text-[10px] font-bold text-blue-700 uppercase">Fee Status</span><div class="text-sm font-extrabold text-blue-800 mt-1" id="sd-fee-status-note">—</div></div>
           </div>
           <div class="border border-slate-200 rounded-2xl overflow-hidden">
             <table class="w-full text-left text-xs">
@@ -3654,6 +3657,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div><label class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="edit-student-name" required class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Gender *</label><select id="edit-student-gender" required class="w-full"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="edit-student-dob" class="w-full" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Admission Date *</label><input type="date" id="edit-student-join-date" required class="w-full font-bold" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="edit-student-belt" required class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Phone *</label><input type="tel" id="edit-student-phone" required class="w-full font-mono" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Email *</label><input type="email" id="edit-student-email" required class="w-full" /></div>
@@ -3841,10 +3845,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div><label class="font-semibold text-slate-700 block mb-1">Last Name *</label><input type="text" id="new-student-last-name" required class="w-full" /></div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="new-student-belt" class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Gender</label><select id="new-student-gender" class="w-full font-bold"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="new-student-dob" class="w-full" /></div>
+          <div><label class="font-extrabold text-red-700 block mb-1">Admission Date *</label><input type="date" id="new-student-join-date" required value="<?= date('Y-m-d') ?>" class="w-full font-bold border-red-300" /></div>
         </div>
 
         <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">

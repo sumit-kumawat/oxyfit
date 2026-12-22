@@ -9,7 +9,7 @@ const releaseNotesPath = path.join(__dirname, '..', 'config', 'release_notes.jso
 function bumpVersion(currentVersion, bumpType = 'patch') {
   const parts = currentVersion.trim().replace(/^v/i, '').split('.').map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) {
-    return '1.4.6';
+    return '0.0.0';
   }
 
   let [x, y, z] = parts;
@@ -45,7 +45,7 @@ try {
   const titleArg = args.find(a => a.startsWith('--title='));
   const notesArg = args.find(a => a.startsWith('--notes='));
 
-  let currentVersion = '1.4.6';
+  let currentVersion = '0.0.0';
   if (fs.existsSync(versionFilePath)) {
     currentVersion = fs.readFileSync(versionFilePath, 'utf8').trim();
   }

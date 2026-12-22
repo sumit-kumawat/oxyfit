@@ -58,16 +58,67 @@ function googleReadStateCookie(): array {
 }
 
 /**
+ * Base64url decode a JWT segment (handles missing '=' padding).
+ */
+function googleBase64UrlDecode(string $seg): string|false {
+    $b64 = strtr($seg, '-_', '+/');
+    $b64 .= str_repeat('=', (4 - strlen($b64) % 4) % 4);
+    return base64_decode($b64, true);
+}
+
+/**
+ * Encode an ASN.1 DER length field (short or long form).
+ */
+function googleDerLength(int $len): string {
+    if ($len < 0x80) return chr($len);
+    $bytes = '';
+    while ($len > 0) {
+        $bytes = chr($len & 0xFF) . $bytes;
+        $len >>= 8;
+    }
+    return chr(0x80 | strlen($bytes)) . $bytes;
+}
+
+/**
+ * Encode a DER TLV (tag + length + value).
+ */
+function googleDerTlv(int $tag, string $value): string {
+    return chr($tag) . googleDerLength(strlen($value)) . $value;
+}
+
+/**
+ * Build a PEM SPKI public key from JWKS RSA modulus (n) and exponent (e) base64url strings.
+ */
+function googleRsaJwkToPem(string $nB64Url, string $eB64Url): ?string {
+    $modBin = googleBase64UrlDecode($nB64Url);
+    $expBin = googleBase64UrlDecode($eB64Url !== '' ? $eB64Url : 'AQAB');
+    if ($modBin === false || $expBin === false || strlen($modBin) < 32 || strlen($expBin) < 1) return null;
+    // Strip a single leading 0x00 sign byte if present so integer encoding stays canonical
+    $modBin = ltrim($modBin, "\x00");
+    $expBin = ltrim($expBin, "\x00");
+    if ($modBin === '' || $expBin === '') return null;
+
+    $modInt = googleDerTlv(0x02, (ord($modBin[0]) & 0x80 ? "\x00" : '') . $modBin);
+    $expInt = googleDerTlv(0x02, (ord($expBin[0]) & 0x80 ? "\x00" : '') . $expBin);
+    $rsaPubKey = googleDerTlv(0x30, $modInt . $expInt);
+    $bitString = googleDerTlv(0x03, "\x00" . $rsaPubKey);
+    // AlgorithmIdentifier: rsaEncryption (1.2.840.113549.1.1.1) + NULL params
+    $algId = googleDerTlv(0x30, googleDerTlv(0x06, "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01") . googleDerTlv(0x05, ''));
+    $spki = googleDerTlv(0x30, $algId . $bitString);
+    return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64, "\n") . "-----END PUBLIC KEY-----\n";
+}
+
+/**
  * Minimal RS256 JWT signature verification against Google's JWKS.
- * The JWKS cache is kept in the rate_limits table (6-hour TTL window) to
- * avoid an extra table. Returns the verified claims or null.
+ * The JWKS cache is kept in the config table (6-hour TTL window).
+ * Returns the verified claims or null.
  */
 function googleVerifyIdToken(string $jwt): ?array {
     $parts = explode('.', $jwt);
     if (count($parts) !== 3) return null;
 
     $decode = static function (string $seg): ?array {
-        $json = base64_decode(strtr($seg, '-_', '+/'), true);
+        $json = googleBase64UrlDecode($seg);
         if ($json === false) return null;
         $data = json_decode($json, true);
         return is_array($data) ? $data : null;
@@ -107,33 +158,19 @@ function googleVerifyIdToken(string $jwt): ?array {
     }
 
     // Reconstruct SPKI RSA public key from JWKS n/e fields
-    $key = null;
+    $publicKey = null;
     foreach (is_array($jwks) ? $jwks : [] as $k) {
         if ((string)($k['kid'] ?? '') !== $kid || (string)($k['kty'] ?? '') !== 'RSA') continue;
-        $modB64 = strtr((string)$k['n'], '-_', '+/');
-        $expB64 = strtr((string)($k['e'] ?? 'AQAB'), '-_', '+/');
-        $modB64 .= str_repeat('=', (4 - strlen($modB64) % 4) % 4);
-        $expB64 .= str_repeat('=', (4 - strlen($expB64) % 4) % 4);
-        $modBin = base64_decode($modB64, true);
-        $expBin = base64_decode($expB64, true);
-        if ($modBin === false || $expBin === false || strlen($modBin) < 8) continue;
-        $mod = "\x02" . chr(strlen($modBin) | 0x80) . $modBin;
-        $exp = "\x02" . chr(strlen($expBin)) . $expBin;
-        $seq = "\x30" . chr(strlen($mod) + strlen($exp)) . $mod . $exp;
-        $rsa = "\x30" . chr(strlen($seq)) . $seq . "\x03\x01\x00";
-        $der = "\x30" . chr(strlen($rsa) + 13) . "\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x01\x01" . "\x05\x00" . $rsa;
-        $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END PUBLIC KEY-----\n";
-        $details = openssl_pkey_get_details(openssl_pkey_new($pem));
-        if ($details !== false) { $key = $details; break; }
+        $pem = googleRsaJwkToPem((string)($k['n'] ?? ''), (string)($k['e'] ?? ''));
+        if ($pem === null) continue;
+        $pk = @openssl_pkey_get_public($pem);
+        if ($pk !== false) { $publicKey = $pk; break; }
     }
-    if (!$key) return null;
+    if (!$publicKey) return null;
 
-    $ok = openssl_verify(
-        $parts[0] . '.' . $parts[1],
-        base64_decode(strtr($parts[2], '-_', '+/'), true) ?: '',
-        $key['key'] ?? null,
-        OPENSSL_ALGO_SHA256
-    );
+    $sigBin = googleBase64UrlDecode($parts[2]);
+    if ($sigBin === false) return null;
+    $ok = openssl_verify($parts[0] . '.' . $parts[1], $sigBin, $publicKey, OPENSSL_ALGO_SHA256);
     if ($ok !== 1) return null;
 
     $now = time();
@@ -142,7 +179,7 @@ function googleVerifyIdToken(string $jwt): ?array {
     if ((string)($payload['iss'] ?? '') !== 'https://accounts.google.com') return null;
     $clientId = '';
     try {
-        $clientId = (string)getSiteBrandingConfig($db ?: null)['googleClientId'] ?? '';
+        $clientId = (string)(getSiteBrandingConfig($db ?: null)['googleClientId'] ?? '');
     } catch (Throwable $e) {}
     if ($clientId !== '' && (string)($payload['aud'] ?? '') !== $clientId) return null;
     return $payload;
@@ -165,7 +202,7 @@ function oxyfitHttpGetJson(string $url, int $timeout = 10): mixed {
     ]);
     $resp = curl_exec($ch);
     $err = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
     if ($resp === false || $resp === '' || $err !== '') {
         if ($err !== '') error_log('[Google OAuth] GET ' . $url . ' failed: ' . $err);
         return null;
@@ -191,7 +228,7 @@ function oxyfitHttpPostForm(string $url, array $fields, int $timeout = 10): mixe
     ]);
     $resp = curl_exec($ch);
     $err = curl_error($ch);
-    curl_close($ch);
+    unset($ch);
     if ($resp === false || $resp === '') {
         if ($err !== '') error_log('[Google OAuth] POST ' . $url . ' failed: ' . $err);
         return null;
@@ -230,7 +267,8 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         if (!$db) $fail('Google sign-in is unavailable right now. Please try again later.');
         $brand = getSiteBrandingConfig($db, 'inst_default', false);
         if (!$brand['googleOAuthEnabled'] || $brand['googleClientId'] === '') $fail('Google sign-in is not configured.');
-        if ($code === '' || strlen($code) > 512 || !preg_match('/^[A-Za-z0-9_\-=.]+$/', $code)) $fail('Sign-in failed. Please try again.');
+        // Google authorization codes are opaque (commonly contain '/' and other URL-safe chars).
+        if ($code === '' || strlen($code) > 1024 || !preg_match('/^[A-Za-z0-9_\-=.\/+]+$/', $code)) $fail('Sign-in failed. Please try again.');
         if (!isset($stateData['state']) || !hash_equals($stateData['state'], $stateIn)) {
             $fail('Sign-in state verification failed. Please try again.');
         }
@@ -250,6 +288,11 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             'code_verifier' => $stateData['verifier'],
         ]);
         if (!is_array($tokenResp) || empty($tokenResp['id_token'])) {
+            if (is_array($tokenResp)) {
+                error_log('[Google OAuth] token exchange failed: ' . substr(json_encode(array_intersect_key($tokenResp, array_flip(['error', 'error_description'])) ?: $tokenResp), 0, 500));
+            } else {
+                error_log('[Google OAuth] token exchange failed: no response body');
+            }
             $fail('Google did not return a valid token. Please try again.');
         }
         $claims = googleVerifyIdToken((string)$tokenResp['id_token']);
