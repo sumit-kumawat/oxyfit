@@ -2,6 +2,77 @@
 // Public API Routes (Unauthenticated Portals & Health/Version)
 
 require_once __DIR__ . '/../../includes/services/workflows.php';
+require_once __DIR__ . '/../../includes/services/smtp.php';
+require_once __DIR__ . '/../../includes/services/payments.php';
+
+
+// ==========================================================================
+// PAYMENT GATEWAY WEBHOOK / RETURN HELPERS
+// ==========================================================================
+
+function oxyfitPublicFindGatewayOrder(PDO $db, string $provider, string $providerOrderId, string $localOrderId = ''): ?array {
+    if ($providerOrderId !== '') {
+        $st = $db->prepare("SELECT * FROM payment_orders WHERE provider = ? AND providerOrderId = ? ORDER BY createdAt DESC LIMIT 1");
+        $st->execute([$provider, $providerOrderId]);
+        $row = $st->fetch();
+        if ($row) return $row;
+    }
+    if ($localOrderId !== '') {
+        $st = $db->prepare("SELECT * FROM payment_orders WHERE id = ? AND provider = ? LIMIT 1");
+        $st->execute([$localOrderId, $provider]);
+        $row = $st->fetch();
+        if ($row) return $row;
+    }
+    return null;
+}
+
+function oxyfitPublicRecordGatewayTxn(PDO $db, array $order, array $verified, string $source = 'webhook', string $event = ''): array {
+    $txnId = (string)($verified['transactionId'] ?? '');
+    if ($txnId !== '') {
+        $db->prepare("UPDATE payment_orders SET providerTransactionId = ?, updatedAt = ? WHERE id = ? AND (providerTransactionId IS NULL OR providerTransactionId = '')")
+            ->execute([$txnId, date('c'), $order['id']]);
+    }
+    $res = oxyfitCompletePaymentOrder($db, $order, $verified, null);
+    logAudit('financials', 'payment_' . $source, 'payment_orders', $order['id'],
+        ucfirst((string)$order['provider']) . " {$source} confirmed payment for order {$order['id']}.",
+        ['provider' => $order['provider'], 'event' => $event, 'transactionId' => $txnId],
+        null, $order['institutionId'] ?? null, $order['branchId'] ?? null);
+    return $res;
+}
+
+function oxyfitPublicReturnWantsJson(): bool {
+    return stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false
+        || stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false;
+}
+
+function oxyfitPublicReturnRespond(bool $ok, string $message, string $orderId = '', int $httpCode = 200, string $status = ''): void {
+    $status = $status !== '' ? $status : ($ok ? 'paid' : 'pending');
+    if (oxyfitPublicReturnWantsJson()) {
+        jsonResponse(['success' => $ok, 'status' => $status, 'orderId' => $orderId, 'message' => $message], $httpCode);
+    }
+    http_response_code($httpCode);
+    header('Content-Type: text/html; charset=utf-8');
+    $site = rtrim(oxyfit_site_url(), '/');
+    $redirect = $site . '/?payment=' . ($ok ? 'success' : rawurlencode($status)) . ($orderId !== '' ? '&order=' . rawurlencode($orderId) : '') . '#member-portal';
+    $safeMsg = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+    $safeRedirect = htmlspecialchars($redirect, ENT_QUOTES, 'UTF-8');
+    $title = $ok ? 'Payment verified' : ($status === 'failed' ? 'Payment not completed' : 'Payment status pending');
+    $icon = $ok ? '&#10003;' : ($status === 'failed' ? '&#10005;' : '&#8226;');
+    $bg = $ok ? '#064e3b' : ($status === 'failed' ? '#7f1d1d' : '#334155');
+    $fg = $ok ? '#34d399' : ($status === 'failed' ? '#fca5a5' : '#cbd5e1');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<meta http-equiv="refresh" content="4;url=' . $safeRedirect . '">'
+        . '<title>' . $title . ' - OxyFit</title>'
+        . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1220;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e2e8f0}'
+        . '.card{max-width:420px;width:90%;background:#111a2e;border:1px solid rgba(148,163,184,.25);border-radius:18px;padding:32px;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.45)}'
+        . '.dot{width:56px;height:56px;border-radius:50%;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:28px;background:' . $bg . ';color:' . $fg . '}'
+        . 'h1{font-size:19px;margin:0 0 8px}p{font-size:14px;line-height:1.5;color:#94a3b8;margin:0 0 22px}'
+        . 'a{display:inline-block;background:#10b981;color:#04130d;font-weight:700;text-decoration:none;padding:11px 22px;border-radius:10px;font-size:14px}</style></head><body>'
+        . '<div class="card"><div class="dot">' . $icon . '</div>'
+        . '<h1>' . $title . '</h1>'
+        . '<p>' . $safeMsg . '</p><a href="' . $safeRedirect . '">Return to OxyFit</a></div></body></html>';
+    exit;
+}
 
 function handlePublicRoutes($path, $method) {
     $db = getDB();
@@ -112,19 +183,55 @@ function handlePublicRoutes($path, $method) {
         if ($id === '' || strlen($id) > 64 || !$db) {
             jsonError('Verification record not found.', 404);
         }
-        $defaultLogo = 'assets/oxyfit-logo.png';
-        $stmt = $db->prepare("SELECT s.id, s.institutionId, s.studentId, s.name, s.belt, s.branchId, s.accountStatus, s.joinDate, s.matHours, s.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, b.name AS branchName FROM students s LEFT JOIN institutions i ON i.id = s.institutionId LEFT JOIN branches b ON (b.code = s.branchId OR b.id = s.branchId) AND b.institutionId = s.institutionId WHERE LOWER(s.studentId) = LOWER(?) AND s.accountStatus != 'retired' LIMIT 1");
+        $pubBrand = getPublicBrandingPayload($db ?: null);
+        $safeMedia = static function ($url) {
+            $url = trim((string)$url);
+            if ($url === '' || !isSafeExternalHttpUrl($url) && !preg_match('#^(assets|uploads)/[A-Za-z0-9._/\-]+$#', $url)) {
+                return '';
+            }
+            return $url;
+        };
+        $safeContact = static function ($val, $max = 160) {
+            $val = trim(strip_tags((string)$val));
+            if (mb_strlen($val) > $max) $val = mb_substr($val, 0, $max);
+            return $val;
+        };
+        $defaultInstName = ($pubBrand['appTitle'] ?? '') !== '' ? $pubBrand['appTitle'] : 'OxyFit';
+        $defaultLogo = $safeMedia($pubBrand['logoUrl'] ?? '') ?: 'assets/oxyfit-logo.png';
+        $brandTitle = $safeContact($pubBrand['idCardTitle'] ?? '', 120) ?: $defaultInstName;
+        $brandLogo = $safeMedia($pubBrand['idCardLogoUrl'] ?? '') ?: $defaultLogo;
+        $brandPhone = $safeContact($pubBrand['idCardContactPhone'] ?? '', 40) ?: $safeContact($pubBrand['contactPhone'] ?? '', 40);
+        $brandEmail = $safeContact($pubBrand['idCardContactEmail'] ?? '', 160) ?: $safeContact($pubBrand['contactEmail'] ?? '', 160);
+        $brandFooterNote = $safeContact($pubBrand['idCardFooterNote'] ?? '', 200);
+        $brandShow = [
+            'idCardShowBranch' => ($pubBrand['idCardShowBranch'] ?? true) !== false,
+            'idCardShowContact' => ($pubBrand['idCardShowContact'] ?? true) !== false,
+            'idCardShowQr' => ($pubBrand['idCardShowQr'] ?? true) !== false,
+        ];
+        $branchFields = static function ($row) use ($safeMedia, $safeContact) {
+            $address = implode(', ', array_unique(array_filter([
+                $safeContact($row['branchAddress'] ?? '', 200),
+                $safeContact($row['branchCity'] ?? '', 100),
+                $safeContact($row['branchState'] ?? '', 100),
+            ], static function ($v) { return $v !== ''; })));
+            return [
+                'branchId' => $row['branchId'] ?: 'HQ',
+                'branchName' => $row['branchName'] ?: ($row['branchId'] ?: 'HQ'),
+                'branchCode' => $row['branchCode'] ?: ($row['branchId'] ?: 'HQ'),
+                'branchAddress' => $address,
+                'branchPhone' => $safeContact($row['branchPhone'] ?? '', 40),
+                'branchEmail' => $safeContact($row['branchEmail'] ?? '', 160),
+                'branchLogo' => $safeMedia($row['branchLogo'] ?? ''),
+            ];
+        };
+        $branchCols = "b.name AS branchName, b.phone AS branchPhone, b.email AS branchEmail, b.address AS branchAddress, b.city AS branchCity, b.state AS branchState, b.logoUrl AS branchLogo";
+        $stmt = $db->prepare("SELECT s.id, s.institutionId, s.studentId, s.name, s.belt, s.branchId, s.accountStatus, s.joinDate, s.matHours, s.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM students s LEFT JOIN institutions i ON i.id = s.institutionId LEFT JOIN branches b ON (b.code = s.branchId OR b.id = s.branchId) AND b.institutionId = s.institutionId WHERE LOWER(s.studentId) = LOWER(?) AND s.accountStatus != 'retired' LIMIT 1");
         $stmt->execute([$id]);
         $student = $stmt->fetch();
         if ($student) {
-            $avatar = $student['avatar'] ?: '';
-            if ($avatar !== '' && !isSafeExternalHttpUrl($avatar) && !preg_match('#^(assets|uploads)/[A-Za-z0-9._/\-]+$#', $avatar)) {
-                $avatar = '';
-            }
-            $instLogo = $student['institutionLogo'] ?: '';
-            if ($instLogo !== '' && !isSafeExternalHttpUrl($instLogo) && !preg_match('#^(assets|uploads)/[A-Za-z0-9._/\-]+$#', $instLogo)) {
-                $instLogo = '';
-            }
+            $avatar = $safeMedia($student['avatar'] ?? '');
+            $instLogo = $safeMedia($student['institutionLogo'] ?? '');
+            $br = $branchFields($student);
             $member = [
                 'id' => $student['id'],
                 'institutionId' => $student['institutionId'],
@@ -134,10 +241,23 @@ function handlePublicRoutes($path, $method) {
                 'name' => $student['name'],
                 'roleOrBelt' => $student['belt'] ?: 'White Belt',
                 'belt' => $student['belt'] ?: 'White Belt',
-                'branchId' => $student['branchId'] ?: 'HQ',
-                'branchName' => $student['branchName'] ?: ($student['branchId'] ?: 'HQ'),
-                'institutionName' => $student['institutionName'] ?: 'OxyFit',
+                'branchId' => $br['branchId'],
+                'branchName' => $br['branchName'],
+                'branchCode' => $br['branchCode'],
+                'branchAddress' => $br['branchAddress'],
+                'branchPhone' => $br['branchPhone'],
+                'branchEmail' => $br['branchEmail'],
+                'branchLogo' => $br['branchLogo'],
+                'institutionName' => $student['institutionName'] ?: $defaultInstName,
                 'institutionLogo' => $instLogo ?: $defaultLogo,
+                'brandTitle' => $brandTitle,
+                'brandLogo' => $brandLogo,
+                'contactPhone' => $brandPhone,
+                'contactEmail' => $brandEmail,
+                'idCardFooterNote' => $brandFooterNote,
+                'idCardShowBranch' => $brandShow['idCardShowBranch'],
+                'idCardShowContact' => $brandShow['idCardShowContact'],
+                'idCardShowQr' => $brandShow['idCardShowQr'],
                 'joinDate' => $student['joinDate'] ?: '',
                 'matHours' => (int)($student['matHours'] ?? 0),
                 'accountStatus' => $student['accountStatus'] ?: 'active',
@@ -148,18 +268,13 @@ function handlePublicRoutes($path, $method) {
         }
 
         // Also support Staff / Employee verification by Staff ID (excluding Root/Super Admin accounts)
-        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, b.name AS branchName FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
+        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
         $uStmt->execute([$id]);
         $staff = $uStmt->fetch();
         if ($staff) {
-            $avatar = $staff['avatar'] ?: '';
-            if ($avatar !== '' && !isSafeExternalHttpUrl($avatar) && !preg_match('#^(assets|uploads)/[A-Za-z0-9._/\-]+$#', $avatar)) {
-                $avatar = '';
-            }
-            $instLogo = $staff['institutionLogo'] ?: '';
-            if ($instLogo !== '' && !isSafeExternalHttpUrl($instLogo) && !preg_match('#^(assets|uploads)/[A-Za-z0-9._/\-]+$#', $instLogo)) {
-                $instLogo = '';
-            }
+            $avatar = $safeMedia($staff['avatar'] ?? '');
+            $instLogo = $safeMedia($staff['institutionLogo'] ?? '');
+            $br = $branchFields($staff);
             $staffOut = [
                 'id' => $staff['id'],
                 'institutionId' => $staff['institutionId'],
@@ -168,10 +283,23 @@ function handlePublicRoutes($path, $method) {
                 'staffId' => $staff['staffId'] ?: $staff['username'],
                 'name' => $staff['name'],
                 'roleOrBelt' => ($staff['designation'] ?: strtoupper((string)$staff['role'])),
-                'branchId' => $staff['branchId'] ?: 'HQ',
-                'branchName' => $staff['branchName'] ?: ($staff['branchId'] ?: 'HQ'),
-                'institutionName' => $staff['institutionName'] ?: 'OxyFit',
+                'branchId' => $br['branchId'],
+                'branchName' => $br['branchName'],
+                'branchCode' => $br['branchCode'],
+                'branchAddress' => $br['branchAddress'],
+                'branchPhone' => $br['branchPhone'],
+                'branchEmail' => $br['branchEmail'],
+                'branchLogo' => $br['branchLogo'],
+                'institutionName' => $staff['institutionName'] ?: $defaultInstName,
                 'institutionLogo' => $instLogo ?: $defaultLogo,
+                'brandTitle' => $brandTitle,
+                'brandLogo' => $brandLogo,
+                'contactPhone' => $brandPhone,
+                'contactEmail' => $brandEmail,
+                'idCardFooterNote' => $brandFooterNote,
+                'idCardShowBranch' => $brandShow['idCardShowBranch'],
+                'idCardShowContact' => $brandShow['idCardShowContact'],
+                'idCardShowQr' => $brandShow['idCardShowQr'],
                 'joinDate' => $staff['joiningDate'] ?: '',
                 'status' => $staff['status'] ?: 'active',
                 'avatar' => $avatar ?: $defaultLogo
@@ -669,6 +797,450 @@ function handlePublicRoutes($path, $method) {
         logAudit('applications', 'custom_app_submitted', 'custom_application', $appId, "Custom application #{$appId} submitted.", ['formSlug' => $slug], null, $form['institutionId'], $form['branchId']);
 
         jsonResponse(['success' => true, 'applicationId' => $appId, 'message' => 'Application submitted successfully!']);
+    }
+
+    // Self-service password reset: complete reset using an emailed one-time token
+    if ($path === '/auth/reset-password' && $method === 'POST') {
+        if (!checkRateLimit('pwd_reset:' . getClientIp(), 10, 300)) {
+            jsonError('Too many attempts. Please wait a few minutes and try again.', 429);
+        }
+        $body = getJsonBody();
+        $token = trim((string)($body['token'] ?? ''));
+        $newPass = (string)($body['newPassword'] ?? ($body['password'] ?? ''));
+        $confirmPass = (string)($body['confirmPassword'] ?? '');
+
+        if ($token === '') jsonError('Reset token is required.');
+        if (strlen($newPass) < 8) jsonError('Password must be at least 8 characters long.');
+        if ($confirmPass !== '' && $confirmPass !== $newPass) jsonError('Passwords do not match.');
+
+        $reset = findPasswordResetByToken($db, $token);
+        if (!$reset) {
+            jsonError('This password reset link is invalid or has expired. Please request a new one.', 400);
+        }
+
+        $uStmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role, status FROM users WHERE id = ? LIMIT 1");
+        $uStmt->execute([$reset['userId']]);
+        $target = $uStmt->fetch();
+        if (!$target) {
+            jsonError('This password reset link is no longer valid.', 400);
+        }
+        $status = strtolower((string)($target['status'] ?? 'active'));
+        if ($status !== '' && !in_array($status, ['active', 'enabled', '1', 'true'], true)) {
+            jsonError('This account is inactive. Please contact your administrator.', 403);
+        }
+
+        $now = date('c');
+        $newHash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
+        $db->prepare("UPDATE users SET password = ?, mustChangePassword = 0, passwordChangedAt = ?, updatedAt = ? WHERE id = ?")
+           ->execute([$newHash, $now, $now, $target['id']]);
+        try {
+            $db->prepare("UPDATE password_resets SET usedAt = ? WHERE userId = ? AND usedAt IS NULL")->execute([$now, $target['id']]);
+        } catch (Throwable $pe) {}
+        try {
+            $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute(['%"id":"' . $target['id'] . '"%']);
+        } catch (Throwable $se) {}
+
+        logAudit('auth', 'password_reset_completed', 'user', $target['id'], "User @{$target['username']} completed password reset via emailed link.", [], null, $target['institutionId'] ?? 'inst_default', $target['branchId'] ?? null);
+        jsonResponse(['success' => true, 'message' => 'Password updated successfully. You can now sign in.']);
+    }
+
+    // Self-service password reset request: always returns a generic response to prevent account enumeration
+    if ($path === '/auth/request-reset' && $method === 'POST') {
+        if (!checkRateLimit('pwd_req:' . getClientIp(), 10, 300)) {
+            jsonError('Too many requests. Please wait a few minutes and try again.', 429);
+        }
+        $body = getJsonBody();
+        $identifier = trim((string)($body['identifier'] ?? $body['email'] ?? $body['username'] ?? ''));
+        if ($identifier === '') jsonError('Please enter your username or email address.');
+
+        $generic = ['success' => true, 'message' => 'If an account with that information exists and has a valid email on file, a password reset link has been sent.'];
+
+        if (!filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1");
+            $stmt->execute([$identifier]);
+        } else {
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1");
+            $stmt->execute([$identifier]);
+        }
+        $target = $stmt->fetch();
+        if (!$target || isPlaceholderEmail($target['email'] ?? '')) {
+            jsonResponse($generic);
+        }
+
+        $reset = createPasswordResetToken($db, $target, 'self_service', 3600);
+        $siteUrl = function_exists('oxyfit_site_url') ? rtrim(oxyfit_site_url(), '/') : '';
+        $resetUrl = $siteUrl . '/?reset_token=' . urlencode($reset['token']);
+        $safeName = htmlspecialchars((string)($target['name'] ?? $target['username']), ENT_QUOTES, 'UTF-8');
+        $safeUrl = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
+        $contentHtml = "<p>Hello {$safeName},</p>"
+            . "<p>We received a request to reset the password for your account (@" . htmlspecialchars((string)$target['username'], ENT_QUOTES, 'UTF-8') . ").</p>"
+            . "<p style=\"margin:24px 0;\"><a href=\"{$safeUrl}\" style=\"display:inline-block;padding:12px 22px;background:#0ea5e9;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;\">Reset My Password</a></p>"
+            . "<p>Or copy and paste this link into your browser:<br><span style=\"word-break:break-all;\">{$safeUrl}</span></p>"
+            . "<p>This link expires in 1 hour and can be used only once. If you did not request this, you can safely ignore this email.</p>";
+        try {
+            dispatchAutomatedEmail([
+                'institutionId' => $target['institutionId'] ?? 'inst_default',
+                'branchId' => $target['branchId'] ?? 'HQ',
+                'category' => 'password_reset',
+                'targetEmail' => $target['email'],
+                'targetName' => $target['name'] ?? $target['username'],
+                'subject' => 'Password Reset Request - OxyFit',
+                'subtitle' => 'Password Reset Request',
+                'contentHtml' => $contentHtml,
+                'triggeredBy' => 'self_service',
+                'meta' => ['userId' => $target['id']]
+            ]);
+        } catch (Throwable $me) {
+            error_log('[Password Reset Email] ' . $me->getMessage());
+        }
+        logAudit('auth', 'password_reset_requested', 'user', $target['id'], "Password reset link requested for @{$target['username']}.", [], null, $target['institutionId'] ?? 'inst_default', $target['branchId'] ?? null);
+        jsonResponse($generic);
+    }
+
+    // ======================================================================
+    // PAYMENT GATEWAY WEBHOOKS (server-to-server, signature verified)
+    // ======================================================================
+    if (preg_match('#^/public/payment-webhook/([a-z]+)$#', $path, $m) && $method === 'POST') {
+        $provider = $m[1];
+        if (!in_array($provider, ['razorpay', 'stripe', 'cashfree', 'billdesk'], true)) {
+            jsonError('Unknown payment provider webhook.', 404);
+        }
+        $rawBody = (string)file_get_contents('php://input');
+        $settings = getPaymentGatewaySettings($db);
+        $action = 'none';
+        $providerOrderId = '';
+        $localOrderId = '';
+        $verified = [];
+        $event = '';
+        $reason = '';
+
+        try {
+            if ($provider === 'razorpay') {
+                $sig = (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '');
+                if (!razorpayVerifyWebhookSignature($rawBody, $sig, (string)$settings['webhookSecret'])) {
+                    jsonError('Invalid Razorpay webhook signature.', 400);
+                }
+                $dec = json_decode($rawBody, true);
+                if (!is_array($dec)) jsonError('Invalid webhook payload.', 400);
+                $event = (string)($dec['event'] ?? '');
+                $payEntity = $dec['payload']['payment']['entity'] ?? null;
+                $orderEntity = $dec['payload']['order']['entity'] ?? null;
+                if (is_array($payEntity)) {
+                    $providerOrderId = (string)($payEntity['order_id'] ?? '');
+                }
+                if ($providerOrderId === '' && is_array($orderEntity)) {
+                    $providerOrderId = (string)($orderEntity['id'] ?? '');
+                    $localOrderId = (string)($orderEntity['receipt'] ?? '');
+                }
+                $txnId = is_array($payEntity) ? (string)($payEntity['id'] ?? '') : '';
+                if (in_array($event, ['payment.captured', 'order.paid'], true)) {
+                    $action = 'complete';
+                    $verified = ['transactionId' => $txnId !== '' ? $txnId : $providerOrderId, 'raw' => $dec];
+                } elseif (in_array($event, ['payment.failed', 'order.payment.failed'], true)) {
+                    $action = 'fail';
+                    $reason = (string)($payEntity['error_description'] ?? $payEntity['error_code'] ?? 'Razorpay reported a failed payment.');
+                }
+            } elseif ($provider === 'stripe') {
+                $sigHeader = (string)($_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '');
+                stripeVerifyWebhookSignature($rawBody, $sigHeader, (string)$settings['webhookSecret']);
+                $dec = json_decode($rawBody, true);
+                if (!is_array($dec)) jsonError('Invalid webhook payload.', 400);
+                $event = (string)($dec['type'] ?? '');
+                $obj = $dec['data']['object'] ?? [];
+                if (!is_array($obj)) $obj = [];
+                $providerOrderId = (string)($obj['id'] ?? '');
+                $localOrderId = (string)($obj['metadata']['order_id'] ?? ($obj['client_reference_id'] ?? ''));
+                $payStatus = strtolower((string)($obj['payment_status'] ?? ''));
+                if (in_array($event, ['checkout.session.completed', 'checkout.session.async_payment_succeeded'], true) && $payStatus === 'paid') {
+                    $action = 'complete';
+                    $verified = [
+                        'transactionId' => (string)($obj['payment_intent'] ?? $providerOrderId),
+                        'amount' => (int)($obj['amount_total'] ?? 0),
+                        'currency' => (string)($obj['currency'] ?? 'inr'),
+                        'raw' => $dec
+                    ];
+                } elseif (in_array($event, ['checkout.session.expired', 'checkout.session.async_payment_failed'], true)) {
+                    $action = 'fail';
+                    $reason = 'Stripe reported an expired or failed checkout session.';
+                }
+            } elseif ($provider === 'cashfree') {
+                $sig = (string)($_SERVER['HTTP_X_WEBHOOK_SIGNATURE'] ?? '');
+                $ts = (string)($_SERVER['HTTP_X_WEBHOOK_TIMESTAMP'] ?? '');
+                if (!cashfreeVerifyWebhookSignature($rawBody, $sig, $ts, (string)$settings['webhookSecret'])) {
+                    jsonError('Invalid Cashfree webhook signature.', 400);
+                }
+                $dec = json_decode($rawBody, true);
+                if (!is_array($dec)) jsonError('Invalid webhook payload.', 400);
+                $event = (string)($dec['type'] ?? '');
+                $data = $dec['data'] ?? [];
+                $orderObj = is_array($data['order'] ?? null) ? $data['order'] : [];
+                $payObj = is_array($data['payment'] ?? null) ? $data['payment'] : [];
+                $providerOrderId = (string)($orderObj['order_id'] ?? ($dec['data']['order_id'] ?? ''));
+                $localOrderId = (string)($orderObj['order_tags']['orderId'] ?? '');
+                if (in_array($event, ['PAYMENT_SUCCESS_WEBHOOK'], true)) {
+                    $action = 'complete';
+                    $verified = [
+                        'transactionId' => (string)($payObj['cf_payment_id'] ?? ($payObj['payment_id'] ?? $providerOrderId)),
+                        'amount' => (float)($payObj['payment_amount'] ?? ($orderObj['order_amount'] ?? 0)),
+                        'currency' => (string)($orderObj['order_currency'] ?? 'INR'),
+                        'raw' => $dec
+                    ];
+                } elseif (in_array($event, ['PAYMENT_FAILED_WEBHOOK', 'PAYMENT_USER_DROPPED_WEBHOOK'], true)) {
+                    $action = 'fail';
+                    $reason = (string)($payObj['payment_message'] ?? 'Cashfree reported a failed payment.');
+                }
+            } elseif ($provider === 'billdesk') {
+                $token = trim($rawBody);
+                $decJson = json_decode($rawBody, true);
+                if (is_array($decJson)) {
+                    $token = trim((string)($decJson['transaction_response'] ?? ($decJson['txn_response'] ?? ($decJson['response'] ?? ($decJson['payload'] ?? $rawBody)))));
+                } elseif (strpos($rawBody, '=') !== false && strpos($rawBody, '.') === false) {
+                    $parsed = [];
+                    parse_str($rawBody, $parsed);
+                    $token = trim((string)($parsed['transaction_response'] ?? ($parsed['txn_response'] ?? ($parsed['response'] ?? $rawBody))));
+                }
+                if (stripos($token, 'JWS|') === 0) {
+                    $token = substr($token, 4);
+                }
+                $payload = billdeskVerifyJws($token, (string)$settings['hmacKey']);
+                $event = (string)($payload['auth_status'] ?? ($payload['transaction_status'] ?? ''));
+                $providerOrderId = (string)($payload['orderid'] ?? ($payload['order_id'] ?? ''));
+                $localOrderId = (string)($payload['additional_info3'] ?? '');
+                $txnId = (string)($payload['transactionid'] ?? ($payload['transaction_id'] ?? ''));
+                if ($event === '0300') {
+                    $action = 'complete';
+                    $verified = ['transactionId' => $txnId !== '' ? $txnId : $providerOrderId, 'raw' => $payload];
+                } elseif ($event === '0002') {
+                    $action = 'pending';
+                } else {
+                    $action = 'fail';
+                    $reason = (string)($payload['transaction_error_desc'] ?? 'BillDesk reported an unsuccessful transaction.');
+                }
+            }
+        } catch (Throwable $e) {
+            jsonError($e->getMessage(), 400);
+        }
+
+        $order = oxyfitPublicFindGatewayOrder($db, $provider, $providerOrderId, $localOrderId);
+        if (!$order) {
+            // Acknowledge unknown orders with 200 so gateways do not retry indefinitely.
+            jsonResponse(['success' => true, 'ignored' => true, 'message' => 'No matching payment order found.']);
+        }
+
+        if ($action === 'complete') {
+            try {
+                $res = oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'webhook', $event);
+            } catch (Throwable $e) {
+                error_log('[PaymentWebhook] completion failed: ' . $e->getMessage());
+                jsonError('Unable to record verified payment.', 500);
+            }
+            jsonResponse([
+                'success' => true,
+                'orderId' => $order['id'],
+                'status' => 'paid',
+                'alreadyRecorded' => !empty($res['alreadyRecorded'])
+            ]);
+        }
+        if ($action === 'fail') {
+            oxyfitFailPaymentOrder($db, $order, $reason !== '' ? $reason : 'Gateway reported payment failure.');
+            jsonResponse(['success' => true, 'orderId' => $order['id'], 'status' => 'failed']);
+        }
+        jsonResponse(['success' => true, 'orderId' => $order['id'], 'status' => $order['status'], 'ignored' => $action === 'none']);
+    }
+
+    // ======================================================================
+    // PAYMENT GATEWAY RETURN CALLBACKS (browser redirect / BillDesk POST)
+    // ======================================================================
+    if (preg_match('#^/public/payment-return/([a-z]+)$#', $path, $m) && ($method === 'GET' || $method === 'POST')) {
+        $provider = $m[1];
+        if (!in_array($provider, ['razorpay', 'stripe', 'cashfree', 'billdesk'], true)) {
+            jsonError('Unknown payment provider return endpoint.', 404);
+        }
+        $settings = getPaymentGatewaySettings($db);
+
+        if ($provider === 'razorpay') {
+            $paymentId = (string)($_GET['razorpay_payment_id'] ?? '');
+            $rzpOrderId = (string)($_GET['razorpay_order_id'] ?? '');
+            $rzpSig = (string)($_GET['razorpay_signature'] ?? '');
+            if ($paymentId === '' || $rzpOrderId === '') {
+                oxyfitPublicReturnRespond(false, 'Missing Razorpay payment reference parameters.', '', 400, 'failed');
+            }
+            $order = oxyfitPublicFindGatewayOrder($db, 'razorpay', $rzpOrderId);
+            if (!$order) {
+                oxyfitPublicReturnRespond(false, 'Payment order not found.', '', 404, 'failed');
+            }
+            if (($order['status'] ?? '') === 'paid') {
+                oxyfitPublicReturnRespond(true, 'Payment already verified and recorded.', (string)$order['id']);
+            }
+            $secret = (string)$settings['keySecret'];
+            if ($secret === '' || $rzpSig === '') {
+                oxyfitPublicReturnRespond(false, 'Unable to verify Razorpay payment signature.', (string)$order['id'], 400, 'failed');
+            }
+            $calc = hash_hmac('sha256', $rzpOrderId . '|' . $paymentId, $secret);
+            if (!hash_equals($calc, $rzpSig)) {
+                oxyfitPublicReturnRespond(false, 'Invalid Razorpay payment signature.', (string)$order['id'], 400, 'failed');
+            }
+            $verified = ['status' => 'succeeded', 'transactionId' => $paymentId, 'raw' => $_GET];
+            try {
+                $api = razorpayVerifyPayment($paymentId, $settings);
+                if (($api['status'] ?? '') === 'failed') {
+                    oxyfitFailPaymentOrder($db, $order, 'Razorpay reported payment failure.');
+                    oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
+                }
+                if (($api['status'] ?? '') === 'pending') {
+                    oxyfitPublicReturnRespond(false, 'Payment is being confirmed by Razorpay. This page will refresh shortly.', (string)$order['id'], 200, 'pending');
+                }
+                if (!empty($api['transactionId'])) {
+                    $verified['transactionId'] = $api['transactionId'];
+                }
+            } catch (Throwable $e) {
+                // Signature already verified against the merchant secret; proceed on signature proof.
+                error_log('[PaymentReturn][razorpay] API verify fallback: ' . $e->getMessage());
+            }
+            try {
+                oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'razorpay_return');
+            } catch (Throwable $e) {
+                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+            }
+            oxyfitPublicReturnRespond(true, 'Your Razorpay payment has been verified and recorded.', (string)$order['id']);
+        }
+
+        if ($provider === 'stripe') {
+            $sessionId = (string)($_GET['session_id'] ?? '');
+            if ($sessionId === '') {
+                oxyfitPublicReturnRespond(false, 'Missing Stripe checkout session reference.', '', 400, 'failed');
+            }
+            $order = oxyfitPublicFindGatewayOrder($db, 'stripe', $sessionId);
+            if (!$order) {
+                oxyfitPublicReturnRespond(false, 'Payment order not found.', '', 404, 'failed');
+            }
+            if (($order['status'] ?? '') === 'paid') {
+                oxyfitPublicReturnRespond(true, 'Payment already verified and recorded.', (string)$order['id']);
+            }
+            try {
+                $verified = stripeRetrieveSession($sessionId, $settings);
+            } catch (Throwable $e) {
+                oxyfitPublicReturnRespond(false, 'Unable to confirm the Stripe payment right now. It will be updated automatically once Stripe confirms.', (string)$order['id'], 200, 'pending');
+            }
+            if (($verified['status'] ?? '') === 'succeeded') {
+                try {
+                    oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'stripe_return');
+                } catch (Throwable $e) {
+                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                }
+                oxyfitPublicReturnRespond(true, 'Your Stripe payment has been verified and recorded.', (string)$order['id']);
+            }
+            if (($verified['status'] ?? '') === 'failed') {
+                oxyfitFailPaymentOrder($db, $order, 'Stripe checkout was not paid.');
+                oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
+            }
+            oxyfitPublicReturnRespond(false, 'Payment is pending confirmation from Stripe.', (string)$order['id'], 200, 'pending');
+        }
+
+        if ($provider === 'cashfree') {
+            $cfOrderId = (string)($_GET['order_id'] ?? ($_GET['orderId'] ?? ''));
+            if ($cfOrderId === '') {
+                oxyfitPublicReturnRespond(false, 'Missing Cashfree order reference.', '', 400, 'failed');
+            }
+            $order = oxyfitPublicFindGatewayOrder($db, 'cashfree', $cfOrderId);
+            if (!$order) {
+                oxyfitPublicReturnRespond(false, 'Payment order not found.', '', 404, 'failed');
+            }
+            if (($order['status'] ?? '') === 'paid') {
+                oxyfitPublicReturnRespond(true, 'Payment already verified and recorded.', (string)$order['id']);
+            }
+            try {
+                $verified = cashfreeGetOrder($cfOrderId, $settings);
+            } catch (Throwable $e) {
+                oxyfitPublicReturnRespond(false, 'Unable to confirm the Cashfree payment right now. It will be updated automatically once Cashfree confirms.', (string)$order['id'], 200, 'pending');
+            }
+            if (($verified['status'] ?? '') === 'succeeded') {
+                try {
+                    oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'cashfree_return');
+                } catch (Throwable $e) {
+                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                }
+                oxyfitPublicReturnRespond(true, 'Your Cashfree payment has been verified and recorded.', (string)$order['id']);
+            }
+            if (($verified['status'] ?? '') === 'failed') {
+                oxyfitFailPaymentOrder($db, $order, 'Cashfree order was not paid.');
+                oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
+            }
+            oxyfitPublicReturnRespond(false, 'Payment is pending confirmation from Cashfree.', (string)$order['id'], 200, 'pending');
+        }
+
+        if ($provider === 'billdesk') {
+            $token = (string)($_GET['transaction_response'] ?? ($_POST['transaction_response'] ?? ($_POST['txn_response'] ?? '')));
+            if ($token === '') {
+                $raw = (string)file_get_contents('php://input');
+                $rawTrim = trim($raw);
+                $decJson = json_decode($rawTrim, true);
+                if (is_array($decJson)) {
+                    $token = (string)($decJson['transaction_response'] ?? ($decJson['txn_response'] ?? ($decJson['response'] ?? '')));
+                } elseif (strpos($rawTrim, '=') !== false && strpos($rawTrim, '.') === false) {
+                    $parsed = [];
+                    parse_str($rawTrim, $parsed);
+                    $token = (string)($parsed['transaction_response'] ?? ($parsed['txn_response'] ?? ''));
+                } elseif ($rawTrim !== '') {
+                    $token = $rawTrim;
+                }
+            }
+            $token = trim($token);
+            if (stripos($token, 'JWS|') === 0) {
+                $token = substr($token, 4);
+            }
+            if ($token === '') {
+                oxyfitPublicReturnRespond(false, 'Missing BillDesk transaction response.', '', 400, 'failed');
+            }
+            try {
+                $payload = billdeskVerifyJws($token, (string)$settings['hmacKey']);
+            } catch (Throwable $e) {
+                oxyfitPublicReturnRespond(false, 'BillDesk response verification failed.', '', 400, 'failed');
+            }
+            $bdOrderId = (string)($payload['orderid'] ?? ($payload['order_id'] ?? ''));
+            $localOrderId = (string)($payload['additional_info3'] ?? '');
+            $order = oxyfitPublicFindGatewayOrder($db, 'billdesk', $bdOrderId, $localOrderId);
+            if (!$order) {
+                oxyfitPublicReturnRespond(false, 'Payment order not found.', '', 404, 'failed');
+            }
+            if (($order['status'] ?? '') === 'paid') {
+                oxyfitPublicReturnRespond(true, 'Payment already verified and recorded.', (string)$order['id']);
+            }
+            // Re-verify authoritatively against BillDesk's transaction status API when possible.
+            $authStatus = (string)($payload['auth_status'] ?? ($payload['transaction_status'] ?? ''));
+            $txnId = (string)($payload['transactionid'] ?? ($payload['transaction_id'] ?? ''));
+            $verified = null;
+            try {
+                $api = billdeskVerifyTransactionStatus($bdOrderId !== '' ? $bdOrderId : (string)$order['providerOrderId'], $settings);
+                if (($api['status'] ?? '') === 'succeeded') {
+                    $verified = ['status' => 'succeeded', 'transactionId' => ($api['transactionId'] ?? '') !== '' ? $api['transactionId'] : $txnId, 'raw' => $api['raw'] ?? $payload];
+                } elseif (($api['status'] ?? '') === 'failed' && in_array($authStatus, ['0300', '0002'], true)) {
+                    // Do not fail a callback-verified success on a transient status API mismatch; fall through to JWS status.
+                    $verified = null;
+                } elseif (($api['status'] ?? '') === 'failed') {
+                    oxyfitFailPaymentOrder($db, $order, 'BillDesk transaction was not successful.');
+                    oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
+                }
+            } catch (Throwable $e) {
+                error_log('[PaymentReturn][billdesk] status API fallback: ' . $e->getMessage());
+            }
+            if ($verified === null) {
+                if ($authStatus === '0300') {
+                    $verified = ['status' => 'succeeded', 'transactionId' => $txnId !== '' ? $txnId : $bdOrderId, 'raw' => $payload];
+                } elseif ($authStatus === '0002') {
+                    oxyfitPublicReturnRespond(false, 'Payment is pending confirmation from BillDesk.', (string)$order['id'], 200, 'pending');
+                } else {
+                    oxyfitFailPaymentOrder($db, $order, 'BillDesk reported an unsuccessful transaction (' . $authStatus . ').');
+                    oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
+                }
+            }
+            try {
+                oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'billdesk_return');
+            } catch (Throwable $e) {
+                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+            }
+            oxyfitPublicReturnRespond(true, 'Your BillDesk payment has been verified and recorded.', (string)$order['id']);
+        }
     }
 
     return false;

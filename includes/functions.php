@@ -1151,6 +1151,51 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $contactPhone = oxyfitSafeText($cfg['contactPhone'] ?? ($inst['phone'] ?? ''), 40);
     $contactEmail = oxyfitSafeText($cfg['contactEmail'] ?? ($inst['email'] ?? ''), 160);
 
+    // Per-area branding controls (Section Visibility + overrides). Empty override = inherit core value.
+    $bool = static function ($key, $default = true) use ($cfg) {
+        if (!array_key_exists($key, $cfg)) return $default;
+        $v = $cfg[$key];
+        if (is_bool($v)) return $v;
+        if ($v === null || $v === '') return $default;
+        $s = strtolower(trim((string)$v));
+        return !in_array($s, ['0', 'false', 'off', 'no'], true);
+    };
+    $overrideUrl = static function ($key) use ($cfg) {
+        $raw = is_scalar($cfg[$key] ?? null) ? trim((string)$cfg[$key]) : '';
+        return $raw === '' ? '' : sanitizeConfigUrl($raw);
+    };
+    $overrideText = static function ($key, $maxLen = 120) use ($cfg) {
+        return oxyfitSafeText($cfg[$key] ?? '', $maxLen);
+    };
+
+    $sidebarShowLogo = $bool('sidebarShowLogo', true);
+    $sidebarShowTitle = $bool('sidebarShowTitle', true);
+    $sidebarShowSubtitle = $bool('sidebarShowSubtitle', true);
+    $sidebarLogoUrl = $overrideUrl('sidebarLogoUrl') ?: $logo;
+    $sidebarTitle = $overrideText('sidebarTitle', 120) ?: $title;
+    $sidebarSubtitle = $overrideText('sidebarSubtitle', 120) ?: $footerText;
+
+    $loginShowLogo = $bool('loginShowLogo', true);
+    $loginShowTitle = $bool('loginShowTitle', true);
+    $loginShowVersion = $bool('loginShowVersion', true);
+    $loginLogoUrl = $overrideUrl('loginLogoUrl') ?: $appIcon;
+    $loginTitle = $overrideText('loginTitle', 120) ?: $title;
+    $loginSubtitle = $overrideText('loginSubtitle', 120) ?: $subtitle;
+
+    $mobileShowLogo = $bool('mobileShowLogo', true);
+    $mobileShowTitle = $bool('mobileShowTitle', true);
+    $mobileLogoUrl = $overrideUrl('mobileLogoUrl') ?: $appIcon;
+    $mobileTitle = $overrideText('mobileTitle', 120) ?: $title;
+
+    $idCardShowBranch = $bool('idCardShowBranch', true);
+    $idCardShowContact = $bool('idCardShowContact', true);
+    $idCardShowQr = $bool('idCardShowQr', true);
+    $idCardLogoUrl = $overrideUrl('idCardLogoUrl') ?: $logo;
+    $idCardTitle = $overrideText('idCardTitle', 120) ?: $title;
+    $idCardFooterNote = $overrideText('idCardFooterNote', 200) ?: 'Scan QR to verify authenticity';
+    $idCardContactPhone = $overrideText('idCardContactPhone', 40) ?: $contactPhone;
+    $idCardContactEmail = $overrideText('idCardContactEmail', 160) ?: $contactEmail;
+
     $googleEnabled = !empty($cfg['googleOAuthEnabled']) && (string)$cfg['googleOAuthEnabled'] !== '0' && (string)$cfg['googleOAuthEnabled'] !== 'false';
     $googleClientId = oxyfitSafeText($cfg['googleClientId'] ?? '', 200);
     $googleClientSecretRaw = (string)($cfg['googleClientSecret'] ?? '');
@@ -1178,6 +1223,30 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'whatsappSignature' => $whatsappSignature,
         'contactPhone' => $contactPhone,
         'contactEmail' => $contactEmail,
+        'sidebarShowLogo' => $sidebarShowLogo,
+        'sidebarShowTitle' => $sidebarShowTitle,
+        'sidebarShowSubtitle' => $sidebarShowSubtitle,
+        'sidebarLogoUrl' => $sidebarLogoUrl,
+        'sidebarTitle' => $sidebarTitle,
+        'sidebarSubtitle' => $sidebarSubtitle,
+        'loginShowLogo' => $loginShowLogo,
+        'loginShowTitle' => $loginShowTitle,
+        'loginShowVersion' => $loginShowVersion,
+        'loginLogoUrl' => $loginLogoUrl,
+        'loginTitle' => $loginTitle,
+        'loginSubtitle' => $loginSubtitle,
+        'mobileShowLogo' => $mobileShowLogo,
+        'mobileShowTitle' => $mobileShowTitle,
+        'mobileLogoUrl' => $mobileLogoUrl,
+        'mobileTitle' => $mobileTitle,
+        'idCardShowBranch' => $idCardShowBranch,
+        'idCardShowContact' => $idCardShowContact,
+        'idCardShowQr' => $idCardShowQr,
+        'idCardLogoUrl' => $idCardLogoUrl,
+        'idCardTitle' => $idCardTitle,
+        'idCardFooterNote' => $idCardFooterNote,
+        'idCardContactPhone' => $idCardContactPhone,
+        'idCardContactEmail' => $idCardContactEmail,
         'siteUrl' => $siteUrl,
         'googleOAuthEnabled' => $googleLoginReady,
         'googleLoginConfigured' => $googleLoginReady,
@@ -1216,6 +1285,24 @@ function getPublicBrandingPayload(?PDO $db = null) {
         'legalContent' => $b['legalContent'],
         'contactPhone' => $b['contactPhone'],
         'contactEmail' => $b['contactEmail'],
+        'loginShowLogo' => $b['loginShowLogo'],
+        'loginShowTitle' => $b['loginShowTitle'],
+        'loginShowVersion' => $b['loginShowVersion'],
+        'loginLogoUrl' => $b['loginLogoUrl'],
+        'loginTitle' => $b['loginTitle'],
+        'loginSubtitle' => $b['loginSubtitle'],
+        'mobileShowLogo' => $b['mobileShowLogo'],
+        'mobileShowTitle' => $b['mobileShowTitle'],
+        'mobileLogoUrl' => $b['mobileLogoUrl'],
+        'mobileTitle' => $b['mobileTitle'],
+        'idCardShowBranch' => $b['idCardShowBranch'],
+        'idCardShowContact' => $b['idCardShowContact'],
+        'idCardShowQr' => $b['idCardShowQr'],
+        'idCardLogoUrl' => $b['idCardLogoUrl'],
+        'idCardTitle' => $b['idCardTitle'],
+        'idCardFooterNote' => $b['idCardFooterNote'],
+        'idCardContactPhone' => $b['idCardContactPhone'],
+        'idCardContactEmail' => $b['idCardContactEmail'],
         'googleOAuthEnabled' => $b['googleOAuthEnabled'],
         'googleClientId' => $b['googleClientId'],
         'googleRedirectUri' => $b['googleRedirectUri'],
@@ -1238,12 +1325,30 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
     $urlKeys = [
         'logoUrl' => 2048, 'faviconUrl' => 2048, 'appIcon' => 2048,
         'footerLink' => 2048, 'supportUrl' => 2048, 'privacyUrl' => 2048,
-        'termsUrl' => 2048, 'loginBackgroundUrl' => 2048
+        'termsUrl' => 2048, 'loginBackgroundUrl' => 2048,
+        'sidebarLogoUrl' => 2048, 'loginLogoUrl' => 2048,
+        'mobileLogoUrl' => 2048, 'idCardLogoUrl' => 2048
     ];
     $textKeys = [
         'appTitle' => 120, 'appSubtitle' => 120, 'footerText' => 200,
-        'receiptHeader' => 200, 'receiptFooter' => 500, 'whatsappSignature' => 200
+        'receiptHeader' => 200, 'receiptFooter' => 500, 'whatsappSignature' => 200,
+        'sidebarTitle' => 120, 'sidebarSubtitle' => 120,
+        'loginTitle' => 120, 'loginSubtitle' => 120,
+        'mobileTitle' => 120,
+        'idCardTitle' => 120, 'idCardFooterNote' => 200
     ];
+
+    $boolKeys = [
+        'sidebarShowLogo', 'sidebarShowTitle', 'sidebarShowSubtitle',
+        'loginShowLogo', 'loginShowTitle', 'loginShowVersion',
+        'mobileShowLogo', 'mobileShowTitle',
+        'idCardShowBranch', 'idCardShowContact', 'idCardShowQr'
+    ];
+    foreach ($boolKeys as $key) {
+        if (!array_key_exists($key, $input)) continue;
+        $rawBool = is_bool($input[$key]) ? $input[$key] : filter_var($input[$key], FILTER_VALIDATE_BOOLEAN);
+        $updates[$key] = $rawBool ? 'true' : 'false';
+    }
 
     foreach ($urlKeys as $key => $maxLen) {
         if (!array_key_exists($key, $input)) continue;
@@ -1317,6 +1422,29 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
             }
         } else {
             $updates['contactEmail'] = '';
+        }
+    }
+
+    if (array_key_exists('idCardContactPhone', $input)) {
+        $phone = is_scalar($input['idCardContactPhone']) ? trim((string)$input['idCardContactPhone']) : '';
+        if ($phone !== '' && !preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $phone)) {
+            $errors[] = 'ID card contact phone number is invalid.';
+        } else {
+            $updates['idCardContactPhone'] = $phone;
+        }
+    }
+
+    if (array_key_exists('idCardContactEmail', $input)) {
+        $email = is_scalar($input['idCardContactEmail']) ? trim((string)$input['idCardContactEmail']) : '';
+        if ($email !== '') {
+            $ev = validateEmailValue($email, false);
+            if (empty($ev['valid'])) {
+                $errors[] = 'ID card contact email address is invalid.';
+            } else {
+                $updates['idCardContactEmail'] = $ev['email'];
+            }
+        } else {
+            $updates['idCardContactEmail'] = '';
         }
     }
 

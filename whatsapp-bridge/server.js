@@ -15,6 +15,8 @@ const {
 } = require('@whiskeysockets/baileys');
 
 const PORT = parseInt(process.env.WA_BRIDGE_PORT || '3001', 10);
+// Bind loopback by default (same-server PHP). Set WA_BRIDGE_HOST=0.0.0.0 in containers / remote hosts.
+const HOST = process.env.WA_BRIDGE_HOST || '127.0.0.1';
 const BRIDGE_TOKEN = process.env.WA_BRIDGE_TOKEN || '';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 
@@ -158,8 +160,10 @@ const server = http.createServer(async (req, res) => {
   const pathname = parsed.pathname || '/';
 
   if (BRIDGE_TOKEN) {
-    const auth = req.headers.authorization || '';
-    if (auth !== `Bearer ${BRIDGE_TOKEN}`) {
+    const auth = String(req.headers.authorization || '');
+    const apiKey = String(req.headers['x-api-key'] || '');
+    const ok = auth === `Bearer ${BRIDGE_TOKEN}` || (apiKey && apiKey === BRIDGE_TOKEN);
+    if (!ok) {
       return sendJson(res, 401, { success: false, error: 'Unauthorized bridge token.' });
     }
   }
@@ -216,9 +220,11 @@ const server = http.createServer(async (req, res) => {
     try {
       const jid = `${digits}@s.whatsapp.net`;
       const result = await rec.sock.sendMessage(jid, { text: String(body.message) });
+      const messageId = result?.key?.id || `waweb_${Date.now()}`;
       return sendJson(res, 200, {
         success: true,
-        id: result?.key?.id || `waweb_${Date.now()}`
+        id: messageId,
+        messageId
       });
     } catch (err) {
       return sendJson(res, 500, { success: false, error: err.message || 'Send failed.' });
@@ -242,6 +248,9 @@ const server = http.createServer(async (req, res) => {
   return sendJson(res, 404, { success: false, error: 'Not found.' });
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`OXYFIT WhatsApp Web Multi-Device Bridge listening on http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`OXYFIT WhatsApp Web Multi-Device Bridge listening on http://${HOST}:${PORT}`);
+  if (HOST !== '127.0.0.1' && HOST !== 'localhost' && HOST !== '::1' && !BRIDGE_TOKEN) {
+    console.warn('WARNING: Bridge is exposed beyond localhost without WA_BRIDGE_TOKEN. Set WA_BRIDGE_TOKEN and terminate HTTPS in front of it.');
+  }
 });

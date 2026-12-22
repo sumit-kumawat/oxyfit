@@ -47,7 +47,23 @@
     });
 
     document.querySelectorAll('[data-pb-title]').forEach((el) => {
-      el.textContent = title || 'OxyFit';
+      el.textContent = title || el.textContent || 'OxyFit';
+    });
+
+    // Generic [data-pb-name] slots (sentences/labels that embed the brand name)
+    document.querySelectorAll('[data-pb-name]').forEach((el) => {
+      if (title) el.textContent = title;
+    });
+
+    // Sample ID prefixes (e.g. OxyFitSTD202601) follow the configured application name.
+    const idPrefix = (title || 'OxyFit').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'OXYFIT';
+    document.querySelectorAll('[data-pb-id-sample]').forEach((el) => {
+      const suffix = String(el.getAttribute('data-pb-id-sample') || '');
+      if (suffix) el.textContent = idPrefix + suffix;
+    });
+    document.querySelectorAll('[data-pb-id-placeholder]').forEach((el) => {
+      const suffix = String(el.getAttribute('data-pb-id-placeholder') || '');
+      if (suffix) el.setAttribute('placeholder', 'e.g. ' + idPrefix + suffix);
     });
 
     document.querySelectorAll('[data-pb-footer-text]').forEach((el) => {

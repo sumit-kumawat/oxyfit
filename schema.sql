@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS `institutions` (
   `bankIfsc` VARCHAR(50) NULL,
   `upiId` VARCHAR(150) NULL,
   `paymentInstructions` TEXT NULL,
+  `upiPayeeName` VARCHAR(150) NULL,
+  `upiBrandName` VARCHAR(150) NULL,
+  `upiLogoUrl` LONGTEXT NULL,
+  `upiBranchLabel` VARCHAR(150) NULL,
+  `upiEnabled` TINYINT(1) DEFAULT 1,
   `status` VARCHAR(30) DEFAULT 'active',
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL
@@ -477,6 +482,9 @@ CREATE TABLE IF NOT EXISTS `whatsapp_configs` (
   `notificationPrefsJson` LONGTEXT NULL,
   `qrPairingData` TEXT NULL,
   `connectionStatus` VARCHAR(40) DEFAULT 'disconnected',
+  `connectedDevice` VARCHAR(150) NULL,
+  `connectedAccount` VARCHAR(150) NULL,
+  `connectedPhone` VARCHAR(50) NULL,
   `lastCheckedAt` VARCHAR(100) NULL,
   `status` VARCHAR(30) DEFAULT 'inactive',
   `updatedAt` VARCHAR(100) NULL,
@@ -568,6 +576,19 @@ CREATE TABLE IF NOT EXISTS `rate_limits` (
   `rateKey` VARCHAR(150) NOT NULL PRIMARY KEY,
   `hits` INT NOT NULL DEFAULT 0,
   `windowStart` INT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `password_resets` (
+  `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+  `userId` VARCHAR(80) NOT NULL,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `tokenHash` VARCHAR(128) NOT NULL,
+  `expiresAt` VARCHAR(100) NOT NULL,
+  `usedAt` VARCHAR(100) NULL,
+  `requestedBy` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  UNIQUE KEY `uniq_pwd_reset_token` (`tokenHash`),
+  KEY `idx_pwd_reset_user` (`userId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `rbac_policies` (
@@ -678,13 +699,34 @@ CREATE TABLE IF NOT EXISTS `support_tickets` (
   `status` VARCHAR(30) DEFAULT 'open',
   `adminReply` TEXT NULL,
   `assignedTo` VARCHAR(100) NULL,
+  `assignedRole` VARCHAR(50) NULL,
+  `escalationLevel` INT DEFAULT 0,
+  `escalatedBy` VARCHAR(100) NULL,
+  `escalatedAt` VARCHAR(100) NULL,
   `resolvedBy` VARCHAR(100) NULL,
   `resolvedAt` VARCHAR(100) NULL,
   `screenshot` TEXT NULL,
   `createdAt` VARCHAR(100) NOT NULL,
   `updatedAt` VARCHAR(100) NOT NULL,
   INDEX `idx_tkt_inst_status` (`institutionId`, `status`),
-  INDEX `idx_tkt_user` (`userId`)
+  INDEX `idx_tkt_user` (`userId`),
+  INDEX `idx_tkt_inst_level` (`institutionId`, `escalationLevel`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `support_ticket_events` (
+  `id` VARCHAR(60) NOT NULL PRIMARY KEY,
+  `ticketId` VARCHAR(50) NOT NULL,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) DEFAULT 'HQ',
+  `action` VARCHAR(40) NOT NULL,
+  `fromLevel` INT DEFAULT 0,
+  `toLevel` INT DEFAULT 0,
+  `actorId` VARCHAR(50) NULL,
+  `actorName` VARCHAR(150) NULL,
+  `actorRole` VARCHAR(50) NULL,
+  `note` TEXT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_tktev_ticket` (`ticketId`, `createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `version_history` (
@@ -711,4 +753,43 @@ CREATE TABLE IF NOT EXISTS `training_schedules` (
   `updatedBy` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL,
   INDEX `idx_sched_inst_branch` (`institutionId`, `branchId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `payment_orders` (
+  `id` VARCHAR(60) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) NOT NULL DEFAULT 'HQ',
+  `userId` VARCHAR(100) NULL,
+  `studentId` VARCHAR(100) NULL,
+  `studentName` VARCHAR(150) NULL,
+  `invoiceId` VARCHAR(100) NULL,
+  `provider` VARCHAR(30) NOT NULL,
+  `providerMode` VARCHAR(30) NULL,
+  `orderMode` VARCHAR(30) NOT NULL DEFAULT 'upi',
+  `orderAmount` DECIMAL(10,2) NOT NULL,
+  `discount` DECIMAL(10,2) NOT NULL DEFAULT 0,
+  `finalPaid` DECIMAL(10,2) NOT NULL,
+  `paymentMethod` VARCHAR(50) NULL,
+  `paymentInstructions` TEXT NULL,
+  `upiId` VARCHAR(150) NULL,
+  `upiPayloadUrl` TEXT NULL,
+  `referenceKey` VARCHAR(200) NULL,
+  `providerOrderId` VARCHAR(200) NULL,
+  `providerTransactionId` VARCHAR(200) NULL,
+  `providerAuthToken` TEXT NULL,
+  `providerRedirectUrl` TEXT NULL,
+  `providerPayload` TEXT NULL,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'pending',
+  `currency` VARCHAR(3) NULL DEFAULT 'INR',
+  `transactionRef` VARCHAR(200) NULL,
+  `customerUpi` VARCHAR(150) NULL,
+  `failureReason` VARCHAR(500) NULL,
+  `expiresAt` VARCHAR(100) NULL,
+  `verifiedAt` VARCHAR(100) NULL,
+  `recordedInvoiceId` VARCHAR(100) NULL,
+  `createdBy` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NULL,
+  `updatedAt` VARCHAR(100) NULL,
+  INDEX `idx_pay_orders_inst_status` (`institutionId`, `status`),
+  INDEX `idx_pay_orders_reference` (`referenceKey`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

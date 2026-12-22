@@ -109,7 +109,7 @@ $r = httpReq('GET', '/api/public/form-config');
 assertTrue($r['code'] === 200 && !empty($r['json']['branches']), 'Public /api/public/form-config returns active branches');
 
 $rAdmHtml = httpReq('GET', '/admission');
-assertTrue($rAdmHtml['code'] === 200 && strpos($rAdmHtml['raw'], 'Join OxyFit') !== false, 'Public /admission page renders cleanly');
+assertTrue($rAdmHtml['code'] === 200 && (strpos($rAdmHtml['raw'], 'Join OxyFit') !== false || strpos($rAdmHtml['raw'], 'Join <span data-pb-name>') !== false), 'Public /admission page renders cleanly');
 
 $rExamHtml = httpReq('GET', '/belt-exam');
 assertTrue(($r['json']['beltExamEnabled'] ?? true) === false && $rExamHtml['code'] === 403, 'Belt Exam Portal starts hidden & blocked (403) until enabled by Admin/Manager');
@@ -650,9 +650,24 @@ assertTrue(
     'Payslips disabled for Admin & Root (403), Admin attendance disabled (403), Root branch disable/enable works (200)'
 );
 
-// WhatsApp QR removed from Root (403)
-$rRootWaQrBlock = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_experimental'], $rootToken);
-assertTrue($rRootWaQrBlock['code'] === 403, 'WhatsApp QR pairing blocked (403) for Root role (APIs only)');
+// WhatsApp QR pairing is available to Root as well (no 403); bridge URL validation rejects private hosts
+require_once __DIR__ . '/../includes/services/whatsapp.php';
+$rRootWaInfo = httpReq('GET', '/api/whatsapp/providers-info', null, $rootToken);
+$rRootWaQrAllowed = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_experimental'], $rootToken);
+$rRootWaQrBadUrl = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_experimental', 'apiBaseUrl' => 'http://10.0.0.5:3001'], $rootToken);
+$rRootWaBadUrlCfg = httpReq('POST', '/api/whatsapp/config', ['provider' => 'whatsapp_web_experimental', 'apiBaseUrl' => 'http://192.168.1.10:3001'], $rootToken);
+assertTrue(
+    $rRootWaInfo['code'] === 200 &&
+    in_array('whatsapp_web_experimental', array_column($rRootWaInfo['json']['providers'] ?? [], 'id'), true) &&
+    $rRootWaQrAllowed['code'] !== 403 && $rRootWaQrAllowed['code'] !== 401 &&
+    $rRootWaQrBadUrl['code'] === 400 &&
+    $rRootWaBadUrlCfg['code'] === 400 &&
+    isValidWhatsAppBridgeUrl('http://127.0.0.1:3001') &&
+    isValidWhatsAppBridgeUrl('https://example.com') &&
+    !isValidWhatsAppBridgeUrl('http://example.com') &&
+    !isValidWhatsAppBridgeUrl('https://192.168.1.10:3001'),
+    'WhatsApp QR pairing is permitted for Root and QR bridge URL validation accepts loopback/public HTTPS while rejecting private HTTP hosts'
+);
 
 // Root Global Backup formats SQL / JSON / CSV
 $rBakSql = httpReq('GET', '/api/admin/backup?format=sql', null, $rootToken);
@@ -759,6 +774,117 @@ assertTrue(
     $rRootEditClosedOk['code'] === 200 &&
     $rRootDelTktOk['code'] === 200,
     'Support ticket requires valid student/staff, locks closed tickets from Admin edit/delete, and lets Root edit/delete'
+);
+
+// Support Ticket Escalation Hierarchy: Branch Manager (0) -> Global Manager (1) -> Admin (2) -> Root (3)
+$rEscListNorth = httpReq('GET', '/api/support-tickets', null, $northToken);
+$northTix = $rEscListNorth['json']['tickets'] ?? [];
+$memTktRow = null;
+foreach ($northTix as $row) { if (($row['id'] ?? '') === $ticketId) { $memTktRow = $row; break; } }
+$rEscEventsStart = httpReq('GET', '/api/support-tickets/events?id=' . urlencode($ticketId), null, $northToken);
+$startActions = array_column($rEscEventsStart['json']['events'] ?? [], 'action');
+assertTrue(
+    $rEscListNorth['code'] === 200 && is_array($memTktRow) &&
+    (int)($memTktRow['escalationLevel'] ?? -1) === 0 &&
+    ($memTktRow['assignedRole'] ?? '') === 'branch_manager' &&
+    $rEscEventsStart['code'] === 200 && in_array('created', $startActions, true),
+    'Escalation: member ticket starts at L0 Branch Manager with created history event'
+);
+
+// Viewer / receptionist / member cannot put or escalate
+$rEscViewerPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'in_progress'], $viewerToken);
+$rEscViewerEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $viewerToken);
+$rEscRecEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $recToken);
+$rEscMemEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $memToken);
+assertTrue(
+    $rEscViewerPut['code'] === 403 && $rEscViewerEsc['code'] === 403 &&
+    $rEscRecEsc['code'] === 403 && $rEscMemEsc['code'] === 403,
+    'Escalation: viewer, receptionist and member are blocked (403) from escalating tickets'
+);
+
+// Branch Manager (NORTH) handles and escalates L0 -> L1 Global Manager
+$rEscBmPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'in_progress', 'adminReply' => 'Branch manager working on it.'], $northToken);
+$rEscBmEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId, 'note' => 'Needs global review'], $northToken);
+$rEscLowerPutBlock = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'resolved'], $northToken);
+$rEscLowerEscBlock = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $northToken);
+assertTrue(
+    $rEscBmPut['code'] === 200 &&
+    $rEscBmEsc['code'] === 200 && (int)($rEscBmEsc['json']['escalationLevel'] ?? -1) === 1 &&
+    ($rEscBmEsc['json']['assignedRole'] ?? '') === 'global_manager' &&
+    $rEscLowerPutBlock['code'] === 403 && $rEscLowerEscBlock['code'] === 403,
+    'Escalation: Branch Manager handles ticket, escalates to Global Manager (L1), then is blocked at L1'
+);
+
+// Global Manager (tenant-wide) handles L1 and escalates L1 -> L2 Admin
+$rEscGmLogin = httpReq('POST', '/api/login', ['username' => 'hq_manager', 'password' => 'Mgr@1234']);
+$gmToken = $rEscGmLogin['json']['token'] ?? '';
+$rEscGmList = httpReq('GET', '/api/support-tickets', null, $gmToken);
+$gmSeesTicket = false;
+foreach (($rEscGmList['json']['tickets'] ?? []) as $row) { if (($row['id'] ?? '') === $ticketId) { $gmSeesTicket = true; break; } }
+$rEscGmPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'in_progress', 'adminReply' => 'Global manager reviewed.'], $gmToken);
+$rEscGmEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId, 'note' => 'Escalating to Admin'], $gmToken);
+assertTrue(
+    $gmToken !== '' && $rEscGmList['code'] === 200 && $gmSeesTicket &&
+    $rEscGmPut['code'] === 200 &&
+    $rEscGmEsc['code'] === 200 && (int)($rEscGmEsc['json']['escalationLevel'] ?? -1) === 2 &&
+    ($rEscGmEsc['json']['assignedRole'] ?? '') === 'admin',
+    'Escalation: Global Manager sees tenant-wide tickets, handles L1, and escalates to Admin (L2)'
+);
+
+// Admin handles L2 and escalates L2 -> L3 Root
+$rEscAdmPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'in_progress', 'adminReply' => 'Admin reviewing.'], $adminToken);
+$rEscAdmEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId, 'note' => 'Root decision required'], $adminToken);
+$rEscAtTopEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $adminToken);
+assertTrue(
+    $rEscAdmPut['code'] === 200 &&
+    $rEscAdmEsc['code'] === 200 && (int)($rEscAdmEsc['json']['escalationLevel'] ?? -1) === 3 &&
+    ($rEscAdmEsc['json']['assignedRole'] ?? '') === 'root' &&
+    $rEscAtTopEsc['code'] === 400,
+    'Escalation: Admin handles L2, escalates to Root (L3), and further escalation returns 400'
+);
+
+// Root resolves the L3 ticket and history includes full chain
+$rEscRootPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'resolved', 'adminReply' => 'Root resolved.'], $rootToken);
+$rEscEvents = httpReq('GET', '/api/support-tickets/events?id=' . urlencode($ticketId), null, $rootToken);
+$escActions = array_column($rEscEvents['json']['events'] ?? [], 'action');
+$escLevels = array_map('intval', array_column($rEscEvents['json']['events'] ?? [], 'toLevel'));
+assertTrue(
+    $rEscRootPut['code'] === 200 &&
+    $rEscEvents['code'] === 200 &&
+    count(array_keys($escActions, 'escalated', true)) === 3 &&
+    in_array(1, $escLevels, true) && in_array(2, $escLevels, true) && in_array(3, $escLevels, true),
+    'Escalation: Root resolves L3 ticket and event history records every escalation level 1->2->3'
+);
+
+// Other-branch Branch Manager cannot view, edit or escalate a NORTH ticket (branch scope)
+$rEscHqBmCreate = httpReq('POST', '/api/staff', [
+    'name' => 'HQ Branch Manager', 'username' => 'hq_bm_esc', 'email' => 'hqbm@oxyfit.test',
+    'password' => 'HqBm@1234', 'role' => 'branch_manager', 'branchId' => 'HQ'
+], $adminToken);
+$hqBmToken = httpReq('POST', '/api/login', ['username' => 'hq_bm_esc', 'password' => 'HqBm@1234'])['json']['token'] ?? '';
+$rEscHqBmList = httpReq('GET', '/api/support-tickets', null, $hqBmToken);
+$hqBmSees = false;
+foreach (($rEscHqBmList['json']['tickets'] ?? []) as $row) { if (($row['id'] ?? '') === $ticketId) { $hqBmSees = true; break; } }
+$rEscHqBmPut = httpReq('PUT', '/api/support-tickets', ['id' => $ticketId, 'status' => 'open'], $hqBmToken);
+$rEscHqBmEsc = httpReq('POST', '/api/support-tickets/escalate', ['id' => $ticketId], $hqBmToken);
+$rEscHqBmEv = httpReq('GET', '/api/support-tickets/events?id=' . urlencode($ticketId), null, $hqBmToken);
+assertTrue(
+    $rEscHqBmCreate['code'] === 200 && $hqBmToken !== '' &&
+    $rEscHqBmList['code'] === 200 && $hqBmSees === false &&
+    $rEscHqBmPut['code'] === 403 && $rEscHqBmEsc['code'] === 403 && $rEscHqBmEv['code'] === 403,
+    'Escalation: Branch Manager of another branch cannot view, edit, escalate or read history of this customer ticket'
+);
+
+// Root DELETE also clears ticket event history
+$rEscTmpTkt = httpReq('POST', '/api/support-tickets', [
+    'subject' => 'Temp escalation delete test', 'description' => 'temp', 'selfReport' => true
+], $adminToken);
+$tmpEscTktId = $rEscTmpTkt['json']['id'] ?? '';
+$rEscTmpDel = httpReq('DELETE', '/api/support-tickets?id=' . urlencode($tmpEscTktId), null, $rootToken);
+$rEscTmpEv = httpReq('GET', '/api/support-tickets/events?id=' . urlencode($tmpEscTktId), null, $rootToken);
+assertTrue(
+    $rEscTmpTkt['code'] === 200 && $rEscTmpDel['code'] === 200 && $rEscTmpEv['code'] === 404,
+    'Escalation: Root ticket delete removes the ticket and its history (events endpoint 404)'
 );
 
 // Verify Training Schedule CRUD (Admin/Manager/Branch Manager edit, Viewer blocked)
@@ -920,6 +1046,121 @@ assertTrue(
     'Admin resets subordinate login/password cleanly while blocked from Admin/Root, and Root resets Admin and all accounts'
 );
 
+// Canonical 8-role model, root/admin ordering, password reset links & self-service reset flow
+// Re-use the fresh Admin session (the previous token was revoked by Root's password reset above)
+$adminToken = $rAdminLoginNewOk['json']['token'] ?? $adminToken;
+$adminListAfter = httpReq('GET', '/api/staff', null, $adminToken);
+$adminFirstRow = $adminListAfter['json']['users'][0] ?? [];
+assertTrue(
+    $adminListAfter['code'] === 200 &&
+    strtolower((string)($adminFirstRow['username'] ?? '')) === 'admin' &&
+    ($adminFirstRow['roleLabel'] ?? 'ADMIN') === 'ADMIN',
+    'Admin /api/staff lists @admin (ADMIN) as the primary top row'
+);
+
+$rootListAfter = httpReq('GET', '/api/staff', null, $rootToken);
+$rootFirstRow = $rootListAfter['json']['users'][0] ?? [];
+assertTrue(
+    $rootListAfter['code'] === 200 &&
+    strtolower((string)($rootFirstRow['username'] ?? '')) === 'root' &&
+    ($rootFirstRow['roleLabel'] ?? 'ROOT') === 'ROOT',
+    'Root /api/staff lists @root (ROOT) as the primary top row'
+);
+
+$rInvalidRole = httpReq('POST', '/api/staff', ['name' => 'Bad Role', 'email' => 'badrole@academy.test', 'password' => 'Pass@1234', 'role' => 'wizard', 'branchId' => 'HQ'], $adminToken);
+$rAdminAssignAdmin = httpReq('POST', '/api/staff', ['name' => 'Rogue Admin', 'email' => 'rogueadmin@academy.test', 'password' => 'Pass@1234', 'role' => 'admin', 'branchId' => 'HQ'], $adminToken);
+$rAdminAssignRoot = httpReq('POST', '/api/staff', ['name' => 'Rogue Root', 'email' => 'rogueroot@academy.test', 'password' => 'Pass@1234', 'role' => 'root', 'branchId' => 'HQ'], $rootToken);
+assertTrue(
+    $rInvalidRole['code'] === 400 && $rAdminAssignAdmin['code'] === 403 && $rAdminAssignRoot['code'] === 403,
+    'Invalid roles are rejected (400), Admin cannot assign admin (403), and root role is always unassignable (403)'
+);
+
+$rResetTarget = httpReq('POST', '/api/staff', [
+    'name' => 'Reset Link Target',
+    'username' => 'reset_target',
+    'email' => 'reset_target@academy.test',
+    'password' => 'OriginalPass#1',
+    'role' => 'instructor',
+    'branchId' => 'HQ'
+], $adminToken);
+$resetTargetId = $rResetTarget['json']['id'] ?? '';
+$rPlaceholderTarget = httpReq('POST', '/api/staff', [
+    'name' => 'Placeholder Email User',
+    'username' => 'placeholder_target',
+    'password' => 'OriginalPass#2',
+    'role' => 'viewer',
+    'branchId' => 'HQ'
+], $adminToken);
+$placeholderTargetId = $rPlaceholderTarget['json']['id'] ?? '';
+$rSendResetNonRoot = httpReq('POST', '/api/staff/send-reset-link', ['userId' => $resetTargetId], $adminToken);
+$rSendResetPlaceholder = httpReq('POST', '/api/staff/send-reset-link', ['userId' => $placeholderTargetId], $rootToken);
+$rSendResetValid = httpReq('POST', '/api/staff/send-reset-link', ['userId' => $resetTargetId], $rootToken);
+$rSendResetProtected = httpReq('POST', '/api/staff/send-reset-link', ['userId' => 'admin'], $rootToken);
+assertTrue(
+    $rResetTarget['code'] === 200 &&
+    $rPlaceholderTarget['code'] === 200 &&
+    $rSendResetNonRoot['code'] === 403 &&
+    $rSendResetPlaceholder['code'] === 400 &&
+    in_array($rSendResetValid['code'], [200, 502], true) &&
+    ($rSendResetValid['code'] === 200 ? !empty($rSendResetValid['json']['resetLink']) : ($rSendResetValid['json']['emailSent'] ?? null) === false) &&
+    $rSendResetProtected['code'] === 400,
+    'Send Reset Link is Root-only (Admin 403), requires a real email (400), and generates/sends for valid targets (Root can reset Admin directly)'
+);
+
+// Self-service request-reset always returns a generic response (no account enumeration)
+$rReqResetUnknown = httpReq('POST', '/api/auth/request-reset', ['identifier' => 'nobody_here_xyz']);
+$rReqResetKnown = httpReq('POST', '/api/auth/request-reset', ['identifier' => 'reset_target']);
+assertTrue(
+    $rReqResetUnknown['code'] === 200 &&
+    $rReqResetKnown['code'] === 200 &&
+    ($rReqResetUnknown['json']['message'] ?? '') === ($rReqResetKnown['json']['message'] ?? '') &&
+    strpos((string)($rReqResetUnknown['json']['message'] ?? ''), 'If an account with that information exists') === 0,
+    'Self-service /auth/request-reset returns the same generic message for unknown and known identifiers'
+);
+
+// Valid one-time reset token flow (insert token directly, as email transport is unavailable in the test sandbox)
+$pwdResetDb = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$plainResetToken = bin2hex(random_bytes(32));
+$pwdResetDb->prepare("INSERT INTO password_resets (id, userId, institutionId, tokenHash, expiresAt, usedAt, requestedBy, createdAt) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)")
+    ->execute(['pwr_test_' . bin2hex(random_bytes(4)), $resetTargetId, 'inst_default', hash('sha256', $plainResetToken), date('c', time() + 3600), 'test', date('c')]);
+$rResetBadToken = httpReq('POST', '/api/auth/reset-password', ['token' => 'deadbeef', 'newPassword' => 'NewResetPass#1', 'confirmPassword' => 'NewResetPass#1']);
+$rResetWeakPass = httpReq('POST', '/api/auth/reset-password', ['token' => $plainResetToken, 'newPassword' => 'short', 'confirmPassword' => 'short']);
+$rResetMismatch = httpReq('POST', '/api/auth/reset-password', ['token' => $plainResetToken, 'newPassword' => 'NewResetPass#1', 'confirmPassword' => 'DifferentPass#2']);
+$rResetOk = httpReq('POST', '/api/auth/reset-password', ['token' => $plainResetToken, 'newPassword' => 'NewResetPass#1', 'confirmPassword' => 'NewResetPass#1']);
+$rResetReuse = httpReq('POST', '/api/auth/reset-password', ['token' => $plainResetToken, 'newPassword' => 'AnotherPass#2', 'confirmPassword' => 'AnotherPass#2']);
+$rResetOldLogin = httpReq('POST', '/api/login', ['username' => 'reset_target', 'password' => 'OriginalPass#1']);
+$rResetNewLogin = httpReq('POST', '/api/login', ['username' => 'reset_target', 'password' => 'NewResetPass#1']);
+assertTrue(
+    $rResetBadToken['code'] === 400 &&
+    $rResetWeakPass['code'] === 400 &&
+    $rResetMismatch['code'] === 400 &&
+    $rResetOk['code'] === 200 &&
+    ($rResetOk['json']['success'] ?? false) === true &&
+    $rResetReuse['code'] === 400 &&
+    $rResetOldLogin['code'] === 401 &&
+    $rResetNewLogin['code'] === 200,
+    'Password reset token flow validates input, updates login credentials, and enforces single-use tokens'
+);
+
+// Root/Admin accounts are exempt from user-management notifications
+$adminUserId = '';
+$rootUserId = '';
+foreach (($rootListAfter['json']['users'] ?? []) as $usrRow) {
+    $un = strtolower((string)($usrRow['username'] ?? ''));
+    if ($un === 'admin') $adminUserId = (string)($usrRow['id'] ?? '');
+    if ($un === 'root') $rootUserId = (string)($usrRow['id'] ?? '');
+}
+$rRootNotifyAdmin = httpReq('POST', '/api/notifications/send', [
+    'userId' => $adminUserId, 'eventCode' => 'announcement', 'channel' => 'inapp', 'messageText' => 'Should be blocked'
+], $rootToken);
+$rRootNotifyRoot = httpReq('POST', '/api/notifications/send', [
+    'userId' => $rootUserId, 'eventCode' => 'announcement', 'channel' => 'inapp', 'messageText' => 'Should be blocked'
+], $rootToken);
+assertTrue(
+    $rRootNotifyAdmin['code'] === 403 && $rRootNotifyRoot['code'] === 403,
+    'Root and Admin accounts are exempt (403) from user-management notifications even when Root sends them'
+);
+
 // Security Hardening Verification: Cron Auth, Upload Magic Bytes, CSV Formula Neutralization, SSRF & Cross-Tenant IDOR
 $adminTokenNew = $rAdminLoginNewOk['json']['token'] ?? '';
 $rCronUnauth = httpReq('GET', '/api/cron/update');
@@ -979,6 +1220,259 @@ assertTrue(
     $rIdorVendor['code'] === 403,
     'Cross-tenant REPLACE/UPSERT IDOR attempts against SMTP profiles and vendors are blocked (403)'
 );
+
+// ID Card QR Verify / Dynamic Branch Branding (item 17)
+$rBrBrand = httpReq('POST', '/api/branches', [
+    'name' => 'Branded Branch',
+    'code' => 'BRB',
+    'city' => 'Pune',
+    'state' => 'Maharashtra',
+    'address' => '12 FC Road',
+    'phone' => '+91 98765 43210',
+    'email' => 'branded.branch@oxyfit.test',
+    'logoUrl' => 'assets/oxyfit-icon.png',
+    'accentColor' => '#123abc',
+    'institutionId' => 'inst_default'
+], $rootToken);
+$rBrBrandRow = null;
+foreach (($rBrBrand['json']['branches'] ?? []) as $bRow) {
+    if (($bRow['code'] ?? '') === 'BRB') { $rBrBrandRow = $bRow; break; }
+}
+$rBrBadBrand = httpReq('POST', '/api/branches', [
+    'name' => 'Sanitized Branch',
+    'code' => 'SNZ',
+    'email' => 'not-an-email',
+    'logoUrl' => 'javascript:alert(1)',
+    'accentColor' => 'red',
+    'institutionId' => 'inst_default'
+], $rootToken);
+$rBrBadRow = null;
+foreach (($rBrBadBrand['json']['branches'] ?? []) as $bRow) {
+    if (($bRow['code'] ?? '') === 'SNZ') { $rBrBadRow = $bRow; break; }
+}
+assertTrue(
+    $rBrBrand['code'] === 200 &&
+    $rBrBrandRow !== null &&
+    ($rBrBrandRow['phone'] ?? '') === '+91 98765 43210' &&
+    ($rBrBrandRow['email'] ?? '') === 'branded.branch@oxyfit.test' &&
+    ($rBrBrandRow['logoUrl'] ?? '') === 'assets/oxyfit-icon.png' &&
+    ($rBrBrandRow['accentColor'] ?? '') === '#123abc' &&
+    $rBrBadBrand['code'] === 200 &&
+    $rBrBadRow !== null &&
+    ($rBrBadRow['email'] ?? '') === '' &&
+    ($rBrBadRow['logoUrl'] ?? '') === '' &&
+    ($rBrBadRow['accentColor'] ?? '') === '#d90429',
+    'Branch ID-card branding (contact email, logo, accent color) persists for Root and unsafe values are sanitized'
+);
+
+$rBrandStd = httpReq('POST', '/api/students', [
+    'branchId' => 'BRB',
+    'firstName' => 'Ishan',
+    'lastName' => 'Rao',
+    'phone' => '9876512340',
+    'email' => 'ishan.rao@oxyfit.test',
+    'belt' => 'Blue Belt'
+], $rootToken);
+$brandStdId = $rBrandStd['json']['studentId'] ?? '';
+$rBrandVerify = httpReq('GET', '/api/public/verify-athlete?id=' . urlencode($brandStdId));
+$bv = $rBrandVerify['json']['member'] ?? [];
+assertTrue(
+    $brandStdId !== '' &&
+    $rBrandVerify['code'] === 200 &&
+    !empty($rBrandVerify['json']['verified']) &&
+    ($bv['branchName'] ?? '') === 'Branded Branch' &&
+    strpos((string)($bv['branchAddress'] ?? ''), '12 FC Road') !== false &&
+    strpos((string)($bv['branchAddress'] ?? ''), 'Pune') !== false &&
+    ($bv['branchPhone'] ?? '') === '+91 98765 43210' &&
+    ($bv['branchEmail'] ?? '') === 'branded.branch@oxyfit.test' &&
+    ($bv['branchLogo'] ?? '') === 'assets/oxyfit-icon.png' &&
+    !empty($bv['brandTitle']) &&
+    !empty($bv['brandLogo']) &&
+    array_key_exists('idCardShowContact', $bv) &&
+    array_key_exists('contactPhone', $bv) &&
+    !isset($rBrandVerify['json']['profile']) &&
+    !isset($bv['phone']) &&
+    !isset($bv['email']),
+    'Public verify-athlete exposes dynamic branch/logo/contact branding without leaking personal contact details'
+);
+httpReq('DELETE', '/api/branches?id=BRB&institutionId=inst_default', null, $rootToken);
+httpReq('DELETE', '/api/branches?id=SNZ&institutionId=inst_default', null, $rootToken);
+
+// Payment Gateway provider links (Razorpay / Stripe / Cashfree / BillDesk) & BillDesk deep config
+$rBdCfg = httpReq('POST', '/api/admin/payment-gateway', [
+    'enabled' => true,
+    'provider' => 'billdesk',
+    'mode' => 'test',
+    'keyId' => 'BD_KEY_001',
+    'keySecret' => 'BD_SECRET_001',
+    'clientId' => 'BD_CLIENT_001',
+    'hmacKey' => 'BD_HMAC_001',
+    'merchantId' => 'BD_MERCH_001',
+    'itemCode' => 'FEE',
+    'merchantLogo' => 'https://cdn.oxyfit.test/logo.png',
+    'sdkBase' => 'https://uat.billdesk.com/jssdk/v1/dist/',
+    'childWindow' => true,
+    'retryCount' => 4
+], $rootToken);
+$rBdGet = httpReq('GET', '/api/admin/payment-gateway', null, $rootToken);
+$bdGw = $rBdGet['json']['gateway'] ?? [];
+$bdLinks = $rBdGet['json']['links'] ?? [];
+assertTrue(
+    $rBdCfg['code'] === 200 &&
+    $rBdCfg['json']['providerReady'] === true &&
+    ($bdGw['provider'] ?? '') === 'billdesk' &&
+    ($bdGw['clientId'] ?? '') === 'BD_CLIENT_001' &&
+    ($bdGw['hmacKey'] ?? '') === 'BD_HMAC_001' &&
+    ($bdGw['merchantId'] ?? '') === 'BD_MERCH_001' &&
+    ($bdGw['itemCode'] ?? '') === 'FEE' &&
+    !empty($bdGw['childWindow']) &&
+    (int)($bdGw['retryCount'] ?? 0) === 4 &&
+    !empty($bdLinks['billdesk']['webhookUrl']) &&
+    !empty($bdLinks['billdesk']['returnUrl']) &&
+    strpos((string)($bdLinks['billdesk']['webhookUrl'] ?? ''), '/api/public/payment-webhook/billdesk') !== false &&
+    !empty($bdLinks['razorpay']['webhookUrl']) &&
+    !empty($bdLinks['stripe']['returnUrl']) &&
+    !empty($bdLinks['cashfree']['webhookUrl']),
+    'Root configures BillDesk gateway deeply (client/hmac/merchant/sdkBase/childWindow/retry) and GET exposes provider-ready + webhook/return links for all four providers'
+);
+$rBdBadSdk = httpReq('POST', '/api/admin/payment-gateway', [
+    'enabled' => true, 'provider' => 'billdesk', 'mode' => 'test', 'sdkBase' => 'http://evil.example/sdk/'
+], $rootToken);
+assertTrue($rBdBadSdk['code'] === 400, 'BillDesk SDK base URL rejects non-https origins');
+
+$rAdminViewBd = httpReq('GET', '/api/admin/payment-gateway', null, $adminToken);
+$bdAdminGw = $rAdminViewBd['json']['gateway'] ?? [];
+assertTrue(
+    $rAdminViewBd['code'] === 200 &&
+    ($bdAdminGw['keySecret'] ?? '') === '••••••••' &&
+    ($bdAdminGw['hmacKey'] ?? '') === '••••••••',
+    'Tenant Admin view of payment gateway masks secrets'
+);
+
+httpReq('POST', '/api/admin/payment-gateway', [
+    'enabled' => true, 'provider' => 'razorpay', 'mode' => 'test', 'keyId' => 'rzp_test_123456'
+], $rootToken);
+
+// UPI Details Panel (branding / payee / VPA) for institution
+$rUpiSave = httpReq('POST', '/api/tenant/bank-details', [
+    'institutionId' => 'inst_default',
+    'upiId' => 'oxyfit.hq@upi',
+    'upiPayeeName' => 'OxyFit Academy',
+    'upiBrandName' => 'OxyFit HQ',
+    'upiLogoUrl' => 'https://cdn.oxyfit.test/upi-logo.png',
+    'upiBranchLabel' => 'HQ Desk',
+    'upiEnabled' => true,
+    'bankName' => 'ICICI Bank',
+    'bankAccountName' => 'OxyFit Academy',
+    'bankAccountNumber' => '000111222333',
+    'bankIfsc' => 'ICIC0000456',
+    'paymentInstructions' => 'Scan UPI QR or transfer and share UTR.'
+], $rootToken);
+$rUpiGet = httpReq('GET', '/api/tenant/bank-details?institutionId=inst_default', null, $rootToken);
+$upiRow = $rUpiGet['json']['bankDetails'] ?? [];
+assertTrue(
+    $rUpiSave['code'] === 200 &&
+    $rUpiGet['code'] === 200 &&
+    ($upiRow['upiId'] ?? '') === 'oxyfit.hq@upi' &&
+    ($upiRow['upiPayeeName'] ?? '') === 'OxyFit Academy' &&
+    ($upiRow['upiBrandName'] ?? '') === 'OxyFit HQ' &&
+    ($upiRow['upiLogoUrl'] ?? '') === 'https://cdn.oxyfit.test/upi-logo.png' &&
+    ($upiRow['upiBranchLabel'] ?? '') === 'HQ Desk' &&
+    ($upiRow['upiEnabled'] ?? false) === true &&
+    ($upiRow['bankIfsc'] ?? '') === 'ICIC0000456',
+    'Dedicated UPI details panel persists VPA, payee name, branding, logo, branch label and enabled flag'
+);
+
+// Member payment flows: manual bank transfer (UTR mandatory) + dynamic UPI order/QR payload + verify
+// Danger Zone wipe cleared earlier sessions/students, so provision a fresh student + member login.
+$rPayStd = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ',
+    'firstName' => 'Payal',
+    'lastName' => 'Member',
+    'phone' => '9899988888',
+    'email' => 'payal.member@example.com',
+    'belt' => 'White Belt',
+    'monthlyFee' => 1500
+], $adminToken);
+$payStdId = $rPayStd['json']['studentId'] ?? '';
+$rPayMemUser = httpReq('POST', '/api/staff', [
+    'name' => 'Payal Member',
+    'email' => 'payal.member@example.com',
+    'password' => 'MemberPass@123',
+    'role' => 'member',
+    'branchId' => 'HQ',
+    'linkedStudentId' => $payStdId
+], $adminToken);
+$payMemLogin = httpReq('POST', '/api/login', ['username' => $rPayMemUser['json']['username'] ?? '', 'password' => 'MemberPass@123']);
+$memToken = $payMemLogin['json']['token'] ?? '';
+
+$rMemUpiOv = httpReq('GET', '/api/member/overview', null, $memToken);
+$memUpiBank = $rMemUpiOv['json']['bankDetails'] ?? [];
+assertTrue(
+    $rMemUpiOv['code'] === 200 &&
+    ($memUpiBank['upiId'] ?? '') === 'oxyfit.hq@upi' &&
+    ($memUpiBank['upiPayeeName'] ?? '') === 'OxyFit Academy' &&
+    ($memUpiBank['upiBrandName'] ?? '') === 'OxyFit HQ' &&
+    ($memUpiBank['upiEnabled'] ?? false) === true &&
+    isset($rMemUpiOv['json']['paymentGateway']),
+    'Member overview exposes UPI payment panel branding and gateway status for QR / checkout'
+);
+
+$rBtNoRef = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer'], $memToken);
+$btRef = 'UTRBT' . strtoupper(bin2hex(random_bytes(4)));
+$rBtOk = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRef], $memToken);
+$rBtDup = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRef], $memToken);
+assertTrue(
+    $rBtNoRef['code'] === 400 &&
+    $rBtOk['code'] === 200 &&
+    ($rBtOk['json']['status'] ?? '') === 'paid' &&
+    !empty($rBtOk['json']['invoiceId']) &&
+    $rBtDup['code'] === 400,
+    'Manual bank transfer requires UTR reference, records paid invoice once, and rejects duplicate UTR'
+);
+
+$rUpiInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 999, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
+$upiOrderId = $rUpiInit['json']['orderId'] ?? '';
+$upiPayload = (string)($rUpiInit['json']['upiPayloadUrl'] ?? '');
+assertTrue(
+    $rUpiInit['code'] === 200 &&
+    ($rUpiInit['json']['status'] ?? '') === 'pending' &&
+    $upiOrderId !== '' &&
+    strpos($upiPayload, 'upi://pay?') === 0 &&
+    strpos($upiPayload, 'pa=oxyfit.hq%40upi') !== false &&
+    strpos($upiPayload, 'am=999.00') !== false &&
+    ($rUpiInit['json']['upiPayeeName'] ?? '') === 'OxyFit Academy',
+    'UPI payment initiation creates pending order with dynamic upi://pay QR payload (VPA, payee, amount)'
+);
+$rUpiPending = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId], $memToken);
+$upiUtr = 'UTRUPI' . strtoupper(bin2hex(random_bytes(4)));
+$rUpiPaid = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr, 'customerUpi' => 'payer@upi'], $memToken);
+$rUpiPaidAgain = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr], $memToken);
+assertTrue(
+    $rUpiPending['code'] === 200 &&
+    ($rUpiPending['json']['status'] ?? '') === 'pending' &&
+    $rUpiPaid['code'] === 200 &&
+    ($rUpiPaid['json']['status'] ?? '') === 'paid' &&
+    !empty($rUpiPaid['json']['invoiceId']) &&
+    $rUpiPaidAgain['code'] === 200 &&
+    ($rUpiPaidAgain['json']['status'] ?? '') === 'paid',
+    'UPI order verifies as pending without UTR, records paid invoice with UTR, and is idempotent on re-verify'
+);
+
+$rUpiDisabled = httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'upiEnabled' => false], $rootToken);
+$rUpiBlocked = httpReq('POST', '/api/member/payments/initiate', ['amount' => 50, 'paymentMode' => 'upi'], $memToken);
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'upiEnabled' => true], $rootToken);
+assertTrue(
+    $rUpiDisabled['code'] === 200 && $rUpiBlocked['code'] === 400,
+    'Disabling UPI blocks new UPI payment initiation'
+);
+
+// Clear preserved provider secrets so the active Razorpay config is incomplete (keyId only).
+$cfgPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$cfgPdo->exec("DELETE FROM config WHERE `key` IN ('paymentGatewayKeySecret','paymentGatewayClientId','paymentGatewayHmacKey','paymentGatewayMerchantId')");
+$cfgPdo = null;
+$rGwNotReady = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'gateway'], $memToken);
+assertTrue($rGwNotReady['code'] === 400, 'Gateway payment initiation is blocked cleanly while provider credentials are incomplete');
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";
 exit($failed > 0 ? 1 : 0);

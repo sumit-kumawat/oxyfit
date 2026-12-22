@@ -1,6 +1,8 @@
 <?php
 // Core Authenticated Routes: Auth, Context Switching, /db Sync, Institutions, Branches, Staff, RBAC
 
+require_once __DIR__ . '/../../includes/services/smtp.php';
+
 function handleCoreRoutes($path, $method) {
     $db = getDB();
 
@@ -105,7 +107,7 @@ function handleCoreRoutes($path, $method) {
         }
         if ($targetBranch !== 'all') {
             assertBranchAccess($user, $targetBranch, $targetInst);
-        } elseif (!isSuperAdminRole($user['role']) && !isTenantAdmin($user['role']) && $user['role'] !== 'manager') {
+        } elseif (!isSuperAdminRole($user['role']) && !isTenantAdmin($user['role']) && normalizeRoleKey($user['role']) !== 'global_manager') {
             jsonError('403 Forbidden. Only administrators and managers can view all branches.', 403);
         }
 
@@ -156,13 +158,19 @@ function handleCoreRoutes($path, $method) {
             } else {
                 $uWhere = buildScopeWhere($user, '', $uParams, $requestedBranch, 'branchId', 'institutionId') . nonRootUsersWhere($user);
             }
-            $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(username) = 'root' THEN 1 ELSE 2 END ASC, createdAt DESC");
+            $uOrderSql = $isSuper
+                ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 2 ELSE 3 END ASC, createdAt DESC"
+                : "CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 1 ELSE 2 END ASC, createdAt DESC";
+            $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
             $uStmt->execute($uParams);
             $users = array_map(function ($u) {
                 $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
                 $u['userPermissions'] = is_string($u['userPermissionsJson'] ?? null) ? (json_decode($u['userPermissionsJson'], true) ?: []) : [];
                 unset($u['userPermissionsJson']);
                 $u['branchIds'] = is_string($u['branchIdsJson'] ?? null) ? (json_decode($u['branchIdsJson'], true) ?: [$u['branchId']]) : [$u['branchId']];
+                $normRole = normalizeRoleKey($u['role'] ?? '');
+                $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
+                $u['roleLabel'] = roleDisplayLabel($u['role']);
                 return $u;
             }, $uStmt->fetchAll());
 
@@ -317,6 +325,7 @@ function handleCoreRoutes($path, $method) {
             if (isset($config['cron_secret'])) {
                 unset($config['cron_secret']);
             }
+            $config['siteUrl'] = function_exists('oxyfit_site_url') ? oxyfit_site_url() : '';
 
             // Apply active institution branding overrides cleanly
             $activeInstObj = null;
@@ -372,7 +381,18 @@ function handleCoreRoutes($path, $method) {
                     $tStmt = $db->prepare("SELECT * FROM support_tickets WHERE institutionId = ? AND (userId = ? OR (studentId IS NOT NULL AND studentId = ?)) ORDER BY createdAt DESC LIMIT 100");
                     $tStmt->execute([$user['institutionId'] ?? 'inst_default', $user['id'], $user['linkedStudentId'] ?? '']);
                     $supportTickets = $tStmt->fetchAll();
-                } elseif (isTenantAdmin($user['role'] ?? '') || hasPermission($user, 'support', 'view')) {
+                } elseif (supportTicketIsTenantWideManager($user) || isTenantAdmin($user['role'] ?? '')) {
+                    // Global Manager & Admin oversee every branch within their own tenant
+                    $tParams = [(string)($user['institutionId'] ?? 'inst_default')];
+                    $tWhere = "institutionId = ?";
+                    if ($requestedBranch !== '' && $requestedBranch !== 'all') {
+                        $tWhere .= " AND branchId = ?";
+                        $tParams[] = $requestedBranch;
+                    }
+                    $tStmt = $db->prepare("SELECT * FROM support_tickets WHERE {$tWhere} ORDER BY createdAt DESC LIMIT 200");
+                    $tStmt->execute($tParams);
+                    $supportTickets = $tStmt->fetchAll();
+                } elseif (hasPermission($user, 'support', 'view')) {
                     $tParams = [];
                     $tWhere = buildScopeWhere($user, '', $tParams, $requestedBranch);
                     $tStmt = $db->prepare("SELECT * FROM support_tickets WHERE {$tWhere} ORDER BY createdAt DESC LIMIT 200");
@@ -530,7 +550,7 @@ function handleCoreRoutes($path, $method) {
         }
 
         if ($method === 'POST') {
-            if ($user['role'] === 'viewer') {
+            if (normalizeRoleKey($user['role']) === 'viewer') {
                 jsonError('403 Forbidden. Viewer role is read-only.', 403);
             }
             $body = getJsonBody();
@@ -790,15 +810,24 @@ function handleCoreRoutes($path, $method) {
             $sql = $driver === 'mysql'
                 ? "REPLACE INTO branches (id, institutionId, name, code, city, state, address, phone, email, logoUrl, accentColor, serialCode, isDefault, sortOrder, managerUserId, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 : "INSERT OR REPLACE INTO branches (id, institutionId, name, code, city, state, address, phone, email, logoUrl, accentColor, serialCode, isDefault, sortOrder, managerUserId, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            $branchEmail = trim((string)($body['email'] ?? ''));
+            if ($branchEmail !== '' && !filter_var($branchEmail, FILTER_VALIDATE_EMAIL)) {
+                $branchEmail = '';
+            }
+            $branchLogo = sanitizeConfigUrl((string)($body['logoUrl'] ?? ''));
+            $branchAccent = trim((string)($body['accentColor'] ?? '#d90429'));
+            if (!preg_match('/^#[0-9a-fA-F]{6}$/', $branchAccent)) {
+                $branchAccent = '#d90429';
+            }
             $db->prepare($sql)->execute([
                 $id, $instId, $name, $code,
                 trim($body['city'] ?? ''),
                 trim($body['state'] ?? ''),
                 trim($body['address'] ?? ''),
                 trim($body['phone'] ?? ''),
-                trim($body['email'] ?? ''),
-                trim($body['logoUrl'] ?? ''),
-                trim($body['accentColor'] ?? '#d90429'),
+                $branchEmail,
+                $branchLogo,
+                $branchAccent,
                 $serialCode,
                 $isDefaultVal,
                 $sortOrderVal,
@@ -934,24 +963,31 @@ function handleCoreRoutes($path, $method) {
         jsonResponse(['success' => true, 'status' => $status, 'branches' => $allBranches, 'allBranches' => $allBranches, 'message' => 'Branch status set to ' . strtoupper($status) . '.']);
     }
 
-    // 9. Staff & User Management (Scoped by Tenant for Admin/Staff; Global All Users Directory for Root; 'admin' Stuck at Top)
+    // 9. Staff & User Management (Scoped by Tenant for Admin/Staff; Global All Users Directory for Root)
+    // Primary ordering: Root sees @root pinned at top; every other role sees @admin pinned at top.
     if ($path === '/staff' && $method === 'GET') {
         $user = requirePermission('users', 'view');
         $params = [];
-        if (isRootUser($user)) {
+        $isRootViewer = isRootUser($user);
+        if ($isRootViewer) {
             $reqBr = trim($_GET['branch'] ?? 'all');
             $where = ($reqBr !== '' && $reqBr !== 'all') ? "branchId = ?" : "1=1";
             if ($reqBr !== '' && $reqBr !== 'all') $params[] = $reqBr;
         } else {
             $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all') . nonRootUsersWhere($user);
         }
-        $stmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$where} ORDER BY CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(username) = 'root' THEN 1 ELSE 2 END ASC, createdAt DESC");
+        $orderSql = $isRootViewer
+            ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 2 ELSE 3 END ASC, createdAt DESC"
+            : "CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 1 ELSE 2 END ASC, createdAt DESC";
+        $stmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$where} ORDER BY {$orderSql}");
         $stmt->execute($params);
         $list = array_map(function ($u) {
             $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
             $u['userPermissions'] = is_string($u['userPermissionsJson'] ?? null) ? (json_decode($u['userPermissionsJson'], true) ?: []) : [];
             unset($u['userPermissionsJson']);
             $u['branchIds'] = is_string($u['branchIdsJson'] ?? null) ? (json_decode($u['branchIdsJson'], true) ?: [$u['branchId']]) : [$u['branchId']];
+            $u['role'] = normalizeRoleKey($u['role'] ?? '');
+            $u['roleLabel'] = roleDisplayLabel($u['role']);
             return $u;
         }, $stmt->fetchAll());
         jsonResponse(['success' => true, 'users' => $list]);
@@ -965,7 +1001,7 @@ function handleCoreRoutes($path, $method) {
             $chkRoot = $db->prepare("SELECT username, role FROM users WHERE id = ?");
             $chkRoot->execute([$targetUserId]);
             $tRow = $chkRoot->fetch();
-            if ($tRow && (strtolower((string)$tRow['username']) === 'root' || in_array(strtolower((string)$tRow['role']), ['root', 'super_admin'], true))) {
+            if ($tRow && isRootUser($tRow)) {
                 jsonError('403 Forbidden. Access denied.', 403);
             }
         }
@@ -983,10 +1019,15 @@ function handleCoreRoutes($path, $method) {
         $uWhere = "institutionId = ?" . nonRootUsersWhere($user);
         $uStmt = $db->prepare("SELECT id, username, name, role, branchId, status, lastLoginAt, createdAt FROM users WHERE {$uWhere} ORDER BY lastLoginAt DESC");
         $uStmt->execute([$instId]);
+        $activityUsers = array_map(function ($u) {
+            $u['role'] = normalizeRoleKey($u['role'] ?? '');
+            $u['roleLabel'] = roleDisplayLabel($u['role']);
+            return $u;
+        }, $uStmt->fetchAll());
 
         jsonResponse([
             'success' => true,
-            'users' => $uStmt->fetchAll(),
+            'users' => $activityUsers,
             'history' => $aStmt->fetchAll()
         ]);
     }
@@ -997,7 +1038,11 @@ function handleCoreRoutes($path, $method) {
         $password = (string)($body['password'] ?? '');
         $name = trim($body['name'] ?? '');
         $username = trim($body['username'] ?? '');
-        $role = strtolower(trim($body['role'] ?? 'receptionist'));
+        $rawRole = strtolower(trim((string)($body['role'] ?? 'receptionist')));
+        if ($rawRole === 'branch_admin') {
+            jsonError("Role 'branch_admin' has been removed. Please assign 'branch_manager'.", 400);
+        }
+        $role = normalizeRoleKey($rawRole);
         $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
         $branchIds = !empty($body['branchIds']) && is_array($body['branchIds']) ? $body['branchIds'] : [$branchId];
 
@@ -1013,14 +1058,13 @@ function handleCoreRoutes($path, $method) {
         if (strlen($password) < 6) {
             jsonError('Password must be at least 6 characters long.');
         }
-        if (in_array($role, ['root', 'super_admin', 'admin'], true)) {
-            jsonError("Role '{$role}' is reserved for single system core accounts.", 403);
+        if (in_array($role, ['root', 'admin'], true)) {
+            if ($role === 'root' || !isRootUser($user)) {
+                jsonError("Role '{$role}' is reserved for single system core accounts.", 403);
+            }
         }
-        if ($role === 'branch_admin') {
-            jsonError("Role 'branch_admin' has been removed. Please assign 'branch_manager'.", 400);
-        }
-        if ($role === 'tenant_admin' && !isRootUser($user)) {
-            jsonError('403 Forbidden. Only Root Core Administrator can assign or create Tenant Admin accounts.', 403);
+        if (!isAssignableRoleKey($role)) {
+            jsonError("Invalid role '{$rawRole}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
         $emailCheck = validateEmailValue($body['email'] ?? '', false);
         if (!$emailCheck['valid']) {
@@ -1094,29 +1138,33 @@ function handleCoreRoutes($path, $method) {
         if (isRootUser($target) && !isRootUser($user)) {
             jsonError('403 Forbidden. Reserved Core Root account cannot be accessed or modified.', 403);
         }
-        if (in_array(strtolower((string)$target['role']), ['admin', 'tenant_admin'], true) && !isRootUser($user) && $target['id'] !== $user['id']) {
+        if (isProtectedPrivilegedAccount($target) && !isRootUser($user) && $target['id'] !== $user['id']) {
             jsonError('403 Forbidden. Admin accounts are locked and can only be modified by Root Administrator.', 403);
         }
         if (strtolower((string)$target['username']) === 'admin' && !isRootUser($user) && $target['id'] !== $user['id']) {
             jsonError('Only Root or the default Admin themselves can update this profile.', 403);
         }
 
-        $currentTargetRole = strtolower((string)$target['role']);
-        $newRole = strtolower(trim($body['role'] ?? $target['role']));
+        $currentTargetRole = normalizeRoleKey($target['role']);
+        $rawNewRole = strtolower(trim((string)($body['role'] ?? $target['role'])));
+        if ($rawNewRole === 'branch_admin') {
+            jsonError("Role 'branch_admin' has been removed. Please use 'branch_manager'.", 400);
+        }
+        $newRole = normalizeRoleKey($rawNewRole);
         if ($newRole !== $currentTargetRole && !isRootUser($user) && !isTenantAdmin($user['role'])) {
             jsonError('403 Forbidden. Only Admin or Root can change user roles.', 403);
         }
-        if ($newRole === 'branch_admin') {
-            jsonError("Role 'branch_admin' has been removed. Please use 'branch_manager'.", 400);
+        if (!isValidRoleKey($newRole)) {
+            jsonError("Invalid role '{$rawNewRole}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
-        if (in_array($newRole, ['root', 'super_admin'], true) && !isRootUser($target)) {
+        if ($newRole === 'root' && !isRootUser($target)) {
             jsonError('Cannot escalate accounts into reserved Root role.', 403);
         }
-        if ($newRole === 'admin' && strtolower((string)$target['username']) !== 'admin') {
-            jsonError('Cannot duplicate the reserved default admin role.', 403);
+        if ($newRole === 'admin' && !isRootUser($user) && $newRole !== $currentTargetRole) {
+            jsonError('403 Forbidden. Only Root Administrator can assign the Admin role.', 403);
         }
-        if ($newRole === 'tenant_admin' && $currentTargetRole !== 'tenant_admin' && !isRootUser($user)) {
-            jsonError('403 Forbidden. Only Root Administrator can assign Tenant Admin role.', 403);
+        if ($newRole === 'admin' && $currentTargetRole !== 'admin' && strtolower((string)$target['username']) !== 'admin') {
+            jsonError('Cannot duplicate the reserved default admin role.', 403);
         }
         if (isReservedCoreUsername($target['username'])) {
             $newRole = $target['role']; // Reserved account roles remain immutable via standard edit
@@ -1179,7 +1227,7 @@ function handleCoreRoutes($path, $method) {
         $target = $stmt->fetch();
         if (!$target) jsonError('Staff user not found.', 404);
         if (isRootUser($target) && !isRootUser($user)) jsonError('403 Forbidden. Access denied.', 403);
-        if (in_array(strtolower((string)$target['role']), ['admin', 'tenant_admin'], true) && !isRootUser($user)) jsonError('403 Forbidden. Admin accounts are locked to Root Administrator.', 403);
+        if (isProtectedPrivilegedAccount($target) && !isRootUser($user)) jsonError('403 Forbidden. Admin accounts are locked to Root Administrator.', 403);
         if (isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) jsonError('Cannot disable reserved core accounts (root / admin).', 403);
         assertBranchAccess($user, $target['branchId'], $target['institutionId']);
 
@@ -1241,9 +1289,7 @@ function handleCoreRoutes($path, $method) {
         if (!$target) jsonError('User account not found.', 404);
 
         if (!$isRoot) {
-            $tRole = strtolower((string)($target['role'] ?? ''));
-            $tUserLow = strtolower((string)($target['username'] ?? ''));
-            if (isRootUser($target) || $tUserLow === 'root' || $tUserLow === 'admin' || !empty($target['isSystemReserved']) || in_array($tRole, ['admin', 'tenant_admin', 'root', 'super_admin'], true)) {
+            if (isProtectedPrivilegedAccount($target) || !empty($target['isSystemReserved'])) {
                 jsonError('403 Forbidden. Only Root Administrator can reset Admin or reserved core account credentials.', 403);
             }
             if (($target['institutionId'] ?? 'inst_default') !== ($user['institutionId'] ?? 'inst_default')) {
@@ -1254,14 +1300,13 @@ function handleCoreRoutes($path, $method) {
         $now = date('c');
         $updatedUsername = $target['username'];
         if ($newUsername !== '' && strtolower($newUsername) !== strtolower((string)$target['username'])) {
-            $curUnLow = strtolower((string)$target['username']);
-            if (in_array($curUnLow, ['root', 'admin'], true) || !empty($target['isSystemReserved'])) {
+            if (isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) {
                 jsonError('Reserved login username (root / admin) cannot be renamed.', 403);
             }
             if (!preg_match('/^[a-zA-Z0-9._-]{3,40}$/', $newUsername)) {
                 jsonError('Username must be 3-40 alphanumeric, dot, underscore, or hyphen characters.');
             }
-            if (in_array(strtolower($newUsername), ['root', 'admin'], true)) {
+            if (isReservedCoreUsername($newUsername)) {
                 jsonError('Cannot assign reserved username (root / admin).', 403);
             }
             $dup = $db->prepare("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1");
@@ -1298,6 +1343,75 @@ function handleCoreRoutes($path, $method) {
             'success' => true,
             'username' => $updatedUsername,
             'message' => "Login credentials updated for @{$updatedUsername}."
+        ]);
+    }
+
+    // Root-only: send a one-time password reset link to the user's email address
+    if ($path === '/staff/send-reset-link' && $method === 'POST') {
+        $user = requireAuth();
+        if (!isRootUser($user)) {
+            jsonError('403 Forbidden. Only Root Administrator can send password reset links.', 403);
+        }
+
+        $body = getJsonBody();
+        $targetId = trim((string)($body['userId'] ?? $body['id'] ?? $body['username'] ?? ''));
+        if ($targetId === '') {
+            jsonError('Target userId is required.');
+        }
+
+        $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE id = ? OR username = ? OR staffId = ? LIMIT 1");
+        $stmt->execute([$targetId, $targetId, $targetId]);
+        $target = $stmt->fetch();
+        if (!$target) jsonError('User account not found.', 404);
+
+        $email = trim((string)($target['email'] ?? ''));
+        if (isPlaceholderEmail($email)) {
+            jsonError('Target account does not have a valid email address. Update the user email first.', 400);
+        }
+
+        $reset = createPasswordResetToken($db, $target, $user['username'] ?? 'root', 3600);
+        $siteUrl = function_exists('oxyfit_site_url') ? rtrim(oxyfit_site_url(), '/') : '';
+        $resetUrl = $siteUrl . '/?reset_token=' . urlencode($reset['token']);
+
+        $safeName = htmlspecialchars((string)($target['name'] ?? $target['username']), ENT_QUOTES, 'UTF-8');
+        $safeUrl = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
+        $safeUser = htmlspecialchars((string)$target['username'], ENT_QUOTES, 'UTF-8');
+        $contentHtml = "<p>Hello {$safeName},</p>"
+            . "<p>Root Administrator has initiated a password reset for your account (@{$safeUser}).</p>"
+            . "<p style=\"margin:24px 0;\"><a href=\"{$safeUrl}\" style=\"display:inline-block;padding:12px 22px;background:#0ea5e9;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;\">Reset My Password</a></p>"
+            . "<p>Or copy and paste this link into your browser:<br><span style=\"word-break:break-all;\">{$safeUrl}</span></p>"
+            . "<p>This link expires in 1 hour and can be used only once. If you did not request this, you can safely ignore this email.</p>";
+
+        $mailRes = dispatchAutomatedEmail([
+            'institutionId' => $target['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'),
+            'branchId' => $target['branchId'] ?? ($user['branchId'] ?? 'HQ'),
+            'category' => 'password_reset',
+            'targetEmail' => $email,
+            'targetName' => $target['name'] ?? $target['username'],
+            'subject' => 'Password Reset Link - OxyFit',
+            'subtitle' => 'Password Reset Request',
+            'contentHtml' => $contentHtml,
+            'triggeredBy' => $user['username'] ?? 'root',
+            'meta' => ['userId' => $target['id']]
+        ]);
+
+        logAudit('users', 'reset_link_sent', 'user', $target['id'], "Root sent password reset link to @{$target['username']}.", ['emailSent' => !empty($mailRes['success'])], $user, $target['institutionId'] ?? 'inst_default', $target['branchId'] ?? null);
+
+        if (empty($mailRes['success'])) {
+            jsonResponse([
+                'success' => false,
+                'emailSent' => false,
+                'error' => $mailRes['error'] ?? 'Unable to send reset email. Check SMTP configuration.',
+                'message' => 'Reset link generated but email could not be sent: ' . ($mailRes['error'] ?? 'SMTP delivery failed.')
+            ], 502);
+        }
+
+        jsonResponse([
+            'success' => true,
+            'emailSent' => true,
+            'expiresAt' => $reset['expiresAt'],
+            'message' => "Password reset link sent to {$email}.",
+            'resetLink' => $resetUrl
         ]);
     }
 
@@ -1344,11 +1458,17 @@ function handleCoreRoutes($path, $method) {
         $effective = getGranularRbacMatrix($db, $instId);
 
         $uWhere = "institutionId = ?" . nonRootUsersWhere($user);
-        $uStmt = $db->prepare("SELECT id, username, name, role, branchId, userPermissionsJson FROM users WHERE {$uWhere} ORDER BY name ASC");
+        $uOrderSql = isRootUser($user)
+            ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 ELSE 2 END ASC, name ASC"
+            : "CASE WHEN LOWER(username) = 'admin' THEN 0 ELSE 1 END ASC, name ASC";
+        $uStmt = $db->prepare("SELECT id, username, name, role, branchId, userPermissionsJson FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
         $uStmt->execute([$instId]);
         $userOverrides = array_map(function ($u) {
             $u['userPermissions'] = json_decode($u['userPermissionsJson'] ?? '{}', true) ?: [];
             unset($u['userPermissionsJson']);
+            $normRole = normalizeRoleKey($u['role'] ?? '');
+            $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
+            $u['roleLabel'] = roleDisplayLabel($u['role']);
             return $u;
         }, $uStmt->fetchAll());
 
@@ -1397,7 +1517,8 @@ function handleCoreRoutes($path, $method) {
             if (!$isRoot && $target['institutionId'] !== $user['institutionId']) {
                 jsonError('403 Forbidden. Cross-tenant permission modification denied.', 403);
             }
-            if (!$isRoot && !$isAdm && in_array(strtolower((string)$target['role']), ['admin', 'tenant_admin', 'manager'], true)) {
+            $tRoleKey = normalizeRoleKey($target['role']);
+            if (!$isRoot && !$isAdm && in_array($tRoleKey, ['admin', 'global_manager'], true)) {
                 jsonError('403 Forbidden. Managers cannot modify Administrator permissions.', 403);
             }
             assertBranchAccess($user, $target['branchId'], $target['institutionId']);
@@ -1410,8 +1531,7 @@ function handleCoreRoutes($path, $method) {
             $current = json_decode($target['userPermissionsJson'] ?? 'null', true);
             if (!is_array($current) || empty($current)) {
                 $eff = getGranularRbacMatrix($db, $target['institutionId']);
-                $tRole = strtolower((string)$target['role']);
-                $current = $eff[$tRole] ?? ($tRole === 'admin' ? ($eff['tenant_admin'] ?? []) : []);
+                $current = $eff[$tRoleKey] ?? [];
             }
             $list = isset($current[$mod]) && is_array($current[$mod]) ? $current[$mod] : [];
             if ($enabled) {
@@ -1429,14 +1549,18 @@ function handleCoreRoutes($path, $method) {
         }
 
         // Role permission toggle
-        $roleKey = strtolower(trim((string)($body['role'] ?? '')));
-        if ($roleKey === '' || in_array($roleKey, ['root', 'super_admin'], true)) {
+        $rawRoleKey = strtolower(trim((string)($body['role'] ?? '')));
+        $roleKey = normalizeRoleKey($rawRoleKey);
+        if ($roleKey === '' || $roleKey === 'root' || in_array($rawRoleKey, ['root', 'super_admin'], true)) {
             jsonError('Root Core Administrator does not use RBAC policies and cannot be modified.', 403);
         }
-        if (!$isRoot && in_array($roleKey, ['admin', 'tenant_admin'], true)) {
-            jsonError('403 Forbidden. Admin and Tenant Admin role permissions are locked and managed strictly by Root.', 403);
+        if (!isValidRoleKey($roleKey)) {
+            jsonError("Invalid role '{$rawRoleKey}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
-        if (!$isRoot && !$isAdm && in_array($roleKey, ['admin', 'tenant_admin', 'manager'], true)) {
+        if (!$isRoot && $roleKey === 'admin') {
+            jsonError('403 Forbidden. Admin role permissions are locked and managed strictly by Root.', 403);
+        }
+        if (!$isRoot && !$isAdm && in_array($roleKey, ['admin', 'global_manager'], true)) {
             jsonError('403 Forbidden. Managers can only adjust subordinate staff roles.', 403);
         }
 
@@ -1445,7 +1569,8 @@ function handleCoreRoutes($path, $method) {
 
         $globalCeiling = getGlobalRbacMatrix($db);
         if ($enabled && !$isRoot) {
-            $callerCeiling = $globalCeiling[strtolower($user['role'])] ?? ($globalCeiling['tenant_admin'] ?? []);
+            $callerRoleKey = normalizeRoleKey($user['role']);
+            $callerCeiling = $globalCeiling[$callerRoleKey] ?? [];
             $allowedActions = $callerCeiling[$mod] ?? [];
             if (!in_array('*', $allowedActions, true) && !in_array($act, $allowedActions, true) && !hasPermission($user, $mod, $act)) {
                 jsonError("403 Forbidden. Permission '{$mod}:{$act}' is not authorized by Root for your tenant.", 403);
@@ -1495,7 +1620,8 @@ function handleCoreRoutes($path, $method) {
 
         if (!isSuperAdminRole($user['role']) && is_array($perms)) {
             $global = getGlobalRbacMatrix($db);
-            $ceiling = $global['admin'] ?? ($global['tenant_admin'] ?? ($global[$target['role']] ?? []));
+            $targetRoleKey = normalizeRoleKey($target['role']);
+            $ceiling = $global['admin'] ?? ($global[$targetRoleKey] ?? []);
             if (!empty($ceiling)) {
                 $perms = clampTenantRolePermissions($perms, $ceiling);
             }
@@ -1523,9 +1649,9 @@ function handleCoreRoutes($path, $method) {
             $rStmt = $db->prepare("{$replacePrefix} rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?)");
             $now = date('c');
             foreach ($body['granularMatrix'] as $roleName => $rolePerms) {
-                $roleKey = strtolower((string)$roleName);
-                if ($roleKey === 'root' || $roleKey === 'super_admin') continue;
-                if (!$isRoot && ($roleKey === 'admin' || $roleKey === 'tenant_admin')) continue;
+                $roleKey = normalizeRoleKey($roleName);
+                if ($roleKey === 'root' || !isValidRoleKey($roleKey)) continue;
+                if (!$isRoot && $roleKey === 'admin') continue;
                 if (!is_array($rolePerms)) continue;
 
                 $finalPerms = (!$isRoot && isset($globalCeiling[$roleKey]))
@@ -1623,7 +1749,7 @@ function handleCoreRoutes($path, $method) {
                     jsonError('403 Forbidden. Core platform configuration is restricted to Root Administrator.', 403);
                 }
             }
-            $canToggleBeltExam = isTenantAdmin($user['role']) || strtolower((string)$user['role']) === 'manager' || hasPermission($user, 'settings', 'configure') || hasPermission($user, 'exams', 'manage');
+            $canToggleBeltExam = isTenantAdmin($user['role']) || normalizeRoleKey($user['role']) === 'global_manager' || hasPermission($user, 'settings', 'configure') || hasPermission($user, 'exams', 'manage');
             if (!$canToggleBeltExam) {
                 jsonError('403 Forbidden. Administration or manager role required to configure Belt Exam Portal.', 403);
             }
@@ -1655,6 +1781,14 @@ function handleCoreRoutes($path, $method) {
             'footerText', 'footerLink', 'supportUrl', 'privacyUrl', 'termsUrl', 'legalContent',
             'loginBackgroundUrl', 'receiptHeader', 'receiptFooter', 'whatsappSignature',
             'contactPhone', 'contactEmail',
+            'sidebarShowLogo', 'sidebarShowTitle', 'sidebarShowSubtitle',
+            'sidebarLogoUrl', 'sidebarTitle', 'sidebarSubtitle',
+            'loginShowLogo', 'loginShowTitle', 'loginShowVersion',
+            'loginLogoUrl', 'loginTitle', 'loginSubtitle',
+            'mobileShowLogo', 'mobileShowTitle', 'mobileLogoUrl', 'mobileTitle',
+            'idCardShowBranch', 'idCardShowContact', 'idCardShowQr',
+            'idCardLogoUrl', 'idCardTitle', 'idCardFooterNote',
+            'idCardContactPhone', 'idCardContactEmail',
             'beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry',
             'googleOAuthEnabled', 'googleClientId', 'googleClientSecret', 'googleClientSecretClear',
             'smtp'
@@ -1807,8 +1941,8 @@ function handleCoreRoutes($path, $method) {
         }
         if ($method === 'POST' || $method === 'PUT') {
             $user = requireAuth();
-            $role = strtolower((string)($user['role'] ?? ''));
-            $canManage = isRootUser($user) || isTenantAdmin($role) || in_array($role, ['manager', 'branch_manager'], true) || hasPermission($user, 'schedules', 'manage') || hasPermission($user, 'schedules', 'edit');
+            $role = normalizeRoleKey($user['role'] ?? '');
+            $canManage = isRootUser($user) || isTenantAdmin($role) || in_array($role, ['global_manager', 'branch_manager'], true) || hasPermission($user, 'schedules', 'manage') || hasPermission($user, 'schedules', 'edit');
             if (!$canManage) {
                 jsonError('403 Forbidden. Only Admin, Manager, or Root can manage training schedule.', 403);
             }
@@ -1847,8 +1981,8 @@ function handleCoreRoutes($path, $method) {
         }
         if ($method === 'DELETE') {
             $user = requireAuth();
-            $role = strtolower((string)($user['role'] ?? ''));
-            $canDel = isRootUser($user) || isTenantAdmin($role) || in_array($role, ['manager', 'branch_manager'], true) || hasPermission($user, 'schedules', 'delete') || hasPermission($user, 'schedules', 'manage');
+            $role = normalizeRoleKey($user['role'] ?? '');
+            $canDel = isRootUser($user) || isTenantAdmin($role) || in_array($role, ['global_manager', 'branch_manager'], true) || hasPermission($user, 'schedules', 'delete') || hasPermission($user, 'schedules', 'manage');
             if (!$canDel) {
                 jsonError('403 Forbidden. Permission required to remove schedule.', 403);
             }

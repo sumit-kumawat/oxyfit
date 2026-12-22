@@ -466,14 +466,120 @@ textarea:disabled {
   cursor: not-allowed !important;
 }
 
+/* Unified Checkbox / Radio Engine — consistent size, accent & smooth state changes.
+   Placed after the global input:focus / input:hover / input:disabled rules so the
+   form-field engine never bleeds a red text-input ring onto checkbox controls. */
 input[type="checkbox"],
 input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
   padding: 0 !important;
   min-height: auto !important;
+  width: 1.125rem !important;
+  height: 1.125rem !important;
+  min-width: 1.125rem;
+  margin: 0;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+  box-sizing: border-box;
+  position: relative;
+  color: #ffffff !important;
+  background-color: #ffffff !important;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0.8rem 0.8rem;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 6px !important;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
 
-input[type="checkbox"] {
-  border-radius: 12px !important;
+input[type="radio"] {
+  border-radius: 9999px !important;
+}
+
+input[type="checkbox"]:hover:not(:disabled),
+input[type="radio"]:hover:not(:disabled) {
+  border-color: #94a3b8 !important;
+}
+
+input[type="checkbox"]:checked,
+input[type="radio"]:checked {
+  background-color: var(--oxyfit-red) !important;
+  border-color: var(--oxyfit-red) !important;
+}
+
+input[type="checkbox"]:not(:checked) {
+  background-image: none !important;
+}
+
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 8.6l3 3 6.2-6.8'/%3E%3C/svg%3E") !important;
+}
+
+input[type="radio"]:not(:checked) {
+  background-image: none !important;
+}
+
+input[type="radio"]:checked {
+  background-image: radial-gradient(circle at center, #ffffff 0 30%, transparent 34%) !important;
+}
+
+input[type="checkbox"]:indeterminate {
+  background-color: var(--oxyfit-red) !important;
+  border-color: var(--oxyfit-red) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.3' stroke-linecap='round'%3E%3Cpath d='M3.6 8h8.8'/%3E%3C/svg%3E") !important;
+}
+
+input[type="checkbox"]:checked:hover:not(:disabled),
+input[type="radio"]:checked:hover:not(:disabled) {
+  background-color: var(--oxyfit-red-hover) !important;
+  border-color: var(--oxyfit-red-hover) !important;
+}
+
+input[type="checkbox"]:focus,
+input[type="radio"]:focus {
+  outline: none !important;
+  border-color: var(--oxyfit-red) !important;
+  box-shadow: 0 0 0 3px rgba(217, 4, 41, 0.16) !important;
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  box-shadow: 0 0 0 3px rgba(217, 4, 41, 0.28) !important;
+}
+
+input[type="checkbox"]:active:not(:disabled),
+input[type="radio"]:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  background-color: #f1f5f9 !important;
+  border-color: #e2e8f0 !important;
+  opacity: 0.6;
+  cursor: not-allowed !important;
+  transform: none;
+}
+
+input[type="checkbox"]:checked:disabled,
+input[type="radio"]:checked:disabled {
+  background-color: #e11d3a !important;
+  border-color: #e11d3a !important;
+  opacity: 0.5;
+}
+
+/* Checkbox rows that sit directly inside a label get a pointer cursor for the whole row. */
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  cursor: pointer;
+}
+
+.rbac-perm-pill.rbac-pill-busy {
+  opacity: 0.75;
+  pointer-events: none;
 }
 
 input[type="date"] {
@@ -764,4 +870,35 @@ tr[data-selected="true"] * {
 #student-bulk-actions-bar,
 #student-bulk-actions-bar * {
   color: #ffffff !important;
+}
+
+/* Multi-line lightbox message (support ticket history lines) */
+#lb-message {
+  white-space: pre-line;
+}
+
+/* Unified page header used across every role and view */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.page-title {
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.page-subtitle {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #64748b;
+  margin: 0.15rem 0 0;
+}
+@media (max-width: 639px) {
+  .page-title { font-size: 1rem; }
 }

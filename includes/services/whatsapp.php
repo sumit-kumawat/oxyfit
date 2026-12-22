@@ -68,23 +68,67 @@ function getWhatsAppConfig(PDO $db, $institutionId = 'inst_default', $branchId =
     return $stmt->fetch() ?: null;
 }
 
+function isLocalWhatsAppBridgeUrl($url) {
+    if (!is_string($url) || $url === '' || !filter_var($url, FILTER_VALIDATE_URL)) return false;
+    $p = parse_url($url);
+    $scheme = strtolower((string)($p['scheme'] ?? ''));
+    $host = strtolower(trim((string)($p['host'] ?? ''), '[]'));
+    return $scheme === 'http' && in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+}
+
+/**
+ * Validates an admin-supplied QR bridge URL.
+ * Allows loopback HTTP (bundled local bridge daemon) or a public HTTPS endpoint
+ * (remote bridge behind a reverse proxy / container gateway). Private IPs are rejected.
+ */
+function isValidWhatsAppBridgeUrl($url) {
+    $url = rtrim(trim((string)$url), '/');
+    if ($url === '') return true;
+    if (isLocalWhatsAppBridgeUrl($url)) return true;
+    return isSafeExternalHttpUrl($url, true);
+}
+
+function getWhatsAppBridgeNotRunningHint($baseUrl) {
+    return "WhatsApp Web QR Bridge is not reachable at {$baseUrl}. "
+        . "Start the bundled bridge on this server (cd whatsapp-bridge && npm install && npm start), "
+        . "or run it on another host/container with WA_BRIDGE_HOST=0.0.0.0, WA_BRIDGE_PORT and WA_BRIDGE_TOKEN, "
+        . "then set the Gateway / QR Bridge URL field or the WA_BRIDGE_URL environment variable to its public HTTPS URL. "
+        . "See whatsapp-bridge/README.md (OpenWA-compatible gateway reference: https://github.com/rmyndharis/OpenWA).";
+}
+
 function resolveWhatsAppBridgeBaseUrl(array $cfg) {
     $envUrl = rtrim(trim((string)(getenv('WA_BRIDGE_URL') ?: '')), '/');
+    if ($envUrl !== '' && !filter_var($envUrl, FILTER_VALIDATE_URL)) {
+        $envUrl = '';
+    }
     $configured = rtrim(trim((string)($cfg['apiBaseUrl'] ?? '')), '/');
     if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_URL)) {
-        $p = parse_url($configured);
-        $scheme = strtolower((string)($p['scheme'] ?? ''));
-        $host = strtolower((string)($p['host'] ?? ''));
-        // Only permit loopback local daemon URLs from tenant-editable config to prevent SSRF
-        if ($scheme === 'http' && in_array($host, ['127.0.0.1', 'localhost'], true)) {
+        // Admin-configured bridge URL: loopback HTTP or a safe public HTTPS endpoint.
+        if (isValidWhatsAppBridgeUrl($configured)) {
             return $configured;
         }
         if ($envUrl !== '' && strpos($configured, $envUrl) === 0) {
             return $configured;
         }
     }
-    if ($envUrl !== '' && filter_var($envUrl, FILTER_VALIDATE_URL)) {
+    if ($envUrl !== '') {
         return $envUrl;
+    }
+    // WA_BRIDGE_HOST may be a full URL or a hostname/IP; WA_BRIDGE_PORT overrides the port.
+    $envHost = trim((string)(getenv('WA_BRIDGE_HOST') ?: ''));
+    if ($envHost !== '') {
+        $envPort = trim((string)(getenv('WA_BRIDGE_PORT') ?: ''));
+        $envScheme = strtolower(trim((string)(getenv('WA_BRIDGE_SCHEME') ?: '')));
+        if (strpos($envHost, '://') !== false) {
+            $candidate = rtrim($envHost, '/');
+            if (filter_var($candidate, FILTER_VALIDATE_URL)) return $candidate;
+        } else {
+            $scheme = $envScheme === 'https' ? 'https' : 'http';
+            $port = $envPort !== '' ? $envPort : ($scheme === 'https' ? '443' : '3001');
+            $host = strpos($envHost, ':') !== false && strpos($envHost, '[') === false ? "[{$envHost}]" : $envHost;
+            $candidate = "{$scheme}://{$host}:{$port}";
+            if (filter_var($candidate, FILTER_VALIDATE_URL)) return $candidate;
+        }
     }
     return 'http://127.0.0.1:3001';
 }
@@ -101,8 +145,8 @@ function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
 
     $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
     $sql = $driver === 'mysql'
-        ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     $db->prepare($sql)->execute([
         $id,
@@ -116,11 +160,14 @@ function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
         $updates['apiBaseUrl'] ?? ($existing['apiBaseUrl'] ?? ($cfg['apiBaseUrl'] ?? '')),
         $updates['senderName'] ?? ($existing['senderName'] ?? ($cfg['senderName'] ?? '')),
         $updates['senderPhone'] ?? ($existing['senderPhone'] ?? ($cfg['senderPhone'] ?? '')),
-        $existing['messageSignature'] ?? ($cfg['messageSignature'] ?? ''),
-        $existing['consentRequired'] ?? 1,
+        $updates['messageSignature'] ?? ($existing['messageSignature'] ?? ($cfg['messageSignature'] ?? '')),
+        $updates['consentRequired'] ?? ($existing['consentRequired'] ?? ($cfg['consentRequired'] ?? 1)),
         $existing['notificationPrefsJson'] ?? '[]',
         $updates['qrPairingData'] ?? ($existing['qrPairingData'] ?? ''),
         $updates['connectionStatus'] ?? ($existing['connectionStatus'] ?? 'disconnected'),
+        $updates['connectedDevice'] ?? ($existing['connectedDevice'] ?? ''),
+        $updates['connectedAccount'] ?? ($existing['connectedAccount'] ?? ''),
+        $updates['connectedPhone'] ?? ($existing['connectedPhone'] ?? ''),
         $now,
         $updates['status'] ?? ($existing['status'] ?? 'inactive'),
         $now
@@ -161,9 +208,12 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
         upsertWhatsAppExperimentalConfig($db, $cfg, [
             'provider' => 'whatsapp_web_experimental',
             'connectionStatus' => 'disconnected',
+            'connectedDevice' => '',
+            'connectedAccount' => '',
+            'connectedPhone' => '',
             'status' => 'inactive'
         ]);
-        $hint = "WhatsApp Web QR Bridge is not running at {$baseUrl}. To generate a real scannable WhatsApp Web QR and connect your mobile WhatsApp, run: cd whatsapp-bridge && npm install && npm start";
+        $hint = getWhatsAppBridgeNotRunningHint($baseUrl);
         return [
             'success' => false,
             'bridgeOffline' => true,
@@ -185,6 +235,9 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
         'senderName' => $acctName ?: ($cfg['senderName'] ?? ''),
         'senderPhone' => $acctPhone ?: ($cfg['senderPhone'] ?? ''),
         'connectionStatus' => $connStatus,
+        'connectedDevice' => $connStatus === 'connected' ? $deviceName : '',
+        'connectedAccount' => $connStatus === 'connected' ? $acctName : '',
+        'connectedPhone' => $connStatus === 'connected' ? $acctPhone : '',
         'status' => $connStatus === 'connected' ? 'active' : 'inactive'
     ]);
 
@@ -215,19 +268,23 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
 
     if (($row['provider'] ?? '') === 'whatsapp_web_experimental' && function_exists('curl_init')) {
         $bridgeUrl = resolveWhatsAppBridgeBaseUrl($row);
+        $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
+        if (!empty($row['apiToken'])) {
+            $headers[] = "Authorization: Bearer {$row['apiToken']}";
+        }
         $ch = curl_init($bridgeUrl . '/logout');
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 4,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"],
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POSTFIELDS => json_encode(['institutionId' => $institutionId])
         ]);
         @curl_exec($ch);
     }
 
     $now = date('c');
-    $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'disconnected', status = 'inactive', qrPairingData = '', lastCheckedAt = ?, updatedAt = ? WHERE id = ?")
+    $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'disconnected', status = 'inactive', qrPairingData = '', connectedDevice = '', connectedAccount = '', connectedPhone = '', lastCheckedAt = ?, updatedAt = ? WHERE id = ?")
        ->execute([$now, $now, $targetId]);
 
     return ['success' => true, 'status' => 'disconnected', 'message' => 'WhatsApp account disconnected.'];
@@ -293,15 +350,17 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
         if ($curlErr || $httpCode >= 400 || $httpCode === 0) {
+            $hint = getWhatsAppBridgeNotRunningHint($baseUrl);
             return [
                 'success' => false,
                 'bridgeOffline' => true,
                 'status' => 'disconnected',
-                'error' => $curlErr ? "WhatsApp Web QR Bridge not running at {$baseUrl} ({$curlErr})." : "QR Bridge returned HTTP {$httpCode}"
+                'error' => $curlErr ? "{$hint} ({$curlErr})" : "{$hint} (HTTP {$httpCode})"
             ];
         }
         $decoded = json_decode((string)$resp, true) ?: [];
-        $status = !empty($decoded['connected']) ? 'connected' : ($decoded['status'] ?? 'disconnected');
+        $rawStatus = (string)($decoded['status'] ?? 'disconnected');
+        $status = (!empty($decoded['connected']) || in_array($rawStatus, ['ready', 'open'], true)) ? 'connected' : $rawStatus;
         $deviceName = $decoded['device'] ?? $decoded['platform'] ?? ($status === 'connected' ? 'WhatsApp Web Multi-Device' : '');
         $acctName = $decoded['accountName'] ?? $decoded['name'] ?? $decoded['pushname'] ?? ($cfg['senderName'] ?? '');
         $acctPhone = $decoded['phone'] ?? $decoded['number'] ?? ($cfg['senderPhone'] ?? '');
@@ -310,6 +369,9 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
             'senderName' => $acctName,
             'senderPhone' => $acctPhone,
             'connectionStatus' => $status,
+            'connectedDevice' => $status === 'connected' ? $deviceName : '',
+            'connectedAccount' => $status === 'connected' ? $acctName : '',
+            'connectedPhone' => $status === 'connected' ? $acctPhone : '',
             'status' => $status === 'connected' ? 'active' : 'inactive'
         ]);
         return [
@@ -451,9 +513,10 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
             $errMsg = "WhatsApp Web QR Bridge unreachable at {$baseUrl}: {$curlErr}";
         } elseif ($httpCode >= 200 && $httpCode < 300) {
             $decoded = json_decode((string)$resp, true) ?: [];
-            if (!empty($decoded['success']) || !empty($decoded['id'])) {
+            $okFlag = array_key_exists('success', $decoded) ? !empty($decoded['success']) : true;
+            if ($okFlag && (!empty($decoded['success']) || !empty($decoded['id']) || !empty($decoded['messageId']))) {
                 $sent = true;
-                $providerMsgId = $decoded['id'] ?? ('waweb_' . bin2hex(random_bytes(4)));
+                $providerMsgId = $decoded['id'] ?? $decoded['messageId'] ?? ('waweb_' . bin2hex(random_bytes(4)));
             } else {
                 $errMsg = $decoded['error'] ?? 'Experimental WhatsApp Web bridge rejected message.';
             }

@@ -157,7 +157,7 @@ function runScheduledWorkflows(PDO $db) {
             foreach ($bStmt->fetchAll() as $br) {
                 $pCnt = (int)$db->query("SELECT COUNT(*) FROM attendance WHERE institutionId = " . $db->quote($instId) . " AND branchId = " . $db->quote($br['code']) . " AND date = " . $db->quote($today) . " AND status = 'present'")->fetchColumn();
                 $aCnt = (int)$db->query("SELECT COUNT(*) FROM attendance WHERE institutionId = " . $db->quote($instId) . " AND branchId = " . $db->quote($br['code']) . " AND date = " . $db->quote($today) . " AND status = 'absent'")->fetchColumn();
-                $admStmt = $db->prepare("SELECT name, phone, email FROM users WHERE institutionId = ? AND role IN ('tenant_admin', 'branch_manager', 'manager') AND status = 'active' LIMIT 1");
+                $admStmt = $db->prepare("SELECT name, phone, email FROM users WHERE institutionId = ? AND role IN ('admin', 'global_manager', 'branch_manager') AND status = 'active' LIMIT 1");
                 $admStmt->execute([$instId]);
                 $admUser = $admStmt->fetch();
                 if ($admUser) {

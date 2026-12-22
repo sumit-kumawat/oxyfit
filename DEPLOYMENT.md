@@ -36,10 +36,19 @@ Database connection settings are managed in `config/database.php` and support en
 ## 4. Background Queue & Cron Setup
 Asynchronous email retries, WhatsApp dispatches, and scheduled housekeeping are handled by `api/cron.php`.
 
-Add a cron entry on the server (or in cPanel Cron Jobs):
-```cron
-* * * * * php /path/to/oxyfit/api/cron.php >> /var/log/oxyfit-cron.log 2>&1
-```
+Two supported ways to run the worker (the setup wizard prints both commands ready to copy):
+
+**Option A — PHP CLI (cPanel "Add Cron Job", Plesk, system crontab).** Put the schedule in the schedule
+fields and the command in the Command field — never paste the `*/5 * * * *` prefix into the command box:
+- Schedule: `*/5 * * * *`
+- Command: `/usr/bin/php /home/USER/public_html/api/cron.php` (use the PHP path your host provides, e.g.
+  `php`, `/usr/local/bin/php`, or `/opt/cpanel/ea-php82/root/usr/bin/php`; the setup wizard writes the path
+  from the PHP binary that ran the installer).
+
+**Option B — URL cron (shared hosting without CLI).** Point the cron job at:
+`https://yourdomain.com/api/cron.php?secret=<cron_secret>` (the wizard generates and shows this URL), or
+send the header `X-Cron-Secret: <cron_secret>` to `https://yourdomain.com/api/cron.php`. The secret is stored
+in the `config` table (`cron_secret`) and can be overridden with the `OXYFIT_CRON_SECRET` environment variable.
 
 Manual verification via CLI:
 ```bash
@@ -51,15 +60,19 @@ php api/cron.php
 - Configure one or more SMTP profiles under **System & Admin → Settings → SMTP Profiles** (supports SSL, STARTTLS, plain SMTP, and AUTH LOGIN).
 - Use the **Test SMTP Connection** action before enabling notifications in production.
 
-### Official WhatsApp Business Platform
-- Configure under **System & Admin → Settings → WhatsApp Business**:
-  - **Meta Cloud API (`meta_cloud`)**: Set Phone Number ID, Business Account ID, permanent/system user Bearer Token, and verify connection status.
-  - **Approved BSP REST Gateway (`bsp_gateway`)**: Set your BSP endpoint URL, API Key/Bearer token, and sender number.
+### WhatsApp Integration
+- Configure under **Admin → Settings → WhatsApp**:
+  - **Official Meta Cloud API (`meta_cloud_api`)**: Set Phone Number ID, Business Account ID, permanent/system user Bearer Token, and verify connection status.
+  - **Approved BSP REST Gateway (`approved_bsp`)**: Set your BSP endpoint URL (public HTTPS), API Key/Bearer token, and sender number.
+  - **Experimental WhatsApp Web QR Bridge (`whatsapp_web_experimental`)**: Link a phone by scanning a QR code (Settings → Linked Devices). Available to Root and tenant admins. Works with the bundled Node bridge on the PHP server, or on a remote/container host:
+    - Same server: `cd whatsapp-bridge && npm install && npm start` (listens on `http://127.0.0.1:3001`; auto-detected).
+    - Remote/Docker: start the bridge with `WA_BRIDGE_HOST=0.0.0.0`, `WA_BRIDGE_PORT`, `WA_BRIDGE_TOKEN`, expose it over HTTPS, then set `WA_BRIDGE_URL` on the PHP host or save the HTTPS URL in **Gateway / QR Bridge URL** and the token in **Bridge API Token**. `WA_BRIDGE_HOST`/`WA_BRIDGE_PORT`/`WA_BRIDGE_SCHEME` are also honoured on the PHP host when no URL is saved. Private/local non-loopback IPs are rejected as bridge URLs.
+    - See `whatsapp-bridge/README.md` (architecture reference: [OpenWA](https://github.com/rmyndharis/OpenWA)). Unofficial automation — non-zero ban risk, use a dedicated number.
 - All dispatches and failures are logged in `whatsapp_logs`.
 
 ## 6. Backups & Verification
 - **Database Backups**: Super Administrators can export full database backups from **System & Admin → Settings / Database Health**, or automate `mysqldump` daily via cron.
-- **Automated Test Suite**: Run the 43-assertion HTTP integration suite (uses an isolated temporary SQLite database in `/tmp` and leaves workspace data untouched):
+- **Automated Test Suite**: Run the HTTP integration test suite (uses an isolated temporary SQLite database in `/tmp` and leaves workspace data untouched):
 ```bash
 php tests/run_tests.php
 ```

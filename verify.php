@@ -52,7 +52,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
           <span class="text-slate-400 block">Designation / Rank</span>
           <strong id="verify-rank" class="text-slate-800 font-medium">-</strong>
         </div>
-        <div>
+        <div id="verify-branch-cell">
           <span class="text-slate-400 block">Branch</span>
           <strong id="verify-branch" class="text-slate-800 font-medium">-</strong>
         </div>
@@ -66,7 +66,14 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
         </div>
       </div>
 
-      <p class="text-[11px] text-slate-400 text-center">Private contact details are hidden for privacy protection.</p>
+      <div id="verify-contact-box" class="hidden p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+        <div class="text-slate-400 font-medium uppercase tracking-wide text-[10px]">Branch / Organisation Contact</div>
+        <div id="verify-contact-address" class="hidden text-slate-700"></div>
+        <div id="verify-contact-phone" class="hidden text-slate-700"></div>
+        <div id="verify-contact-email" class="hidden text-slate-700"></div>
+      </div>
+
+      <p id="verify-privacy-note" class="text-[11px] text-slate-400 text-center">Private personal contact details are hidden for privacy protection.</p>
     </div>
 
     <div class="p-3 bg-slate-50 border-t border-slate-200 text-center text-xs text-slate-500">
@@ -95,19 +102,49 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
           if (data.error) document.getElementById('verify-error-text').textContent = data.error;
           return;
         }
-        document.getElementById('verify-inst-logo').src = m.institutionLogo || 'assets/oxyfit-icon.png';
-        document.getElementById('verify-inst-name').textContent = m.institutionName || 'OxyFit';
+        const instNameEl = document.getElementById('verify-inst-name');
+        const brandTitle = (m.brandTitle || m.institutionName || instNameEl.textContent || 'OxyFit').trim();
+        instNameEl.textContent = brandTitle;
+        if (m.brandLogo || m.institutionLogo) {
+          document.getElementById('verify-inst-logo').src = m.brandLogo || m.institutionLogo;
+        }
+        document.title = 'Official ID Verification - ' + brandTitle;
         document.getElementById('verify-avatar').src = m.avatar || 'assets/user.jpg';
         document.getElementById('verify-type-badge').textContent = m.memberType || 'Student';
         document.getElementById('verify-name').textContent = m.name || '-';
         document.getElementById('verify-code').textContent = m.memberCode || m.studentId || m.staffId || id;
         document.getElementById('verify-rank').textContent = m.roleOrBelt || m.belt || 'Member';
-        document.getElementById('verify-branch').textContent = m.branchName || m.branchId || 'HQ';
+        const branchText = m.branchName && m.branchCode && m.branchName !== m.branchCode
+          ? m.branchName + ' (' + m.branchCode + ')'
+          : (m.branchName || m.branchId || 'HQ');
+        document.getElementById('verify-branch').textContent = branchText;
+        if (m.idCardShowBranch === false) {
+          document.getElementById('verify-branch-cell').classList.add('hidden');
+        }
         document.getElementById('verify-join').textContent = m.joinDate || 'N/A';
         const st = String(m.status || m.accountStatus || 'active').toLowerCase();
         const stBadge = document.getElementById('verify-status-badge');
         stBadge.textContent = st.toUpperCase();
         stBadge.className = 'status-badge ' + (st === 'active' ? 'status-active' : 'status-inactive');
+
+        // Dynamic branch / organisation contact block (public org contacts only; never member personal data)
+        if (m.idCardShowContact !== false) {
+          const addr = (m.branchAddress || '').trim();
+          const phone = (m.branchPhone || m.contactPhone || '').trim();
+          const email = (m.branchEmail || m.contactEmail || '').trim();
+          const setLine = (elId, label, value) => {
+            const el = document.getElementById(elId);
+            if (!value) { el.classList.add('hidden'); return; }
+            el.textContent = label + ': ' + value;
+            el.classList.remove('hidden');
+          };
+          setLine('verify-contact-address', 'Address', addr);
+          setLine('verify-contact-phone', 'Phone', phone);
+          setLine('verify-contact-email', 'Email', email);
+          if (addr || phone || email) {
+            document.getElementById('verify-contact-box').classList.remove('hidden');
+          }
+        }
         cardEl.classList.remove('hidden');
       } catch (e) {
         loadingEl.classList.add('hidden');

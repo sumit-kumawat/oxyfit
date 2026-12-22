@@ -231,7 +231,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/emails/clear-logs' && $method === 'POST') {
-        $user = requireAuth(['root', 'super_admin', 'admin', 'tenant_admin']);
+        $user = requireAuth(['admin']);
         $instId = $user['institutionId'] ?? 'inst_default';
         if (isRootUser($user) && (($_GET['institutionId'] ?? '') === 'all')) {
             $db->exec("DELETE FROM email_logs");
@@ -263,22 +263,26 @@ function handleCommsAdminRoutes($path, $method) {
             $user = requirePermission('communications', 'configure');
             $body = getJsonBody();
             $provider = trim((string)($body['provider'] ?? 'meta_cloud_api'));
-            if (isRootUser($user) && $provider === 'whatsapp_web_experimental') {
-                jsonError('403 Forbidden. Root Administrator configures WhatsApp Business APIs only; QR pairing is not available for Root.', 403);
-            }
             $instId = (isSuperAdminRole($user['role']) && !empty($body['institutionId'])) ? trim($body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
             $branchId = trim($body['branchId'] ?? '') ?: null;
             $id = trim($body['id'] ?? '') ?: ($branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}");
             $apiBaseUrl = trim((string)($body['apiBaseUrl'] ?? ''));
-            if ($apiBaseUrl !== '' && $provider === 'approved_bsp' && !isSafeExternalHttpUrl($apiBaseUrl, true)) {
-                jsonError('Approved BSP API Base URL must be a valid public HTTPS endpoint (private/local IPs denied).', 400);
-            }
 
-            $existing = $db->prepare("SELECT institutionId, apiToken FROM whatsapp_configs WHERE id = ?");
+            $existing = $db->prepare("SELECT * FROM whatsapp_configs WHERE id = ?");
             $existing->execute([$id]);
             $exWa = $existing->fetch() ?: [];
             if (!empty($exWa['institutionId']) && $exWa['institutionId'] !== $instId && !isRootUser($user)) {
                 jsonError('403 Forbidden. Cross-tenant WhatsApp configuration denied.', 403);
+            }
+            // A blank base URL keeps the previously saved one (the QR bridge URL is often set once and then hidden).
+            if ($apiBaseUrl === '' && $provider !== 'meta_cloud_api') {
+                $apiBaseUrl = trim((string)($exWa['apiBaseUrl'] ?? ''));
+            }
+            if ($apiBaseUrl !== '' && $provider === 'approved_bsp' && !isSafeExternalHttpUrl($apiBaseUrl, true)) {
+                jsonError('Approved BSP API Base URL must be a valid public HTTPS endpoint (private/local IPs denied).', 400);
+            }
+            if ($apiBaseUrl !== '' && $provider === 'whatsapp_web_experimental' && !isValidWhatsAppBridgeUrl($apiBaseUrl)) {
+                jsonError('WhatsApp Web QR Bridge URL must be a loopback http:// URL (local bridge on this server) or a public HTTPS endpoint (private/local IPs denied).', 400);
             }
             $oldToken = (string)($exWa['apiToken'] ?? '');
             $inToken = trim((string)($body['apiToken'] ?? ''));
@@ -286,17 +290,17 @@ function handleCommsAdminRoutes($path, $method) {
 
             $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
             $sql = $driver === 'mysql'
-                ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             $db->prepare($sql)->execute([
                 $id, $instId, $branchId,
-                $body['provider'] ?? 'meta_cloud_api',
+                $provider,
                 trim($body['phoneNumberId'] ?? ''),
                 trim($body['businessAccountId'] ?? ''),
                 $finalToken,
                 trim($body['webhookVerifyToken'] ?? ''),
-                trim($body['apiBaseUrl'] ?? ''),
+                $apiBaseUrl,
                 trim($body['senderName'] ?? ''),
                 trim($body['senderPhone'] ?? ''),
                 trim($body['messageSignature'] ?? ''),
@@ -304,6 +308,10 @@ function handleCommsAdminRoutes($path, $method) {
                 json_encode($body['notificationPrefs'] ?? []),
                 trim($body['qrPairingData'] ?? ''),
                 $body['connectionStatus'] ?? 'configured',
+                (string)($exWa['connectedDevice'] ?? ''),
+                (string)($exWa['connectedAccount'] ?? ''),
+                (string)($exWa['connectedPhone'] ?? ''),
+                (string)($exWa['lastCheckedAt'] ?? ''),
                 $body['status'] ?? 'active',
                 date('c')
             ]);
@@ -315,9 +323,6 @@ function handleCommsAdminRoutes($path, $method) {
 
     if ($path === '/whatsapp/qr' && $method === 'POST') {
         $user = requirePermission('communications', 'configure');
-        if (isRootUser($user)) {
-            jsonError('403 Forbidden. Experimental WhatsApp QR pairing is unavailable to Root Administrator.', 403);
-        }
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
         $branchId = trim((string)($body['branchId'] ?? '')) ?: null;
@@ -326,15 +331,16 @@ function handleCommsAdminRoutes($path, $method) {
         $merged['institutionId'] = $instId;
         $merged['branchId'] = $branchId;
         $merged['provider'] = 'whatsapp_web_experimental';
+        $requestedBase = trim((string)($merged['apiBaseUrl'] ?? ''));
+        if ($requestedBase !== '' && !isValidWhatsAppBridgeUrl($requestedBase)) {
+            jsonError('WhatsApp Web QR Bridge URL must be a loopback http:// URL (local bridge on this server) or a public HTTPS endpoint (private/local IPs denied).', 400);
+        }
         $res = requestWhatsAppQrPairing($db, $merged);
         jsonResponse($res, !empty($res['success']) ? 200 : 400);
     }
 
     if ($path === '/whatsapp/qr/status' && $method === 'GET') {
         $user = requirePermission('communications', 'view');
-        if (isRootUser($user)) {
-            jsonError('403 Forbidden. Experimental WhatsApp QR pairing is unavailable to Root Administrator.', 403);
-        }
         $instId = $user['institutionId'] ?? 'inst_default';
         $cfg = getWhatsAppConfig($db, $instId, $_GET['branch'] ?? null) ?: ['institutionId' => $instId, 'provider' => 'whatsapp_web_experimental'];
         $cfg['provider'] = 'whatsapp_web_experimental';
@@ -561,10 +567,13 @@ function handleCommsAdminRoutes($path, $method) {
             if (!isSuperAdminRole($user['role'])) {
                 jsonError('403 Forbidden. Sending direct notifications to portal users is restricted to Root Administrator.', 403);
             }
-            $uStmt = $db->prepare("SELECT id, institutionId, branchId, name, phone, email, role FROM users WHERE id = ? LIMIT 1");
+            $uStmt = $db->prepare("SELECT id, institutionId, branchId, username, name, phone, email, role FROM users WHERE id = ? LIMIT 1");
             $uStmt->execute([trim($body['userId'])]);
             $tu = $uStmt->fetch();
             if (!$tu) jsonError('User record not found.', 404);
+            if (isProtectedPrivilegedAccount($tu)) {
+                jsonError('Root and Admin accounts are exempt from user-management notifications.', 403);
+            }
             $instId = $tu['institutionId'] ?: $instId;
             $branchId = $tu['branchId'] ?: $branchId;
             $recipientName = $tu['name'];
@@ -757,7 +766,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/logs/clear' && $method === 'POST') {
-        $user = requireAuth(['root', 'super_admin', 'admin', 'tenant_admin']);
+        $user = requireAuth(['admin']);
         $body = getJsonBody();
         $reqInst = trim((string)($body['institutionId'] ?? ($_GET['institutionId'] ?? '')));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -1059,7 +1068,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/system-logs/retention' && $method === 'POST') {
-        $user = requireAuth(['admin', 'tenant_admin']);
+        $user = requireAuth(['admin']);
         $body = getJsonBody();
         $days = max(7, min(3650, (int)($body['retentionDays'] ?? 90)));
         $cutoff = date('c', time() - ($days * 86400));
@@ -1086,7 +1095,7 @@ function handleCommsAdminRoutes($path, $method) {
 
     // 6. Background Job Queue Monitoring & Runner
     if ($path === '/admin/jobs' && $method === 'GET') {
-        $user = requireAuth(['super_admin', 'admin', 'tenant_admin', 'manager']);
+        $user = requireAuth(['admin', 'global_manager']);
         $stmt = $db->prepare("SELECT * FROM job_queue WHERE institutionId = ? ORDER BY createdAt DESC LIMIT 200");
         $stmt->execute([$user['institutionId'] ?? 'inst_default']);
         $jobs = $stmt->fetchAll();
@@ -1099,14 +1108,14 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/admin/jobs/run' && $method === 'POST') {
-        $user = requireAuth(['super_admin', 'admin', 'tenant_admin', 'manager']);
+        $user = requireAuth(['admin', 'global_manager']);
         $res = processPendingJobs($db, 25);
         logAudit('system', 'job_queue_run', 'job_queue', '', "Manually triggered queue run: {$res['succeeded']}/{$res['processed']} succeeded.", $res, $user);
         jsonResponse(array_merge(['success' => true], $res));
     }
 
     if ($path === '/admin/jobs/retry' && $method === 'POST') {
-        $user = requireAuth(['super_admin', 'admin', 'tenant_admin', 'manager']);
+        $user = requireAuth(['admin', 'global_manager']);
         $body = getJsonBody();
         $id = trim($body['id'] ?? '');
         $db->prepare("UPDATE job_queue SET status = 'pending', runAt = ?, lastError = NULL WHERE id = ? AND institutionId = ?")
@@ -1117,7 +1126,7 @@ function handleCommsAdminRoutes($path, $method) {
 
     // 7. System Health & Database Backup
     if ($path === '/admin/system-health' && $method === 'GET') {
-        $user = requireAuth(['root', 'super_admin', 'admin', 'tenant_admin', 'manager']);
+        $user = requireAuth(['root', 'admin', 'global_manager']);
         $driver = getDbDriverName();
         $isRoot = isRootUser($user);
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -1176,7 +1185,7 @@ function handleCommsAdminRoutes($path, $method) {
     if ($path === '/admin/backup' && $method === 'GET') {
         $user = requireRoot();
         $format = strtolower(trim((string)($_GET['format'] ?? 'json')));
-        $tables = ['config', 'institutions', 'branches', 'users', 'user_branches', 'students', 'attendance', 'staff_attendance', 'financials', 'vendors', 'expenses', 'staff_salaries', 'financial_ledger', 'application_forms', 'custom_applications', 'pending_admissions', 'belt_exams', 'smtp_profiles', 'email_templates', 'whatsapp_configs', 'message_templates', 'notifications', 'automation_workflows', 'workflow_execution_logs', 'training_schedules', 'support_tickets', 'rbac_policies', 'version_history', 'audit_logs'];
+        $tables = ['config', 'institutions', 'branches', 'users', 'user_branches', 'students', 'attendance', 'staff_attendance', 'financials', 'vendors', 'expenses', 'staff_salaries', 'financial_ledger', 'application_forms', 'custom_applications', 'pending_admissions', 'belt_exams', 'smtp_profiles', 'email_templates', 'whatsapp_configs', 'message_templates', 'notifications', 'automation_workflows', 'workflow_execution_logs', 'training_schedules', 'support_tickets', 'support_ticket_events', 'rbac_policies', 'version_history', 'audit_logs'];
 
         logAudit('system', 'database_backup_downloaded', 'database', 'full_' . $format, "Downloaded full database export ({$format}).", [], $user);
 
@@ -1277,7 +1286,7 @@ function handleCommsAdminRoutes($path, $method) {
         $currentToken = getRequestBearerToken();
         $wipeTables = [
             'activity_logs', 'audit_logs', 'email_logs', 'whatsapp_logs', 'notifications',
-            'job_queue', 'workflow_execution_logs', 'workflow_logs', 'automation_workflows', 'support_tickets',
+            'job_queue', 'workflow_execution_logs', 'workflow_logs', 'automation_workflows', 'support_ticket_events', 'support_tickets',
             'training_schedules', 'belt_exams', 'custom_applications', 'application_forms', 'pending_admissions',
             'financial_ledger', 'staff_salaries', 'expenses', 'vendors', 'financials',
             'staff_attendance', 'attendance', 'students', 'smtp_profiles', 'email_templates',

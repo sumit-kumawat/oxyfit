@@ -19,6 +19,8 @@ uploads/
 backups/
 logs/
 whatsapp-bridge/*.log
+whatsapp-bridge/sessions/
+whatsapp-bridge/node_modules/
 
 # Keep the .gitkeep placeholders so directories still ship
 !**/.gitkeep

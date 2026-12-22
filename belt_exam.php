@@ -160,7 +160,7 @@ if (!$beltExamEnabled) {
           <div class="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-3">
             <label class="block text-xs font-bold text-slate-700">Enter Student ID *</label>
             <div class="flex flex-col sm:flex-row gap-2">
-              <input type="text" id="exam-student-id" required placeholder="e.g. OxyFitSTD202601"
+              <input type="text" id="exam-student-id" required placeholder="e.g. OxyFitSTD202601" data-pb-id-placeholder="STD202601"
                 class="flex-1 px-4 py-2.5 bg-white border border-slate-300 rounded-xl font-mono text-sm font-bold text-slate-900 focus:ring-2 focus:ring-red-600 focus:outline-none uppercase" />
               <button type="button" id="btn-fetch-candidate" onclick="fetchCandidateDetails()"
                 class="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow transition flex items-center justify-center gap-1.5 shrink-0">
@@ -168,7 +168,7 @@ if (!$beltExamEnabled) {
                 <span>Fetch Details</span>
               </button>
             </div>
-            <p class="text-[11px] text-slate-500">Your Student ID is listed on your Digital ID Card or enrolment receipt (e.g. OxyFitSTD202601).</p>
+            <p class="text-[11px] text-slate-500">Your Student ID is listed on your Digital ID Card or enrolment receipt (e.g. <span data-pb-id-sample="STD202601">OxyFitSTD202601</span>).</p>
           </div>
 
           <!-- DYNAMIC CANDIDATE DETAILS CARD -->
@@ -265,10 +265,10 @@ if (!$beltExamEnabled) {
           <div class="p-4 bg-amber-50 rounded-2xl border border-amber-200 space-y-2">
             <span class="text-xs font-extrabold text-amber-900 block">Candidate Evaluation Terms</span>
             <p class="text-[11px] text-amber-800 leading-relaxed">
-              By submitting this application, candidate agrees to abide by official WKF / OxyFit Belt Examination regulations and grading criteria.
+              By submitting this application, candidate agrees to abide by official WKF / <span data-pb-name>OxyFit</span> Belt Examination regulations and grading criteria.
             </p>
             <label class="flex items-start gap-3 cursor-pointer pt-2">
-              <input type="checkbox" id="exam-declaration" required class="w-4 h-4 mt-0.5 text-red-600 rounded border-slate-300 focus:ring-red-500" />
+              <input type="checkbox" id="exam-declaration" required class="oxy-check mt-0.5" />
               <span class="text-xs text-slate-700 font-medium leading-relaxed">
                 I declare that the information submitted above is accurate and I am ready for official Belt Examination evaluation.
               </span>

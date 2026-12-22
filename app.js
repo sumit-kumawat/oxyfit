@@ -68,6 +68,12 @@ let appState = {
   workflowLogs: [],
   versionHistory: [],
   supportTickets: [],
+  paymentGatewayLinks: null,
+  gatewayOrder: null,
+  paymentReturnHandled: false,
+  memberUpiOrder: null,
+  memberPaymentGateway: {},
+  memberBankDetails: {},
   isAuthenticated: false
 };
 
@@ -206,6 +212,7 @@ async function initApp() {
     setupSyncChannel,
     setupNavigation,
     setupAuthHandlers,
+    setupPasswordResetHandlers,
     setupGoogleAuthHandlers,
     setupAdminProfileDropdown,
     setupResetPasswordModal,
@@ -249,6 +256,22 @@ async function initApp() {
 
   try {
     await checkAuth();
+    // Self-service reset link landing: /?reset_token=... opens the reset form on the login card.
+    try {
+      const bootParams = new URLSearchParams(window.location.search || '');
+      const resetToken = bootParams.get('reset_token');
+      if (resetToken) {
+        const clean = new URLSearchParams(window.location.search);
+        clean.delete('reset_token');
+        const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+        window.history.replaceState(null, '', cleanUrl);
+        showLoginScreen();
+        window.openResetTokenPanel(resetToken);
+        return;
+      }
+    } catch (e) {
+      console.warn('[Reset Token Boot]', e);
+    }
     if (appState.isAuthenticated) {
       await loadDatabase();
       await renderAllViews();
@@ -270,9 +293,50 @@ if (document.readyState === 'loading') {
 // ==========================================
 // ROLE & GRANULAR RBAC HELPERS
 // ==========================================
+const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+const OXYFIT_ASSIGNABLE_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+const OXYFIT_ROLE_LABELS = {
+  root: 'ROOT',
+  admin: 'ADMIN',
+  global_manager: 'GLOBAL MANAGER',
+  branch_manager: 'BRANCH MANAGER',
+  receptionist: 'RECEPTIONIST',
+  instructor: 'INSTRUCTOR',
+  viewer: 'VIEWER',
+  member: 'MEMBER'
+};
+
+function normalizeRoleKey(role) {
+  const r = String(role || '').trim().toLowerCase();
+  switch (r) {
+    case 'super_admin': case 'root_user': return 'root';
+    case 'tenant_admin': return 'admin';
+    case 'manager': return 'global_manager';
+    case 'staff': case 'instructur': case 'trainer': return 'instructor';
+    case 'branch_admin': return 'branch_manager';
+    case 'student': case 'candidate': return 'member';
+    default: return r;
+  }
+}
+
+function roleDisplayLabel(role) {
+  const r = normalizeRoleKey(role);
+  return OXYFIT_ROLE_LABELS[r] || r.toUpperCase() || 'VIEWER';
+}
+
+function isProtectedPrivilegedAccountJs(username, role) {
+  const un = String(username || '').trim().toLowerCase();
+  const r = normalizeRoleKey(role);
+  return un === 'root' || un === 'admin' || r === 'root' || r === 'admin';
+}
+
+function isAssignableRoleKey(role) {
+  return OXYFIT_ASSIGNABLE_ROLES.includes(normalizeRoleKey(role));
+}
+
 function isSuperAdminRole(role) {
-  const r = String(role || '').toLowerCase();
-  if (r === 'root' || r === 'super_admin') return true;
+  const r = normalizeRoleKey(role);
+  if (r === 'root') return true;
   if (!role && appState.currentUser) {
     return Boolean(appState.currentUser.isRootUser) || String(appState.currentUser.username || '').toLowerCase() === 'root';
   }
@@ -280,8 +344,7 @@ function isSuperAdminRole(role) {
 }
 
 function isTenantAdminRole(role) {
-  const r = String(role || '').toLowerCase();
-  return r === 'admin' || r === 'tenant_admin';
+  return normalizeRoleKey(role) === 'admin';
 }
 
 async function syncLoginBeltExamLinkVisibility() {
@@ -301,7 +364,12 @@ function canUserAccessModule(module, action = 'view') {
   const user = appState.currentUser || {};
   const up = user.userPermissions || {};
   if (up && typeof up === 'object' && Array.isArray(up[module])) {
-    return up[module].includes('*') || up[module].includes(action);
+    if (up[module].includes('*') || up[module].includes(action)) return true;
+    // Explicit per-user module map that omits this action acts as an explicit restrict (mirrors PHP hasPermission).
+    return false;
+  }
+  if (up && typeof up === 'object' && Object.prototype.hasOwnProperty.call(up, module)) {
+    return false;
   }
   const gp = user.granularPermissions || {};
   if (gp['*'] && gp['*'].includes('*')) return true;
@@ -314,6 +382,45 @@ function canUserAccessModule(module, action = 'view') {
   }
   return false;
 }
+
+function hasRbacPermissionData() {
+  const user = appState.currentUser || {};
+  const up = user.userPermissions;
+  if (up && typeof up === 'object' && Object.keys(up).length > 0) return true;
+  const gp = user.granularPermissions;
+  if (gp && typeof gp === 'object' && Object.keys(gp).length > 0) return true;
+  const perms = user.permissions;
+  if (Array.isArray(perms) && perms.length > 0) return true;
+  return false;
+}
+
+// Canonical tab -> RBAC module/action requirements for operational (non-admin) roles.
+const OPS_TAB_PERMISSION_MAP = {
+  dashboard: [['dashboard', 'view']],
+  directory: [['students', 'view']],
+  attendance: [['attendance', 'view']],
+  'staff-attendance': [['attendance', 'view']],
+  kiosk: [['attendance', 'view']],
+  idcards: [['idcards', 'view']],
+  'belt-exam': [['applications', 'view'], ['exams', 'view']],
+  financials: [['financials', 'view'], ['expenses', 'view'], ['ledger', 'view']],
+  expenses: [['financials', 'view'], ['expenses', 'view']],
+  branches: [['branches', 'view']],
+  schedule: [['schedules', 'view']],
+  support: [['support', 'view']],
+  'manager-users': [['users', 'view']]
+};
+
+// Role-default fallback when a user has no granular permission payload yet (e.g. fresh install / legacy session).
+const OPS_ROLE_DEFAULT_TABS = {
+  global_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'support'],
+  instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support'],
+  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule']
+};
+
+const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
 
 function isTabAllowedForRole(tabId, role, adminSec = null) {
   const r = String(role || 'viewer').toLowerCase();
@@ -332,7 +439,7 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     // Admin is strictly scoped to System Administration (Operations Console & Root Core are hidden deeply)
     if (tabId === 'admin-dashboard') return true;
     if (tabId === 'admin-settings') {
-      const rootOnlySecs = ['institutions', 'branches', 'branding', 'versions', 'payments', 'students', 'fees', 'health', 'danger'];
+      const rootOnlySecs = ['institutions', 'branches', 'branding', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -343,14 +450,24 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     }
     return false;
   }
-  if (r === 'manager' || r === 'branch_manager') return tabId !== 'member-portal';
-  if (r === 'receptionist' || r === 'staff' || r === 'viewer') {
-    if (tabId === 'financials' || tabId === 'expenses') return canUserAccessModule('financials', 'view') || canUserAccessModule('expenses', 'view');
-    if (tabId === 'manager-users') return canUserAccessModule('users', 'view');
-    if (tabId === 'branches') return canUserAccessModule('branches', 'view');
-    return ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support'].includes(tabId);
+  const reqs = OPS_TAB_PERMISSION_MAP[tabId];
+  if (!reqs) return false;
+  if (!hasRbacPermissionData()) {
+    const defaults = OPS_ROLE_DEFAULT_TABS[r];
+    if (defaults) return defaults.includes(tabId);
+    return false;
   }
-  return false;
+  return reqs.some(([mod, act]) => canUserAccessModule(mod, act));
+}
+
+function getFirstAllowedTabForRole(role) {
+  const r = String(role || 'viewer').toLowerCase();
+  if (isSuperAdminRole(r) || isTenantAdminRole(r)) return 'admin-dashboard';
+  if (isMemberPortalRole(r)) return 'member-portal';
+  for (const tab of OPS_TAB_PRIORITY) {
+    if (isTabAllowedForRole(tab, r)) return tab;
+  }
+  return 'dashboard';
 }
 
 // ==========================================
@@ -364,7 +481,7 @@ function populateContextSwitchers() {
   if (branchSel) {
     branchSel.classList.toggle('hidden', isRoot || isMember);
     if (!isRoot && !isMember) {
-      const canSeeAll = isTenantAdminRole(appState.userRole) || appState.userRole === 'manager';
+      const canSeeAll = isTenantAdminRole(appState.userRole) || normalizeRoleKey(appState.userRole) === 'global_manager';
       const userBranches = appState.currentUser?.branchIds || [appState.currentUser?.branchId || 'HQ'];
       const visibleBranches = canSeeAll
         ? appState.branches
@@ -572,7 +689,8 @@ function setupActivityLogsModal() {
 }
 
 window.openActivityLogsModal = function () {
-  if (!isSuperAdminRole(appState.userRole) && appState.userRole !== 'manager' && appState.userRole !== 'branch_manager') {
+  const logRole = normalizeRoleKey(appState.userRole);
+  if (!isSuperAdminRole(logRole) && logRole !== 'global_manager' && logRole !== 'branch_manager') {
     showLightbox({ title: 'Access Restricted', message: 'System Activity Logs are restricted to Management roles.', type: 'warning' });
     return;
   }
@@ -612,7 +730,7 @@ function setupBrowserHistoryNavigation() {
   const hash = (window.location.hash || '').replace(/^#/, '');
   if (hash && hash !== 'login') {
     const parts = hash.split('/');
-    appState.activeTab = parts[0] || 'dashboard';
+    appState.activeTab = parts[0] || getFirstAllowedTabForRole(appState.userRole);
     if (parts[0] === 'admin-settings' && parts[1]) appState.activeAdminSec = parts[1];
     if (parts[0] === 'member-portal' && parts[1]) appState.activeMemberSec = parts[1];
   }
@@ -639,7 +757,7 @@ function setupBrowserHistoryNavigation() {
     } else if (parts[0] === 'member-portal') {
       switchMemberSection(parts[1] || appState.activeMemberSec || 'profile', false);
     } else {
-      switchTab(parts[0] || 'dashboard', false);
+      switchTab(parts[0] || getFirstAllowedTabForRole(appState.userRole), false);
     }
   });
 }
@@ -681,7 +799,7 @@ function renderSearchSuggestions(query, dropdownEl) {
 
   if (isAdminOnly) {
     const uMatches = (appState.users || []).filter(u =>
-      (isSuper || !['root', 'super_admin'].includes(String(u.role || '').toLowerCase())) &&
+      (isSuper || normalizeRoleKey(u.role) !== 'root') &&
       ((u.name || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))
     ).slice(0, 5);
     const bMatches = isSuper ? (appState.branches || []).filter(b =>
@@ -710,7 +828,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     if (bMatches.length > 0) {
       html += `<div class="px-3 pt-1 pb-2 border-t border-slate-100"><div class="text-[10px] font-bold text-indigo-600 uppercase mb-1">Branches & Tenants</div>`;
       html += bMatches.map(b => `
-        <div onclick="clearGlobalSearch(); switchAdminSection('institutions');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex justify-between">
+        <div onclick="clearGlobalSearch(); switchAdminSection('branches');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex justify-between">
           <strong class="text-slate-900">${escHtml(b.name)}</strong>
           <span class="font-mono text-indigo-600 font-bold">${escHtml(b.code || b.id)}</span>
         </div>
@@ -719,7 +837,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     if (sMatches.length > 0) {
       html += `<div class="px-3 pt-1 border-t border-slate-100"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">Student Roster</div>`;
       html += sMatches.map(s => `
-        <div onclick="clearGlobalSearch(); switchAdminSection('students');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
+        <div onclick="selectSearchStudent('${escHtml(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
           <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
           <div class="flex-1 overflow-hidden">
             <div class="font-bold text-slate-900 truncate">${escHtml(s.name)}</div>
@@ -774,13 +892,15 @@ function renderSearchSuggestions(query, dropdownEl) {
 
 window.selectSearchStudent = function (id) {
   clearGlobalSearch();
-  if (isSuperAdminRole(appState.userRole)) { switchAdminSection('students'); return; }
+  if (isSuperAdminRole(appState.userRole)) { switchAdminSection('users'); return; }
   if (isTenantAdminRole(appState.userRole)) { switchAdminSection('users'); return; }
+  if (!isTabAllowedForRole('directory', appState.userRole)) return;
   openStudentDetailsModal(id);
 };
 window.selectSearchInvoice = function (id) {
   clearGlobalSearch();
   if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) return;
+  if (!isTabAllowedForRole('financials', appState.userRole)) return;
   switchTab('financials');
   openReceiptModal(id);
 };
@@ -837,12 +957,12 @@ async function checkAuth() {
 }
 
 function isMemberPortalRole(role) {
-  return ['member', 'student', 'candidate'].includes(String(role || '').toLowerCase());
+  return normalizeRoleKey(role) === 'member';
 }
 
 function applyAuthenticatedSession(user, token, pushHistory) {
   appState.currentUser = user;
-  appState.userRole = String(user.role || 'viewer').toLowerCase();
+  appState.userRole = normalizeRoleKey(user.role) || 'viewer';
   appState.activeInstitutionId = user.institutionId || 'inst_default';
   if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
     appState.activeBranchId = 'all';
@@ -874,7 +994,7 @@ function applyAuthenticatedSession(user, token, pushHistory) {
     switchMemberSection(mSec, pushHistory);
   } else if (!hashTab || hashTab === 'login') {
     if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) switchTab('admin-dashboard', pushHistory);
-    else switchTab('dashboard', pushHistory);
+    else switchTab(getFirstAllowedTabForRole(appState.userRole), pushHistory);
   } else if (hashTab === 'admin-settings' && (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole))) {
     const defaultSec = isSuperAdminRole(appState.userRole) ? 'branding' : 'rbac';
     switchAdminSection(hashSec || appState.activeAdminSec || defaultSec, pushHistory);
@@ -895,6 +1015,7 @@ function showLoginScreen() {
   const aWrap = document.getElementById('app-wrapper');
   if (vLogin) { vLogin.classList.remove('hidden'); vLogin.style.display = 'flex'; }
   if (aWrap) { aWrap.classList.add('hidden'); aWrap.style.display = 'none'; }
+  showLoginFormPanel();
   syncLoginBeltExamLinkVisibility();
 }
 
@@ -951,6 +1072,152 @@ window.doLogin = performLogin;
 
 function setupAuthHandlers() {
   document.getElementById('login-form')?.addEventListener('submit', window.handleLoginSubmit);
+}
+
+// ==========================================
+// SELF-SERVICE PASSWORD RESET (forgot-password request + ?reset_token= completion)
+// ==========================================
+function showLoginFormPanel() {
+  document.getElementById('login-form')?.classList.remove('hidden');
+  document.getElementById('login-forgot-panel')?.classList.add('hidden');
+  document.getElementById('login-reset-panel')?.classList.add('hidden');
+}
+
+window.openForgotPasswordPanel = function () {
+  const loginErr = document.getElementById('login-error');
+  if (loginErr) loginErr.classList.add('hidden');
+  document.getElementById('login-form')?.classList.add('hidden');
+  document.getElementById('login-reset-panel')?.classList.add('hidden');
+  const panel = document.getElementById('login-forgot-panel');
+  if (panel) panel.classList.remove('hidden');
+  document.getElementById('login-forgot-error')?.classList.add('hidden');
+  document.getElementById('login-forgot-success')?.classList.add('hidden');
+  const ident = document.getElementById('forgot-identifier');
+  if (ident) { ident.value = ''; ident.focus(); }
+};
+
+window.openResetTokenPanel = function (token) {
+  const val = String(token || '').trim();
+  if (!val) return;
+  document.getElementById('login-error')?.classList.add('hidden');
+  document.getElementById('login-reset-success')?.classList.add('hidden');
+  document.getElementById('login-form')?.classList.add('hidden');
+  document.getElementById('login-forgot-panel')?.classList.add('hidden');
+  const panel = document.getElementById('login-reset-panel');
+  if (panel) panel.classList.remove('hidden');
+  document.getElementById('reset-token-value').value = val;
+  document.getElementById('reset-token-form')?.classList.remove('hidden');
+  document.getElementById('btn-reset-back')?.classList.remove('hidden');
+  document.getElementById('login-reset-panel-error')?.classList.add('hidden');
+  document.getElementById('login-reset-panel-success')?.classList.add('hidden');
+  const np = document.getElementById('reset-new-password');
+  const cp = document.getElementById('reset-confirm-password');
+  if (np) np.value = '';
+  if (cp) cp.value = '';
+  if (np) np.focus();
+};
+
+function setupPasswordResetHandlers() {
+  document.getElementById('link-forgot-password')?.addEventListener('click', () => window.openForgotPasswordPanel());
+  document.getElementById('btn-forgot-back')?.addEventListener('click', () => showLoginFormPanel());
+  document.getElementById('btn-reset-back')?.addEventListener('click', () => showLoginFormPanel());
+
+  document.getElementById('forgot-password-form')?.addEventListener('submit', async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const errEl = document.getElementById('login-forgot-error');
+    const okEl = document.getElementById('login-forgot-success');
+    const btn = document.getElementById('btn-forgot-submit');
+    const input = document.getElementById('forgot-identifier');
+    const identifier = String(input?.value || '').trim();
+    errEl?.classList.add('hidden');
+    okEl?.classList.add('hidden');
+    if (!identifier) {
+      if (errEl) { errEl.textContent = 'Please enter your username or email address.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(getApiUrl('/api/auth/request-reset'), {
+        method: 'POST',
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'same-origin',
+        body: JSON.stringify({ identifier })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.success) {
+        if (okEl) {
+          okEl.textContent = data.message || 'If an account with that information exists and has a valid email on file, a password reset link has been sent.';
+          okEl.classList.remove('hidden');
+        }
+        if (input) input.value = '';
+      } else {
+        if (errEl) { errEl.textContent = (data && data.error) || 'Unable to send reset link. Please try again.'; errEl.classList.remove('hidden'); }
+      }
+    } catch (err) {
+      if (errEl) { errEl.textContent = 'Network error connecting to server.'; errEl.classList.remove('hidden'); }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('reset-token-form')?.addEventListener('submit', async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const errEl = document.getElementById('login-reset-panel-error');
+    const okEl = document.getElementById('login-reset-panel-success');
+    const btn = document.getElementById('btn-reset-token-submit');
+    const token = String(document.getElementById('reset-token-value')?.value || '').trim();
+    const newPass = String(document.getElementById('reset-new-password')?.value || '');
+    const confirmPass = String(document.getElementById('reset-confirm-password')?.value || '');
+    errEl?.classList.add('hidden');
+    okEl?.classList.add('hidden');
+    if (!token) {
+      if (errEl) { errEl.textContent = 'Reset token is missing. Please open the link from your email again.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (newPass.length < 8) {
+      if (errEl) { errEl.textContent = 'Password must be at least 8 characters long.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (newPass !== confirmPass) {
+      if (errEl) { errEl.textContent = 'Passwords do not match.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(getApiUrl('/api/auth/reset-password'), {
+        method: 'POST',
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'same-origin',
+        body: JSON.stringify({ token, newPassword: newPass, confirmPassword: confirmPass })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.success) {
+        if (okEl) { okEl.textContent = data.message || 'Password updated successfully. You can now sign in.'; okEl.classList.remove('hidden'); }
+        document.getElementById('reset-token-form')?.classList.add('hidden');
+        document.getElementById('btn-reset-back')?.classList.add('hidden');
+        const np = document.getElementById('reset-new-password');
+        const cp = document.getElementById('reset-confirm-password');
+        if (np) np.value = '';
+        if (cp) cp.value = '';
+        const loginOk = document.getElementById('login-reset-success');
+        if (loginOk) { loginOk.textContent = data.message || 'Password updated successfully. You can now sign in.'; }
+        setTimeout(() => {
+          if (!appState.isAuthenticated) {
+            showLoginFormPanel();
+            if (loginOk) loginOk.classList.remove('hidden');
+            const u = document.getElementById('login-username');
+            if (u) u.focus();
+          }
+        }, 2200);
+      } else {
+        if (errEl) { errEl.textContent = (data && data.error) || 'Unable to reset password. Please try again.'; errEl.classList.remove('hidden'); }
+      }
+    } catch (err) {
+      if (errEl) { errEl.textContent = 'Network error connecting to server.'; errEl.classList.remove('hidden'); }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
 }
 
 // ==========================================
@@ -1064,18 +1331,19 @@ window.triggerLogout = async function (isInactivity = false) {
 function updateHeaderUserInfo() {
   const user = appState.currentUser;
   if (!user) return;
-  const rawRole = String(user.role || 'viewer').toLowerCase();
+  const rawRole = normalizeRoleKey(user.role || appState.userRole || 'viewer') || 'viewer';
+  const displayRole = roleDisplayLabel(rawRole);
   const badgeClassRole = isSuperAdminRole(rawRole) ? 'root' : (isMemberPortalRole(rawRole) ? 'member' : rawRole);
   const hName = document.getElementById('header-user-display');
-  if (hName) hName.textContent = user.username || user.name;
+  if (hName) { hName.textContent = user.username || user.name; hName.title = `${user.name || user.username || ''} — ${displayRole}`; }
   const rBadge = document.getElementById('header-role-badge');
-  if (rBadge) { rBadge.textContent = rawRole.toUpperCase(); rBadge.className = `role-badge role-${badgeClassRole}`; }
+  if (rBadge) { rBadge.textContent = displayRole; rBadge.className = `role-badge role-${badgeClassRole}`; rBadge.title = `Assigned Role: ${displayRole}`; }
   const dName = document.getElementById('dropdown-user-name');
   if (dName) dName.textContent = user.name || user.username;
   const dEmail = document.getElementById('dropdown-user-email');
   if (dEmail) dEmail.textContent = user.email || '';
   const dBadge = document.getElementById('dropdown-user-role-badge');
-  if (dBadge) { dBadge.textContent = rawRole.toUpperCase(); dBadge.className = `role-badge role-${badgeClassRole}`; }
+  if (dBadge) { dBadge.textContent = displayRole; dBadge.className = `role-badge role-${badgeClassRole}`; }
 }
 
 function applyRolePermissions() {
@@ -1160,21 +1428,37 @@ function applyRolePermissions() {
     document.getElementById('usr-institution-wrapper')?.classList.add('hidden');
   }
 
-  // Toggle operational sidebar links based on permissions
+  // Toggle navigation links on every surface (sidebar + mobile bottom bar) using the same RBAC rules.
   const hideOpsControls = isRoot || isTenantAdm;
-  document.getElementById('nav-financials-link')?.classList.toggle('hidden', hideOpsControls || (!canUserAccessModule('financials', 'view') && !canUserAccessModule('expenses', 'view')));
-  document.getElementById('nav-branches-link')?.classList.toggle('hidden', hideOpsControls || !canUserAccessModule('branches', 'view'));
-  document.getElementById('nav-idcards-link')?.classList.toggle('hidden', hideOpsControls || !canUserAccessModule('idcards', 'view'));
-  document.getElementById('nav-staff-attendance-link')?.classList.toggle('hidden', hideOpsControls || !canUserAccessModule('attendance', 'view'));
-  document.getElementById('nav-ops-support-link')?.classList.toggle('hidden', hideOpsControls || !canUserAccessModule('support', 'view'));
-  document.getElementById('nav-classes-link')?.classList.toggle('hidden', hideOpsControls || !canUserAccessModule('schedules', 'view'));
+  document.querySelectorAll('#operational-sidebar-nav [data-tab], #mobile-ops-bottom-links [data-tab]').forEach(el => {
+    const tab = el.getAttribute('data-mob-tab') || el.getAttribute('data-tab');
+    el.classList.toggle('hidden', hideOpsControls || !isTabAllowedForRole(tab, role));
+  });
+  document.querySelectorAll('#mobile-admin-bottom-links [data-tab]').forEach(el => {
+    const lt = el.getAttribute('data-tab');
+    const ls = el.getAttribute('data-admin-sec');
+    el.classList.toggle('hidden', !isTabAllowedForRole(lt, role, ls));
+  });
 
   const canWriteStudents = !hideOpsControls && canUserAccessModule('students', 'create');
   const canWriteFinance = !hideOpsControls && canUserAccessModule('financials', 'create');
   document.querySelectorAll('.open-add-student-modal').forEach(b => b.classList.toggle('hidden', !canWriteStudents));
   document.querySelectorAll('.open-record-payment-modal').forEach(b => b.classList.toggle('hidden', !canWriteFinance));
+
+  // Gate every write action button by explicit data-perm="module:action" (or role fallback).
   document.querySelectorAll('.action-btn-write').forEach(el => {
-    if (role === 'viewer') el.classList.add('hidden');
+    if (el.id === 'btn-add-schedule-slot') return; // managed by renderTrainingSchedule()
+    const isRootOnly = el.classList.contains('root-only-nav');
+    const perm = (el.getAttribute('data-perm') || '').trim();
+    let allowed;
+    if (isRoot || isTenantAdm) {
+      allowed = isRootOnly ? isRoot : true;
+    } else {
+      allowed = !isRootOnly && (perm
+        ? canUserAccessModule(perm.split(':')[0], perm.split(':')[1] || 'create')
+        : role !== 'viewer');
+    }
+    el.classList.toggle('hidden', !allowed);
   });
 }
 
@@ -1513,6 +1797,37 @@ function updateDynamicBrandingUI() {
   const legalContent = cfg.legalContent || '';
   const googleSecretMasked = (cfg.googleClientSecret === '••••••••' || cfg.googleClientSecret === '') ? '••••••••' : '';
 
+  // Per-area branding controls (mirrors includes/functions.php getSiteBrandingConfig)
+  const brandBool = (key, def = true) => {
+    if (!Object.prototype.hasOwnProperty.call(cfg, key)) return def;
+    const v = cfg[key];
+    if (v === true) return true;
+    if (v === false) return false;
+    if (v === null || v === undefined || v === '') return def;
+    return !['0', 'false', 'off', 'no'].includes(String(v).trim().toLowerCase());
+  };
+  const sidebarShowLogo = brandBool('sidebarShowLogo', true);
+  const sidebarShowTitle = brandBool('sidebarShowTitle', true);
+  const sidebarShowSubtitle = brandBool('sidebarShowSubtitle', true);
+  const sidebarLogo = cfg.sidebarLogoUrl || logo;
+  const sidebarTitle = cfg.sidebarTitle || title;
+  const sidebarSubtitle = cfg.sidebarSubtitle || footerText;
+  const loginShowLogo = brandBool('loginShowLogo', true);
+  const loginShowTitle = brandBool('loginShowTitle', true);
+  const loginShowVersion = brandBool('loginShowVersion', true);
+  const loginLogo = cfg.loginLogoUrl || appIcon;
+  const loginTitle = cfg.loginTitle || title;
+  const loginSubtitle = cfg.loginSubtitle || subtitle;
+  const mobileShowLogo = brandBool('mobileShowLogo', true);
+  const mobileShowTitle = brandBool('mobileShowTitle', true);
+  const mobileLogo = cfg.mobileLogoUrl || appIcon;
+  const mobileTitle = cfg.mobileTitle || title;
+  const toggleEl = (el, show, showCls, hideCls) => {
+    if (!el) return;
+    el.classList.toggle(hideCls, !show);
+    if (showCls) el.classList.toggle(showCls, show);
+  };
+
   document.title = `${title} - ${subtitle} (${version})`;
   const htmlTitleEl = document.getElementById('html-title');
   if (htmlTitleEl) htmlTitleEl.textContent = `${title} — Portal`;
@@ -1526,19 +1841,48 @@ function updateDynamicBrandingUI() {
   const appIconEl = document.getElementById('html-app-icon');
   if (appIconEl) appIconEl.href = appIcon;
 
-  document.querySelectorAll('#dash-title, #login-app-title').forEach(el => el.textContent = title);
+  document.querySelectorAll('#dash-title').forEach(el => el.textContent = title);
   document.querySelectorAll('#dash-subtitle').forEach(el => el.textContent = subtitle);
   document.querySelectorAll('#app-version-badge').forEach(el => el.textContent = version);
-  document.querySelectorAll('#login-logo').forEach(el => el.src = appIcon);
-  const loginVersionLine = document.getElementById('login-app-version-line');
-  if (loginVersionLine) loginVersionLine.textContent = version;
 
+  // Login view (separate controls)
+  const loginTitleEl = document.getElementById('login-app-title');
+  if (loginTitleEl) loginTitleEl.textContent = loginTitle;
+  const loginTitleWrap = document.getElementById('login-title-wrap');
+  toggleEl(loginTitleWrap, loginShowTitle, null, 'hidden');
+  toggleEl(document.getElementById('login-logo-box'), loginShowLogo, 'flex', 'hidden');
+  document.querySelectorAll('#login-logo').forEach(el => { el.src = loginLogo; el.alt = loginTitle; });
+  const loginSubEl = document.getElementById('login-subtitle');
+  if (loginSubEl) {
+    loginSubEl.textContent = loginSubtitle;
+    toggleEl(loginSubEl, loginShowTitle && loginSubtitle !== '', null, 'hidden');
+  }
+  const loginVersionLine = document.getElementById('login-app-version-line');
+  if (loginVersionLine) {
+    loginVersionLine.textContent = version;
+    toggleEl(loginVersionLine, loginShowVersion, null, 'hidden');
+  }
+
+  // Sidebar header (separate controls)
   const navTitle = document.getElementById('nav-app-title');
   const navSub = document.getElementById('nav-app-subtitle');
   const navLogo = document.getElementById('nav-logo');
-  if (navTitle) navTitle.textContent = title;
-  if (navSub) navSub.textContent = footerText;
-  if (navLogo) navLogo.src = logo;
+  if (navTitle) navTitle.textContent = sidebarTitle;
+  if (navSub) navSub.textContent = sidebarSubtitle;
+  if (navLogo) { navLogo.src = sidebarLogo; navLogo.alt = sidebarTitle; }
+  toggleEl(document.getElementById('sidebar-logo-box'), sidebarShowLogo, 'flex', 'hidden');
+  toggleEl(document.getElementById('sidebar-title-row'), sidebarShowTitle, 'flex', 'hidden');
+  toggleEl(document.getElementById('sidebar-title-group'), sidebarShowTitle || sidebarShowSubtitle, null, 'hidden');
+  toggleEl(document.getElementById('nav-app-subtitle'), sidebarShowSubtitle && sidebarSubtitle !== '', null, 'hidden');
+
+  // Mobile header (separate controls)
+  const mobLogo = document.getElementById('mobile-nav-logo');
+  const mobTitle = document.getElementById('mobile-nav-title');
+  if (mobLogo) { mobLogo.src = mobileLogo; mobLogo.alt = mobileTitle; }
+  if (mobTitle) mobTitle.textContent = mobileTitle;
+  toggleEl(document.getElementById('mobile-brand-box'), mobileShowLogo || mobileShowTitle, null, 'hidden');
+  toggleEl(mobLogo, mobileShowLogo, null, 'hidden');
+  toggleEl(mobTitle, mobileShowTitle && mobileTitle !== '', null, 'hidden');
 
   // Login background image (server-rendered inline style; kept in sync live)
   const loginView = document.getElementById('view-login');
@@ -1579,29 +1923,69 @@ function updateDynamicBrandingUI() {
     legalEl.classList.toggle('hidden', !legalContent);
   }
 
-  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = String(v) === 'true' || v === true; };
-  setV('cfg-app-title', title);
-  setV('cfg-app-subtitle', subtitle);
-  setV('cfg-app-version', version);
-  setV('cfg-logo-url', logo);
-  setV('cfg-favicon-url', cfg.faviconUrl || '');
-  setV('cfg-app-icon', cfg.appIcon || '');
-  setV('cfg-footer-text', footerText);
-  setV('cfg-footer-link', footerLink);
-  setV('cfg-support-url', cfg.supportUrl || '');
-  setV('cfg-privacy-url', cfg.privacyUrl || '');
-  setV('cfg-terms-url', cfg.termsUrl || '');
-  setV('cfg-login-background-url', cfg.loginBackgroundUrl || '');
-  setV('cfg-legal-content', legalContent);
-  setV('cfg-contact-phone', cfg.contactPhone || '');
-  setV('cfg-contact-email', cfg.contactEmail || '');
-  setV('cfg-primary-color', cfg.primaryColor || '#d90429');
-  setV('cfg-receipt-header', cfg.receiptHeader || subtitle);
-  setV('cfg-wa-signature', cfg.whatsappSignature || subtitle);
-  setChk('cfg-google-oauth-enabled', cfg.googleOAuthEnabled);
-  setV('cfg-google-client-id', cfg.googleClientId || '');
-  setV('cfg-google-client-secret', googleSecretMasked);
+  // Only populate the branding form while the user is not mid-edit (dirty) — prevents
+  // re-renders (tab switches, live sync, background data reloads) from clobbering unsaved input.
+  const cfgForm = document.getElementById('admin-config-form');
+  const cfgFormDirty = !!(cfgForm && cfgForm.dataset.dirty === '1');
+  const setV = (id, v) => { if (cfgFormDirty) return; const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  const setChk = (id, v) => { if (cfgFormDirty) return; const el = document.getElementById(id); if (el && el.dataset.pending !== '1') el.checked = String(v) === 'true' || v === true; };
+  const setChkDef = (id, key, def = true) => { if (cfgFormDirty) return; const el = document.getElementById(id); if (el && el.dataset.pending !== '1') el.checked = brandBool(key, def); };
+  if (cfgForm && !cfgFormDirty) {
+    setChkDef('cfg-sidebar-show-logo', 'sidebarShowLogo', true);
+    setChkDef('cfg-sidebar-show-title', 'sidebarShowTitle', true);
+    setChkDef('cfg-sidebar-show-subtitle', 'sidebarShowSubtitle', true);
+    setV('cfg-sidebar-logo-url', cfg.sidebarLogoUrl || '');
+    setV('cfg-sidebar-title', cfg.sidebarTitle || '');
+    setV('cfg-sidebar-subtitle', cfg.sidebarSubtitle || '');
+    setChkDef('cfg-login-show-logo', 'loginShowLogo', true);
+    setChkDef('cfg-login-show-title', 'loginShowTitle', true);
+    setChkDef('cfg-login-show-version', 'loginShowVersion', true);
+    setV('cfg-login-logo-url', cfg.loginLogoUrl || '');
+    setV('cfg-login-title', cfg.loginTitle || '');
+    setV('cfg-login-subtitle', cfg.loginSubtitle || '');
+    setChkDef('cfg-mobile-show-logo', 'mobileShowLogo', true);
+    setChkDef('cfg-mobile-show-title', 'mobileShowTitle', true);
+    setV('cfg-mobile-logo-url', cfg.mobileLogoUrl || '');
+    setV('cfg-mobile-title', cfg.mobileTitle || '');
+    setChkDef('cfg-idcard-show-branch', 'idCardShowBranch', true);
+    setChkDef('cfg-idcard-show-contact', 'idCardShowContact', true);
+    setChkDef('cfg-idcard-show-qr', 'idCardShowQr', true);
+    setV('cfg-idcard-logo-url', cfg.idCardLogoUrl || '');
+    setV('cfg-idcard-title', cfg.idCardTitle || '');
+    setV('cfg-idcard-contact-phone', cfg.idCardContactPhone || '');
+    setV('cfg-idcard-contact-email', cfg.idCardContactEmail || '');
+    setV('cfg-idcard-footer-note', cfg.idCardFooterNote || '');
+    setV('cfg-app-title', title);
+    setV('cfg-app-subtitle', subtitle);
+    setV('cfg-app-version', version);
+    setV('cfg-logo-url', logo);
+    setV('cfg-favicon-url', cfg.faviconUrl || '');
+    setV('cfg-app-icon', cfg.appIcon || '');
+    setV('cfg-footer-text', footerText);
+    setV('cfg-footer-link', footerLink);
+    setV('cfg-support-url', cfg.supportUrl || '');
+    setV('cfg-privacy-url', cfg.privacyUrl || '');
+    setV('cfg-terms-url', cfg.termsUrl || '');
+    setV('cfg-login-background-url', cfg.loginBackgroundUrl || '');
+    setV('cfg-legal-content', legalContent);
+    setV('cfg-contact-phone', cfg.contactPhone || '');
+    setV('cfg-contact-email', cfg.contactEmail || '');
+    setV('cfg-primary-color', cfg.primaryColor || '#d90429');
+    setV('cfg-receipt-header', cfg.receiptHeader || subtitle);
+    setV('cfg-wa-signature', cfg.whatsappSignature || subtitle);
+  }
+  // Dedicated OIDC / Google Sign-In panel (separate from Branding), own dirty guard.
+  const oidcForm = document.getElementById('admin-oidc-form');
+  const oidcFormDirty = !!(oidcForm && oidcForm.dataset.dirty === '1');
+  if (oidcForm && !oidcFormDirty) {
+    const oel = (id) => document.getElementById(id);
+    const oen = oel('cfg-google-oauth-enabled');
+    if (oen && oen.dataset.pending !== '1') oen.checked = String(cfg.googleOAuthEnabled) === 'true' || cfg.googleOAuthEnabled === true;
+    const ocid = oel('cfg-google-client-id');
+    if (ocid && document.activeElement !== ocid) ocid.value = cfg.googleClientId || '';
+    const osec = oel('cfg-google-client-secret');
+    if (osec && document.activeElement !== osec) osec.value = googleSecretMasked;
+  }
   if (isSuperAdminRole(appState.userRole) && document.getElementById('admin-sec-branding')) {
     document.querySelectorAll('#admin-sec-branding .root-only-nav').forEach(el => el.classList.remove('hidden'));
   }
@@ -1623,11 +2007,15 @@ function updateDynamicBrandingUI() {
 
   const beEnabled = String(cfg.beltExamEnabled ?? 'true') !== 'false' && String(cfg.belt_exam_active ?? '1') !== '0';
   const beChk = document.getElementById('cfg-belt-exam-enabled');
-  if (beChk) beChk.checked = beEnabled;
+  if (beChk && beChk.dataset.pending !== '1') {
+    beChk.checked = beEnabled;
+    beChk.dataset.confirmed = beEnabled ? '1' : '0';
+  }
   const beSel = document.getElementById('be-cfg-enabled');
   if (beSel) beSel.value = beEnabled ? 'true' : 'false';
-  setV('be-cfg-limit', cfg.beltExamLimit || '0');
-  setV('be-cfg-expiry', cfg.beltExamExpiry || '');
+  const setBeV = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  setBeV('be-cfg-limit', cfg.beltExamLimit || '0');
+  setBeV('be-cfg-expiry', cfg.beltExamExpiry || '');
   const beBadge = document.getElementById('belt-exam-active-status-badge');
   if (beBadge) {
     beBadge.textContent = beEnabled ? 'Active' : 'Inactive';
@@ -1694,29 +2082,28 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
     link.classList.toggle('sidebar-nav-inactive', !isTarget);
   });
 
+  const setMobileNavState = (link, isTarget, activeWeight) => {
+    link.classList.toggle('text-red-600', isTarget);
+    link.classList.toggle('text-slate-500', !isTarget);
+    link.classList.toggle(activeWeight, isTarget);
+    link.classList.toggle('font-medium', !isTarget);
+  };
+
   document.querySelectorAll('#mobile-ops-bottom-links [data-mob-tab]').forEach(link => {
     const mt = link.getAttribute('data-mob-tab');
-    const isTarget = mt === tabId;
-    link.className = isTarget
-      ? 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-bold'
-      : 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium';
+    setMobileNavState(link, mt === tabId, 'font-bold');
   });
 
   document.querySelectorAll('#mobile-member-bottom-links [data-member-sec]').forEach(link => {
     const ms = link.getAttribute('data-member-sec');
-    const isTarget = tabId === 'member-portal' && ms === memberSec;
-    link.className = isTarget
-      ? 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold'
-      : 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium';
+    setMobileNavState(link, tabId === 'member-portal' && ms === memberSec, 'font-semibold');
   });
 
   document.querySelectorAll('#mobile-admin-bottom-links [data-mob-tab]').forEach(link => {
     const lt = link.getAttribute('data-tab');
     const ls = link.getAttribute('data-admin-sec');
     const isTarget = lt === 'admin-settings' ? (tabId === 'admin-settings' && ls === adminSec) : (lt === tabId);
-    link.className = isTarget
-      ? 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-bold'
-      : 'flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium';
+    setMobileNavState(link, isTarget, 'font-semibold');
   });
 }
 
@@ -1740,7 +2127,7 @@ function switchTab(tabId, pushHistory = true) {
   } else {
     const allowedOp = isTabAllowedForRole(tabId, appState.userRole, appState.activeAdminSec);
     if (!allowedOp) {
-      tabId = 'dashboard';
+      tabId = getFirstAllowedTabForRole(appState.userRole);
     }
   }
   appState.activeTab = tabId;
@@ -1768,9 +2155,15 @@ function switchTab(tabId, pushHistory = true) {
     }
   });
   if (!found) {
-    const fbId = isMemberPortalRole(appState.userRole)
-      ? 'view-member-portal'
-      : ((isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) ? 'view-admin-dashboard' : 'view-dashboard');
+    let fbId;
+    if (isMemberPortalRole(appState.userRole)) {
+      fbId = 'view-member-portal';
+    } else if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+      fbId = 'view-admin-dashboard';
+    } else {
+      const firstTab = getFirstAllowedTabForRole(appState.userRole);
+      fbId = document.getElementById(`view-${firstTab}`) ? `view-${firstTab}` : 'view-dashboard';
+    }
     const fb = document.getElementById(fbId);
     if (fb) { fb.classList.remove('hidden'); fb.classList.add('active'); fb.style.display = 'block'; }
   }
@@ -1819,6 +2212,8 @@ function switchAdminSection(secName, pushHistory = true) {
   const titles = {
     branches: 'Multi-Branch Management',
     branding: 'Branding & Application Configuration',
+    oidc: 'OIDC / Google Sign-In',
+    'ecosystem-id': 'Ecosystem ID Variables',
     rbac: 'RBAC Policy Management',
     users: 'User Management',
     payments: 'Payment Gateway (Global)',
@@ -1839,7 +2234,19 @@ function switchAdminSection(secName, pushHistory = true) {
   if (titleEl) titleEl.textContent = titles[secName] || 'Configuration';
   updateSidebarNavHighlight('admin-settings', secName);
 
+  if (secName === 'branding') {
+    // Entering the Branding section always starts from the persisted server state.
+    const cfgForm = document.getElementById('admin-config-form');
+    if (cfgForm) cfgForm.dataset.dirty = '0';
+    updateDynamicBrandingUI();
+  }
+  if (secName === 'oidc') {
+    const oidcForm = document.getElementById('admin-oidc-form');
+    if (oidcForm) oidcForm.dataset.dirty = '0';
+    updateDynamicBrandingUI();
+  }
   if (secName === 'branches') renderRootBranchesSection();
+  if (secName === 'ecosystem-id') loadAdminIdFormatsForm();
   if (secName === 'rbac') loadRbacPolicyPage();
   if (secName === 'users') renderAdminUsersTable();
   if (secName === 'payments') loadAdminPaymentGateway();
@@ -2175,9 +2582,9 @@ function renderStaffAttendance() {
   if (dateEl && !dateEl.value) dateEl.value = selectedDate;
 
   const isAdminAcc = (u) => {
-    const r = String(u.role || '').toLowerCase();
+    const r = normalizeRoleKey(u.role);
     const un = String(u.username || '').toLowerCase();
-    return un === 'admin' || r === 'admin' || r === 'tenant_admin';
+    return un === 'admin' || r === 'admin';
   };
 
   const staffList = (appState.users || [])
@@ -2322,7 +2729,8 @@ function getStudentPublicRef(studentOrId) {
   const idStr = typeof studentOrId === 'object' ? String(studentOrId.studentId || studentOrId.id || '') : String(studentOrId || '');
   let hash = 0;
   for (let i = 0; i < idStr.length; i++) { hash = ((hash << 5) - hash) + idStr.charCodeAt(i); hash |= 0; }
-  return `OxyFitSTD-${Math.abs(hash).toString(36).toUpperCase().padStart(4, 'X').slice(-4)}`;
+  const prefix = String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]/g, '') || 'OxyFit';
+  return `${prefix}STD-${Math.abs(hash).toString(36).toUpperCase().padStart(4, 'X').slice(-4)}`;
 }
 
 async function processScannedQR(qrCodeStr) {
@@ -2392,25 +2800,51 @@ function setupDirectorySearchAndFilters() {
 }
 
 window.toggleSelectAllStudents = function (masterCb) {
+  const select = !!(masterCb && masterCb.checked);
   document.querySelectorAll('.student-select-checkbox').forEach(cb => {
-    cb.checked = masterCb.checked;
+    cb.checked = select;
     const id = cb.getAttribute('data-id');
-    if (id) { if (masterCb.checked) selectedStudentIds.add(id); else selectedStudentIds.delete(id); }
+    if (id) { if (select) selectedStudentIds.add(id); else selectedStudentIds.delete(id); }
   });
   updateStudentSelectionUI();
 };
 
 window.toggleStudentSelection = function (studentId) {
-  if (selectedStudentIds.has(studentId)) selectedStudentIds.delete(studentId);
-  else selectedStudentIds.add(studentId);
+  const cb = document.querySelector(`.student-select-checkbox[data-id="${CSS.escape(String(studentId))}"]`);
+  if (cb) {
+    // Trust the actual checkbox state (avoids toggle desync on rapid clicks)
+    if (cb.checked) selectedStudentIds.add(String(studentId));
+    else selectedStudentIds.delete(String(studentId));
+  } else if (selectedStudentIds.has(String(studentId))) {
+    selectedStudentIds.delete(String(studentId));
+  } else {
+    selectedStudentIds.add(String(studentId));
+  }
   updateStudentSelectionUI();
 };
 
+function pruneStudentSelection() {
+  const validIds = new Set((appState.students || []).map(s => String(s.id)));
+  for (const id of Array.from(selectedStudentIds)) {
+    if (!validIds.has(String(id))) selectedStudentIds.delete(id);
+  }
+}
+
 function updateStudentSelectionUI() {
+  pruneStudentSelection();
   const bulkBar = document.getElementById('student-bulk-actions-bar');
   const countEl = document.getElementById('selected-students-count');
   if (countEl) countEl.textContent = `${selectedStudentIds.size} Athlete${selectedStudentIds.size === 1 ? '' : 's'} Selected`;
   bulkBar?.classList.toggle('hidden', selectedStudentIds.size === 0);
+
+  const masterCb = document.getElementById('select-all-students-checkbox');
+  if (masterCb) {
+    const boxes = Array.from(document.querySelectorAll('.student-select-checkbox'));
+    const checkedCount = boxes.filter(cb => cb.checked).length;
+    masterCb.checked = boxes.length > 0 && checkedCount === boxes.length;
+    masterCb.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+    masterCb.disabled = boxes.length === 0;
+  }
 }
 
 window.bulkChangeStudentBranch = async function () {
@@ -2454,7 +2888,7 @@ function exportStudentsToCSV(list) {
   const blob = new Blob(["\uFEFF" + csvRows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `OxyFit_Students_${getTodayDateStr()}.csv`;
+  a.download = `${String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]+/g, '_')}_Students_${getTodayDateStr()}.csv`;
   a.click();
   showToast(`Exported ${rows.length} student records.`);
 }
@@ -2532,7 +2966,7 @@ function renderDirectory() {
       return `
         <tr class="hover:bg-slate-50 transition ${isInactive ? 'opacity-60' : ''}">
           <td class="py-3 px-3 sm:px-4 w-10 text-center">
-            <input type="checkbox" data-id="${escHtml(s.id)}" class="student-select-checkbox rounded-lg border-slate-300 text-red-600 cursor-pointer" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection('${escHtml(s.id)}')"/>
+            <input type="checkbox" data-id="${escHtml(s.id)}" class="student-select-checkbox oxy-check cursor-pointer" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection('${escHtml(s.id)}')" aria-label="Select ${escHtml(s.name)}"/>
           </td>
           <td class="py-3 px-3 sm:px-4 font-mono font-bold text-red-600 text-xs">${escHtml(s.studentId)}</td>
           <td class="py-3 px-3 sm:px-4">
@@ -2606,13 +3040,35 @@ function switchStudentDetailTab(tabKey) {
   document.querySelectorAll('.sd-tab-content').forEach(c => c.classList.toggle('hidden', c.id !== `sd-tab-${tabKey}`));
 }
 
-async function generateStudentQRCodeBase64(memberCode) {
-  const verifyUrl = `${window.location.origin}/verify?id=${encodeURIComponent(memberCode || '')}`;
-  if (typeof QRCode !== 'undefined' && QRCode.toDataURL) {
-    try { return await QRCode.toDataURL(verifyUrl, { width: 160, margin: 1 }); } catch (e) {}
-  }
-  return `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(verifyUrl)}`;
+function buildVerifyUrl(memberCode) {
+  const configured = String((appState.config && appState.config.siteUrl) || '').trim();
+  const base = (configured || window.location.origin || '').replace(/\/+$/, '');
+  return `${base}/verify?id=${encodeURIComponent(memberCode || '')}`;
 }
+
+async function generateStudentQRCodeBase64(memberCode) {
+  const verifyUrl = buildVerifyUrl(memberCode);
+  if (typeof QRCode !== 'undefined' && QRCode.toDataURL) {
+    try { return await QRCode.toDataURL(verifyUrl, { width: 512, margin: 2, errorCorrectionLevel: 'M' }); } catch (e) {}
+  }
+  return `https://api.qrserver.com/v1/create-qr-code/?size=512x512&ecc=M&data=${encodeURIComponent(verifyUrl)}`;
+}
+
+window.copyVerifyLink = async function (memberCode) {
+  const url = buildVerifyUrl(memberCode);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    showToast(`Verify link copied: ${url}`);
+  } catch (e) {
+    showLightbox({ title: 'Verify Link', message: url, type: 'info' });
+  }
+};
 
 window.openStudentDetailsModal = async function (studentIdStr) {
   const student = (appState.students || []).find(s => String(s.id) === String(studentIdStr) || s.studentId === studentIdStr);
@@ -2696,6 +3152,7 @@ window.openStudentDetailsModal = async function (studentIdStr) {
 window.toggleStudentActive = async function (idStr) {
   const student = appState.students.find(s => String(s.id) === String(idStr));
   if (!student) return;
+  if (student._busy) return;
   const nextStatus = student.accountStatus === 'inactive' ? 'active' : 'inactive';
   const ok = await showCustomConfirm({
     title: nextStatus === 'inactive' ? 'Disable Student Account' : 'Enable Student Account',
@@ -2704,16 +3161,26 @@ window.toggleStudentActive = async function (idStr) {
     type: nextStatus === 'inactive' ? 'warning' : 'info'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/students', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: student.id, accountStatus: nextStatus })
-  });
-  if (res.ok) {
-    student.accountStatus = nextStatus;
-    renderAllViews();
-    openStudentDetailsModal(student.id);
-    showToast(`Student status set to ${nextStatus.toUpperCase()}`);
+  student._busy = true;
+  try {
+    const res = await apiFetch('/api/students', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: student.id, accountStatus: nextStatus })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) {
+      student.accountStatus = nextStatus;
+      renderAllViews();
+      openStudentDetailsModal(student.id);
+      showToast(`Student status set to ${nextStatus.toUpperCase()}`);
+    } else {
+      showLightbox({ title: 'Student Update Failed', message: data.error || 'Unable to update student account status.', type: 'error' });
+    }
+  } catch (err) {
+    showLightbox({ title: 'Student Update Failed', message: 'Network error — student account status was not changed.', type: 'error' });
+  } finally {
+    student._busy = false;
   }
 };
 
@@ -2730,6 +3197,7 @@ window.deleteStudent = async function (idStr) {
   const res = await apiFetch(`/api/students?id=${encodeURIComponent(student.id)}`, { method: 'DELETE' });
   const data = await res.json().catch(() => ({}));
   if (res.ok) {
+    selectedStudentIds.delete(String(student.id));
     await loadDatabase();
     renderAllViews();
     closeSpecificModal('student-details-modal');
@@ -2767,29 +3235,75 @@ window.openEditStudentModal = function (idStr) {
   pushModalStack('edit-student-modal');
 };
 
-function getInstitutionBranding(institutionId) {
+function findBranchRecord(branchId) {
+  if (branchId === null || branchId === undefined || branchId === '') return null;
+  const list = [...(appState.branches || []), ...(appState.allBranches || [])];
+  return list.find(x => String(x.code || '') === String(branchId) || String(x.id) === String(branchId)) || null;
+}
+
+function getInstitutionBranding(institutionId, branchId) {
+  const cfg = appState.config || {};
+  const b = (key, def = true) => {
+    if (!Object.prototype.hasOwnProperty.call(cfg, key)) return def;
+    const v = cfg[key];
+    if (v === true) return true;
+    if (v === false) return false;
+    if (v === null || v === undefined || v === '') return def;
+    return !['0', 'false', 'off', 'no'].includes(String(v).trim().toLowerCase());
+  };
   const inst = (appState.institutions || []).find(i => i.id === institutionId);
+  const br = findBranchRecord(branchId);
+  const coreTitle = cfg.appTitle || 'OxyFit Manager';
+  const addressParts = br ? [br.address, br.city, br.state].map(v => String(v || '').trim()).filter(Boolean) : [];
+  // Deduplicate consecutive identical parts (e.g. city repeated in address)
+  const address = addressParts.filter((v, i) => i === 0 || v.toLowerCase() !== addressParts[i - 1].toLowerCase()).join(', ');
   return {
-    name: (inst && inst.name) || appState.config.receiptHeader || appState.config.appSubtitle || 'OxyFit',
-    logo: (inst && inst.logoUrl) || appState.config.logoUrl || DEFAULT_INSTITUTE_LOGO
+    name: cfg.idCardTitle || (inst && inst.name) || cfg.receiptHeader || cfg.appSubtitle || coreTitle,
+    logo: cfg.idCardLogoUrl || (br && br.logoUrl) || (inst && inst.logoUrl) || cfg.logoUrl || DEFAULT_INSTITUTE_LOGO,
+    accentColor: (br && /^#[0-9a-fA-F]{6}$/.test(String(br.accentColor || '')) ? br.accentColor : '') || (/^#[0-9a-fA-F]{6}$/.test(String(cfg.primaryColor || '')) ? cfg.primaryColor : '#d90429'),
+    branchName: br && br.name ? br.name : '',
+    branchCode: br ? (br.code || br.id) : (branchId || 'HQ'),
+    branchAddress: address,
+    showBranch: b('idCardShowBranch', true),
+    showContact: b('idCardShowContact', true),
+    showQr: b('idCardShowQr', true),
+    contactPhone: cfg.idCardContactPhone || (br && br.phone) || (inst && inst.phone) || cfg.contactPhone || '',
+    contactEmail: cfg.idCardContactEmail || (br && br.email) || (inst && inst.email) || cfg.contactEmail || '',
+    footerNote: cfg.idCardFooterNote || 'Scan QR to verify authenticity'
   };
 }
 
+function getBranchLabel(branchId) {
+  const code = branchId || 'HQ';
+  const br = findBranchRecord(code);
+  return br && br.name ? `${br.name} (${br.code || code})` : code;
+}
+
 function buildDigitalIdCardHtml({ recordId, cardType, code, name, avatar, badgeHtml, branchId, institutionId, qrSrc }) {
-  const inst = getInstitutionBranding(institutionId);
+  const inst = getInstitutionBranding(institutionId, branchId);
   const typeLabel = cardType === 'staff' ? 'Authorized Staff ID' : 'Athlete Member ID';
-  const verifyHref = `${window.location.origin}/verify?id=${encodeURIComponent(code || '')}`;
+  const verifyHref = buildVerifyUrl(code);
+  const contactLines = [];
+  if (inst.showContact) {
+    if (inst.branchAddress) contactLines.push(`<div class="truncate">${escHtml(inst.branchAddress)}</div>`);
+    if (inst.contactPhone) contactLines.push(`<div class="truncate">${escHtml(inst.contactPhone)}</div>`);
+    if (inst.contactEmail) contactLines.push(`<div class="truncate">${escHtml(inst.contactEmail)}</div>`);
+  }
+  const qrBlock = inst.showQr ? `
+    <div class="shrink-0 bg-white border border-slate-300 shadow-xs" style="padding:8px;background:#ffffff;border-radius:8px;line-height:0;">
+      <img src="${escHtml(qrSrc)}" alt="Verify QR" style="width:144px;height:144px;aspect-ratio:1/1;object-fit:contain;display:block;border-radius:0 !important;background:#ffffff;image-rendering:pixelated;"/>
+    </div>` : '';
   return `
-    <div class="oxyfit-idcard-light p-5 bg-white w-full max-w-sm flex flex-col justify-between space-y-4">
+    <div class="oxyfit-idcard-light no-glass p-5 bg-white w-full max-w-md flex flex-col justify-between space-y-4" style="background:#ffffff;">
       <div class="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <img src="${escHtml(inst.logo)}" class="w-8 h-8 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>
+          <img src="${escHtml(inst.logo)}" class="w-10 h-10 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>
           <div class="min-w-0">
-            <div class="text-xs font-semibold uppercase text-slate-900 truncate">${escHtml(inst.name)}</div>
+            <div class="text-xs font-bold uppercase text-slate-900 truncate">${escHtml(inst.name)}</div>
             <div class="text-[10px] text-slate-500 font-medium">${escHtml(typeLabel)}</div>
           </div>
         </div>
-        <button onclick="downloadIDCardPNG('${escHtml(recordId)}','${escHtml(cardType)}')" class="px-2.5 py-1 bg-red-600 text-white text-[11px] font-medium rounded-[12px] shrink-0 hover:bg-red-700 transition inline-flex items-center gap-1" title="Download ID Card">
+        <button onclick="downloadIDCardPNG('${escHtml(recordId)}','${escHtml(cardType)}')" class="px-2.5 py-1 text-white text-[11px] font-medium rounded-[12px] shrink-0 hover:opacity-90 transition inline-flex items-center gap-1" style="background:${escHtml(inst.accentColor)};" title="Download ID Card">
           <span class="material-symbols-outlined text-xs">download</span>
           <span>Download</span>
         </button>
@@ -2798,18 +3312,21 @@ function buildDigitalIdCardHtml({ recordId, cardType, code, name, avatar, badgeH
         <img src="${escHtml(avatar || DEFAULT_AVATAR)}" class="w-16 h-16 rounded-[12px] object-cover border border-slate-200 bg-slate-50 shrink-0" alt=""/>
         <div class="min-w-0">
           <h3 class="font-semibold text-sm text-slate-900 truncate">${escHtml(name)}</h3>
-          <div class="font-mono text-xs font-semibold text-red-600">${escHtml(code)}</div>
+          <div class="font-mono text-xs font-semibold" style="color:${escHtml(inst.accentColor)};">${escHtml(code)}</div>
           <div class="mt-1">${badgeHtml}</div>
         </div>
       </div>
-      <div class="pt-3 border-t border-dashed border-slate-200 flex items-center justify-between gap-2">
-        <div class="text-[10px] text-slate-500 space-y-0.5">
-          <div>Branch: <strong class="text-slate-700">${escHtml(branchId || 'HQ')}</strong></div>
-          <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline font-medium inline-block">Verify Profile &rarr;</a>
+      <div class="pt-3 border-t border-dashed border-slate-200 flex items-end justify-between gap-3">
+        <div class="text-[10px] text-slate-500 space-y-0.5 min-w-0 flex-1">
+          ${inst.showBranch ? `<div>Branch: <strong class="text-slate-700">${escHtml(inst.branchName ? `${inst.branchName} (${inst.branchCode})` : inst.branchCode)}</strong></div>` : ''}
+          ${contactLines.length ? `<div class="space-y-0.5">${contactLines.join('')}</div>` : ''}
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline font-medium inline-block">Verify Profile &rarr;</a>
+            <button type="button" onclick="copyVerifyLink('${escHtml(code)}')" class="text-slate-500 hover:text-slate-800 underline font-medium inline-flex items-center gap-0.5" title="Copy verification link"><span class="material-symbols-outlined text-[11px]">content_copy</span><span>Copy Link</span></button>
+          </div>
+          ${inst.showQr ? `<div class="text-[9px] text-slate-400 italic">${escHtml(inst.footerNote)}</div>` : ''}
         </div>
-        <div class="p-1.5 bg-white border border-slate-300 rounded-[12px] shadow-xs shrink-0">
-          <img src="${escHtml(qrSrc)}" class="w-14 h-14 rounded-[12px] object-contain" alt="Verify QR"/>
-        </div>
+        ${qrBlock}
       </div>
     </div>
   `;
@@ -2878,7 +3395,7 @@ async function renderIDCards() {
   }
 
   tbody.innerHTML = entries.map(item => {
-    const verifyHref = `${window.location.origin}/verify?id=${encodeURIComponent(item.code || '')}`;
+    const verifyHref = buildVerifyUrl(item.code);
     return `
       <tr class="hover:bg-slate-50">
         <td class="py-3 px-5 font-mono font-semibold text-red-600">${escHtml(item.code)}</td>
@@ -2892,12 +3409,17 @@ async function renderIDCards() {
           <span class="px-1.5 py-0.5 text-[10px] font-mono uppercase rounded-[12px] mr-1 ${item.cardType === 'staff' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">${escHtml(item.cardType)}</span>
           ${item.badgeHtml}
         </td>
-        <td class="py-3 px-5 font-mono text-xs">${escHtml(item.branchId || 'HQ')}</td>
+        <td class="py-3 px-5 font-mono text-xs">${escHtml(getBranchLabel(item.branchId))}</td>
         <td class="py-3 px-5">
-          <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium text-xs">
-            <span class="material-symbols-outlined text-sm shrink-0">verified</span>
-            <span>Verify Link</span>
-          </a>
+          <div class="inline-flex items-center gap-2 whitespace-nowrap">
+            <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium text-xs">
+              <span class="material-symbols-outlined text-sm shrink-0">verified</span>
+              <span>Verify Link</span>
+            </a>
+            <button type="button" onclick="copyVerifyLink('${escHtml(item.code)}')" class="p-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-[12px] border border-slate-200 inline-flex items-center justify-center no-radius-override" title="Copy Verify Link">
+              <span class="material-symbols-outlined text-sm">content_copy</span>
+            </button>
+          </div>
         </td>
         <td class="py-3 px-5 text-right space-x-1.5 whitespace-nowrap">
           <button type="button" onclick="openIdCardQuickView('${escHtml(item.recordId)}','${escHtml(item.cardType)}')" class="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-[12px] border border-slate-200 inline-flex items-center justify-center" title="Quick View ID Card">
@@ -2937,22 +3459,35 @@ window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
     }
   }
   if (!person || typeof html2canvas === 'undefined') { showToast('ID Card capture unavailable.'); return; }
-  const inst = getInstitutionBranding(instId);
+  const inst = getInstitutionBranding(instId, branch);
   const qr = await generateStudentQRCodeBase64(code);
+  const verifyHref = buildVerifyUrl(code);
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(inst.accentColor || '')) ? inst.accentColor : '#d90429';
+  const contactBits = [];
+  if (inst.showContact) {
+    if (inst.branchAddress) contactBits.push(escHtml(inst.branchAddress));
+    if (inst.contactPhone) contactBits.push(escHtml(inst.contactPhone));
+    if (inst.contactEmail) contactBits.push(escHtml(inst.contactEmail));
+  }
   const mount = document.createElement('div');
-  mount.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:410px;padding:24px;background:#fff;border:2px solid #cbd5e1;border-radius:10px;font-family:sans-serif;';
+  mount.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:460px;padding:24px;background:#fff;border:2px solid #cbd5e1;border-radius:10px;font-family:sans-serif;box-sizing:border-box;';
   mount.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;border-bottom:2px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
-      <img src="${escHtml(inst.logo)}" style="width:36px;height:36px;object-fit:contain;border-radius:5px;border:1px solid #e2e8f0;"/>
-      <div><strong style="font-size:13px;text-transform:uppercase;color:#0f172a;">${escHtml(inst.name)}</strong><div style="font-size:11px;color:#d90429;">${cardType === 'staff' ? 'Authorized Staff ID' : 'Official Athlete Pass'} • ${escHtml(branch)}</div></div>
+      <img src="${escHtml(inst.logo)}" style="width:44px;height:44px;object-fit:contain;border-radius:5px;border:1px solid #e2e8f0;background:#fff;"/>
+      <div style="min-width:0;"><strong style="font-size:13px;text-transform:uppercase;color:#0f172a;display:block;overflow-wrap:anywhere;">${escHtml(inst.name)}</strong><div style="font-size:11px;color:${accent};">${cardType === 'staff' ? 'Authorized Staff ID' : 'Official Athlete Pass'}${inst.showBranch ? ` • ${escHtml(getBranchLabel(branch))}` : ''}</div></div>
     </div>
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px;">
-      <img src="${escHtml(person.avatar || DEFAULT_AVATAR)}" style="width:76px;height:76px;object-fit:cover;border-radius:6px;border:2px solid #d90429;"/>
-      <div><div style="font-size:16px;font-weight:700;color:#0f172a;">${escHtml(person.name)}</div><div style="font-family:monospace;color:#d90429;font-weight:700;font-size:13px;">${escHtml(code)}</div><div style="font-size:11px;color:#475569;">${escHtml(roleOrBelt)}</div></div>
+      <img src="${escHtml(person.avatar || DEFAULT_AVATAR)}" style="width:76px;height:76px;object-fit:cover;border-radius:6px;border:2px solid ${accent};"/>
+      <div style="min-width:0;"><div style="font-size:16px;font-weight:700;color:#0f172a;">${escHtml(person.name)}</div><div style="font-family:monospace;color:${accent};font-weight:700;font-size:13px;">${escHtml(code)}</div><div style="font-size:11px;color:#475569;">${escHtml(roleOrBelt)}</div></div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #cbd5e1;padding-top:10px;">
-      <div style="font-size:10px;color:#475569;">Scan QR to verify authenticity</div>
-      <div style="padding:5px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"><img src="${escHtml(qr)}" style="width:62px;height:62px;border-radius:4px;display:block;"/></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-top:1px dashed #cbd5e1;padding-top:10px;">
+      <div style="font-size:10px;color:#475569;min-width:0;flex:1;">
+        ${inst.showBranch ? `<div><strong>Branch:</strong> ${escHtml(inst.branchName ? `${inst.branchName} (${inst.branchCode})` : inst.branchCode)}</div>` : ''}
+        ${contactBits.length ? `<div style="overflow-wrap:anywhere;">${contactBits.join(' • ')}</div>` : ''}
+        <div style="margin-top:2px;"><a href="${escHtml(verifyHref)}" style="color:#4f46e5;text-decoration:none;">Verify Profile &rarr;</a></div>
+        ${inst.showQr ? `<div style="font-style:italic;color:#94a3b8;margin-top:2px;">${escHtml(inst.footerNote)}</div>` : ''}
+      </div>
+      ${inst.showQr ? `<div style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;flex-shrink:0;line-height:0;"><img src="${escHtml(qr)}" style="width:144px;height:144px;aspect-ratio:1/1;object-fit:contain;border-radius:0;display:block;background:#fff;"/></div>` : ''}
     </div>
   `;
   document.body.appendChild(mount);
@@ -2973,10 +3508,26 @@ window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
 // ==========================================
 window.switchFinanceTab = function (tab) {
   const tabs = ['invoices', 'ledger', 'expenses', 'vendors'];
+  const canFin = isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole);
+  const allowedMap = {
+    invoices: canFin || canUserAccessModule('financials', 'view'),
+    ledger: canFin || canUserAccessModule('financials', 'view') || canUserAccessModule('ledger', 'view'),
+    expenses: canFin || canUserAccessModule('expenses', 'view') || canUserAccessModule('financials', 'view'),
+    vendors: canFin || canUserAccessModule('expenses', 'view') || canUserAccessModule('financials', 'view')
+  };
+  const allowedTabs = tabs.filter(t => allowedMap[t]);
+  const target = allowedMap[tab] ? tab : (allowedTabs[0] || null);
   tabs.forEach(t => {
-    document.getElementById(`fin-sec-${t}`)?.classList.toggle('hidden', t !== tab);
+    document.getElementById(`fin-sec-${t}`)?.classList.toggle('hidden', t !== target);
     const btn = document.getElementById(`fin-tab-${t}`);
-    if (btn) btn.className = `px-4 py-2 rounded-[12px] font-semibold text-xs ${t === tab ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+    if (!btn) return;
+    btn.classList.toggle('hidden', !allowedMap[t]);
+    const isActive = t === target;
+    btn.classList.toggle('bg-red-600', isActive);
+    btn.classList.toggle('text-white', isActive);
+    btn.classList.toggle('bg-slate-100', !isActive);
+    btn.classList.toggle('text-slate-700', !isActive);
+    btn.classList.toggle('hover:bg-slate-200', !isActive);
   });
 };
 
@@ -3077,7 +3628,7 @@ window.exportDataset = async function (dataset, format = 'csv') {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `OxyFit_${dataset}_${getTodayDateStr()}.${ext}`;
+    a.download = `${String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]+/g, '_')}_${dataset}_${getTodayDateStr()}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3096,7 +3647,7 @@ window.openReceiptModal = function (invoiceId) {
     wrapper.innerHTML = `
       <div id="receipt-printable-content" class="p-6 bg-white rounded-xl border border-slate-200 text-xs space-y-4">
         <div class="flex items-center justify-between border-b-2 border-red-600 pb-4">
-          <div><h3 class="font-extrabold text-base uppercase">${escHtml(appState.config.receiptHeader || 'OXYFIT')}</h3><p class="text-[11px] text-slate-500">${escHtml(appState.config.appSubtitle || '')}</p></div>
+          <div><h3 class="font-extrabold text-base uppercase">${escHtml(appState.config.receiptHeader || appState.config.appTitle || 'OxyFit')}</h3><p class="text-[11px] text-slate-500">${escHtml(appState.config.appSubtitle || '')}</p></div>
           <div class="text-right"><span class="status-badge status-paid">PAID RECEIPT</span><div class="font-mono font-bold text-red-600 mt-1">${escHtml(inv.invoiceId || inv.id)}</div><div class="text-[10px] text-slate-400">${escHtml(inv.date || inv.dueDate || '')}</div></div>
         </div>
         <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between">
@@ -3289,7 +3840,11 @@ window.deleteExpense = async function (expId) {
 // BRANCHES & INSTITUTIONS
 // ==========================================
 window.openBranchStudentDirectory = function (branchCode) {
-  if (isSuperAdminRole(appState.userRole)) { switchAdminSection('students'); return; }
+  if (isSuperAdminRole(appState.userRole)) { switchAdminSection('users'); return; }
+  if (!isTabAllowedForRole('directory', appState.userRole)) {
+    switchTab(getFirstAllowedTabForRole(appState.userRole));
+    return;
+  }
   const sel = document.getElementById('dir-branch-filter');
   if (sel) sel.value = branchCode;
   switchTab('directory');
@@ -3454,7 +4009,7 @@ function renderBranches() {
 // ==========================================
 function canManageTrainingSchedule() {
   const r = String(appState.userRole || '').toLowerCase();
-  return isSuperAdminRole(r) || isTenantAdminRole(r) || r === 'manager' || r === 'branch_manager' || canUserAccessModule('schedules', 'manage') || canUserAccessModule('schedules', 'edit');
+  return isSuperAdminRole(r) || isTenantAdminRole(r) || normalizeRoleKey(r) === 'global_manager' || normalizeRoleKey(r) === 'branch_manager' || canUserAccessModule('schedules', 'manage') || canUserAccessModule('schedules', 'edit');
 }
 
 function renderTrainingSchedule() {
@@ -3534,6 +4089,12 @@ window.deleteScheduleSlot = async function (schedId) {
   }
 };
 
+const BRANCH_IDCARD_BRANDING_FIELDS = [
+  { name: 'email', label: 'Branch Contact Email (shown on ID card)', type: 'email' },
+  { name: 'logoUrl', label: 'Branch Logo URL / Path (shown on ID card)', type: 'url' },
+  { name: 'accentColor', label: 'Accent Color (hex, e.g. #d90429)' }
+];
+
 window.openAddBranchModal = async function () {
   const result = await showCustomPrompt({
     title: 'Create New Branch',
@@ -3543,14 +4104,16 @@ window.openAddBranchModal = async function () {
       { name: 'name', label: 'Branch Name', required: true },
       { name: 'code', label: 'Branch Code (e.g. EAST)', required: true },
       { name: 'city', label: 'City', required: true },
+      { name: 'state', label: 'State' },
       { name: 'address', label: 'Address' },
-      { name: 'phone', label: 'Phone' }
+      { name: 'phone', label: 'Phone' },
+      ...BRANCH_IDCARD_BRANDING_FIELDS
     ]
   });
   if (!result) return;
   const res = await apiFetch('/api/branches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) });
   const data = await res.json();
-  if (res.ok && data.success) { appState.branches = data.branches; populateContextSwitchers(); renderBranches(); showToast('Branch created.'); }
+  if (res.ok && data.success) { appState.branches = data.branches; appState.allBranches = data.allBranches || data.branches; populateContextSwitchers(); renderBranches(); showToast('Branch created.'); }
   else showLightbox({ title: 'Error', message: data.error || 'Failed to create branch.', type: 'error' });
 };
 
@@ -3565,15 +4128,20 @@ window.openEditBranchModal = async function (branchId) {
       { name: 'name', label: 'Branch Name', value: branch.name, required: true },
       { name: 'code', label: 'Code', value: branch.code || branch.id, required: true },
       { name: 'city', label: 'City', value: branch.city || '', required: true },
+      { name: 'state', label: 'State', value: branch.state || '' },
       { name: 'address', label: 'Address', value: branch.address || '' },
       { name: 'phone', label: 'Phone', value: branch.phone || '' },
+      { name: 'email', label: 'Branch Contact Email (shown on ID card)', type: 'email', value: branch.email || '' },
+      { name: 'logoUrl', label: 'Branch Logo URL / Path (shown on ID card)', type: 'url', value: branch.logoUrl || '' },
+      { name: 'accentColor', label: 'Accent Color (hex, e.g. #d90429)', value: branch.accentColor || '#d90429' },
       { name: 'status', label: 'Status', type: 'select', options: ['active', 'inactive'], value: branch.status || 'active' }
     ]
   });
   if (!result) return;
   const res = await apiFetch('/api/branches', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: branch.id, ...result }) });
   const data = await res.json();
-  if (res.ok && data.success) { appState.branches = data.branches; populateContextSwitchers(); renderBranches(); showToast('Branch updated.'); }
+  if (res.ok && data.success) { appState.branches = data.branches; appState.allBranches = data.allBranches || data.branches; populateContextSwitchers(); renderBranches(); showToast('Branch updated.'); }
+  else showLightbox({ title: 'Error', message: data.error || 'Failed to update branch.', type: 'error' });
 };
 
 window.openDeleteBranchModal = async function (branchId) {
@@ -3630,6 +4198,7 @@ function renderRootBranchesSection() {
 
 window.toggleRootBranchStatus = async function (branchId, nextStatus) {
   if (!isSuperAdminRole(appState.userRole)) return;
+  if (window._branchStatusBusy) return;
   const ok = await showCustomConfirm({
     title: nextStatus === 'inactive' ? 'Disable Branch' : 'Enable Branch',
     message: `Are you sure you want to ${nextStatus === 'inactive' ? 'disable' : 'enable'} branch '${branchId}'?`,
@@ -3637,20 +4206,27 @@ window.toggleRootBranchStatus = async function (branchId, nextStatus) {
     type: nextStatus === 'inactive' ? 'warning' : 'info'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/branches/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: branchId, status: nextStatus })
-  });
-  const data = await res.json();
-  if (res.ok && data.success) {
-    appState.branches = data.branches;
-    appState.allBranches = data.allBranches || data.branches;
-    populateContextSwitchers();
-    renderRootBranchesSection();
-    showToast(data.message);
-  } else {
-    showLightbox({ title: 'Error', message: data.error || 'Failed to update branch status.', type: 'error' });
+  window._branchStatusBusy = true;
+  try {
+    const res = await apiFetch('/api/branches/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: branchId, status: nextStatus })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) {
+      appState.branches = data.branches;
+      appState.allBranches = data.allBranches || data.branches;
+      populateContextSwitchers();
+      renderRootBranchesSection();
+      showToast(data.message || `Branch ${branchId} set to ${nextStatus}.`);
+    } else {
+      showLightbox({ title: 'Error', message: data.error || 'Failed to update branch status.', type: 'error' });
+    }
+  } catch (err) {
+    showLightbox({ title: 'Error', message: 'Network error — branch status was not changed.', type: 'error' });
+  } finally {
+    window._branchStatusBusy = false;
   }
 };
 
@@ -3664,8 +4240,10 @@ window.openAddRootBranchModal = async function () {
       { name: 'name', label: 'Branch Name *', required: true },
       { name: 'code', label: 'Branch Code (e.g. EAST) *', required: true },
       { name: 'city', label: 'City', required: true },
+      { name: 'state', label: 'State' },
       { name: 'address', label: 'Address' },
-      { name: 'phone', label: 'Phone' }
+      { name: 'phone', label: 'Phone' },
+      ...BRANCH_IDCARD_BRANDING_FIELDS
     ]
   });
   if (!result) return;
@@ -3699,8 +4277,12 @@ window.openEditRootBranchModal = async function (branchId) {
       { name: 'name', label: 'Branch Name *', value: branch.name, required: true },
       { name: 'code', label: 'Code *', value: branch.code || branch.id, required: true },
       { name: 'city', label: 'City', value: branch.city || '', required: true },
+      { name: 'state', label: 'State', value: branch.state || '' },
       { name: 'address', label: 'Address', value: branch.address || '' },
       { name: 'phone', label: 'Phone', value: branch.phone || '' },
+      { name: 'email', label: 'Branch Contact Email (shown on ID card)', type: 'email', value: branch.email || '' },
+      { name: 'logoUrl', label: 'Branch Logo URL / Path (shown on ID card)', type: 'url', value: branch.logoUrl || '' },
+      { name: 'accentColor', label: 'Accent Color (hex, e.g. #d90429)', value: branch.accentColor || '#d90429' },
       { name: 'status', label: 'Status', type: 'select', options: ['active', 'inactive'], value: branch.status || 'active' }
     ]
   });
@@ -3745,7 +4327,7 @@ function renderInstitutions() {
   const isRoot = isSuperAdminRole(appState.userRole);
   container.innerHTML = list.map(i => {
     const brCount = (appState.branches || []).filter(b => (b.institutionId || 'inst_default') === i.id).length;
-    const admCount = (appState.users || []).filter(u => (u.institutionId || 'inst_default') === i.id && ['tenant_admin', 'admin'].includes((u.role || '').toLowerCase()) && u.status !== 'retired').length;
+    const admCount = (appState.users || []).filter(u => (u.institutionId || 'inst_default') === i.id && ['admin'].includes(normalizeRoleKey(u.role)) && u.status !== 'retired').length;
     return `
     <div class="p-4 bg-slate-50 rounded-[12px] border border-slate-200 space-y-2 text-xs">
       <div class="flex items-center justify-between gap-2">
@@ -3776,8 +4358,12 @@ window.openAddBranchForInstitutionModal = async function (institutionId) {
       { name: 'name', label: 'Branch Name', required: true },
       { name: 'code', label: 'Branch Code (e.g. BR02)', required: true },
       { name: 'city', label: 'City' },
+      { name: 'state', label: 'State' },
       { name: 'address', label: 'Address' },
-      { name: 'phone', label: 'Contact Phone' }
+      { name: 'phone', label: 'Contact Phone' },
+      { name: 'email', label: 'Contact Email (ID card)', type: 'email' },
+      { name: 'logoUrl', label: 'Logo URL / Path (ID card)', type: 'url' },
+      { name: 'accentColor', label: 'Accent Color (hex, e.g. #d90429)' }
     ]
   });
   if (!resPrompt) return;
@@ -3820,7 +4406,7 @@ window.openAssignInstitutionAdminModal = async function (institutionId) {
       name: resPrompt.name,
       email: resPrompt.email,
       password: resPrompt.password,
-      role: 'tenant_admin',
+      role: 'admin',
       institutionId,
       branchId: 'all'
     })
@@ -4049,20 +4635,36 @@ window.rejectAdmission = async function (admissionId) {
 function setupBeltExamAndCustomFormsHandlers() {
   document.getElementById('belt-exam-config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const form = e.currentTarget;
+    if (form.dataset.busy === '1') return;
+    const submitBtn = form.querySelector('button[type="submit"]');
     const enabled = document.getElementById('be-cfg-enabled')?.value || 'true';
     const limit = document.getElementById('be-cfg-limit')?.value || '0';
     const expiry = document.getElementById('be-cfg-expiry')?.value || '';
-    const res = await apiFetch('/api/admin/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ beltExamEnabled: enabled, belt_exam_active: enabled === 'true' ? '1' : '0', beltExamLimit: limit, beltExamExpiry: expiry })
-    });
-    if (res.ok) {
-      appState.config.beltExamEnabled = enabled;
-      appState.config.beltExamLimit = limit;
-      appState.config.beltExamExpiry = expiry;
-      updateDynamicBrandingUI();
-      showToast('Belt Exam configuration saved.');
+    form.dataset.busy = '1';
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const res = await apiFetch('/api/admin/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ beltExamEnabled: enabled, belt_exam_active: enabled === 'true' ? '1' : '0', beltExamLimit: limit, beltExamExpiry: expiry })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
+        appState.config.beltExamEnabled = enabled;
+        appState.config.belt_exam_active = enabled === 'true' ? '1' : '0';
+        appState.config.beltExamLimit = limit;
+        appState.config.beltExamExpiry = expiry;
+        updateDynamicBrandingUI();
+        showToast('Belt Exam configuration saved.');
+      } else {
+        showLightbox({ title: 'Save Failed', message: data.error || 'Belt Exam configuration could not be saved.', type: 'error' });
+      }
+    } catch (err) {
+      showLightbox({ title: 'Save Failed', message: 'Network error — Belt Exam configuration was not saved.', type: 'error' });
+    } finally {
+      form.dataset.busy = '0';
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
@@ -4102,27 +4704,51 @@ window.openCustomFormModal = function () {
 };
 
 window.toggleBeltExamActivation = async function (enabled) {
-  const ok = await showCustomConfirm({
-    title: enabled ? 'Activate Belt Exam Portal' : 'Deactivate Belt Exam Portal',
-    message: enabled ? 'Enable public access and login visibility for /belt-exam?' : 'Disable and block public access to /belt-exam?',
-    confirmText: enabled ? 'Activate' : 'Deactivate',
-    type: enabled ? 'info' : 'warning'
-  });
-  if (!ok) {
-    const chk = document.getElementById('cfg-belt-exam-enabled');
-    if (chk) chk.checked = !enabled;
+  const chk = document.getElementById('cfg-belt-exam-enabled');
+  // Re-entry guard: ignore rapid repeat clicks while a confirm/save is in flight.
+  if (chk && chk.dataset.pending === '1') {
+    chk.checked = chk.dataset.confirmed === '1';
     return;
   }
-  const res = await apiFetch('/api/admin/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ beltExamEnabled: enabled ? 'true' : 'false', belt_exam_active: enabled ? '1' : '0' })
-  });
-  if (res.ok) {
-    appState.config.beltExamEnabled = enabled ? 'true' : 'false';
-    updateDynamicBrandingUI();
-    syncLoginBeltExamLinkVisibility();
-    showToast(`Belt Exam Portal ${enabled ? 'activated' : 'deactivated'}.`);
+  const previous = chk ? !enabled : false;
+  if (chk) chk.dataset.pending = '1';
+  try {
+    const ok = await showCustomConfirm({
+      title: enabled ? 'Activate Belt Exam Portal' : 'Deactivate Belt Exam Portal',
+      message: enabled ? 'Enable public access and login visibility for /belt-exam?' : 'Disable and block public access to /belt-exam?',
+      confirmText: enabled ? 'Activate' : 'Deactivate',
+      type: enabled ? 'info' : 'warning'
+    });
+    if (!ok) {
+      if (chk) chk.checked = previous;
+      return;
+    }
+    if (chk) chk.disabled = true;
+    const res = await apiFetch('/api/admin/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ beltExamEnabled: enabled ? 'true' : 'false', belt_exam_active: enabled ? '1' : '0' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) {
+      appState.config.beltExamEnabled = enabled ? 'true' : 'false';
+      appState.config.belt_exam_active = enabled ? '1' : '0';
+      if (chk) chk.dataset.confirmed = enabled ? '1' : '0';
+      updateDynamicBrandingUI();
+      syncLoginBeltExamLinkVisibility();
+      showToast(`Belt Exam Portal ${enabled ? 'activated' : 'deactivated'}.`);
+    } else {
+      if (chk) chk.checked = previous;
+      showLightbox({ title: 'Belt Exam Update Failed', message: data.error || 'Could not update Belt Exam Portal access.', type: 'error' });
+    }
+  } catch (err) {
+    if (chk) chk.checked = previous;
+    showLightbox({ title: 'Belt Exam Update Failed', message: 'Network error — Belt Exam Portal access was not changed.', type: 'error' });
+  } finally {
+    if (chk) {
+      chk.dataset.pending = '0';
+      chk.disabled = false;
+    }
   }
 };
 
@@ -4223,19 +4849,32 @@ function renderManagerUsers() {
   const brF = document.getElementById('staff-branch-filter')?.value || 'all';
   const stF = document.getElementById('staff-status-filter')?.value || 'all';
 
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const primaryRank = (u) => {
+    const un = String(u.username || '').toLowerCase();
+    const rk = normalizeRoleKey(u.role);
+    if (isRoot) {
+      if (un === 'root' || rk === 'root') return 0;
+      if (un === 'admin' || rk === 'admin') return 1;
+      return 2;
+    }
+    if (un === 'admin' || rk === 'admin') return 0;
+    return 1;
+  };
   const filtered = (appState.users || []).filter(u => {
     const uname = String(u.username || '').toLowerCase();
-    const urole = String(u.role || '').toLowerCase();
-    if (!isSuperAdminRole(appState.userRole) && (uname === 'root' || urole === 'root' || urole === 'super_admin')) return false;
-    if (roleF !== 'all' && u.role !== roleF) return false;
+    const urole = normalizeRoleKey(u.role);
+    if (!isRoot && (uname === 'root' || urole === 'root')) return false;
+    if (roleF !== 'all' && urole !== normalizeRoleKey(roleF)) return false;
     if (brF !== 'all' && (u.branchId || 'HQ') !== brF) return false;
     if (stF !== 'all' && (u.status || 'active') !== stF) return false;
     if (q && !(u.name || '').toLowerCase().includes(q) && !(u.username || '').toLowerCase().includes(q) && !(u.staffId || '').toLowerCase().includes(q)) return false;
     return true;
   }).slice().sort((a, b) => {
-    const ap = String(a.username || '').toLowerCase() === 'admin' ? 0 : 1;
-    const bp = String(b.username || '').toLowerCase() === 'admin' ? 0 : 1;
-    return ap - bp;
+    const ap = primaryRank(a);
+    const bp = primaryRank(b);
+    if (ap !== bp) return ap - bp;
+    return 0;
   });
 
   if (filtered.length === 0) {
@@ -4243,29 +4882,32 @@ function renderManagerUsers() {
     return;
   }
 
-  const isRoot = isSuperAdminRole(appState.userRole);
   const isTenantAdm = isTenantAdminRole(appState.userRole);
   const canChangeRoleOrStatus = isRoot || isTenantAdm;
   const showPayslip = !isRoot && !isTenantAdm && canUserAccessModule('financials', 'create');
   tbody.innerHTML = filtered.map(u => {
     const st = String(u.status || 'active').toLowerCase();
     const isInactive = st === 'disabled' || st === 'retired';
-    const isAdminRow = ['admin', 'tenant_admin', 'root', 'super_admin'].includes(String(u.role || '').toLowerCase());
-    const rowLocked = !isRoot && (isAdminRow || u.isSystemReserved);
-    const badgeRole = isSuperAdminRole(u.role) ? 'root' : (isMemberPortalRole(u.role) ? 'member' : u.role);
+    const roleKey = normalizeRoleKey(u.role) || 'viewer';
+    const roleLbl = roleDisplayLabel(u.role);
+    const isProtected = isProtectedPrivilegedAccountJs(u.username, u.role);
+    const rowLocked = isRoot ? isProtected : (isProtected || u.isSystemReserved);
+    const badgeRole = isSuperAdminRole(roleKey) ? 'root' : (isMemberPortalRole(roleKey) ? 'member' : roleKey);
+    const unLow = String(u.username || '').toLowerCase();
+    const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
     return `
-      <tr class="hover:bg-slate-50 ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
         <td class="py-3 px-5 font-mono text-blue-600 font-semibold whitespace-nowrap">${escHtml(u.staffId || '-')}</td>
         <td class="py-3 px-5">
           <div class="flex items-center gap-2.5">
             <img class="w-8 h-8 rounded-[12px] object-cover border border-slate-200 bg-white shrink-0" src="${escHtml(u.avatar || DEFAULT_AVATAR)}" alt=""/>
             <div>
-              <div class="font-semibold text-slate-900">${escHtml(u.name)}</div>
+              <div class="font-semibold text-slate-900 flex items-center gap-1.5">${escHtml(u.name)}${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ${escHtml(isRoot ? 'ROOT' : 'ADMIN')}</span>` : ''}</div>
               <div class="text-[10px] font-mono text-slate-500">@${escHtml(u.username)}${u.email ? ' • ' + escHtml(u.email) : ''}</div>
             </div>
           </div>
         </td>
-        <td class="py-3 px-5"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml((u.role || '').replace('_', ' ').toUpperCase())}</span></td>
+        <td class="py-3 px-5"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
         <td class="py-3 px-5 text-xs">
           <span class="font-mono font-semibold text-slate-800">${escHtml(u.branchId || 'HQ')}</span>
           ${u.designation ? `<div class="text-[10px] text-slate-500">${escHtml(u.designation)}</div>` : ''}
@@ -4275,13 +4917,15 @@ function renderManagerUsers() {
         <td class="py-3 px-5 text-right space-x-1 whitespace-nowrap">
           <button onclick="openStaffProfileModal('${escHtml(u.id)}')" class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px] rounded-[12px]">Profile</button>
           ${(isRoot || (isTenantAdm && !rowLocked)) ? `<button onclick="resetUserPasswordPrompt('${escHtml(u.id)}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] rounded-[12px] border border-slate-200">Reset Pass</button>` : ''}
-          ${isRoot ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-medium text-[11px] rounded-[12px] border border-indigo-200" title="Send Notification">Notify</button>` : ''}
+          ${(isRoot && !isProtected) ? `<button onclick="sendUserResetLink('${escHtml(u.id)}')" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 font-medium text-[11px] rounded-[12px] border border-emerald-200" title="Email Password Reset Link">Send Reset Link</button>` : ''}
+          ${(isRoot && !isProtected) ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-medium text-[11px] rounded-[12px] border border-indigo-200" title="Send Notification">Notify</button>` : ''}
           ${showPayslip ? `<button onclick="openStaffInvoiceModal('${escHtml(u.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 font-medium text-[11px] rounded-[12px] border border-slate-200" title="Payslip">Payslip</button>` : ''}
           ${canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? `<button onclick="changeUserRolePrompt('${escHtml(u.id)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-medium text-[11px] rounded-[12px] border border-indigo-200">Role</button>` : ''}
           ${!rowLocked && st !== 'retired' && canUserAccessModule('users', 'edit') ? `<button onclick="toggleUserDisabled('${escHtml(u.id)}')" class="px-2.5 py-1 bg-amber-50 text-amber-800 font-medium text-[11px] rounded-[12px] border border-amber-200">${st === 'disabled' ? 'Enable' : 'Disable'}</button>` : ''}
           ${canChangeRoleOrStatus && !rowLocked && st === 'retired' ? `<button onclick="reactivateUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-emerald-600 text-white font-medium text-[11px] rounded-[12px]">Reactivate</button>` : ''}
           ${canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? `<button onclick="retireUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-amber-50 text-amber-800 font-medium text-[11px] rounded-[12px] border border-amber-200">Retire</button>` : ''}
-          ${isRoot && !u.isSystemReserved && u.username !== 'root' ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-red-600 text-white font-medium text-[11px] rounded-[12px]">Delete</button>` : ''}
+          ${isRoot && !isProtected && !u.isSystemReserved ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-red-600 text-white font-medium text-[11px] rounded-[12px]">Delete</button>` : ''}
+          ${rowLocked && isProtected ? `<span class="text-[10px] font-mono text-slate-400 px-1">Reserved</span>` : ''}
         </td>
       </tr>
     `;
@@ -4302,24 +4946,28 @@ function renderAdminUsersTable() {
   const q = (document.getElementById('adm-users-search')?.value || '').toLowerCase().trim();
   const roleF = document.getElementById('adm-users-role-filter')?.value || 'all';
 
+  const primaryRank = (u) => {
+    const un = String(u.username || '').toLowerCase();
+    const rk = normalizeRoleKey(u.role);
+    if (isRoot) {
+      if (un === 'root' || rk === 'root') return 0;
+      if (un === 'admin' || rk === 'admin') return 1;
+      return 2;
+    }
+    if (un === 'admin' || rk === 'admin') return 0;
+    return 1;
+  };
   const list = (appState.users || []).filter(u => {
     const un = String(u.username || '').toLowerCase();
-    const ur = String(u.role || '').toLowerCase();
-    if (!isRoot && (un === 'root' || ur === 'root' || ur === 'super_admin')) return false;
-    if (roleF !== 'all' && ur !== roleF) return false;
+    const ur = normalizeRoleKey(u.role);
+    if (!isRoot && (un === 'root' || ur === 'root')) return false;
+    if (roleF !== 'all' && ur !== normalizeRoleKey(roleF)) return false;
     if (q) {
       const hay = `${u.name || ''} ${u.username || ''} ${u.staffId || ''} ${u.email || ''} ${u.branchId || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
-  }).slice().sort((a, b) => {
-    const aUn = String(a.username || '').toLowerCase();
-    const bUn = String(b.username || '').toLowerCase();
-    const aRank = aUn === 'admin' ? 0 : (aUn === 'root' ? 1 : 2);
-    const bRank = bUn === 'admin' ? 0 : (bUn === 'root' ? 1 : 2);
-    if (aRank !== bRank) return aRank - bRank;
-    return 0;
-  });
+  }).slice().sort((a, b) => primaryRank(a) - primaryRank(b));
 
   if (list.length === 0) {
     tbody.innerHTML = renderEmptyStateRow(6, 'manage_accounts', 'No Users Found', 'No accounts match your filter criteria.');
@@ -4330,27 +4978,31 @@ function renderAdminUsersTable() {
     const st = String(u.status || 'active').toLowerCase();
     const isInactive = st === 'disabled' || st === 'retired';
     const unLow = String(u.username || '').toLowerCase();
+    const roleKey = normalizeRoleKey(u.role) || 'viewer';
+    const roleLbl = roleDisplayLabel(u.role);
     const isReserved = Boolean(u.isSystemReserved) || ['root', 'admin'].includes(unLow);
-    const isAdminRow = ['admin', 'tenant_admin', 'root', 'super_admin'].includes(String(u.role || '').toLowerCase());
-    const rowLocked = isReserved || (!isRoot && isAdminRow);
-    const badgeRole = isSuperAdminRole(u.role) ? 'root' : (isMemberPortalRole(u.role) ? 'member' : u.role);
-    const isStickyAdmin = unLow === 'admin';
+    const isProtected = isProtectedPrivilegedAccountJs(u.username, u.role);
+    const rowLocked = isProtected || (!isRoot && isReserved);
+    const badgeRole = isSuperAdminRole(roleKey) ? 'root' : (isMemberPortalRole(roleKey) ? 'member' : roleKey);
+    const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
+    const primaryLabel = isRoot ? 'PRIMARY ROOT' : 'PRIMARY ADMIN';
     return `
-      <tr class="${isStickyAdmin ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
         <td class="py-2.5 px-4 font-semibold">
           <div class="flex items-center gap-1.5">
             <span>${escHtml(u.name)}</span>
-            ${isStickyAdmin ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ADMIN</span>` : ''}
+            ${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">${primaryLabel}</span>` : ''}
           </div>
           <div class="text-[10px] font-mono text-slate-400">@${escHtml(u.username)} • Last: ${u.lastLoginAt ? escHtml(u.lastLoginAt.slice(0, 16).replace('T', ' ')) : 'Never'}</div>
         </td>
         <td class="py-2.5 px-4 font-mono text-blue-600 font-semibold">${escHtml(u.staffId || '-')}</td>
-        <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml((u.role || '').replace('_', ' ').toUpperCase())}</span></td>
+        <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
         <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || 'HQ']).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
         <td class="py-2.5 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
         <td class="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
           <button onclick="openStaffProfileModal('${escHtml(u.id)}')" class="px-2 py-1 bg-blue-50 text-blue-600 font-medium text-[10px] rounded-[12px]">Profile</button>
-          ${isRoot ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2 py-1 bg-indigo-50 text-indigo-700 font-medium text-[10px] rounded-[12px]">Notify</button>` : ''}
+          ${(isRoot && !isProtected) ? `<button onclick="sendUserResetLink('${escHtml(u.id)}')" class="px-2 py-1 bg-emerald-50 text-emerald-700 font-medium text-[10px] rounded-[12px] border border-emerald-200" title="Email Password Reset Link">Send Reset Link</button>` : ''}
+          ${(isRoot && !isProtected) ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2 py-1 bg-indigo-50 text-indigo-700 font-medium text-[10px] rounded-[12px]">Notify</button>` : ''}
           ${(isRoot || (!rowLocked && canChangeRoleOrStatus)) ? `<button onclick="resetUserPasswordPrompt('${escHtml(u.id)}')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[10px] rounded-[12px]">Reset Login</button>` : ''}
           ${!rowLocked && st !== 'retired' ? `
             ${canChangeRoleOrStatus ? `<button onclick="changeUserRolePrompt('${escHtml(u.id)}')" class="px-2 py-1 bg-indigo-50 text-indigo-700 font-medium text-[10px] rounded-[12px]">Role</button>` : ''}
@@ -4358,14 +5010,50 @@ function renderAdminUsersTable() {
             ${canChangeRoleOrStatus ? `<button onclick="retireUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-slate-100 text-slate-700 font-medium text-[10px] rounded-[12px]">Retire</button>` : ''}
           ` : ''}
           ${!rowLocked && st === 'retired' && canChangeRoleOrStatus ? `<button onclick="reactivateUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-emerald-600 text-white font-medium text-[10px] rounded-[12px]">Reactivate</button>` : ''}
-          ${isRoot && !isReserved ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-red-600 text-white font-medium text-[10px] rounded-[12px]">Delete</button>` : ''}
-          ${rowLocked ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isReserved ? 'Reserved' : 'Admin Locked'}</span>` : ''}
+          ${isRoot && !isProtected && !isReserved ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-red-600 text-white font-medium text-[10px] rounded-[12px]">Delete</button>` : ''}
+          ${rowLocked ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isProtected ? 'Reserved' : 'Admin Locked'}</span>` : ''}
         </td>
       </tr>
     `;
   }).join('');
 }
 window.renderAdminUsersTable = renderAdminUsersTable;
+
+window.sendUserResetLink = async function (userId) {
+  const isRoot = isSuperAdminRole(appState.userRole);
+  if (!isRoot) {
+    showLightbox({ title: 'Restricted', message: 'Only Root Administrator can send password reset links.', type: 'warning' });
+    return;
+  }
+  const u = (appState.users || []).find(x => String(x.id) === String(userId));
+  if (!u) return;
+  if (isProtectedPrivilegedAccountJs(u.username, u.role)) {
+    showLightbox({ title: 'Exempt Account', message: 'Root and Admin accounts are exempt from password reset links. Root can reset the password directly.', type: 'info' });
+    return;
+  }
+  const ok = await showCustomConfirm({
+    title: 'Send Password Reset Link',
+    message: `Generate a secure password reset link and email it to ${u.name} (@${u.username})${u.email ? ' at ' + u.email : ''}?`,
+    confirmText: 'Send Reset Link',
+    type: 'info'
+  });
+  if (!ok) return;
+  try {
+    const res = await apiFetch('/api/staff/send-reset-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: u.id })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showLightbox({ title: 'Reset Link Sent', message: `${data.message || 'Password reset link sent.'}${data.expiresAt ? '\nValid until: ' + String(data.expiresAt).replace('T', ' ').slice(0, 16) : ''}`, type: 'success' });
+    } else {
+      showLightbox({ title: 'Reset Link Failed', message: data.error || data.message || 'Could not send password reset link.', type: 'error' });
+    }
+  } catch (err) {
+    showLightbox({ title: 'Reset Link Failed', message: 'Network error — reset link was not sent.', type: 'error' });
+  }
+};
 
 window.resetUserPasswordPrompt = async function (userId) {
   const isRoot = isSuperAdminRole(appState.userRole);
@@ -4440,15 +5128,14 @@ window.openCreateUserModal = function () {
   document.getElementById('usr-institution-wrapper')?.classList.toggle('hidden', !isRoot);
   const roleSel = document.getElementById('usr-role');
   if (roleSel) {
-    Array.from(roleSel.options).forEach(opt => {
-      if (['tenant_admin', 'admin', 'root', 'super_admin'].includes(opt.value)) {
-        opt.hidden = !isRoot;
-        opt.disabled = !isRoot;
-      }
-    });
-    if (!isRoot && ['tenant_admin', 'admin', 'root', 'super_admin'].includes(roleSel.value)) {
-      roleSel.value = 'manager';
+    const canonicalOptions = isRoot
+      ? OXYFIT_ASSIGNABLE_ROLES
+      : OXYFIT_ASSIGNABLE_ROLES.filter(r => r !== 'admin');
+    roleSel.innerHTML = canonicalOptions.map(r => `<option value="${r}">${escHtml(OXYFIT_ROLE_LABELS[r] || r.toUpperCase())}</option>`).join('');
+    if (!canonicalOptions.includes(roleSel.value)) {
+      roleSel.value = 'receptionist';
     }
+    if (window.updateCreateUserRoleHints) window.updateCreateUserRoleHints();
   }
   const bSel = document.getElementById('usr-branch');
   if (bSel && Array.isArray(appState.branches) && appState.branches.length > 0) {
@@ -4464,8 +5151,8 @@ window.toggleUserDisabled = async function (userId) {
     return window.reactivateUserAccount(userId);
   }
   const isRoot = isSuperAdminRole(appState.userRole);
-  if (!isRoot && ['admin', 'tenant_admin', 'root', 'super_admin'].includes((u.role || '').toLowerCase())) {
-    showLightbox({ title: 'Locked Role', message: 'Admin role accounts can only be modified by Root.', type: 'warning' });
+  if (!isRoot && isProtectedPrivilegedAccountJs(u.username, u.role)) {
+    showLightbox({ title: 'Locked Role', message: 'Admin and Root accounts can only be modified by Root.', type: 'warning' });
     return;
   }
   const nextStatus = u.status === 'disabled' ? 'active' : 'disabled';
@@ -4476,10 +5163,18 @@ window.toggleUserDisabled = async function (userId) {
     type: nextStatus === 'disabled' ? 'warning' : 'info'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: nextStatus }) });
-  const data = await res.json();
-  if (res.ok) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`User ${u.username} ${nextStatus}.`); }
-  else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to update user status.', type: 'error' });
+  if (u._statusBusy) return;
+  u._statusBusy = true;
+  try {
+    const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: nextStatus }) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`User ${u.username} ${nextStatus}.`); }
+    else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to update user status.', type: 'error' });
+  } catch (err) {
+    showLightbox({ title: 'Action Blocked', message: 'Network error — user status was not changed.', type: 'error' });
+  } finally {
+    u._statusBusy = false;
+  }
 };
 
 window.reactivateUserAccount = async function (userId) {
@@ -4492,10 +5187,18 @@ window.reactivateUserAccount = async function (userId) {
     type: 'info'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: 'active' }) });
-  const data = await res.json();
-  if (res.ok) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Reactivated ${u.username}.`); }
-  else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to reactivate account.', type: 'error' });
+  if (u._statusBusy) return;
+  u._statusBusy = true;
+  try {
+    const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: 'active' }) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Reactivated ${u.username}.`); }
+    else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to reactivate account.', type: 'error' });
+  } catch (err) {
+    showLightbox({ title: 'Action Blocked', message: 'Network error — account was not reactivated.', type: 'error' });
+  } finally {
+    u._statusBusy = false;
+  }
 };
 
 window.retireUserAccount = async function (userId) {
@@ -4508,10 +5211,18 @@ window.retireUserAccount = async function (userId) {
     type: 'warning'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: 'retired' }) });
-  const data = await res.json();
-  if (res.ok) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Marked ${u.username} as retired.`); }
-  else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to retire user.', type: 'error' });
+  if (u._statusBusy) return;
+  u._statusBusy = true;
+  try {
+    const res = await apiFetch('/api/staff/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id, status: 'retired' }) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Marked ${u.username} as retired.`); }
+    else showLightbox({ title: 'Action Blocked', message: data.error || 'Unable to retire user.', type: 'error' });
+  } catch (err) {
+    showLightbox({ title: 'Action Blocked', message: 'Network error — account was not retired.', type: 'error' });
+  } finally {
+    u._statusBusy = false;
+  }
 };
 
 window.deleteUserAccount = async function (userId) {
@@ -4529,10 +5240,18 @@ window.deleteUserAccount = async function (userId) {
     type: 'warning'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/staff/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id }) });
-  const data = await res.json();
-  if (res.ok) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Deleted ${u.username}.`); }
-  else showLightbox({ title: 'Delete Blocked', message: data.error || 'Unable to delete user.', type: 'error' });
+  if (u._statusBusy) return;
+  u._statusBusy = true;
+  try {
+    const res = await apiFetch('/api/staff/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: u.id }) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) { await loadDatabase(); renderManagerUsers(); renderAdminUsersTable(); showToast(`Deleted ${u.username}.`); }
+    else showLightbox({ title: 'Delete Blocked', message: data.error || 'Unable to delete user.', type: 'error' });
+  } catch (err) {
+    showLightbox({ title: 'Delete Blocked', message: 'Network error — user was not deleted.', type: 'error' });
+  } finally {
+    u._statusBusy = false;
+  }
 };
 
 window.changeUserRolePrompt = async function (userId) {
@@ -4543,33 +5262,39 @@ window.changeUserRolePrompt = async function (userId) {
     showLightbox({ title: 'Restricted', message: 'Only Admin or Root can change staff roles.', type: 'warning' });
     return;
   }
-  if (!isRoot && ['admin', 'tenant_admin', 'root', 'super_admin'].includes((u.role || '').toLowerCase())) {
-    showLightbox({ title: 'Locked Role', message: 'Tenant Admin role is locked and can only be modified by Root.', type: 'warning' });
+  if (!isRoot && isProtectedPrivilegedAccountJs(u.username, u.role)) {
+    showLightbox({ title: 'Locked Role', message: 'Admin and Root accounts can only be modified by Root Administrator.', type: 'warning' });
+    return;
+  }
+  if (isProtectedPrivilegedAccountJs(u.username, u.role)) {
+    showLightbox({ title: 'Reserved Account', message: 'The system core Root/Admin account role is locked and cannot be changed.', type: 'warning' });
     return;
   }
   const roleOptions = isRoot
-    ? ['tenant_admin', 'manager', 'branch_manager', 'receptionist', 'staff', 'viewer', 'member']
-    : ['manager', 'branch_manager', 'receptionist', 'staff', 'viewer', 'member'];
+    ? OXYFIT_ASSIGNABLE_ROLES
+    : OXYFIT_ASSIGNABLE_ROLES.filter(r => r !== 'admin');
+  const currentRole = normalizeRoleKey(u.role);
   const resPrompt = await showCustomPrompt({
     title: 'Change Staff Role',
     message: `Update role for ${u.name} (@${u.username}):`,
     confirmText: 'Save Role',
     fields: [
-      { name: 'role', label: 'Assigned Role', type: 'select', options: roleOptions, value: u.role }
+      { name: 'role', label: 'Assigned Role', type: 'select', options: roleOptions, value: roleOptions.includes(currentRole) ? currentRole : roleOptions[0] }
     ]
   });
   if (!resPrompt || !resPrompt.role) return;
   const res = await apiFetch('/api/staff', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ staffId: u.id, role: resPrompt.role })
+    body: JSON.stringify({ staffId: u.id, role: normalizeRoleKey(resPrompt.role) })
   });
   const data = await res.json();
   if (res.ok && data.success) {
     await loadDatabase();
     renderManagerUsers();
     renderAdminUsersTable();
-    showToast(`Role updated to ${resPrompt.role}.`);
+    renderRbacPolicyMatrix();
+    showToast(`Role updated to ${roleDisplayLabel(resPrompt.role)}.`);
   } else {
     showLightbox({ title: 'Role Update Failed', message: data.error || 'Could not update role.', type: 'error' });
   }
@@ -4580,9 +5305,173 @@ window.openAddStaffModal = function () {
   if (form) form.reset();
   const uname = document.getElementById('new-staff-username');
   if (uname) uname.dataset.manual = '';
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const roleSel = document.getElementById('new-staff-role');
+  if (roleSel) {
+    const allowed = isRoot
+      ? OXYFIT_ASSIGNABLE_ROLES
+      : OXYFIT_ASSIGNABLE_ROLES.filter(r => r !== 'admin');
+    roleSel.innerHTML = allowed.map(r => `<option value="${r}">${escHtml(OXYFIT_ROLE_LABELS[r] || r.toUpperCase())}</option>`).join('');
+    if (!allowed.includes(roleSel.value)) roleSel.value = 'receptionist';
+  }
+  const bSel = document.getElementById('new-staff-branch');
+  if (bSel && Array.isArray(appState.branches) && appState.branches.length > 0) {
+    bSel.innerHTML = appState.branches.map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)}</option>`).join('');
+  }
+  if (window.updateCreateUserRoleHints) window.updateCreateUserRoleHints();
   pushModalStack('add-staff-modal');
 };
 window.closeAddStaffModal = function () { closeSpecificModal('add-staff-modal'); };
+
+// ==========================================
+// DYNAMIC DEPENDENT RBAC HINTS ON ROLE SELECTION
+// ==========================================
+const OXYFIT_ROLE_DESCRIPTIONS = {
+  root: 'Full platform owner access across every tenant, branch, and system setting.',
+  admin: 'Tenant administrator: full operations console for users, finance, RBAC, and configuration.',
+  global_manager: 'Multi-branch operations manager: students, attendance, schedules, applications, exams, finance, expenses, support, and reports across all branches.',
+  branch_manager: 'Single-branch manager: students, attendance, schedules, applications, exams, finance, expenses, and support for one branch.',
+  receptionist: 'Front desk: students, attendance, schedules, ID cards, applications, exams, fee collection, and support tickets.',
+  instructor: 'Training staff: student directory, attendance marking, schedules, and support tickets.',
+  viewer: 'Read-only access: dashboard, students, attendance, schedules, ID cards, applications, exams, and reports.',
+  member: 'Member portal: view membership and ID card, submit payments, and raise support tickets.'
+};
+
+const OXYFIT_MODULE_LABELS = {
+  dashboard: 'Dashboard',
+  branches: 'Branches',
+  users: 'Staff Directory',
+  rbac: 'RBAC Policy',
+  students: 'Students',
+  attendance: 'Attendance',
+  schedules: 'Schedules',
+  idcards: 'ID Cards',
+  applications: 'Applications',
+  exams: 'Belt Exams',
+  financials: 'Financials',
+  expenses: 'Expenses',
+  ledger: 'Ledger',
+  communications: 'Communications',
+  workflows: 'Workflows',
+  support: 'Support Tickets',
+  reports: 'Reports',
+  audit_logs: 'Audit Logs',
+  settings: 'Settings',
+  membership: 'Membership',
+  payments: 'Payments'
+};
+
+function getFallbackRbacMatrix() {
+  return {
+    admin: {
+      dashboard: ['view'], branches: ['view'], users: ['view', 'create', 'edit', 'manage'],
+      rbac: ['view', 'manage', 'configure'], students: ['view', 'create', 'edit', 'export', 'manage'],
+      attendance: ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+      schedules: ['view', 'create', 'edit', 'delete', 'manage'], idcards: ['view', 'create', 'export'],
+      applications: ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
+      exams: ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
+      financials: ['view', 'create', 'edit', 'export', 'manage'],
+      expenses: ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage'],
+      ledger: ['view', 'export'], communications: ['view', 'create', 'edit', 'manage', 'configure'],
+      workflows: ['view', 'create', 'edit', 'delete', 'manage', 'configure'], reports: ['view', 'export'],
+      audit_logs: ['view', 'export'], support: ['view', 'create', 'edit', 'manage'], settings: ['view', 'configure']
+    },
+    global_manager: {
+      dashboard: ['view'], branches: ['view'], users: ['view', 'create', 'edit'],
+      students: ['view', 'create', 'edit', 'export', 'manage'],
+      attendance: ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+      schedules: ['view', 'create', 'edit', 'delete', 'manage'], idcards: ['view', 'create', 'export'],
+      applications: ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
+      exams: ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
+      financials: ['view', 'create', 'edit', 'export', 'manage'],
+      expenses: ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+      ledger: ['view', 'export'], communications: ['view', 'create', 'manage'],
+      workflows: ['view', 'create', 'manage'], support: ['view', 'create', 'edit', 'manage'],
+      reports: ['view', 'export'], audit_logs: ['view']
+    },
+    branch_manager: {
+      dashboard: ['view'], branches: ['view'], users: ['view', 'create', 'edit'],
+      students: ['view', 'create', 'edit', 'export', 'manage'],
+      attendance: ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+      schedules: ['view', 'create', 'edit', 'manage'], idcards: ['view', 'create', 'export'],
+      applications: ['view', 'create', 'edit', 'approve', 'export'],
+      exams: ['view', 'create', 'edit', 'approve', 'export'],
+      financials: ['view', 'create', 'edit', 'export'], expenses: ['view', 'create', 'edit', 'export'],
+      ledger: ['view', 'export'], communications: ['view', 'create'],
+      support: ['view', 'create', 'edit', 'manage'], reports: ['view', 'export']
+    },
+    receptionist: {
+      dashboard: ['view'], students: ['view', 'create', 'edit'], attendance: ['view', 'create'],
+      schedules: ['view'], idcards: ['view'], applications: ['view', 'create'], exams: ['view'],
+      financials: ['view', 'create'], support: ['view', 'create'], communications: ['view', 'create']
+    },
+    instructor: {
+      dashboard: ['view'], students: ['view'], attendance: ['view', 'create'], schedules: ['view'],
+      idcards: ['view'], applications: ['view'], exams: ['view'], support: ['view', 'create']
+    },
+    viewer: {
+      dashboard: ['view'], students: ['view'], attendance: ['view'], schedules: ['view'],
+      idcards: ['view'], applications: ['view'], exams: ['view'], reports: ['view']
+    },
+    member: {
+      membership: ['view'], idcards: ['view'], payments: ['create'], support: ['view', 'create']
+    }
+  };
+}
+
+function getRoleMatrixForKey(roleKey) {
+  const key = normalizeRoleKey(roleKey);
+  const sources = [appState.rbacEffective, appState.rbacGlobal, (() => {
+    const raw = appState.config?.rbac_granular_matrix;
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  })(), getFallbackRbacMatrix()];
+  for (const matrix of sources) {
+    if (matrix && typeof matrix === 'object' && matrix[key] && typeof matrix[key] === 'object' && Object.keys(matrix[key]).length > 0) {
+      return matrix[key];
+    }
+  }
+  return {};
+}
+
+function summarizeRolePermissions(roleKey) {
+  const key = normalizeRoleKey(roleKey);
+  if (key === 'root') return { modules: ['All modules'], detail: 'Unrestricted platform access.' };
+  const matrix = getRoleMatrixForKey(key);
+  if (matrix && Array.isArray(matrix['*']) && matrix['*'].includes('*')) {
+    return { modules: ['All modules'], detail: 'Full access to all modules.' };
+  }
+  const mods = Object.keys(matrix);
+  const labels = mods.map(m => {
+    const full = OXYFIT_MODULE_LABELS[m] || (m.charAt(0).toUpperCase() + m.slice(1));
+    const acts = Array.isArray(matrix[m]) ? matrix[m] : [];
+    if (acts.includes('*')) return full;
+    return full;
+  });
+  return { modules: labels, detail: `${mods.length} module${mods.length === 1 ? '' : 's'} enabled` };
+}
+
+function renderRoleHintForSelect(selectId, hintId, roleKey) {
+  const hint = document.getElementById(hintId);
+  if (!hint) return;
+  const key = normalizeRoleKey(roleKey);
+  const desc = OXYFIT_ROLE_DESCRIPTIONS[key] || '';
+  const sum = summarizeRolePermissions(key);
+  const moduleChips = sum.modules.slice(0, 10).map(m => `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 mr-1 mb-1">${escHtml(m)}</span>`).join('');
+  const more = sum.modules.length > 10 ? `<span class="text-[10px] font-semibold text-slate-500">+${sum.modules.length - 10} more</span>` : '';
+  hint.innerHTML = `
+    <div class="font-bold text-slate-800 mb-0.5">${escHtml(OXYFIT_ROLE_LABELS[key] || key.toUpperCase())} — dependent permissions</div>
+    <div class="mb-1.5">${escHtml(desc)}</div>
+    <div class="flex flex-wrap items-center">${moduleChips}${more}</div>
+    <div class="mt-1.5 text-[10px] text-slate-500">${escHtml(sum.detail)} · Permissions follow the Role Policy matrix and update dynamically.</div>
+  `;
+}
+
+window.updateCreateUserRoleHints = function () {
+  renderRoleHintForSelect('usr-role', 'usr-role-hint', document.getElementById('usr-role')?.value || 'receptionist');
+  renderRoleHintForSelect('new-staff-role', 'new-staff-role-hint', document.getElementById('new-staff-role')?.value || 'receptionist');
+};
 
 window.openStaffProfileModal = function (staffId) {
   const staff = (appState.users || []).find(u => String(u.id) === String(staffId) || u.staffId === staffId);
@@ -4590,7 +5479,7 @@ window.openStaffProfileModal = function (staffId) {
   window.currentStaffProfileId = staff.id;
   document.getElementById('sp-header-photo').src = staff.avatar || DEFAULT_AVATAR;
   document.getElementById('sp-header-name').textContent = staff.name;
-  document.getElementById('sp-header-role').textContent = staff.role.toUpperCase();
+  document.getElementById('sp-header-role').textContent = roleDisplayLabel(staff.role);
   document.getElementById('sp-header-id').textContent = staff.staffId || staff.username;
   document.getElementById('sp-overview-designation').textContent = staff.designation || 'Staff';
   document.getElementById('sp-overview-department').textContent = staff.department || 'Operations';
@@ -4658,18 +5547,17 @@ function setupStaffInvoiceFormHandler() {
 
 // Dedicated RBAC Policy Page Logic (Full Meaningful Names + Single-Click Instant Persistence + 2s White Tooltip)
 const RBAC_MODULES = ['dashboard', 'branches', 'users', 'rbac', 'students', 'attendance', 'schedules', 'idcards', 'applications', 'exams', 'financials', 'expenses', 'ledger', 'communications', 'workflows', 'support', 'reports', 'audit_logs', 'settings'];
-const RBAC_ROLES = ['admin', 'tenant_admin', 'manager', 'branch_manager', 'receptionist', 'staff', 'viewer', 'member'];
+const RBAC_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
 const RBAC_ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'];
 
 const RBAC_ROLE_LABELS = {
-  admin: 'Default Admin',
-  tenant_admin: 'Tenant Admin',
-  manager: 'Manager',
+  admin: 'Default Admin (Admin)',
+  global_manager: 'Global Manager',
   branch_manager: 'Branch Manager',
   receptionist: 'Receptionist',
-  staff: 'Staff Member',
+  instructor: 'Instructor',
   viewer: 'Viewer',
-  member: 'Candidate / Member Portal'
+  member: 'Member Portal'
 };
 
 const RBAC_PERMISSION_GROUPS = [
@@ -4777,10 +5665,10 @@ const RBAC_PERMISSION_GROUPS = [
 function getDefaultRbacRoleForEditor() {
   const isRoot = isSuperAdminRole(appState.userRole);
   if (!appState._activeRbacRole) {
-    appState._activeRbacRole = isRoot ? 'admin' : 'manager';
+    appState._activeRbacRole = isRoot ? 'admin' : 'global_manager';
   }
-  if (!isRoot && ['admin', 'tenant_admin'].includes(appState._activeRbacRole)) {
-    appState._activeRbacRole = 'manager';
+  if (!isRoot && !RBAC_ROLES.includes(appState._activeRbacRole)) {
+    appState._activeRbacRole = 'global_manager';
   }
   return appState._activeRbacRole;
 }
@@ -4827,7 +5715,7 @@ function renderRbacPolicyMatrix() {
   const badge = document.getElementById('rbac-scope-badge');
   if (badge) badge.textContent = isRoot ? 'Root Global Policy' : `Tenant Policy (${appState.activeInstitutionId})`;
 
-  const editableRoles = RBAC_ROLES.filter(r => isRoot || (r !== 'admin' && r !== 'tenant_admin'));
+  const editableRoles = RBAC_ROLES.filter(r => isRoot || r !== 'admin');
   const activeRole = editableRoles.includes(getDefaultRbacRoleForEditor()) ? getDefaultRbacRoleForEditor() : editableRoles[0];
   appState._activeRbacRole = activeRole;
 
@@ -4846,11 +5734,10 @@ function renderRbacPolicyMatrix() {
 
   const summaryEl = document.getElementById('rbac-summary-cards');
   if (summaryEl) {
-    let totalGrants = 0;
-    Object.values(matrix[activeRole] || {}).forEach(arr => { if (Array.isArray(arr)) totalGrants += arr.length; });
+    const totalGrants = countRbacRoleGrants(activeRole);
     summaryEl.innerHTML = `
       <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl"><div class="text-[10px] font-semibold text-slate-500 uppercase">Selected Role</div><strong class="text-base text-slate-900">${escHtml(RBAC_ROLE_LABELS[activeRole] || activeRole)}</strong></div>
-      <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl"><div class="text-[10px] font-semibold text-emerald-700 uppercase">Active Role Grants</div><strong class="text-base text-emerald-900">${totalGrants} Permissions</strong></div>
+      <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl"><div class="text-[10px] font-semibold text-emerald-700 uppercase">Active Role Grants</div><strong id="rbac-active-grants-count" class="text-base text-emerald-900">${totalGrants} Permissions</strong></div>
     `;
   }
 
@@ -4883,13 +5770,40 @@ function renderRbacPolicyMatrix() {
 }
 window.renderRbacPolicyMatrix = renderRbacPolicyMatrix;
 
+function countRbacRoleGrants(roleKey) {
+  const matrix = Object.keys(appState.rbacEffective || {}).length ? appState.rbacEffective : (appState.config.rbac_granular_matrix || {});
+  let total = 0;
+  Object.values(matrix[roleKey] || {}).forEach(arr => { if (Array.isArray(arr)) total += arr.length; });
+  return total;
+}
+
+function applyRbacGrantToMatrix(matrix, roleKey, mod, act, enabled) {
+  if (!matrix || !roleKey) return;
+  if (!matrix[roleKey] || typeof matrix[roleKey] !== 'object') matrix[roleKey] = {};
+  const roleMap = matrix[roleKey];
+  let acts = Array.isArray(roleMap[mod]) ? roleMap[mod].slice() : [];
+  if (enabled) {
+    if (!acts.includes(act) && !acts.includes('*')) acts.push(act);
+  } else {
+    acts = acts.filter(a => a !== act);
+  }
+  if (acts.length > 0) roleMap[mod] = acts;
+  else delete roleMap[mod];
+}
+
 window.toggleRbacPermissionPill = async function (btnEl, scopeType, targetKey, mod, act) {
+  if (!btnEl) return;
+  if (btnEl._rbacBusy) return;
   const wasEnabled = btnEl.classList.contains('is-enabled');
   const nextEnabled = !wasEnabled;
+  const iconEl = btnEl.querySelector('.material-symbols-outlined');
+  const wasDisabled = btnEl.disabled;
+
+  btnEl._rbacBusy = true;
+  btnEl.classList.add('rbac-pill-busy');
 
   // Immediate optimistic visual update
   btnEl.classList.toggle('is-enabled', nextEnabled);
-  const iconEl = btnEl.querySelector('.material-symbols-outlined');
   if (iconEl) iconEl.textContent = nextEnabled ? 'check_circle' : 'radio_button_unchecked';
   showRbacTooltip(btnEl, nextEnabled);
 
@@ -4906,6 +5820,13 @@ window.toggleRbacPermissionPill = async function (btnEl, scopeType, targetKey, m
     payload.userId = targetKey;
   }
 
+  const revert = () => {
+    if (!btnEl.isConnected) return;
+    btnEl.classList.toggle('is-enabled', wasEnabled);
+    if (iconEl) iconEl.textContent = wasEnabled ? 'check_circle' : 'radio_button_unchecked';
+    showRbacTooltip(btnEl, wasEnabled);
+  };
+
   try {
     const res = await apiFetch('/api/rbac-policy/toggle', {
       method: 'POST',
@@ -4919,17 +5840,34 @@ window.toggleRbacPermissionPill = async function (btnEl, scopeType, targetKey, m
         const u = (appState.users || []).find(x => String(x.id) === String(targetKey));
         if (u) u.userPermissions = data.userPermissions;
       }
-      renderRbacPolicyMatrix();
+      // Update local matrices without rebuilding the whole matrix DOM (avoids flicker).
+      if (scopeType === 'role') {
+        if (!data.effectiveMatrix) applyRbacGrantToMatrix(appState.rbacEffective, targetKey, mod, act, nextEnabled);
+        if (isSuperAdminRole(appState.userRole)) {
+          if (!data.globalMatrix) applyRbacGrantToMatrix(appState.rbacGlobal, targetKey, mod, act, nextEnabled);
+          if (!appState.config.rbac_granular_matrix) appState.config.rbac_granular_matrix = {};
+          applyRbacGrantToMatrix(appState.config.rbac_granular_matrix, targetKey, mod, act, nextEnabled);
+        }
+        if (appState._activeRbacRole === targetKey) {
+          const countEl = document.getElementById('rbac-active-grants-count');
+          if (countEl) countEl.textContent = `${countRbacRoleGrants(targetKey)} Permissions`;
+        }
+      }
+      // Keep button visual state exactly as the backend confirmed it.
+      btnEl.classList.toggle('is-enabled', nextEnabled);
+      if (iconEl) iconEl.textContent = nextEnabled ? 'check_circle' : 'radio_button_unchecked';
     } else {
       // Revert optimistic state on backend rejection
-      btnEl.classList.toggle('is-enabled', wasEnabled);
-      if (iconEl) iconEl.textContent = wasEnabled ? 'check_circle' : 'radio_button_unchecked';
+      revert();
       showLightbox({ title: 'Permission Update Failed', message: data.error || 'Unable to save permission change.', type: 'error' });
     }
   } catch (err) {
-    btnEl.classList.toggle('is-enabled', wasEnabled);
-    if (iconEl) iconEl.textContent = wasEnabled ? 'check_circle' : 'radio_button_unchecked';
+    revert();
     showToast('Network error updating RBAC permission.');
+  } finally {
+    btnEl._rbacBusy = false;
+    btnEl.classList.remove('rbac-pill-busy');
+    btnEl.disabled = wasDisabled;
   }
 };
 
@@ -5014,26 +5952,35 @@ function setupWhatsAppConfigHandler() {
 }
 
 window.onWhatsAppProviderChange = function (provider) {
-  const isRoot = isSuperAdminRole(appState.userRole);
-  const isQr = !isRoot && provider === 'whatsapp_web_experimental';
+  const isQr = provider === 'whatsapp_web_experimental';
   const isMeta = provider === 'meta_cloud_api';
+  const isBsp = !isQr && !isMeta;
   document.getElementById('wa-qr-pairing-panel')?.classList.toggle('hidden', !isQr);
   document.getElementById('wa-field-sender-name')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-sender-phone')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-phone-id')?.classList.toggle('hidden', !isMeta);
   document.getElementById('wa-field-waba-id')?.classList.toggle('hidden', !isMeta);
-  document.getElementById('wa-field-api-token')?.classList.toggle('hidden', isQr);
+  // Meta requires a permanent token; QR bridge only needs an optional shared bridge token; BSP requires one.
+  // All three share the token field, so the label is swapped for the QR provider.
+  document.getElementById('wa-field-api-token')?.classList.toggle('hidden', false);
+  const tokLabel = document.getElementById('wa-api-token-label');
+  if (tokLabel) tokLabel.textContent = isQr ? 'Bridge API Token (Optional)' : 'API Access Token *';
   document.getElementById('wa-field-signature')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-consent')?.classList.toggle('hidden', isQr);
-  document.getElementById('wa-field-api-base-url')?.classList.toggle('hidden', isMeta || isQr);
+  document.getElementById('wa-field-api-base-url')?.classList.toggle('hidden', isMeta);
+  const urlLabel = document.getElementById('wa-api-base-url-label');
+  if (urlLabel) urlLabel.textContent = isQr ? 'Gateway / QR Bridge URL (Optional)' : 'Approved BSP API Base URL *';
+  const urlHelp = document.getElementById('wa-api-base-url-help');
+  if (urlHelp) urlHelp.textContent = isQr
+    ? 'Leave blank to auto-detect: WA_BRIDGE_URL env, else WA_BRIDGE_HOST/PORT, else local http://127.0.0.1:3001. Remote/container bridge: use its public HTTPS URL.'
+    : 'Public HTTPS base URL of your Approved BSP / webhook gateway.';
+  if (urlHelp) urlHelp.classList.toggle('hidden', isMeta);
+  void isBsp;
 };
 
 function renderWhatsAppProviderCards(selectedId) {
   const compEl = document.getElementById('wa-providers-comparison');
-  const isRoot = isSuperAdminRole(appState.userRole);
-  const rawList = appState._waProviders || [];
-  // Remove QR provider completely from Root role (Root configures Business APIs only)
-  const list = isRoot ? rawList.filter(p => p.id !== 'whatsapp_web_experimental') : rawList;
+  const list = appState._waProviders || [];
   if (!compEl || !Array.isArray(list) || list.length === 0) return;
   compEl.innerHTML = list.map(p => {
     const isSelected = p.id === selectedId;
@@ -5061,9 +6008,6 @@ function renderWhatsAppProviderCards(selectedId) {
 }
 
 window.selectWhatsAppProvider = function (providerId) {
-  if (isSuperAdminRole(appState.userRole) && providerId === 'whatsapp_web_experimental') {
-    providerId = 'meta_cloud_api';
-  }
   const input = document.getElementById('wa-provider');
   if (input) input.value = providerId;
   renderWhatsAppProviderCards(providerId);
@@ -5076,9 +6020,7 @@ async function loadWhatsAppConfig() {
   if (Array.isArray(data.providers)) {
     appState._waProviders = data.providers;
   }
-  const isRoot = isSuperAdminRole(appState.userRole);
-  let activeProvider = (data.config && data.config.provider) ? data.config.provider : (document.getElementById('wa-provider')?.value || 'meta_cloud_api');
-  if (isRoot && activeProvider === 'whatsapp_web_experimental') activeProvider = 'meta_cloud_api';
+  const activeProvider = (data.config && data.config.provider) ? data.config.provider : (document.getElementById('wa-provider')?.value || 'meta_cloud_api');
   renderWhatsAppProviderCards(activeProvider);
   if (res.ok && data.config) {
     const c = data.config;
@@ -5148,10 +6090,6 @@ function startWhatsAppQrPolling() {
 }
 
 window.requestWhatsAppQr = async function () {
-  if (isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Restricted Action', message: 'WhatsApp QR pairing is disabled for Root; configure Business APIs only.', type: 'warning' });
-    return;
-  }
   const provEl = document.getElementById('wa-provider');
   if (provEl) provEl.value = 'whatsapp_web_experimental';
   const box = document.getElementById('wa-qr-display-box');
@@ -5473,17 +6411,12 @@ function renderWorkflowsSection() {
         </tr>
       `).join('');
   }
-  const ltbody = document.getElementById('workflow-logs-table-body');
-  if (ltbody) {
-    const logs = appState.workflowLogs || [];
-    ltbody.innerHTML = logs.length === 0 ? `<tr><td colspan="4" class="py-4 text-center text-slate-400">No workflow executions yet.</td></tr>` :
-      logs.map(l => `<tr><td class="py-2 px-3 font-mono text-[10px]">${escHtml(l.executedAt)}</td><td class="py-2 px-3 font-mono text-[11px]">${escHtml(l.triggerEvent)}</td><td class="py-2 px-3"><span class="status-badge status-${escHtml(l.status)}">${escHtml(l.status)}</span></td><td class="py-2 px-3 text-[11px]">${escHtml(l.details)}</td></tr>`).join('');
-  }
 }
 
 window.toggleWorkflowActive = async function (id) {
   const w = (appState.automationWorkflows || []).find(x => String(x.id) === String(id));
   if (!w) return;
+  if (w._busy) return;
   const nextActive = String(w.isActive) === '0';
   const ok = await showCustomConfirm({
     title: nextActive ? 'Enable Workflow Automation' : 'Disable Workflow Automation',
@@ -5492,13 +6425,26 @@ window.toggleWorkflowActive = async function (id) {
     type: nextActive ? 'info' : 'warning'
   });
   if (!ok) return;
-  await apiFetch('/api/workflows', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...w, isActive: nextActive })
-  });
-  await loadDatabase();
-  renderWorkflowsSection();
+  w._busy = true;
+  try {
+    const res = await apiFetch('/api/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...w, isActive: nextActive })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) {
+      await loadDatabase();
+      renderWorkflowsSection();
+      showToast(`Workflow ${nextActive ? 'enabled' : 'paused'}.`);
+    } else {
+      showLightbox({ title: 'Workflow Update Failed', message: data.error || 'Unable to update workflow status.', type: 'error' });
+    }
+  } catch (err) {
+    showLightbox({ title: 'Workflow Update Failed', message: 'Network error — workflow status was not changed.', type: 'error' });
+  } finally {
+    w._busy = false;
+  }
 };
 
 window.deleteWorkflow = async function (id) {
@@ -5696,7 +6642,7 @@ function renderSystemLogsSection() {
   if (uSel) {
     const cur = uSel.value;
     const isRoot = isSuperAdminRole(appState.userRole);
-    const visibleUsers = (appState.users || []).filter(u => isRoot || !['root', 'super_admin'].includes(String(u.role || '').toLowerCase()));
+    const visibleUsers = (appState.users || []).filter(u => isRoot || normalizeRoleKey(u.role) !== 'root');
     uSel.innerHTML = `<option value="all">All Users</option>` + visibleUsers.map(u => `<option value="${escHtml(u.username)}">${escHtml(u.name)} (@${escHtml(u.username)})</option>`).join('');
     if (cur) uSel.value = cur;
   }
@@ -5848,7 +6794,7 @@ window.exportSystemLogs = async function (format = 'csv') {
     const blob = await res.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `OxyFit_SystemLogs_${active}_${getTodayDateStr()}.${format === 'excel' ? 'xls' : format}`;
+    a.download = `${String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]+/g, '_')}_SystemLogs_${active}_${getTodayDateStr()}.${format === 'excel' ? 'xls' : format}`;
     a.click();
     showToast(`Exported system logs (${format.toUpperCase()}).`);
   } else {
@@ -5974,7 +6920,7 @@ window.openIndividualNotificationModal = function (targetType = 'student', targe
   const metaEl = document.getElementById('ind-notif-target-meta');
   if (subEl) subEl.textContent = targetType === 'student' ? 'Direct student/parent notification via WhatsApp & Email' : 'Direct staff/user notification via WhatsApp & Email';
   if (nameEl) nameEl.textContent = item.name || item.username || 'Recipient';
-  if (metaEl) metaEl.textContent = targetType === 'student' ? `${item.studentId || ''} • Branch: ${item.branchId || 'HQ'}` : `@${item.username || ''} • Role: ${item.role || 'staff'}`;
+  if (metaEl) metaEl.textContent = targetType === 'student' ? `${item.studentId || ''} • Branch: ${item.branchId || 'HQ'}` : `@${item.username || ''} • Role: ${roleDisplayLabel(item.role || 'instructor')}`;
   document.getElementById('ind-notif-phone').value = item.phone || item.contactPhone || '';
   document.getElementById('ind-notif-email').value = item.email || item.contactEmail || '';
   document.getElementById('ind-notif-message').value = '';
@@ -6046,24 +6992,50 @@ window.loadGlobalNotificationsHistory = async function () {
 };
 
 window.toggleNotificationRead = async function (id, markAsRead) {
-  await apiFetch('/api/notifications/mark-read', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, isRead: Boolean(markAsRead) })
-  });
-  loadGlobalNotificationsHistory();
+  if (window._notifToggleBusy) return;
+  window._notifToggleBusy = true;
+  try {
+    const res = await apiFetch('/api/notifications/mark-read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, isRead: Boolean(markAsRead) })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      showLightbox({ title: 'Notification Update Failed', message: data.error || 'Unable to update notification state.', type: 'error' });
+      return;
+    }
+    loadGlobalNotificationsHistory();
+  } catch (err) {
+    showLightbox({ title: 'Notification Update Failed', message: 'Network error — notification state was not changed.', type: 'error' });
+  } finally {
+    window._notifToggleBusy = false;
+  }
 };
 
 window.markAllNotificationsRead = async function () {
-  await apiFetch('/api/notifications/mark-read', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ markAll: true })
-  });
-  (appState.notifications || []).forEach(n => n.isRead = 1);
-  (appState.activityLogs || []).forEach(l => l.isRead = true);
-  loadGlobalNotificationsHistory();
-  showToast('All notifications marked as read.');
+  if (window._notifToggleBusy) return;
+  window._notifToggleBusy = true;
+  try {
+    const res = await apiFetch('/api/notifications/mark-read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      showLightbox({ title: 'Notification Update Failed', message: data.error || 'Unable to mark notifications as read.', type: 'error' });
+      return;
+    }
+    (appState.notifications || []).forEach(n => n.isRead = 1);
+    (appState.activityLogs || []).forEach(l => l.isRead = true);
+    loadGlobalNotificationsHistory();
+    showToast('All notifications marked as read.');
+  } catch (err) {
+    showLightbox({ title: 'Notification Update Failed', message: 'Network error — notifications were not marked as read.', type: 'error' });
+  } finally {
+    window._notifToggleBusy = false;
+  }
 };
 
 window.onIndividualEventPresetChange = function () {
@@ -6274,6 +7246,21 @@ function setupFormsAndCalculators() {
 }
 
 function setupAdminSettingsForms() {
+  // Track unsaved edits in the Branding form so background re-renders / tab switches never
+  // reset what the Root administrator is typing.
+  const adminCfgForm = document.getElementById('admin-config-form');
+  if (adminCfgForm) {
+    const markDirty = () => { adminCfgForm.dataset.dirty = '1'; };
+    adminCfgForm.addEventListener('input', markDirty);
+    adminCfgForm.addEventListener('change', markDirty);
+  }
+  // Track unsaved edits in the dedicated OIDC / Google Sign-In form separately.
+  const adminOidcForm = document.getElementById('admin-oidc-form');
+  if (adminOidcForm) {
+    const markOidcDirty = () => { adminOidcForm.dataset.dirty = '1'; };
+    adminOidcForm.addEventListener('input', markOidcDirty);
+    adminOidcForm.addEventListener('change', markOidcDirty);
+  }
   document.addEventListener('submit', async (e) => {
     const form = e.target;
     if (!form) return;
@@ -6341,9 +7328,57 @@ function setupAdminSettingsForms() {
         contactPhone: v('cfg-contact-phone'),
         contactEmail: v('cfg-contact-email')
       };
-      // Google OAuth (root-only card)
-      cfg.googleOAuthEnabled = document.getElementById('cfg-google-oauth-enabled')?.checked ? 'true' : 'false';
-      cfg.googleClientId = v('cfg-google-client-id');
+      // Per-area branding controls (Section Branding & Visibility, root-only)
+      const chk = (id) => (document.getElementById(id)?.checked ? 'true' : 'false');
+      cfg.sidebarShowLogo = chk('cfg-sidebar-show-logo');
+      cfg.sidebarShowTitle = chk('cfg-sidebar-show-title');
+      cfg.sidebarShowSubtitle = chk('cfg-sidebar-show-subtitle');
+      cfg.sidebarLogoUrl = v('cfg-sidebar-logo-url');
+      cfg.sidebarTitle = v('cfg-sidebar-title');
+      cfg.sidebarSubtitle = v('cfg-sidebar-subtitle');
+      cfg.loginShowLogo = chk('cfg-login-show-logo');
+      cfg.loginShowTitle = chk('cfg-login-show-title');
+      cfg.loginShowVersion = chk('cfg-login-show-version');
+      cfg.loginLogoUrl = v('cfg-login-logo-url');
+      cfg.loginTitle = v('cfg-login-title');
+      cfg.loginSubtitle = v('cfg-login-subtitle');
+      cfg.mobileShowLogo = chk('cfg-mobile-show-logo');
+      cfg.mobileShowTitle = chk('cfg-mobile-show-title');
+      cfg.mobileLogoUrl = v('cfg-mobile-logo-url');
+      cfg.mobileTitle = v('cfg-mobile-title');
+      cfg.idCardShowBranch = chk('cfg-idcard-show-branch');
+      cfg.idCardShowContact = chk('cfg-idcard-show-contact');
+      cfg.idCardShowQr = chk('cfg-idcard-show-qr');
+      cfg.idCardLogoUrl = v('cfg-idcard-logo-url');
+      cfg.idCardTitle = v('cfg-idcard-title');
+      cfg.idCardContactPhone = v('cfg-idcard-contact-phone');
+      cfg.idCardContactEmail = v('cfg-idcard-contact-email');
+      cfg.idCardFooterNote = v('cfg-idcard-footer-note');
+      // Google/OIDC settings live in the dedicated OIDC panel and are saved via #admin-oidc-form.
+
+      const res = await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
+        Object.assign(appState.config, cfg);
+        form.dataset.dirty = '0';
+        updateDynamicBrandingUI();
+        showToast('Branding configuration saved.');
+      } else {
+        showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save configuration (HTTP ${res.status}).`, type: 'error' });
+      }
+    }
+
+    if (form.id === 'admin-oidc-form') {
+      e.preventDefault();
+      if (!isSuperAdminRole(appState.userRole)) {
+        showLightbox({ title: 'Restricted', message: 'OIDC / Google Sign-In configuration is restricted to Root.', type: 'warning' });
+        return;
+      }
+      const v = (id) => document.getElementById(id)?.value.trim() || '';
+      const cfg = {
+        googleOAuthEnabled: document.getElementById('cfg-google-oauth-enabled')?.checked ? 'true' : 'false',
+        googleClientId: v('cfg-google-client-id')
+      };
       const secretVal = document.getElementById('cfg-google-client-secret')?.value.trim() || '';
       // Masked value ('••••••••') or empty = keep the currently stored secret; a new value replaces it.
       if (secretVal && secretVal !== '••••••••') cfg.googleClientSecret = secretVal;
@@ -6354,11 +7389,13 @@ function setupAdminSettingsForms() {
         Object.assign(appState.config, cfg);
         if (secretVal && secretVal !== '••••••••') appState.config.googleClientSecret = '••••••••';
         else if (secretVal === '') appState.config.googleClientSecret = '';
+        form.dataset.dirty = '0';
         updateDynamicBrandingUI();
-        showToast('Branding configuration saved.');
+        showToast('OIDC configuration saved.');
       } else {
-        showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save configuration (HTTP ${res.status}).`, type: 'error' });
+        showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save OIDC configuration (HTTP ${res.status}).`, type: 'error' });
       }
+      return;
     }
 
     if (form.id === 'admin-smtp-config-form') {
@@ -6657,6 +7694,78 @@ setInterval(() => {
 // ==========================================
 // SUPPORT TICKETS, PAYMENT GATEWAY, TENANT BANK & MEMBER PORTAL
 // ==========================================
+// Escalation chain: Branch Manager (0) → Global Manager (1) → Admin (2) → Root (3)
+const SUPPORT_TIER_LABELS = ['Branch Manager', 'Global Manager', 'Admin', 'Root'];
+
+function getSupportTicketTierForRole(role) {
+  const r = normalizeRoleKey(role);
+  if (r === 'root') return 3;
+  if (r === 'admin') return 2;
+  if (r === 'global_manager') return 1;
+  if (r === 'branch_manager') return 0;
+  return -1;
+}
+
+function getSupportTicketTierLabel(level) {
+  const lv = Math.max(0, Math.min(3, Number(level) || 0));
+  return SUPPORT_TIER_LABELS[lv] || SUPPORT_TIER_LABELS[0];
+}
+
+function normalizeSupportTicketLevel(t) {
+  const raw = t && t.escalationLevel !== undefined && t.escalationLevel !== null ? Number(t.escalationLevel) : NaN;
+  if (Number.isFinite(raw)) return Math.max(0, Math.min(3, raw));
+  const roleKey = normalizeRoleKey(t && t.assignedRole);
+  if (roleKey === 'root') return 3;
+  if (roleKey === 'admin') return 2;
+  if (roleKey === 'global_manager') return 1;
+  return 0;
+}
+
+function formatSupportTicketEvents(events) {
+  const rows = Array.isArray(events) ? events : [];
+  if (rows.length === 0) return 'No activity recorded yet.';
+  return rows.map(ev => {
+    const when = String(ev.createdAt || '').replace('T', ' ').slice(0, 16);
+    const who = `${ev.actorName || ev.actorId || 'System'}${ev.actorRole ? ` (${String(ev.actorRole).replace(/_/g, ' ')})` : ''}`;
+    const action = String(ev.action || 'update').replace(/_/g, ' ');
+    let line = `• [${when}] ${action.toUpperCase()} by ${who}`;
+    if (ev.action === 'escalated' && (ev.fromLevel !== undefined || ev.toLevel !== undefined)) {
+      line += ` — L${Number(ev.fromLevel ?? 0)} → L${Number(ev.toLevel ?? 0)} (${getSupportTicketTierLabel(ev.toLevel)})`;
+    }
+    if (ev.note) line += `: ${ev.note}`;
+    return line;
+  }).join('\n');
+}
+
+async function fetchSupportTicketEvents(ticketId) {
+  try {
+    const res = await apiFetch(`/api/support-tickets/events?id=${encodeURIComponent(ticketId)}`);
+    const data = await res.json();
+    if (res.ok && data.success) return data.events || [];
+  } catch (e) {
+    console.warn('Ticket events load failed:', e);
+  }
+  return [];
+}
+
+function buildSupportTicketSummary(t, events) {
+  const level = normalizeSupportTicketLevel(t);
+  return [
+    `Subject: ${t.subject || '-'}`,
+    `Requester: ${t.requesterName || '-'}${t.requesterRole ? ` (${String(t.requesterRole).replace(/_/g, ' ')})` : ''}`,
+    `Category: ${t.category || 'General'}`,
+    `Priority: ${String(t.priority || 'medium').toUpperCase()}`,
+    `Branch: ${t.branchId || 'HQ'}`,
+    `Status: ${String(t.status || 'open').replace(/_/g, ' ').toUpperCase()}`,
+    `Escalation Tier: L${level} · ${getSupportTicketTierLabel(level)}${t.escalatedBy ? ` (escalated by ${t.escalatedBy})` : ''}`,
+    `Details: ${t.description || '-'}`,
+    `Reply: ${t.adminReply || 'No resolution reply recorded.'}`,
+    '',
+    'Handling History:',
+    formatSupportTicketEvents(events)
+  ].join('\n');
+}
+
 async function loadSupportTickets(scope = 'ops') {
   const statusFilter = document.getElementById(scope === 'admin' ? 'admin-support-status-filter' : 'ops-support-status-filter')?.value || '';
   const url = statusFilter ? `/api/support-tickets?status=${encodeURIComponent(statusFilter)}` : '/api/support-tickets';
@@ -6692,8 +7801,21 @@ function renderSupportTicketsTable(scope = 'ops') {
     tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400 text-xs">No support tickets found.</td></tr>`;
     return;
   }
+  const userTier = getSupportTicketTierForRole(appState.userRole);
+  const canEditSupport = isRoot || isTenantAdminRole(appState.userRole) || canUserAccessModule('support', 'edit') || canUserAccessModule('support', 'manage');
   tbody.innerHTML = list.map(t => {
     const isClosed = String(t.status || '').toLowerCase() === 'closed';
+    const level = normalizeSupportTicketLevel(t);
+    const tierLabel = getSupportTicketTierLabel(level);
+    const tierBadgeCls = level >= 3
+      ? 'bg-purple-50 text-purple-700 border-purple-200'
+      : level === 2
+        ? 'bg-blue-50 text-blue-700 border-blue-200'
+        : level === 1
+          ? 'bg-teal-50 text-teal-700 border-teal-200'
+          : 'bg-slate-50 text-slate-600 border-slate-200';
+    const canManage = isRoot || (!isClosed && canEditSupport && userTier >= 0 && userTier >= level);
+    const canEscalate = level < 3 && (isRoot || (!isClosed && userTier >= 0 && userTier >= level));
     return `
     <tr class="hover:bg-slate-50">
       <td class="py-3 px-4 font-mono font-semibold text-red-600">${escHtml(t.ticketId || t.id)}</td>
@@ -6711,12 +7833,19 @@ function renderSupportTicketsTable(scope = 'ops') {
              </button>`
           : ''}
       </td>
-      <td class="py-3 px-4">${getTicketStatusBadge(t.status)}</td>
+      <td class="py-3 px-4">
+        <div>${getTicketStatusBadge(t.status)}</div>
+        <span class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-[12px] border ${tierBadgeCls}" title="Current handling tier">L${level} · ${escHtml(tierLabel)}</span>
+        ${t.escalatedBy ? `<div class="mt-1 text-[10px] text-slate-400">by ${escHtml(t.escalatedBy)}</div>` : ''}
+      </td>
       <td class="py-3 px-4 font-mono text-[10px] text-slate-500">${escHtml(String(t.createdAt || '').slice(0, 10))}</td>
       <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">
-        ${isClosed && !isRoot
-          ? `<button type="button" onclick="viewClosedSupportTicketModal('${escHtml(t.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-[12px] text-[11px] font-medium">View (Closed)</button>`
-          : `<button type="button" onclick="openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[12px] text-[11px] font-medium hover:bg-indigo-100">${isClosed ? 'Edit' : 'Manage'}</button>`}
+        ${isRoot
+          ? `<button type="button" onclick="openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[12px] text-[11px] font-medium hover:bg-indigo-100">${isClosed ? 'Edit' : 'Manage'}</button>`
+          : canManage
+            ? `<button type="button" onclick="openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[12px] text-[11px] font-medium hover:bg-indigo-100">Manage</button>`
+            : `<button type="button" onclick="viewSupportTicketModal('${escHtml(t.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-[12px] text-[11px] font-medium">${isClosed ? 'View (Closed)' : 'View'}</button>`}
+        ${canEscalate ? `<button type="button" onclick="escalateSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-[12px] text-[11px] font-medium hover:bg-amber-100" title="Escalate to next handling tier">Escalate</button>` : ''}
         ${isRoot ? `<button type="button" onclick="deleteSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2 py-1 bg-red-50 text-red-600 border border-red-200 rounded-[12px] text-[11px] font-medium hover:bg-red-100">Delete</button>` : ''}
       </td>
     </tr>
@@ -6724,14 +7853,59 @@ function renderSupportTicketsTable(scope = 'ops') {
   }).join('');
 }
 
-window.viewClosedSupportTicketModal = function (ticketId) {
+window.viewSupportTicketModal = async function (ticketId) {
   const t = (appState.supportTickets || []).find(x => String(x.id) === String(ticketId) || String(x.ticketId) === String(ticketId));
   if (!t) return;
+  const events = await fetchSupportTicketEvents(t.id);
+  const isClosed = String(t.status || '').toLowerCase() === 'closed';
   showLightbox({
-    title: `Closed Ticket ${t.ticketId || t.id} (Read-Only)`,
-    message: `Subject: ${t.subject}\nRequester: ${t.requesterName || '-'}\nDetails: ${t.description || '-'}\nReply: ${t.adminReply || 'No resolution reply recorded.'}`,
+    title: `Ticket ${t.ticketId || t.id}${isClosed ? ' (Closed · Read-Only)' : ' (Read-Only)'}`,
+    message: buildSupportTicketSummary(t, events),
     type: 'info'
   });
+};
+
+window.viewClosedSupportTicketModal = function (ticketId) {
+  return window.viewSupportTicketModal(ticketId);
+};
+
+window.escalateSupportTicket = async function (ticketId, scope = 'ops') {
+  const t = (appState.supportTickets || []).find(x => String(x.id) === String(ticketId) || String(x.ticketId) === String(ticketId));
+  if (!t) return;
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const userTier = getSupportTicketTierForRole(appState.userRole);
+  const level = normalizeSupportTicketLevel(t);
+  if (!isRoot && (userTier < 0 || userTier < level)) {
+    showLightbox({ title: 'Escalation Not Allowed', message: `This ticket is currently at ${getSupportTicketTierLabel(level)} (L${level}) and can only be escalated at that tier or above.`, type: 'warning' });
+    return;
+  }
+  if (level >= 3) {
+    showLightbox({ title: 'Already Escalated', message: 'This ticket is already at the highest escalation level (Root).', type: 'info' });
+    return;
+  }
+  const nextLevel = Math.min(3, Math.max(level, userTier) + 1);
+  const nextLabel = getSupportTicketTierLabel(nextLevel);
+  const resPrompt = await showCustomPrompt({
+    title: `Escalate Ticket ${t.ticketId || t.id}`,
+    message: `Subject: ${t.subject || '-'}\nCurrent tier: L${level} · ${getSupportTicketTierLabel(level)}\nEscalating moves this ticket to: L${nextLevel} · ${nextLabel}.\nAdd an optional note for the next handler.`,
+    confirmText: 'Escalate Ticket',
+    fields: [
+      { name: 'note', label: 'Escalation Note (optional)', type: 'textarea', value: '' }
+    ]
+  });
+  if (!resPrompt) return;
+  const res = await apiFetch('/api/support-tickets/escalate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: t.id, note: resPrompt.note || '' })
+  });
+  const data = await res.json();
+  if (res.ok && data.success) {
+    showToast(data.message || `Ticket escalated to ${nextLabel}.`);
+    await loadSupportTickets(scope);
+  } else {
+    showLightbox({ title: 'Escalation Failed', message: data.error || 'Could not escalate ticket.', type: 'error' });
+  }
 };
 
 window.deleteSupportTicket = async function (ticketId, scope = 'ops') {
@@ -6762,7 +7936,7 @@ window.filterSupportTicketPersonOptions = function () {
   const q = (document.getElementById('tkt-person-search')?.value || '').toLowerCase().trim();
   const isRoot = isSuperAdminRole(appState.userRole);
   const roleLow = String(appState.userRole || '').toLowerCase();
-  const canPickAny = isRoot || isTenantAdminRole(roleLow) || roleLow === 'manager' || roleLow === 'branch_manager';
+  const canPickAny = isRoot || isTenantAdminRole(roleLow) || normalizeRoleKey(roleLow) === 'global_manager' || normalizeRoleKey(roleLow) === 'branch_manager';
   const curId = appState.currentUser ? String(appState.currentUser.id) : '';
   const options = [];
 
@@ -6811,12 +7985,19 @@ window.openReplySupportTicketModal = async function (ticketId, scope = 'ops') {
   const t = (appState.supportTickets || []).find(x => String(x.id) === String(ticketId) || String(x.ticketId) === String(ticketId));
   if (!t) return;
   const isRoot = isSuperAdminRole(appState.userRole);
+  const level = normalizeSupportTicketLevel(t);
+  const userTier = getSupportTicketTierForRole(appState.userRole);
+  const canEditSupport = isRoot || isTenantAdminRole(appState.userRole) || canUserAccessModule('support', 'edit') || canUserAccessModule('support', 'manage');
   if (String(t.status || '').toLowerCase() === 'closed' && !isRoot) {
-    return window.viewClosedSupportTicketModal(ticketId);
+    return window.viewSupportTicketModal(ticketId);
   }
+  if (!isRoot && (!canEditSupport || userTier < 0 || userTier < level)) {
+    return window.viewSupportTicketModal(ticketId);
+  }
+  const events = await fetchSupportTicketEvents(t.id);
   const resPrompt = await showCustomPrompt({
     title: `Ticket ${t.ticketId || t.id}`,
-    message: `${t.subject} — ${t.description || ''}`,
+    message: `${t.subject} — ${t.description || ''}\n\nTier: L${level} · ${getSupportTicketTierLabel(level)}\n\nHandling History:\n${formatSupportTicketEvents(events)}`,
     confirmText: 'Save Response',
     fields: [
       { name: 'status', label: 'Status', type: 'select', options: ['open', 'in_progress', 'resolved', 'closed'], value: t.status || 'open' },
@@ -6984,7 +8165,7 @@ window.downloadFullDatabaseBackup = async function (format = 'json') {
   const ext = format === 'sql' ? 'sql' : (format === 'csv' ? 'csv' : 'json');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `OxyFit_Full_Database_${getTodayDateStr()}.${ext}`;
+  a.download = `${String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]+/g, '_')}_Full_Database_${getTodayDateStr()}.${ext}`;
   a.click();
   showToast(`Downloaded full ${ext.toUpperCase()} database export.`);
 };
@@ -7011,7 +8192,8 @@ window.validateWipeStep2 = function () {
 };
 
 window.renderIdFormatPreview = function () {
-  const org = (document.getElementById('idfmt-org')?.value || 'OxyFit').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OxyFit';
+  const defaultOrg = String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'OXYFIT';
+  const org = (document.getElementById('idfmt-org')?.value || defaultOrg).toUpperCase().replace(/[^A-Z0-9]/g, '') || defaultOrg;
   const bp = (document.getElementById('idfmt-branch-prefix')?.value || 'B').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const bd = Math.max(1, Math.min(5, parseInt(document.getElementById('idfmt-branch-digits')?.value || '3', 10) || 3));
   const df = document.getElementById('idfmt-date-format')?.value || 'YYYYMM';
@@ -7053,7 +8235,7 @@ window.renderIdFormatPreview = function () {
 function loadAdminIdFormatsForm() {
   const cfg = appState.idFormats || appState.config?.id_format_config;
   if (!cfg || !document.getElementById('idfmt-org')) return;
-  document.getElementById('idfmt-org').value = cfg.orgPrefix || 'OxyFit';
+  document.getElementById('idfmt-org').value = cfg.orgPrefix || String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'OXYFIT';
   document.getElementById('idfmt-branch-prefix').value = cfg.branchPrefix ?? 'B';
   document.getElementById('idfmt-branch-digits').value = cfg.branchDigits ?? 3;
   document.getElementById('idfmt-date-format').value = cfg.dateFormat || 'YYYYMM';
@@ -7073,20 +8255,55 @@ async function loadAdminPaymentGateway() {
     const data = await res.json();
     if (!res.ok || !data.success) return;
     const gw = data.gateway || {};
-    const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+    const setV = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v || ''; };
     const chk = document.getElementById('pg-enabled');
-    if (chk) chk.checked = String(gw.enabled) === '1' || gw.enabled === true;
+    const pending = chk ? chk.dataset.pending === '1' : false;
+    if (chk && !pending) chk.checked = String(gw.enabled) === '1' || gw.enabled === true;
     setV('pg-provider', gw.provider || 'razorpay');
     setV('pg-mode', gw.mode || 'test');
+    setV('pg-currency', gw.currency || 'INR');
     setV('pg-key-id', gw.keyId || '');
     setV('pg-key-secret', '');
+    setV('pg-webhook-secret', '');
+    setV('pg-client-id', '');
+    setV('pg-hmac-key', '');
+    setV('pg-merchant-id', '');
+    setV('pg-item-code', gw.itemCode || 'DIRECT');
+    setV('pg-uat-prefix', gw.uatPrefix || '');
+    setV('pg-merchant-logo', gw.merchantLogo || '');
+    setV('pg-sdk-base', gw.sdkBase || '');
+    setV('pg-retry-count', gw.retryCount !== undefined && gw.retryCount !== '' ? gw.retryCount : '3');
+    const childSel = document.getElementById('pg-child-window');
+    if (childSel) childSel.value = String(gw.childWindow === true || gw.childWindow === 'true' ? 'true' : 'false');
+    if (chk) chk.dataset.confirmed = (chk.checked ? '1' : '0');
+    const badge = document.getElementById('pg-ready-badge');
+    const ready = Boolean(gw.providerReady);
+    if (badge) {
+      badge.textContent = ready ? 'Ready' : 'Incomplete';
+      badge.className = `text-[11px] px-2.5 py-0.5 rounded-xl ${ready ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
+    }
+    const siteUrlLabel = document.getElementById('pg-site-url-label');
+    if (siteUrlLabel && data.siteUrl) siteUrlLabel.textContent = data.siteUrl;
+    appState.paymentGatewayLinks = data.links || null;
+    renderGatewayLinks();
+    if (typeof window.onPaymentProviderChange === 'function') window.onPaymentProviderChange();
   } catch (e) {}
 }
 
 window.togglePaymentGatewayEnabled = async function (checked) {
-  // Single-click optimistic toggle, same pattern as RBAC permission pills.
+  // Single-click toggle with re-entry guard so rapid clicks never race each other.
   const chk = document.getElementById('pg-enabled');
-  if (chk) chk.checked = !!checked;
+  if (chk && chk.dataset.pending === '1') {
+    chk.checked = chk.dataset.confirmed === '1';
+    return;
+  }
+  const previous = chk ? !checked : false;
+  if (chk) {
+    chk.dataset.pending = '1';
+    chk.dataset.confirmed = checked ? '1' : '0';
+    chk.checked = !!checked;
+    chk.disabled = true;
+  }
   try {
     const payload = {
       enabled: !!checked,
@@ -7096,12 +8313,27 @@ window.togglePaymentGatewayEnabled = async function (checked) {
       keySecret: document.getElementById('pg-key-secret')?.value.trim() || ''
     };
     const res = await apiFetch('/api/admin/payment-gateway', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (res.ok && data.success) showToast(checked ? 'Online payment gateway enabled for member portal.' : 'Online payment gateway disabled.');
-    else { if (chk) chk.checked = !checked; showLightbox({ title: 'Gateway Error', message: data.error || 'Could not update gateway settings.', type: 'error' }); }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast(checked ? 'Online payment gateway enabled for member portal.' : 'Online payment gateway disabled.');
+    } else {
+      if (chk) {
+        chk.dataset.confirmed = previous ? '1' : '0';
+        chk.checked = previous;
+      }
+      showLightbox({ title: 'Gateway Error', message: data.error || 'Could not update gateway settings.', type: 'error' });
+    }
   } catch (e) {
-    if (chk) chk.checked = !checked;
+    if (chk) {
+      chk.dataset.confirmed = previous ? '1' : '0';
+      chk.checked = previous;
+    }
     showLightbox({ title: 'Gateway Error', message: 'Network error — gateway setting not changed.', type: 'error' });
+  } finally {
+    if (chk) {
+      chk.dataset.pending = '0';
+      chk.disabled = false;
+    }
   }
 };
 
@@ -7117,9 +8349,70 @@ async function loadTenantBankDetails() {
     setV('bank-account-number', b.bankAccountNumber);
     setV('bank-ifsc', b.bankIfsc);
     setV('bank-upi-id', b.upiId);
+    setV('bank-upi-payee-name', b.upiPayeeName);
+    setV('bank-upi-brand-name', b.upiBrandName);
+    setV('bank-upi-branch-label', b.upiBranchLabel);
+    setV('bank-upi-logo-url', b.upiLogoUrl);
     setV('bank-instructions', b.paymentInstructions);
+    const upiChk = document.getElementById('bank-upi-enabled');
+    if (upiChk) upiChk.checked = b.upiEnabled !== false && Number(b.upiEnabled) !== 0;
+    if (typeof window.renderAdminUpiPreview === 'function') window.renderAdminUpiPreview();
   } catch (e) {}
 }
+
+window.renderAdminUpiPreview = function () {
+  const getV = (id) => document.getElementById(id)?.value.trim() || '';
+  const upiId = getV('bank-upi-id');
+  const payeeName = getV('bank-upi-payee-name');
+  const brandName = getV('bank-upi-brand-name');
+  const branchLabel = getV('bank-upi-branch-label');
+  const logoUrl = getV('bank-upi-logo-url');
+  const enabled = document.getElementById('bank-upi-enabled')?.checked !== false;
+
+  const brandEl = document.getElementById('bank-upi-preview-brand');
+  if (brandEl) brandEl.textContent = brandName || appState.config?.appTitle || 'Brand Name';
+  const branchEl = document.getElementById('bank-upi-preview-branch');
+  if (branchEl) branchEl.textContent = branchLabel || 'Branch / Desk label';
+  const payeeEl = document.getElementById('bank-upi-preview-payee');
+  if (payeeEl) payeeEl.textContent = payeeName || brandName || 'Payee Name';
+  const vpaEl = document.getElementById('bank-upi-preview-vpa');
+  if (vpaEl) vpaEl.textContent = upiId || 'vpa@bank';
+
+  const logoImg = document.getElementById('bank-upi-preview-logo');
+  const logoFb = document.getElementById('bank-upi-preview-logo-fallback');
+  if (logoImg && logoFb) {
+    if (logoUrl) {
+      logoImg.src = logoUrl;
+      logoImg.style.display = '';
+      logoFb.classList.add('hidden');
+      logoImg.onerror = () => { logoImg.style.display = 'none'; logoFb.classList.remove('hidden'); };
+    } else {
+      logoImg.style.display = 'none';
+      logoFb.classList.remove('hidden');
+    }
+  }
+  const disabledNote = document.getElementById('bank-upi-preview-disabled');
+  if (disabledNote) disabledNote.classList.toggle('hidden', enabled && !!upiId);
+
+  const qr = document.getElementById('bank-upi-preview-qr');
+  if (qr) {
+    if (!upiId || typeof QRCode === 'undefined') {
+      qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center">Enter a UPI ID (VPA) to preview QR</div>';
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set('pa', upiId);
+    params.set('pn', (payeeName || brandName || appState.config?.appTitle || 'OxyFit').replace(/\s+/g, '_'));
+    params.set('cu', 'INR');
+    params.set('am', '1.00');
+    const tn = branchLabel || brandName;
+    if (tn) params.set('tn', tn);
+    const sampleUrl = `upi://pay?${params.toString()}`;
+    QRCode.toDataURL(sampleUrl, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
+      .then(url => { qr.innerHTML = `<img src="${url}" class="w-32 h-32" alt="UPI QR preview">`; })
+      .catch(() => { qr.innerHTML = '<div class="text-[11px] text-slate-500 p-2 text-center">QR preview unavailable</div>'; });
+  }
+};
 
 async function loadMemberPortal() {
   try {
@@ -7135,7 +8428,7 @@ async function loadMemberPortal() {
     setText('mp-name', prof.name || appState.currentUser?.name);
     setText('mp-code', code);
     setText('mp-rank', prof.belt || (prof.role || 'Member').toUpperCase());
-    setText('mp-inst', prof.institutionName || 'OxyFit');
+    setText('mp-inst', prof.institutionName || appState.config?.appTitle || 'OxyFit');
     setText('mp-branch', prof.branchId || 'HQ');
     setText('mp-plan', prof.membershipPlan || (prof.accountStatus || 'ACTIVE').toUpperCase());
     setText('mp-attendance', String(prof.attendanceDays ?? 0));
@@ -7146,15 +8439,16 @@ async function loadMemberPortal() {
     if (amtInput && !amtInput.value) amtInput.value = prof.monthlyFee || 2500;
 
     const verifyLink = document.getElementById('mp-verify-link');
-    if (verifyLink) verifyLink.href = `${window.location.origin}/verify?id=${encodeURIComponent(code)}`;
+    if (verifyLink) verifyLink.href = buildVerifyUrl(code);
 
     // Gateway / Bank Details panels
+    const gw = data.paymentGateway || {};
+    const bank = data.bankDetails || {};
     appState.memberPaymentGateway = gw;
-    appState.memberBankDetails = data.bankDetails || {};
+    appState.memberBankDetails = bank;
     renderMemberPayModePanels();
     const gwBtn = document.getElementById('mp-btn-pay-gateway');
     const gwBadge = document.getElementById('mp-gateway-badge');
-    const gw = data.paymentGateway || {};
     if (gw.enabled) {
       gwBtn?.classList.remove('hidden');
       if (gwBadge) {
@@ -7170,15 +8464,52 @@ async function loadMemberPortal() {
     }
 
     const bankBox = document.getElementById('mp-bank-details-box');
-    const bank = data.bankDetails || {};
     if (bankBox) {
-      bankBox.innerHTML = bank.bankName || bank.upiId
+      const upiId = bank.upiId || '';
+      const upiEnabled = upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0);
+      const brandName = escHtml(bank.upiBrandName || bank.bankName || prof.institutionName || appState.config?.appTitle || 'OxyFit');
+      const branchLabel = escHtml(bank.upiBranchLabel || bank.bankName || '');
+      const payeeName = escHtml(bank.upiPayeeName || bank.bankAccountName || bank.bankName || '');
+      const hasBankInfo = Boolean(bank.bankName || bank.upiId || bank.upiPayeeName || bank.upiBrandName);
+      let logoHtml = '';
+      if (bank.upiLogoUrl) {
+        logoHtml = `<img id="mp-bank-logo-img" src="${escHtml(bank.upiLogoUrl)}" class="w-10 h-10 rounded-xl object-contain bg-white border p-1" alt="UPI logo" onerror="this.style.display='none';document.getElementById('mp-bank-logo-fallback').classList.remove('hidden')">`;
+      } else {
+        logoHtml = `<div id="mp-bank-logo-fallback" class="w-10 h-10 rounded-xl bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 text-xs font-semibold">QR</div>`;
+      }
+      const upiCard = upiId && upiEnabled
+        ? `
+          <div class="border border-indigo-100 rounded-xl p-2.5 mb-3 bg-indigo-50">
+            <div class="flex items-center gap-2 mb-1.5">
+              ${logoHtml}
+              <div class="flex flex-col leading-tight">
+                <div class="font-semibold text-indigo-900 text-sm">${brandName}</div>
+                <div class="text-[10px] text-indigo-600">${branchLabel}</div>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-600 mb-1">${payeeName}</div>
+            <div class="flex items-center gap-2 mb-1.5">
+              <div class="font-mono text-indigo-700 text-sm font-semibold flex-1">${escHtml(bank.upiId)}</div>
+              <button type="button" onclick="copyMemberUpiVpa()" class="px-2 py-1 bg-indigo-100 text-indigo-700 rounded text-[10px] font-semibold hover:bg-indigo-200 transition" title="Copy UPI ID">Copy</button>
+            </div>
+          </div>
+        ` : '';
+      const bankLines = [];
+      if (bank.bankName) bankLines.push(`Bank: <strong>${escHtml(bank.bankName)}</strong>`);
+      if (bank.bankAccountName) bankLines.push(`A/C Name: <strong>${escHtml(bank.bankAccountName)}</strong>`);
+      if (bank.bankAccountNumber) bankLines.push(`A/C No: <strong class="font-mono">${escHtml(bank.bankAccountNumber)}</strong>`);
+      if (bank.bankIfsc) bankLines.push(`IFSC: <strong class="font-mono">${escHtml(bank.bankIfsc)}</strong>`);
+      let bankHtml = '';
+      if (bankLines.length) bankHtml = `<div class="text-xs text-slate-700 space-y-0.5">${bankLines.join(' • ')}</div>`;
+      if (bank.paymentInstructions) bankHtml += `<div class="text-[11px] text-slate-500 mt-1.5">${escHtml(bank.paymentInstructions)}</div>`;
+      let disabledNote = '';
+      if (bank.upiId && !upiEnabled) disabledNote = '<div class="text-[11px] text-amber-700 mt-1.5">UPI payments are currently disabled — use bank transfer.</div>';
+      bankBox.innerHTML = hasBankInfo
         ? `
           <div class="font-semibold text-slate-800 mb-1">Institution Bank &amp; UPI Details</div>
-          <div>Bank: <strong>${escHtml(bank.bankName || '-')}</strong> • A/C Name: <strong>${escHtml(bank.bankAccountName || '-')}</strong></div>
-          <div>A/C No: <strong class="font-mono">${escHtml(bank.bankAccountNumber || '-')}</strong> • IFSC: <strong class="font-mono">${escHtml(bank.bankIfsc || '-')}</strong></div>
-          <div>UPI ID: <strong class="font-mono text-indigo-700">${escHtml(bank.upiId || '-')}</strong></div>
-          ${bank.paymentInstructions ? `<div class="text-slate-500 mt-1">${escHtml(bank.paymentInstructions)}</div>` : ''}
+          ${upiCard}
+          ${bankHtml}
+          ${disabledNote}
         `
         : '<div class="text-slate-500">Branch bank / UPI details have not been configured yet.</div>';
     }
@@ -7198,7 +8529,10 @@ async function loadMemberPortal() {
       const tkts = data.tickets || [];
       tktTbody.innerHTML = tkts.length === 0
         ? '<tr><td colspan="4" class="py-4 text-center text-slate-400 text-xs">No support queries submitted yet.</td></tr>'
-        : tkts.map(t => `<tr><td class="py-2 px-3 font-mono text-red-600">${escHtml(t.ticketId || t.id)}</td><td class="py-2 px-3">${escHtml(t.subject)}</td><td class="py-2 px-3">${getTicketStatusBadge(t.status)}</td><td class="py-2 px-3 text-slate-500">${escHtml(t.adminReply || 'Pending review')}</td></tr>`).join('');
+        : tkts.map(t => {
+            const lv = normalizeSupportTicketLevel(t);
+            return `<tr><td class="py-2 px-3 font-mono text-red-600">${escHtml(t.ticketId || t.id)}</td><td class="py-2 px-3">${escHtml(t.subject)}<div class="text-[10px] text-slate-400">${escHtml(getSupportTicketTierLabel(lv))} (L${lv})</div></td><td class="py-2 px-3">${getTicketStatusBadge(t.status)}</td><td class="py-2 px-3 text-slate-500">${escHtml(t.adminReply || 'Pending review')}</td></tr>`;
+          }).join('');
     }
 
     // Member Attendance History
@@ -7218,6 +8552,39 @@ async function loadMemberPortal() {
         ? '<tr><td colspan="3" class="py-4 text-center text-slate-400 text-xs">No training schedule slots published yet.</td></tr>'
         : sch.map(s => `<tr><td class="py-2 px-3 font-semibold text-slate-800">${escHtml(s.dayOfWeek)}</td><td class="py-2 px-3 font-mono text-slate-600">${escHtml(s.startTime)} - ${escHtml(s.endTime)}</td><td class="py-2 px-3"><div class="font-medium text-slate-900">${escHtml(s.sessionTitle)}</div>${s.instructorName ? `<div class="text-[10px] text-slate-500">${escHtml(s.instructorName)}</div>` : ''}</td></tr>`).join('');
     }
+
+    // Payment gateway return handler: ?payment=success/failed&order=...#member-portal
+    const params = new URLSearchParams(window.location.search);
+    const retPay = params.get('payment');
+    const retOrder = params.get('order');
+    if (!appState.paymentReturnHandled && retPay && retOrder && typeof window.switchMemberSection === 'function' && appState.userRole && normalizeRoleKey(appState.userRole) === 'member') {
+      params.delete('payment');
+      params.delete('order');
+      const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+      try { window.history.replaceState(null, '', cleanUrl); } catch (_) {}
+      appState.paymentReturnHandled = true;
+      (async () => {
+        try {
+          const res = await apiFetch('/api/member/payments/verify', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: retOrder })
+          });
+          const result = await res.json();
+          if (res.ok && result.success) {
+            if (result.status === 'paid') {
+              showLightbox({ title: 'Payment Successful', message: result.message || 'Payment verified and recorded.', type: 'success' });
+            } else if (result.status === 'failed') {
+              showLightbox({ title: 'Payment Failed', message: result.message || 'Payment was not completed.', type: 'error' });
+            } else {
+              showToast('Payment is still pending — complete it in the gateway window.');
+            }
+          } else {
+            showLightbox({ title: 'Payment Error', message: (result && result.error) || 'Could not verify payment.', type: 'error' });
+          }
+        } catch (_) {} finally {
+          window.switchMemberSection('fees', false);
+        }
+      })();
+    }
   } catch (e) {
     console.warn('Member overview load error:', e);
   }
@@ -7231,33 +8598,59 @@ function renderMemberPayModePanels() {
   const mode = getMemberPayMode();
   const bank = appState.memberBankDetails || {};
   const gw = appState.memberPaymentGateway || {};
+  const upiEnabled = Boolean(bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0));
 
   // Gateway option only visible when platform gateway is enabled
   const gwOption = document.getElementById('mp-pay-gateway-option');
-  if (gwOption) gwOption.classList.toggle('hidden', !(gw.enabled && gw.provider));
+  const gwShow = Boolean(gw.enabled && gw.provider);
+  if (gwOption) {
+    gwOption.classList.toggle('hidden', !gwShow);
+    gwOption.classList.toggle('flex', gwShow);
+  }
+  if (!gwShow && mode === 'gateway') {
+    const bt = document.getElementById('mp-pay-mode-bank_transfer');
+    if (bt) { bt.checked = true; }
+  }
   const gwLabel = document.getElementById('mp-gw-provider-label');
   if (gwLabel && gw.provider) gwLabel.textContent = gw.provider;
 
   // UPI QR box + customer UPI field visible only in upi mode
   const upiBox = document.getElementById('mp-upi-qr-box');
   if (upiBox) {
-    const showUpi = mode === 'upi' && !!bank.upiId;
+    const showUpi = mode === 'upi' && !!bank.upiId && upiEnabled;
     upiBox.classList.toggle('hidden', !showUpi);
     if (showUpi) renderUpiQrCode();
   }
   const custWrap = document.getElementById('mp-pay-customer-upi-wrap');
   if (custWrap) custWrap.classList.toggle('hidden', mode !== 'upi');
 
-  // Ref label copy per mode
+  // Ref / UTR wraps: bank_transfer shows Transaction/UTR; upi shows UPI UTR wrap only when a matching pending order exists
   const refWrap = document.getElementById('mp-pay-ref-wrap');
   const refInput = document.getElementById('mp-pay-ref');
+  const amtInput = document.getElementById('mp-pay-amount');
+  const curAmount = parseFloat(amtInput ? amtInput.value : '0') || 0;
+  const matchingOrder = appState.memberUpiOrder && Number(appState.memberUpiOrder.amount) === curAmount;
+  const utrWrap = document.getElementById('mp-upi-utr-wrap');
+  const orderNote = document.getElementById('mp-upi-order-note');
   if (refWrap && refInput) {
-    refWrap.classList.toggle('hidden', mode === 'gateway');
+    refWrap.classList.toggle('hidden', mode !== 'bank_transfer');
     refInput.placeholder = mode === 'upi' ? 'Enter UPI UTR / Ref after transfer' : 'Enter Bank/UPI Reference (UTR)';
     if (mode === 'gateway') refInput.value = '';
   }
+  if (utrWrap) utrWrap.classList.toggle('hidden', !(mode === 'upi' && matchingOrder));
+  if (orderNote && appState.memberUpiOrder && matchingOrder) {
+    orderNote.classList.remove('hidden');
+    orderNote.textContent = `Order ${appState.memberUpiOrder.orderId} • Pay ₹${Number(appState.memberUpiOrder.amountDisplay || appState.memberUpiOrder.amount || curAmount).toLocaleString('en-IN')} then enter your UPI reference / UTR below.`;
+  } else if (orderNote) {
+    orderNote.classList.add('hidden');
+  }
   const bankBtn = document.getElementById('mp-btn-pay-bank');
-  if (bankBtn) bankBtn.textContent = mode === 'upi' ? 'Submit UPI Payment' : 'Submit Bank / UPI Payment';
+  if (bankBtn) {
+    bankBtn.textContent = mode === 'upi' ? 'Submit UPI Payment' : 'Submit Bank / UPI Payment';
+    bankBtn.classList.toggle('hidden', mode === 'gateway' && gwShow);
+  }
+  const gwBtn = document.getElementById('mp-btn-pay-gateway');
+  if (gwBtn) gwBtn.classList.toggle('hidden', !(mode === 'gateway' && gwShow));
 }
 
 window.renderUpiQrCode = function () {
@@ -7265,14 +8658,52 @@ window.renderUpiQrCode = function () {
   const bank = appState.memberBankDetails || {};
   if (!bank.upiId || !box || box.classList.contains('hidden')) return;
   const amount = Math.max(0, parseFloat(document.getElementById('mp-pay-amount')?.value || '0'));
+  const brandName = escHtml(bank.upiBrandName || bank.bankName || appState.config?.appTitle || 'OxyFit');
+  const branchLabel = escHtml(bank.upiBranchLabel || bank.bankName || '');
+  const payeeName = escHtml(bank.upiPayeeName || bank.bankAccountName || bank.bankName || brandName);
+
+  const logoImg = document.getElementById('mp-upi-logo');
+  const logoFb = document.getElementById('mp-upi-logo-fallback');
+  if (logoImg && logoFb) {
+    if (bank.upiLogoUrl) {
+      logoImg.src = bank.upiLogoUrl;
+      logoImg.style.display = '';
+      logoFb.classList.add('hidden');
+      logoImg.onerror = () => { logoImg.style.display = 'none'; logoFb.classList.remove('hidden'); };
+    } else {
+      logoImg.style.display = 'none';
+      logoFb.classList.remove('hidden');
+    }
+  }
+  const brandEl = document.getElementById('mp-upi-brand-name');
+  if (brandEl) brandEl.textContent = brandName;
+  const branchEl = document.getElementById('mp-upi-branch-label');
+  if (branchEl) branchEl.textContent = branchLabel;
+  const payeeEl = document.getElementById('mp-upi-payee-name');
+  if (payeeEl) payeeEl.textContent = payeeName;
   const vpaLabel = document.getElementById('mp-upi-vpa-label');
   if (vpaLabel) vpaLabel.textContent = bank.upiId;
-  const params = new URLSearchParams();
-  params.set('pa', bank.upiId);
-  params.set('pn', (bank.bankAccountName || bank.bankName || 'OxyFit').replace(/\s+/g, '_'));
-  if (amount > 0) params.set('am', String(amount));
-  params.set('cu', 'INR');
-  const upiUrl = `upi://pay?${params.toString()}`;
+  const amountEl = document.getElementById('mp-upi-amount-label');
+  if (amountEl) amountEl.textContent = `₹${amount.toLocaleString('en-IN')}`;
+
+  const order = appState.memberUpiOrder;
+  const matchingOrder = order && Number(order.amount) === amount;
+  let upiUrl;
+  if (matchingOrder && order.upiPayloadUrl) {
+    upiUrl = order.upiPayloadUrl;
+  } else {
+    const params = new URLSearchParams();
+    params.set('pa', bank.upiId);
+    params.set('pn', payeeName.replace(/\s+/g, '_'));
+    if (amount > 0) params.set('am', String(amount.toFixed(2)));
+    params.set('cu', 'INR');
+    const tn = branchLabel || brandName;
+    if (tn) params.set('tn', tn);
+    upiUrl = `upi://pay?${params.toString()}`;
+  }
+  const openLink = document.getElementById('mp-upi-open-link');
+  if (openLink) openLink.href = upiUrl;
+
   const canvas = document.getElementById('mp-upi-qr-canvas');
   if (canvas && typeof QRCode !== 'undefined') {
     canvas.innerHTML = '';
@@ -7280,6 +8711,47 @@ window.renderUpiQrCode = function () {
       .then(url => { const img = document.createElement('img'); img.src = url; img.className = 'w-44 h-44'; canvas.appendChild(img); })
       .catch(() => { canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Pay to UPI ID: <strong>${escHtml(bank.upiId)}</strong> (₹${amount || '—'})</div>`; });
   }
+
+  const orderNote = document.getElementById('mp-upi-order-note');
+  if (orderNote && matchingOrder) {
+    orderNote.classList.remove('hidden');
+    orderNote.textContent = `Order ${order.orderId} • Pay ₹${Number(order.amountDisplay || order.amount || amount).toLocaleString('en-IN')} then enter your UPI reference / UTR below.`;
+  } else if (orderNote) {
+    orderNote.classList.add('hidden');
+  }
+};
+
+window.initiateMemberUpiOrder = async function () {
+  const bank = appState.memberBankDetails || {};
+  const upiEnabled = Boolean(bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0));
+  if (!bank.upiId || !upiEnabled) { showLightbox({ title: 'UPI Not Configured', message: 'UPI ID (VPA) is not configured or UPI payments are disabled for this institution.', type: 'error' }); return; }
+  const amount = parseFloat(document.getElementById('mp-pay-amount')?.value || '0');
+  if (!amount || amount <= 0) { showToast('Enter a valid amount.'); return; }
+  const customerUpi = document.getElementById('mp-pay-customer-upi')?.value.trim() || '';
+  try {
+    const res = await apiFetch('/api/member/payments/initiate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'upi', customerUpi })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showLightbox({ title: 'Payment Error', message: data.error || 'Could not start UPI payment.', type: 'error' }); return;
+    }
+    appState.memberUpiOrder = data;
+    renderMemberPayModePanels();
+    renderUpiQrCode();
+    showToast('UPI order created — scan the QR or open your UPI app to pay.');
+    const utrIn = document.getElementById('mp-upi-utr');
+    if (utrIn) utrIn.focus();
+  } catch (e) {
+    showLightbox({ title: 'Payment Error', message: 'Network error — could not start UPI payment.', type: 'error' });
+  }
+};
+
+window.copyMemberUpiVpa = async function () {
+  const bank = appState.memberBankDetails || {};
+  const text = bank.upiId || '';
+  if (!text) { showToast('No UPI ID to copy.'); return; }
+  await window.oxyfitCopyText(text, 'UPI ID');
 };
 
 window.submitMemberGatewayPayment = async function () {
@@ -7292,52 +8764,429 @@ window.submitMemberGatewayPayment = async function () {
     type: 'info'
   });
   if (!ok) return;
-  const res = await apiFetch('/api/member/pay-online', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ amount, paymentMode: 'gateway' })
+  const res = await apiFetch('/api/member/payments/initiate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'gateway' })
   });
   const data = await res.json();
-  if (res.ok && data.success) {
-    showLightbox({ title: 'Payment Successful', message: data.message || 'Online fee payment recorded.', type: 'success' });
-    await loadMemberPortal();
+  if (!res.ok || !data.success) {
+    showLightbox({ title: 'Payment Error', message: data.error || 'Could not start online checkout.', type: 'error' }); return;
+  }
+  openGatewayCheckout(data, amount);
+};
+
+window.openGatewayCheckout = function (data, amount) {
+  const modal = document.getElementById('oxyfit-gateway-modal');
+  if (!modal) { showLightbox({ title: 'Payment Error', message: 'Checkout modal not found.', type: 'error' }); return; }
+  const provider = String(data.provider || '').toLowerCase();
+  const instName = data.institutionName || appState.config?.appTitle || 'OxyFit';
+  const gw = appState.memberPaymentGateway || {};
+  const orderRef = document.getElementById('gw-modal-order-ref');
+  const titleEl = document.getElementById('gw-modal-title');
+  const subtitleEl = document.getElementById('gw-modal-subtitle');
+  const amountEl = document.getElementById('gw-modal-amount');
+  const statusEl = document.getElementById('gw-modal-status');
+  const loadingEl = document.getElementById('gw-modal-loading');
+  const mountEl = document.getElementById('gw-modal-mount');
+  const frameEl = document.getElementById('gw-modal-frame');
+  const verifyBtn = document.getElementById('gw-modal-verify-btn');
+
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  if (mountEl) { mountEl.classList.add('hidden'); mountEl.innerHTML = ''; }
+  if (frameEl) { frameEl.classList.add('hidden'); frameEl.src = ''; }
+  if (verifyBtn) verifyBtn.classList.add('hidden');
+  if (statusEl) statusEl.textContent = 'Initialising secure gateway session…';
+  if (titleEl) titleEl.textContent = `${provider.charAt(0).toUpperCase() + provider.slice(1)} Secure Checkout`;
+  if (subtitleEl) subtitleEl.textContent = `Fee payment — ${instName}`;
+  if (amountEl) amountEl.textContent = `₹${Number(data.amountDisplay || amount).toLocaleString('en-IN')}`;
+  if (orderRef) orderRef.textContent = `Order ${data.orderId}`;
+
+  try { pushModalStack('oxyfit-gateway-modal'); } catch (_) {}
+  modal.classList.remove('hidden');
+  appState.gatewayOrder = data;
+
+  const runAfterLoad = () => {
+    if (loadingEl) loadingEl.classList.add('hidden');
+    if (statusEl) statusEl.textContent = `Complete payment securely in the ${provider.charAt(0).toUpperCase() + provider.slice(1)} window, then tap Verify.`;
+    if (verifyBtn) verifyBtn.classList.remove('hidden');
+  };
+
+  if (provider === 'razorpay') {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => {
+      if (!window.Razorpay) { runAfterLoad(); return; }
+      const gw = appState.memberPaymentGateway || {};
+      const rzp = new window.Razorpay({
+        key: data.providerKeyId || '',
+        order_id: data.providerOrderId,
+        amount: data.amount,
+        currency: data.currency || 'INR',
+        name: instName,
+        description: 'Fee Payment',
+        prefill: { name: '', email: '', contact: '' },
+        theme: { color: '#059669' },
+        handler: (resp) => {
+          if (appState.gatewayOrder) appState.gatewayOrder.razorpayPaymentId = resp.razorpay_payment_id;
+          window.verifyGatewayCheckout();
+        },
+        modal: { ondismiss: () => {
+          if (statusEl) statusEl.textContent = 'Checkout closed. Tap Verify if you already paid.';
+          if (verifyBtn) verifyBtn.classList.remove('hidden');
+        } }
+      });
+      rzp.open();
+      runAfterLoad();
+    };
+    script.onerror = () => {
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (mountEl) { mountEl.classList.remove('hidden'); mountEl.innerHTML = `<div class="text-center text-slate-700">Razorpay checkout could not be loaded. Use <a href="${escHtml(data.redirectUrl || '#')}" target="_blank" rel="noopener">this payment link</a> or tap Verify after paying.</div>`; }
+      if (statusEl) statusEl.textContent = 'Checkout window unavailable.';
+      if (verifyBtn) verifyBtn.classList.remove('hidden');
+    };
+    document.head.appendChild(script);
+  } else if (provider === 'stripe') {
+    if (frameEl) { frameEl.classList.remove('hidden'); frameEl.src = data.redirectUrl; }
+    if (mountEl) {
+      mountEl.classList.remove('hidden');
+      mountEl.innerHTML = `<div class="text-center text-slate-700 mt-4"><a href="${escHtml(data.redirectUrl)}" target="_blank" rel="noopener" class="underline">Open Stripe Checkout in a new tab</a></div>`;
+    }
+    runAfterLoad();
+  } else if (provider === 'cashfree') {
+    const script = document.createElement('script');
+    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+    script.onload = () => {
+      try {
+        if (window.Cashfree) {
+          const cf = window.Cashfree({ mode: data.environment || 'sandbox' });
+          cf.checkout({ paymentSessionId: data.paymentSessionId, redirectTarget: '_modal' });
+        }
+      } catch (_) {}
+      runAfterLoad();
+    };
+    script.onerror = () => {
+      if (frameEl) { frameEl.classList.remove('hidden'); frameEl.src = data.redirectUrl; }
+      if (mountEl) {
+        mountEl.classList.remove('hidden');
+        mountEl.innerHTML = `<div class="text-center text-slate-700 mt-4"><a href="${escHtml(data.redirectUrl || '#')}" target="_blank" rel="noopener" class="underline">Open Cashfree Checkout in a new tab</a></div>`;
+      }
+      runAfterLoad();
+    };
+    document.head.appendChild(script);
+  } else if (provider === 'billdesk') {
+    loadBillDeskSdkAndOpen(data, runAfterLoad);
   } else {
-    showLightbox({ title: 'Payment Error', message: data.error || 'Online payment failed.', type: 'error' });
+    runAfterLoad();
   }
 };
+
+window.closeGatewayCheckout = function () {
+  closeSpecificModal('oxyfit-gateway-modal');
+  const loadingEl = document.getElementById('gw-modal-loading');
+  const mountEl = document.getElementById('gw-modal-mount');
+  const frameEl = document.getElementById('gw-modal-frame');
+  const verifyBtn = document.getElementById('gw-modal-verify-btn');
+  if (loadingEl) loadingEl.classList.add('hidden');
+  if (mountEl) { mountEl.classList.add('hidden'); mountEl.innerHTML = ''; }
+  if (frameEl) { frameEl.classList.add('hidden'); frameEl.src = ''; }
+  if (verifyBtn) verifyBtn.classList.add('hidden');
+  appState.gatewayOrder = null;
+};
+
+window.verifyGatewayCheckout = async function () {
+  const order = appState.gatewayOrder;
+  if (!order || !order.orderId) return;
+  if (window.__gwVerifying) return;
+  window.__gwVerifying = true;
+  const statusEl = document.getElementById('gw-modal-status');
+  if (statusEl) statusEl.textContent = 'Verifying payment with gateway…';
+  try {
+    const body = { orderId: order.orderId };
+    if (order.provider === 'razorpay' && order.razorpayPaymentId) body.razorpayPaymentId = order.razorpayPaymentId;
+    const res = await apiFetch('/api/member/payments/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    closeSpecificModal('oxyfit-gateway-modal');
+    appState.gatewayOrder = null;
+    window.__gwVerifying = false;
+    if (res.ok && data.success && data.status === 'paid') {
+      showLightbox({ title: 'Payment Successful', message: data.message || 'Payment verified and recorded.', type: 'success' });
+      await loadMemberPortal();
+    } else if (res.ok && data.success && data.status === 'failed') {
+      showLightbox({ title: 'Payment Failed', message: data.message || 'Payment was not completed.', type: 'error' });
+    } else if (res.ok && data.success) {
+      showToast('Payment is still pending — complete it in the gateway window.');
+    } else {
+      showLightbox({ title: 'Payment Error', message: (data && data.error) || 'Could not verify payment.', type: 'error' });
+    }
+  } catch (e) {
+    window.__gwVerifying = false;
+    showLightbox({ title: 'Payment Error', message: 'Network error — could not verify payment.', type: 'error' });
+  }
+};
+
+async function loadBillDeskSdkAndOpen(data, onReady) {
+  const sdkBase = data.sdkBase || 'https://uat.billdesk.com/jssdk/v1/dist/';
+  const mountEl = document.getElementById('gw-modal-mount');
+  const statusEl = document.getElementById('gw-modal-status');
+  const verifyBtn = document.getElementById('gw-modal-verify-btn');
+  const loadingEl = document.getElementById('gw-modal-loading');
+
+  const idCss = 'bd-sdk-css';
+  const idEs = 'bd-sdk-esm';
+  const idNm = 'bd-sdk-nomodule';
+  if (!document.getElementById(idCss)) {
+    const link = document.createElement('link');
+    link.id = idCss; link.rel = 'stylesheet'; link.href = sdkBase + 'billdesksdk/billdesksdk.css';
+    document.head.appendChild(link);
+  }
+  if (!document.getElementById(idEs)) {
+    const s = document.createElement('script');
+    s.id = idEs; s.type = 'module'; s.src = sdkBase + 'billdesksdk/billdesksdk.esm.js';
+    document.head.appendChild(s);
+  }
+  if (!document.getElementById(idNm)) {
+    const s = document.createElement('script');
+    s.id = idNm; s.nomodule = ''; s.src = sdkBase + 'billdesksdk.js';
+    document.head.appendChild(s);
+  }
+
+  let tried = 0;
+  const poll = setInterval(() => {
+    tried++;
+    if (window.loadBillDeskSdk) {
+      clearInterval(poll);
+      if (loadingEl) loadingEl.classList.add('hidden');
+      try {
+        window.loadBillDeskSdk({
+          responseHandler: (txn) => {
+            if (Number(txn?.status) === 200) {
+              if (appState.gatewayOrder) appState.gatewayOrder.billdeskTxn = txn;
+              window.verifyGatewayCheckout();
+            } else {
+              if (statusEl) statusEl.textContent = 'Payment was not completed. You can retry in the window or tap Verify.';
+              if (verifyBtn) verifyBtn.classList.remove('hidden');
+            }
+          },
+          merchantLogo: data.merchantLogo || undefined,
+          flowConfig: {
+            merchantId: data.merchantId,
+            authToken: data.authToken,
+            bdOrderId: data.bdOrderId,
+            childWindow: !!data.childWindow,
+            retryCount: Number(data.retryCount) || 3
+          },
+          flowType: 'payments'
+        });
+      } catch (_) {
+        if (mountEl) { mountEl.classList.remove('hidden'); mountEl.innerHTML = `<div class="text-center text-slate-700 mt-4"><a href="${escHtml(data.redirectUrl || '#')}" target="_blank" rel="noopener" class="underline">Open BillDesk Checkout in a new tab</a></div>`; }
+        if (verifyBtn) verifyBtn.classList.remove('hidden');
+      }
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    if (tried > 20) {
+      clearInterval(poll);
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (mountEl) { mountEl.classList.remove('hidden'); mountEl.innerHTML = `<div class="text-center text-slate-700 mt-4">BillDesk SDK did not load. <a href="${escHtml(data.redirectUrl || '#')}" target="_blank" rel="noopener" class="underline">Open BillDesk Checkout in a new tab</a> or tap Verify after paying.</div>`; }
+      if (verifyBtn) verifyBtn.classList.remove('hidden');
+      if (typeof onReady === 'function') onReady();
+    }
+  }, 400);
+}
+
+window.oxyfitCopyText = async function (text, label) {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    showToast(`${label || 'Text'} copied!`);
+    return true;
+  } catch (e) {
+    showToast('Could not copy to clipboard.');
+    return false;
+  }
+};
+
+window.onPaymentProviderChange = function () {
+  const provider = document.getElementById('pg-provider')?.value || 'razorpay';
+  const mode = document.getElementById('pg-mode')?.value || 'test';
+  const bdFields = document.getElementById('pg-billdesk-fields');
+  if (bdFields) bdFields.classList.toggle('hidden', provider !== 'billdesk');
+
+  const keyIdLabel = document.getElementById('pg-key-id-label');
+  const keySecretLabel = document.getElementById('pg-key-secret-label');
+  const keyIdInput = document.getElementById('pg-key-id');
+  const keySecretInput = document.getElementById('pg-key-secret');
+  const sdkBaseInput = document.getElementById('pg-sdk-base');
+
+  if (keyIdInput) keyIdInput.placeholder = '';
+  if (keySecretInput) keySecretInput.placeholder = '';
+  if (keyIdLabel) keyIdLabel.textContent = 'Key ID';
+  if (keySecretLabel) keySecretLabel.textContent = 'Secret Key';
+  if (sdkBaseInput) sdkBaseInput.placeholder = (mode === 'live' ? 'https://pay.billdesk.com/jssdk/v1/dist/' : 'https://uat.billdesk.com/jssdk/v1/dist/');
+
+  if (provider === 'razorpay') {
+    if (keyIdLabel) keyIdLabel.textContent = 'Key ID';
+    if (keySecretLabel) keySecretLabel.textContent = 'Secret Key';
+    if (keyIdInput) keyIdInput.placeholder = 'rzp_test_… or rzp_live_…';
+    if (keySecretInput) keySecretInput.placeholder = 'your_secret';
+  } else if (provider === 'stripe') {
+    if (keyIdLabel) keyIdLabel.textContent = 'Publishable Key';
+    if (keySecretLabel) keySecretLabel.textContent = 'Secret Key';
+    if (keyIdInput) keyIdInput.placeholder = 'pk_test_… or pk_live_…';
+    if (keySecretInput) keySecretInput.placeholder = 'sk_test_… or sk_live_…';
+  } else if (provider === 'cashfree') {
+    if (keyIdLabel) keyIdLabel.textContent = 'App ID';
+    if (keySecretLabel) keySecretLabel.textContent = 'Secret Key';
+    if (keyIdInput) keyIdInput.placeholder = 'TEST… or LIVE…';
+    if (keySecretInput) keySecretInput.placeholder = 'your_secret';
+  } else if (provider === 'billdesk') {
+    if (keyIdLabel) keyIdLabel.textContent = 'BillDesk Key ID';
+    if (keySecretLabel) keySecretLabel.textContent = 'Secret Key';
+  }
+  renderGatewayLinks();
+};
+
+function renderGatewayLinks() {
+  const body = document.getElementById('pg-links-body');
+  const links = appState.paymentGatewayLinks || {};
+  if (!body) return;
+  const cards = [
+    { key: 'razorpay', label: 'Razorpay', dashboardHint: 'Dashboard → Webhooks: add endpoint at the webhook URL below. Events: payment.captured, payment.failed, order.paid.' },
+    { key: 'stripe', label: 'Stripe', dashboardHint: 'Dashboard → Webhooks → Add endpoint. Event: checkout.session.completed. Signing secret = your Webhook Secret above.' },
+    { key: 'cashfree', label: 'Cashfree', dashboardHint: 'Dashboard → Webhook configuration. Events: PAYMENT_SUCCESS_WEBHOOK, PAYMENT_FAILED_WEBHOOK. Signature secret = your Secret Key above.' },
+    { key: 'billdesk', label: 'BillDesk', dashboardHint: 'Return URL handles browser POST/redirect; webhook URL receives the JWS transaction_response.' }
+  ];
+  let html = '';
+  for (const c of cards) {
+    const info = links[c.key] || {};
+    const active = (document.getElementById('pg-provider')?.value || 'razorpay') === c.key;
+    const webhookUrl = info.webhookUrl || '';
+    const returnUrl = info.returnUrl || '';
+    html += `
+      <div class="border rounded-xl p-3 ${active ? 'ring-2 ring-emerald-500 bg-emerald-50' : 'bg-white border-slate-200'}" data-provider="${c.key}">
+        <div class="flex items-center gap-2 mb-2">
+          <div class="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold">${c.label.charAt(0)}</div>
+          <div class="font-semibold text-slate-800 text-sm">${c.label}</div>
+          ${active ? '<span class="ml-auto text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Active</span>' : ''}
+        </div>
+        <div class="text-[11px] text-slate-500 mb-1.5">${c.dashboardHint}</div>
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <div class="font-mono text-[10px] text-slate-400 w-16">Webhook</div>
+            <div class="flex-1 truncate text-[11px] text-slate-700">${escHtml(webhookUrl || '—')}</div>
+            <button type="button" onclick="oxyfitCopyText('${escHtmlJs(webhookUrl)}', 'Webhook URL')" class="text-[10px] text-indigo-600 underline">Copy</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="font-mono text-[10px] text-slate-400 w-16">Return</div>
+            <div class="flex-1 truncate text-[11px] text-slate-700">${escHtml(returnUrl || '—')}</div>
+            <button type="button" onclick="oxyfitCopyText('${escHtmlJs(returnUrl)}', 'Return URL')" class="text-[10px] text-indigo-600 underline">Copy</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  body.innerHTML = html;
+}
+
+function escHtmlJs(s) {
+  return String(s).replace(/\\/g, '\\\\').replace(/'/g, '\\\'').replace(/</g, '\\x3c').replace(/>/g, '\\x3e');
+}
 
 function setupSupportAndMemberPortalHandlers() {
   document.getElementById('admin-payment-gateway-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const payload = {
-      enabled: !!document.getElementById('pg-enabled')?.checked,
-      provider: document.getElementById('pg-provider')?.value || 'razorpay',
-      mode: document.getElementById('pg-mode')?.value || 'test',
-      keyId: document.getElementById('pg-key-id')?.value.trim() || '',
-      keySecret: document.getElementById('pg-key-secret')?.value.trim() || '',
-      currency: 'INR'
-    };
-    const res = await apiFetch('/api/admin/payment-gateway', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (res.ok && data.success) showToast('Payment gateway saved.');
-    else showLightbox({ title: 'Gateway Error', message: data.error || 'Could not save gateway settings.', type: 'error' });
+    const form = e.currentTarget;
+    if (form.dataset.busy === '1') return;
+    const chk = document.getElementById('pg-enabled');
+    if (chk && chk.dataset.pending === '1') {
+      showToast('Please wait for the gateway toggle to finish.');
+      return;
+    }
+    form.dataset.busy = '1';
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const payload = {
+        enabled: !!chk?.checked,
+        provider: document.getElementById('pg-provider')?.value || 'razorpay',
+        mode: document.getElementById('pg-mode')?.value || 'test',
+        keyId: document.getElementById('pg-key-id')?.value.trim() || '',
+        keySecret: document.getElementById('pg-key-secret')?.value.trim() || '',
+        currency: document.getElementById('pg-currency')?.value.trim() || 'INR',
+        webhookSecret: document.getElementById('pg-webhook-secret')?.value.trim() || '',
+        clientId: document.getElementById('pg-client-id')?.value.trim() || '',
+        hmacKey: document.getElementById('pg-hmac-key')?.value.trim() || '',
+        merchantId: document.getElementById('pg-merchant-id')?.value.trim() || '',
+        itemCode: document.getElementById('pg-item-code')?.value.trim() || 'DIRECT',
+        uatPrefix: document.getElementById('pg-uat-prefix')?.value.trim() || '',
+        merchantLogo: document.getElementById('pg-merchant-logo')?.value.trim() || '',
+        sdkBase: document.getElementById('pg-sdk-base')?.value.trim() || '',
+        childWindow: document.getElementById('pg-child-window')?.value === 'true',
+        retryCount: parseInt(document.getElementById('pg-retry-count')?.value || '3', 10) || 3
+      };
+      const res = await apiFetch('/api/admin/payment-gateway', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (chk) chk.dataset.confirmed = payload.enabled ? '1' : '0';
+        showToast('Payment gateway saved.');
+        await loadAdminPaymentGateway();
+      } else {
+        showLightbox({ title: 'Gateway Error', message: data.error || 'Could not save gateway settings.', type: 'error' });
+      }
+    } catch (err) {
+      showLightbox({ title: 'Gateway Error', message: 'Network error — gateway settings were not saved.', type: 'error' });
+    } finally {
+      form.dataset.busy = '0';
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   document.getElementById('tenant-bank-details-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const payload = {
-      institutionId: appState.activeInstitutionId || 'inst_default',
-      bankName: document.getElementById('bank-name')?.value.trim() || '',
-      bankAccountName: document.getElementById('bank-account-name')?.value.trim() || '',
-      bankAccountNumber: document.getElementById('bank-account-number')?.value.trim() || '',
-      bankIfsc: document.getElementById('bank-ifsc')?.value.trim().toUpperCase() || '',
-      upiId: document.getElementById('bank-upi-id')?.value.trim() || '',
-      paymentInstructions: document.getElementById('bank-instructions')?.value.trim() || ''
-    };
-    const res = await apiFetch('/api/tenant/bank-details', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (res.ok && data.success) showToast('Institution bank & UPI details updated.');
-    else showLightbox({ title: 'Error', message: data.error || 'Could not save bank details.', type: 'error' });
+    const form = e.currentTarget;
+    if (form.dataset.busy === '1') return;
+    form.dataset.busy = '1';
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const payload = {
+        institutionId: appState.activeInstitutionId || 'inst_default',
+        bankName: document.getElementById('bank-name')?.value.trim() || '',
+        bankAccountName: document.getElementById('bank-account-name')?.value.trim() || '',
+        bankAccountNumber: document.getElementById('bank-account-number')?.value.trim() || '',
+        bankIfsc: document.getElementById('bank-ifsc')?.value.trim().toUpperCase() || '',
+        upiId: document.getElementById('bank-upi-id')?.value.trim() || '',
+        upiPayeeName: document.getElementById('bank-upi-payee-name')?.value.trim() || '',
+        upiBrandName: document.getElementById('bank-upi-brand-name')?.value.trim() || '',
+        upiLogoUrl: document.getElementById('bank-upi-logo-url')?.value.trim() || '',
+        upiBranchLabel: document.getElementById('bank-upi-branch-label')?.value.trim() || '',
+        upiEnabled: document.getElementById('bank-upi-enabled')?.checked === true,
+        paymentInstructions: document.getElementById('bank-instructions')?.value.trim() || ''
+      };
+      const res = await apiFetch('/api/tenant/bank-details', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        showToast('Institution bank & UPI details updated.');
+        await loadTenantBankDetails();
+      }
+      else showLightbox({ title: 'Error', message: data.error || 'Could not save bank details.', type: 'error' });
+    } catch (err) {
+      showLightbox({ title: 'Error', message: 'Network error — bank details were not saved.', type: 'error' });
+    } finally {
+      form.dataset.busy = '0';
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   document.getElementById('member-pay-form')?.addEventListener('submit', async (e) => {
@@ -7347,30 +9196,92 @@ function setupSupportAndMemberPortalHandlers() {
     const amount = parseFloat(document.getElementById('mp-pay-amount')?.value || '0');
     if (!amount || amount <= 0) { showToast('Enter a valid amount.'); return; }
 
+    const bank = appState.memberBankDetails || {};
+    const gw = appState.memberPaymentGateway || {};
+    const upiEnabled = Boolean(bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0));
+
     if (mode === 'gateway') {
+      if (!(gw.enabled && gw.provider)) { showToast('Online payment gateway is not configured.'); return; }
       await submitMemberGatewayPayment();
       return;
     }
 
-    // UPI QR mode: customer pays via UPI app; UTR reference is still required for records.
-    const txRef = document.getElementById('mp-pay-ref')?.value.trim() || '';
-    if (!txRef) { showToast('Enter the UPI / Bank UTR transaction reference received after transfer.'); return; }
     const customerUpi = document.getElementById('mp-pay-customer-upi')?.value.trim() || '';
-    const ok = await showCustomConfirm({
-      title: mode === 'upi' ? 'Confirm UPI Payment' : 'Confirm Bank / UPI Payment',
-      message: `Submit payment of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
+    const txRef = document.getElementById('mp-pay-ref')?.value.trim() || '';
+    const order = appState.memberUpiOrder;
+    const matchingOrder = order && Number(order.amount) === amount;
+
+    if (mode === 'upi') {
+      if (!bank.upiId || !upiEnabled) { showLightbox({ title: 'UPI Not Configured', message: 'UPI ID (VPA) is not configured or UPI payments are disabled for this institution.', type: 'error' }); return; }
+      if (matchingOrder && txRef) {
+        const ok = await showCustomConfirm({
+          title: 'Confirm UPI Payment',
+          message: `Submit UPI payment of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
+          confirmText: 'Submit Payment',
+          type: 'info'
+        });
+        if (!ok) return;
+        const res = await apiFetch('/api/member/payments/verify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId, transactionRef: txRef, customerUpi })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          e.target.reset();
+          appState.memberUpiOrder = null;
+          renderMemberPayModePanels();
+          showLightbox({ title: 'Payment Recorded', message: data.message || 'UPI fee payment recorded.', type: 'success' });
+          await loadMemberPortal();
+        } else {
+          showLightbox({ title: 'Payment Error', message: data.error || 'UPI payment submission failed.', type: 'error' });
+        }
+        return;
+      }
+      if (matchingOrder && !txRef) {
+        const utrIn = document.getElementById('mp-upi-utr');
+        if (utrIn) utrIn.focus();
+        showToast('Enter the UPI reference / UTR shown in your UPI app after paying.');
+        return;
+      }
+      // No active order — initiate one first.
+      const ok = await showCustomConfirm({
+        title: 'Create UPI Payment Order',
+        message: `Create a UPI payment order of ₹${amount.toLocaleString('en-IN')}? Scan the QR / open your UPI app, then enter the UTR below to confirm.`,
+        confirmText: 'Create Order',
+        type: 'info'
+      });
+      if (!ok) return;
+      const res = await apiFetch('/api/member/payments/initiate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'upi', customerUpi })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showLightbox({ title: 'Payment Error', message: data.error || 'Could not start UPI payment.', type: 'error' }); return;
+      }
+      appState.memberUpiOrder = data;
+      renderMemberPayModePanels();
+      renderUpiQrCode();
+      showToast('UPI order created — scan the QR or open your UPI app to pay.');
+      const utrIn = document.getElementById('mp-upi-utr');
+      if (utrIn) utrIn.focus();
+      return;
+    }
+
+    // bank_transfer — Transaction / UTR Reference required
+    if (!txRef) { showToast('Enter the Transaction / UTR Reference received after your bank transfer.'); return; }
+    const ok2 = await showCustomConfirm({
+      title: 'Confirm Bank / UPI Payment',
+      message: `Submit bank transfer of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
       confirmText: 'Submit Payment',
       type: 'info'
     });
-    if (!ok) return;
-    const res = await apiFetch('/api/member/pay-online', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, paymentMode: mode, transactionRef: txRef })
+    if (!ok2) return;
+    const res = await apiFetch('/api/member/payments/initiate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'bank_transfer', transactionRef: txRef, customerUpi })
     });
     const data = await res.json();
     if (res.ok && data.success) {
       e.target.reset();
+      appState.memberUpiOrder = null;
       renderMemberPayModePanels();
       showLightbox({ title: 'Payment Recorded', message: data.message || 'Fee payment recorded.', type: 'success' });
       await loadMemberPortal();
@@ -7508,7 +9419,7 @@ function setupSupportAndMemberPortalHandlers() {
     e.preventDefault();
     if (!isSuperAdminRole(appState.userRole)) return;
     const payload = {
-      orgPrefix: document.getElementById('idfmt-org')?.value.trim() || 'OxyFit',
+      orgPrefix: document.getElementById('idfmt-org')?.value.trim() || String(appState.config?.appTitle || 'OxyFit').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'OXYFIT',
       branchPrefix: document.getElementById('idfmt-branch-prefix')?.value.trim() || 'B',
       branchDigits: parseInt(document.getElementById('idfmt-branch-digits')?.value || '3', 10) || 3,
       dateFormat: document.getElementById('idfmt-date-format')?.value || 'YYYYMM',
@@ -7533,6 +9444,7 @@ function setupSupportAndMemberPortalHandlers() {
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.success) {
       appState.idFormats = data.idFormats;
+      loadAdminIdFormatsForm();
       renderIdFormatPreview();
       showToast(data.message || 'Ecosystem ID format variables saved.');
     } else {

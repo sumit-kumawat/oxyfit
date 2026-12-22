@@ -108,11 +108,11 @@ if (!checkDBConnection()) {
           <span class="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
           <span>New Admissions Open</span>
         </div>
-        <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Join OxyFit</h2>
+        <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Join <span data-pb-name>OxyFit</span></h2>
         <p class="text-slate-300 text-xs sm:text-sm leading-relaxed">
           Complete the step-by-step registration wizard below. After submission, your application will be verified by
           the Academy Manager to generate your permanent Student ID (<span
-            class="font-mono text-red-400 font-bold">OxyFitSTD20XXXXX</span>) and Digital Mat Pass.
+            class="font-mono text-red-400 font-bold" data-pb-id-sample="STD20XXXXX">OxyFitSTD20XXXXX</span>) and Digital Mat Pass.
         </p>
       </div>
     </div>
@@ -400,14 +400,13 @@ if (!checkDBConnection()) {
             <span class="text-xs font-extrabold text-amber-900 block">Review Summary & Terms</span>
             <p class="text-[11px] text-amber-800 leading-relaxed">
               By submitting this form, you certify that all information provided across Steps 1 to 4 is accurate. Your
-              application will be sent to the OxyFit management team for review.
+              application will be sent to the <span data-pb-name>OxyFit</span> management team for review.
             </p>
             <label class="flex items-start gap-3 cursor-pointer pt-2">
-              <input type="checkbox" id="adm-declaration" required
-                class="w-4 h-4 mt-0.5 text-red-600 rounded border-slate-300 focus:ring-red-500" />
+              <input type="checkbox" id="adm-declaration" required class="oxy-check mt-0.5" />
               <span class="text-xs text-slate-700 font-medium leading-relaxed">
                 I hereby declare that the information provided above is true and correct. I agree to abide by the rules,
-                discipline, and training guidelines of <strong>OxyFit</strong>.
+                discipline, and training guidelines of <strong data-pb-name>OxyFit</strong>.
               </span>
             </label>
           </div>

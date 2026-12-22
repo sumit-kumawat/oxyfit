@@ -225,16 +225,76 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $name = trim($body['targetName'] ?? $body['name'] ?? 'Athlete');
         $studentId = trim($body['studentId'] ?? '');
         $belt = trim($body['belt'] ?? 'White Belt');
+        $instId = $user['institutionId'] ?? 'inst_default';
+        $branchId = ($user['activeBranchId'] ?? 'all') === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId'];
+        $brand = getSiteBrandingConfig($db, $instId, false);
+        $brandTitle = trim((string)($brand['idCardTitle'] ?? '')) ?: trim((string)($brand['appTitle'] ?? '')) ?: 'OxyFit';
+        $siteUrl = rtrim((string)($brand['siteUrl'] ?? ''), '/');
+        $verifyUrl = $siteUrl !== '' && $studentId !== '' ? $siteUrl . '/verify?id=' . rawurlencode($studentId) : '';
+        $esc = static function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
+
+        // Resolve branch-level contact details (falls back to ID card / core contacts).
+        $branchPhone = '';
+        $branchEmail = '';
+        $branchAddress = '';
+        $branchName = '';
+        $branchLogo = '';
+        if ($db) {
+            try {
+                $bStmt = $db->prepare("SELECT name, code, address, city, state, phone, email, logoUrl FROM branches WHERE (code = ? OR id = ?) AND institutionId = ? LIMIT 1");
+                $bStmt->execute([$branchId, $branchId, $instId]);
+                $bRow = $bStmt->fetch(PDO::FETCH_ASSOC);
+                if (is_array($bRow)) {
+                    $branchName = trim((string)($bRow['name'] ?? ''));
+                    $branchPhone = trim((string)($bRow['phone'] ?? ''));
+                    $branchEmail = trim((string)($bRow['email'] ?? ''));
+                    $branchAddress = implode(', ', array_unique(array_filter([
+                        trim((string)($bRow['address'] ?? '')),
+                        trim((string)($bRow['city'] ?? '')),
+                        trim((string)($bRow['state'] ?? '')),
+                    ], static function ($v) { return $v !== ''; })));
+                    $branchLogo = trim((string)($bRow['logoUrl'] ?? ''));
+                }
+            } catch (Throwable $e) {}
+        }
+        $contactPhone = $branchPhone !== '' ? $branchPhone : trim((string)($brand['idCardContactPhone'] ?? ''));
+        $contactEmail = $branchEmail !== '' ? $branchEmail : trim((string)($brand['idCardContactEmail'] ?? ''));
+        $showContact = ($brand['idCardShowContact'] ?? true) !== false;
+        $showBranch = ($brand['idCardShowBranch'] ?? true) !== false;
+
+        $lines = [
+            "<p>Your official Digital Mat Pass is active.</p>",
+            "<p><strong>Student ID:</strong> " . $esc($studentId) . "<br/><strong>Current Belt:</strong> " . $esc($belt) . "</p>"
+        ];
+        if ($showBranch) {
+            $branchLabel = $branchName !== '' ? $branchName . ($branchId !== '' ? " ({$branchId})" : '') : $branchId;
+            if ($branchLabel !== '') {
+                $lines[] = "<p><strong>Branch:</strong> " . $esc($branchLabel) . "</p>";
+            }
+        }
+        if ($verifyUrl !== '') {
+            $lines[] = "<p><strong>Online Verification:</strong> <a href=\"" . $esc($verifyUrl) . "\">" . $esc($verifyUrl) . "</a></p>";
+        }
+        if ($showContact) {
+            $contactBits = [];
+            if ($branchAddress !== '') $contactBits[] = "<strong>Address:</strong> " . $esc($branchAddress);
+            if ($contactPhone !== '') $contactBits[] = "<strong>Phone:</strong> " . $esc($contactPhone);
+            if ($contactEmail !== '') $contactBits[] = "<strong>Email:</strong> " . $esc($contactEmail);
+            if ($contactBits) {
+                $lines[] = "<p>" . implode('<br/>', $contactBits) . "</p>";
+            }
+        }
 
         $res = dispatchAutomatedEmail([
-            'institutionId' => $user['institutionId'] ?? 'inst_default',
-            'branchId' => $user['activeBranchId'] === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId'],
+            'institutionId' => $instId,
+            'branchId' => $branchId,
             'category' => 'id_card',
             'targetEmail' => $email,
             'targetName' => $name,
-            'subject' => "Official Student Digital ID Card (" . htmlspecialchars((string)$studentId, ENT_QUOTES, 'UTF-8') . ") - OxyFit",
+            'subject' => "Official Student Digital ID Card (" . $esc($studentId) . ") - " . $esc($brandTitle),
             'subtitle' => 'Digital Mat Pass & Athlete Credentials',
-            'contentHtml' => "<p>Your official Digital Mat Pass is active.</p><p><strong>Student ID:</strong> " . htmlspecialchars((string)$studentId, ENT_QUOTES, 'UTF-8') . "<br/><strong>Current Belt:</strong> " . htmlspecialchars((string)$belt, ENT_QUOTES, 'UTF-8') . "</p>",
+            'contentHtml' => implode("\n", $lines),
+            'brandLogo' => $branchLogo !== '' ? $branchLogo : (string)($brand['idCardLogoUrl'] ?? ''),
             'triggeredBy' => $user['username']
         ]);
         jsonResponse($res, !empty($res['success']) ? 200 : 400);
@@ -674,7 +734,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             if (!$staff) jsonError('Staff member not found.', 404);
             $targetRole = strtolower((string)($staff['role'] ?? ''));
             $targetUname = strtolower((string)($staff['username'] ?? ''));
-            if ($targetUname === 'admin' || in_array($targetRole, ['admin', 'tenant_admin', 'root', 'super_admin'], true)) {
+            if (isProtectedPrivilegedAccount(['username' => $targetUname, 'role' => $targetRole])) {
                 jsonError('403 Forbidden. Admin and Root accounts are exempt from Staff Attendance marking.', 403);
             }
             $branchId = $staff['branchId'] ?? ($user['branchId'] ?? 'HQ');

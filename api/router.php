@@ -165,7 +165,10 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
 // CSRF Protection: issue token cookie/header for every request, and reject cookie-authenticated
 // mutating requests that do not carry a matching X-CSRF-Token header.
 getOrCreateCsrfToken();
-if (!verifyCsrfRequest()) {
+// Payment gateway webhooks/return callbacks are cross-site POSTs authenticated by signatures
+// (HMAC/JWS) or server-side verification, never by ambient session cookies.
+$isPaymentCallbackPath = (bool)preg_match('#^/public/payment-(webhook|return)/#', $path);
+if (!$isPaymentCallbackPath && !verifyCsrfRequest()) {
     jsonError('CSRF validation failed. Refresh the page and try again.', 403);
 }
 

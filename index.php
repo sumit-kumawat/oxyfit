@@ -75,41 +75,47 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
   <!-- ========================================== -->
   <div id="view-login" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4" style="<?= $brand['loginBackgroundUrl'] !== '' ? 'background-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');background-size:cover;background-position:center;' : '' ?>">
-    <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 p-8 space-y-6">
+    <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
-        <div class="w-16 h-16 rounded-[12px] bg-white p-2 flex items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer" title="Refresh Page" onclick="location.reload()">
-          <img id="login-logo" src="<?= $esc($brand['appIcon']) ?>" alt="<?= $esc($brand['appTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
+        <div id="login-logo-box" class="w-16 h-16 rounded-xl bg-white p-2 items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
+          <img id="login-logo" src="<?= $esc($brand['loginLogoUrl']) ?>" alt="<?= $esc($brand['loginTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
-        <h1 class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2">
-          <span id="login-app-title"><?= $esc($brand['appTitle']) ?></span>
+        <h1 id="login-title-wrap" class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2<?= $brand['loginShowTitle'] ? '' : ' hidden' ?>">
+          <span id="login-app-title"><?= $esc($brand['loginTitle']) ?></span>
         </h1>
-        <span class="px-3.5 py-1 rounded-full text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 shadow-sm" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></span>
+        <p id="login-subtitle" class="text-xs text-slate-500 font-medium<?= ($brand['loginSubtitle'] !== '' && $brand['loginShowTitle']) ? '' : ' hidden' ?>"><?= $esc($brand['loginSubtitle']) ?></p>
+        <span class="px-3.5 py-1 rounded-full text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 shadow-sm<?= $brand['loginShowVersion'] ? '' : ' hidden' ?>" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></span>
       </div>
 
       <form id="login-form" class="space-y-4" onsubmit="return false;">
-        <div id="inactivity-logout-alert" class="hidden p-3 rounded-[12px] bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
+        <div id="inactivity-logout-alert" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
           <span class="material-symbols-outlined text-base text-amber-600">timer_off</span>
           <span>Your session expired due to inactivity. Please sign in again.</span>
         </div>
 
-        <div id="login-error" class="hidden p-3 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
+        <div id="login-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
           Invalid username or password.
         </div>
 
+        <div id="login-reset-success" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center"></div>
+
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Username or Email</label>
-          <input type="text" id="login-username" required autocomplete="username" placeholder="e.g. admin"
-            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          <input type="text" id="login-username" required autocomplete="username" placeholder="Enter your username"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-          <input type="password" id="login-password" required autocomplete="current-password" placeholder="••••••••"
-            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-semibold text-slate-700">Password</label>
+            <button type="button" id="link-forgot-password" class="text-[11px] font-semibold text-red-600 hover:text-red-700">Forgot password?</button>
+          </div>
+          <input type="password" id="login-password" required autocomplete="current-password" placeholder="Enter your password"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
         </div>
 
         <button type="submit" id="btn-login-submit"
-          class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
+          class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
           <span class="material-symbols-outlined text-sm">login</span>
           <span>Sign In to Portal</span>
         </button>
@@ -122,7 +128,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <span class="flex-1 border-t border-slate-200"></span>
           </div>
           <button type="button" id="btn-google-login"
-            class="mt-3 w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-[12px] shadow-sm transition flex items-center justify-center gap-2">
+            class="mt-3 w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-2">
             <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" aria-hidden="true">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
               <path fill="#34A853" d="M12 23c2.97 0 5.46-.99 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/>
@@ -136,12 +142,68 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center">
           <span id="login-belt-exam-sep" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-slate-300">|</span>
-          <a id="login-belt-exam-link" href="/belt-exam" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-[12px] hover:bg-slate-100 transition">
+          <a id="login-belt-exam-link" href="/belt-exam" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
         </div>
       </form>
+
+      <!-- SELF-SERVICE: FORGOT PASSWORD REQUEST PANEL -->
+      <div id="login-forgot-panel" class="hidden space-y-4">
+        <div class="text-center space-y-1">
+          <h2 class="font-bold text-base text-slate-900">Reset your password</h2>
+          <p class="text-[11px] text-slate-500 leading-relaxed">Enter your username or email address and we will email you a secure link to reset your password.</p>
+        </div>
+        <div id="login-forgot-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center"></div>
+        <div id="login-forgot-success" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center"></div>
+        <form id="forgot-password-form" class="space-y-3" onsubmit="return false;">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Username or Email</label>
+            <input type="text" id="forgot-identifier" required autocomplete="username" placeholder="Enter your username or email"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          </div>
+          <button type="submit" id="btn-forgot-submit"
+            class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-sm">mail</span>
+            <span>Send Reset Link</span>
+          </button>
+        </form>
+        <button type="button" id="btn-forgot-back" class="w-full text-xs font-semibold text-slate-600 hover:text-slate-900 py-2 inline-flex items-center justify-center gap-1">
+          <span class="material-symbols-outlined text-sm">arrow_back</span><span>Back to sign in</span>
+        </button>
+      </div>
+
+      <!-- SELF-SERVICE: RESET PASSWORD WITH TOKEN (opened from email link ?reset_token=...) -->
+      <div id="login-reset-panel" class="hidden space-y-4">
+        <div class="text-center space-y-1">
+          <h2 class="font-bold text-base text-slate-900">Set a new password</h2>
+          <p class="text-[11px] text-slate-500 leading-relaxed">Choose a strong password of at least 8 characters.</p>
+        </div>
+        <div id="login-reset-panel-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center"></div>
+        <div id="login-reset-panel-success" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center"></div>
+        <form id="reset-token-form" class="space-y-3" onsubmit="return false;">
+          <input type="hidden" id="reset-token-value" />
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+            <input type="password" id="reset-new-password" required minlength="8" autocomplete="new-password" placeholder="Enter new password (min 8 characters)"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
+            <input type="password" id="reset-confirm-password" required minlength="8" autocomplete="new-password" placeholder="Re-enter new password"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          </div>
+          <button type="submit" id="btn-reset-token-submit"
+            class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-sm">lock_reset</span>
+            <span>Update Password</span>
+          </button>
+        </form>
+        <button type="button" id="btn-reset-back" class="w-full text-xs font-semibold text-slate-600 hover:text-slate-900 py-2 inline-flex items-center justify-center gap-1">
+          <span class="material-symbols-outlined text-sm">arrow_back</span><span>Back to sign in</span>
+        </button>
+      </div>
     </div>
 
     <p id="legal-copy" class="<?= $brand['legalContent'] !== '' ? '' : 'hidden' ?> mt-3 w-full max-w-md text-center text-[10px] leading-relaxed text-white/70 px-2"><?= $esc($brand['legalContent']) ?></p>
@@ -162,15 +224,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <!-- Logo Header -->
         <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2.5 cursor-pointer group min-w-0" id="sidebar-logo-container" title="Click to refresh portal data">
-            <div class="w-8 h-8 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0">
-              <img id="nav-logo" src="<?= $esc($brand['logoUrl']) ?>" alt="<?= $esc($brand['appTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
+            <div id="sidebar-logo-box" class="w-8 h-8 rounded-xl bg-white p-1 items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0<?= $brand['sidebarShowLogo'] ? ' flex' : ' hidden' ?>">
+              <img id="nav-logo" src="<?= $esc($brand['sidebarLogoUrl']) ?>" alt="<?= $esc($brand['sidebarTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
-            <div class="min-w-0">
-              <h1 class="font-bold text-[15px] tracking-tight text-slate-900 flex items-center gap-1.5 group-hover:text-red-600 transition truncate">
-                <span id="nav-app-title" class="truncate font-bold"><?= $esc($brand['appTitle']) ?></span>
+            <div id="sidebar-title-group" class="min-w-0<?= ($brand['sidebarShowTitle'] || $brand['sidebarShowSubtitle']) ? '' : ' hidden' ?>">
+              <h1 id="sidebar-title-row" class="font-bold text-[15px] tracking-tight text-slate-900 items-center gap-1.5 group-hover:text-red-600 transition truncate<?= $brand['sidebarShowTitle'] ? ' flex' : ' hidden' ?>">
+                <span id="nav-app-title" class="truncate font-bold"><?= $esc($brand['sidebarTitle']) ?></span>
                 <span id="app-version-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 font-semibold shrink-0">v<?= htmlspecialchars(APP_VERSION) ?></span>
               </h1>
-              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]" id="nav-app-subtitle"><?= $esc($brand['footerText']) ?></p>
+              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]<?= $brand['sidebarShowSubtitle'] ? '' : ' hidden' ?>" id="nav-app-subtitle"><?= $esc($brand['sidebarSubtitle']) ?></p>
             </div>
           </div>
           <button type="button" onclick="toggleMobileSidebar(false)" class="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600">
@@ -211,7 +273,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">folder_copy</span>
               <span class="truncate">Applications Console</span>
             </a>
-            <a href="#" data-tab="financials" id="nav-financials-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+            <a href="#" data-tab="financials" id="nav-financials-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance_wallet</span>
               <span class="truncate">Finance, Ledger &amp; Expenses</span>
             </a>
@@ -238,19 +300,19 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <!-- CANDIDATE / MEMBER PORTAL (SEPARATE MEMBER SIDEBAR) -->
           <div id="member-sidebar-nav" class="hidden space-y-0.5">
             <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Member Portal</div>
-            <a href="#" data-tab="member-portal" data-member-sec="profile" id="nav-member-profile-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+            <a href="#" data-tab="member-portal" data-member-sec="profile" id="nav-member-profile-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">person</span>
               <span class="truncate">My Profile</span>
             </a>
-            <a href="#" data-tab="member-portal" data-member-sec="fees" id="nav-member-fees-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+            <a href="#" data-tab="member-portal" data-member-sec="fees" id="nav-member-fees-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">payments</span>
               <span class="truncate">Fees &amp; Payment</span>
             </a>
-            <a href="#" data-tab="member-portal" data-member-sec="support" id="nav-member-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+            <a href="#" data-tab="member-portal" data-member-sec="support" id="nav-member-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
               <span class="truncate">Support Cases</span>
             </a>
-            <a href="#" data-tab="member-portal" data-member-sec="attendance" id="nav-member-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-[12px] font-medium text-[13px]">
+            <a href="#" data-tab="member-portal" data-member-sec="attendance" id="nav-member-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">calendar_month</span>
               <span class="truncate">Attendance &amp; Schedule</span>
             </a>
@@ -269,6 +331,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <a href="#" data-tab="admin-settings" data-admin-sec="branding" id="nav-admin-branding-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">palette</span>
               <span class="truncate">Core Branding & Config</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="oidc" id="nav-admin-oidc-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">fingerprint</span>
+              <span class="truncate">OIDC / Google Sign-In</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="ecosystem-id" id="nav-admin-ecosystem-id-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">tag</span>
+              <span class="truncate">Ecosystem ID Variables</span>
             </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="rbac" id="nav-admin-rbac-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">verified_user</span>
@@ -332,29 +402,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         </div>
 
-        <button type="button" id="sidebar-report-bug-btn" onclick="openBugReportWizard()" class="block p-2.5 border-t border-slate-200 shrink-0 text-center hover:bg-indigo-50/60 transition cursor-pointer group">
-          <span class="flex items-center justify-center gap-1.5 text-[11px] font-bold tracking-wide text-slate-500 group-hover:text-indigo-600">
-            <span class="material-symbols-outlined text-base">bug_report</span>
+        <a href="#" id="sidebar-report-bug-btn" onclick="openBugReportWizard()" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group">
+          <span class="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-400 group-hover:text-indigo-600 transition-colors">
+            <span class="material-symbols-outlined text-sm">bug_report</span>
             Report a Bug
           </span>
-        </button>
-      </div>
-      <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
-        <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold">
-          <span class="material-symbols-outlined text-xl">person</span>
-          <span class="text-[10px]">Profile</span>
-        </a>
-        <a href="#" data-tab="member-portal" data-member-sec="fees" data-mob-tab="member-fees" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
-          <span class="material-symbols-outlined text-xl">payments</span>
-          <span class="text-[10px]">Fees</span>
-        </a>
-        <a href="#" data-tab="member-portal" data-member-sec="support" data-mob-tab="member-support" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
-          <span class="material-symbols-outlined text-xl">support_agent</span>
-          <span class="text-[10px]">Support</span>
-        </a>
-        <a href="#" data-tab="member-portal" data-member-sec="attendance" data-mob-tab="member-attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
-          <span class="material-symbols-outlined text-xl">calendar_month</span>
-          <span class="text-[10px]">Schedule</span>
         </a>
       </div>
     </nav>
@@ -367,30 +419,30 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MOBILE STATIC HEADER (H-14) -->
       <header class="md:hidden shrink-0 z-30 bg-white border-b border-slate-200 px-2.5 sm:px-3 h-14 flex items-center justify-between shadow-sm gap-1.5 sm:gap-2">
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" onclick="toggleMobileSidebar(true)" class="h-9 w-9 rounded-[12px] bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 flex items-center justify-center" title="Menu">
+          <button type="button" onclick="toggleMobileSidebar(true)" class="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 flex items-center justify-center" title="Menu">
             <span class="material-symbols-outlined text-lg">menu</span>
           </button>
-          <div class="flex items-center gap-1.5 bg-white p-1 rounded-[12px] border border-slate-200 shadow-sm cursor-pointer h-9" onclick="location.reload()">
-            <img src="assets/oxyfit-icon.png" alt="OxyFit Icon" class="w-6 h-6 object-contain" />
-            <span class="font-bold text-xs text-slate-900 pr-1">OxyFit</span>
+          <div id="mobile-brand-box" class="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-sm cursor-pointer h-9<?= ($brand['mobileShowLogo'] || $brand['mobileShowTitle']) ? '' : ' hidden' ?>" onclick="location.reload()">
+            <img id="mobile-nav-logo" src="<?= $esc($brand['mobileLogoUrl']) ?>" alt="<?= $esc($brand['mobileTitle']) ?>" class="w-6 h-6 object-contain<?= $brand['mobileShowLogo'] ? '' : ' hidden' ?>" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
+            <span id="mobile-nav-title" class="font-bold text-xs text-slate-900 pr-1 truncate max-w-[110px]<?= $brand['mobileShowTitle'] ? '' : ' hidden' ?>"><?= $esc($brand['mobileTitle']) ?></span>
           </div>
         </div>
 
         <div class="flex-1 relative">
-          <input id="mobile-search-input" type="text" placeholder="Search..." class="input-with-icon input-with-icon-right w-full h-9 bg-slate-100 border border-slate-200 text-xs font-medium rounded-[12px]" />
+          <input id="mobile-search-input" type="text" placeholder="Search..." class="input-with-icon input-with-icon-right w-full h-9 bg-slate-100 border border-slate-200 text-xs font-medium rounded-xl" />
           <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
           <button id="mobile-search-clear-btn" class="search-clear-btn hidden absolute right-1.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
             <span class="material-symbols-outlined text-xs font-bold">close</span>
           </button>
-          <div id="mobile-search-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-[12px] shadow-2xl border border-slate-200 py-3 z-50 max-h-80 overflow-y-auto text-xs"></div>
+          <div id="mobile-search-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 py-3 z-50 max-h-80 overflow-y-auto text-xs"></div>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0 ml-auto">
-          <button onclick="openPendingAdmissionsModal()" id="mobile-admissions-btn" class="hidden h-9 px-2 rounded-[12px] bg-red-50 text-red-600 border border-red-200 flex items-center gap-1">
+          <button onclick="openPendingAdmissionsModal()" id="mobile-admissions-btn" class="hidden h-9 px-2 rounded-xl bg-red-50 text-red-600 border border-red-200 flex items-center gap-1">
             <span class="material-symbols-outlined text-lg">how_to_reg</span>
             <span id="mobile-admissions-badge" class="bg-red-600 text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded-full">0</span>
           </button>
-          <button id="mobile-profile-btn" class="h-9 w-9 rounded-[12px] bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center" title="Profile & Sign Out">
+          <button id="mobile-profile-btn" class="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 flex items-center justify-center" title="Profile & Sign Out">
             <span class="material-symbols-outlined text-lg">account_circle</span>
           </button>
         </div>
@@ -405,7 +457,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <button id="global-search-clear-btn" class="search-clear-btn hidden absolute right-2.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
               <span class="material-symbols-outlined text-xs font-bold">close</span>
             </button>
-            <div id="global-search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-[12px] shadow-2xl border border-slate-200 py-3 z-50 max-h-96 overflow-y-auto text-xs space-y-3"></div>
+            <div id="global-search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 py-3 z-50 max-h-96 overflow-y-auto text-xs space-y-3"></div>
           </div>
 
           <div id="header-right-actions" class="flex items-center gap-2 relative shrink-0 ml-auto">
@@ -430,7 +482,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </button>
 
             <!-- PROFILE DROPDOWN (WITH LOGOUT AT THE END) -->
-            <div id="admin-profile-dropdown" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white rounded-[12px] shadow-xl border border-slate-200 py-2 z-50 text-xs">
+            <div id="admin-profile-dropdown" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 text-xs">
               <div class="px-4 py-2 border-b border-slate-100">
                 <div class="font-semibold text-slate-900" id="dropdown-user-name">OxyFit Administrator</div>
                 <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.app</div>
@@ -473,74 +525,80 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 0: ADMIN OVERVIEW & TENANT CARDS    -->
       <!-- ========================================== -->
       <div id="view-admin-dashboard" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Admin Dashboard</h2>
+            <p class="page-subtitle">Organisation-wide overview of branches, users, admissions and activity.</p>
+          </div>
+        </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
-          <div class="root-only-nav p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Branches</span>
-              <span class="w-8 h-8 rounded-[12px] bg-teal-50 text-teal-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">apartment</span></span>
+              <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">apartment</span></span>
             </div>
             <h3 id="adm-kpi-total-branches" class="text-2xl font-bold text-slate-900">0</h3>
             <p class="text-[11px] text-slate-500">Active &amp; Inactive Centers</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Students</span>
-              <span class="w-8 h-8 rounded-[12px] bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
+              <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
             </div>
             <h3 id="adm-kpi-total-students" class="text-2xl font-bold text-slate-900">0</h3>
             <p id="adm-kpi-students-sub" class="text-[11px] text-slate-500">0 Active • 0 Inactive</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff</span>
-              <span class="w-8 h-8 rounded-[12px] bg-purple-50 text-purple-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person</span></span>
+              <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person</span></span>
             </div>
             <h3 id="adm-kpi-total-staff" class="text-2xl font-bold text-slate-900">0</h3>
             <p id="adm-kpi-staff-sub" class="text-[11px] text-slate-500">0 Active Staff</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-revenue-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-revenue-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Revenue</span>
-              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
             <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
             <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Tuition &amp; Fees</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Expenses</span>
-              <span class="w-8 h-8 rounded-[12px] bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
+              <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
             </div>
             <h3 id="adm-kpi-total-expenses" class="text-2xl font-bold text-red-600">₹0</h3>
             <p id="adm-kpi-expenses-sub" class="text-[11px] text-slate-500">Ops &amp; Payroll</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Dues</span>
-              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
+              <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
             </div>
             <h3 id="adm-kpi-outstanding-dues" class="text-2xl font-bold text-amber-600">₹0</h3>
             <p id="adm-kpi-dues-sub" class="text-[11px] text-slate-500">Unpaid Balances</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Attendance</span>
-              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">event_available</span></span>
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">event_available</span></span>
             </div>
             <h3 id="adm-kpi-attendance-rate" class="text-2xl font-bold text-emerald-700">0%</h3>
             <p id="adm-kpi-attendance-sub" class="text-[11px] text-slate-500">0 Present Today</p>
           </div>
 
-          <div class="root-only-nav p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Support Tickets</span>
-              <span class="w-8 h-8 rounded-[12px] bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
+              <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
             </div>
             <h3 id="adm-kpi-open-tickets" class="text-2xl font-bold text-slate-900">0</h3>
             <p class="text-[11px] text-slate-500">Open &amp; Active Queries</p>
@@ -554,31 +612,37 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 1: OPERATIONAL DASHBOARD VIEW       -->
       <!-- ========================================== -->
       <div id="view-dashboard" class="tab-content hidden space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Operations Dashboard</h2>
+            <p class="page-subtitle">Daily snapshot of students, attendance and fee collection.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
-          <button class="open-record-payment-modal action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+          <button data-perm="financials:create" class="open-record-payment-modal action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">payments</span>
             <span>Record Payment</span>
           </button>
-          <button class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+          <button data-perm="students:create" class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">person_add</span>
             <span>Register Student</span>
           </button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" id="main-dash-stats-grid">
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Students</span>
-              <span class="w-8 h-8 rounded-[12px] bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">groups</span></span>
+              <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">groups</span></span>
             </div>
             <h3 id="stat-total-students" class="text-2xl font-bold text-slate-900">0</h3>
             <p id="stat-total-students-sub" class="text-[11px] text-slate-500">Active Members</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Today's Attendance</span>
-              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">fact_check</span></span>
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">fact_check</span></span>
             </div>
             <h3 id="stat-attendance-rate" class="text-2xl font-bold text-slate-900">0%</h3>
             <p id="stat-attendance-counts" class="text-[11px] text-slate-500 font-medium">
@@ -587,55 +651,55 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">New Admissions</span>
-              <span class="w-8 h-8 rounded-[12px] bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
+              <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
             </div>
             <h3 id="stat-new-admissions" class="text-2xl font-bold text-indigo-700">0</h3>
             <p class="text-[11px] text-slate-500">Enrolled This Month</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" onclick="openPendingAdmissionsModal()">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" onclick="openPendingAdmissionsModal()">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Admissions</span>
-              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
+              <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
             </div>
             <h3 id="stat-pending-admissions" class="text-2xl font-bold text-amber-600">0</h3>
             <p class="text-[11px] text-slate-500 font-medium">Applications To Verify</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-revenue-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-revenue-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Earnings</span>
-              <span class="w-8 h-8 rounded-[12px] bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
+              <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
             </div>
             <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
             <p class="text-[11px] text-slate-500">Collected Tuition Fees</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-dues-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-dues-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Total Dues</span>
-              <span class="w-8 h-8 rounded-[12px] bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
+              <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
             <h3 id="stat-total-dues-display" class="text-2xl font-bold text-red-600">₹0</h3>
             <p class="text-[11px] text-slate-500">Outstanding Balances</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-belt-card">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-belt-card">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Belt Candidates</span>
-              <span class="w-8 h-8 rounded-[12px] bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">military_tech</span></span>
+              <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">military_tech</span></span>
             </div>
             <h3 id="stat-belt-candidates" class="text-2xl font-bold text-slate-900">0 Ready</h3>
             <p class="text-[11px] text-slate-500">Pending Grading Exams</p>
           </div>
 
-          <div class="p-4 rounded-[12px] bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" onclick="switchTab('support')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" onclick="switchTab('support')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Support</span>
-              <span class="w-8 h-8 rounded-[12px] bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
+              <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
             </div>
             <h3 id="stat-open-tickets" class="text-2xl font-bold text-slate-900">0</h3>
             <p class="text-[11px] text-slate-500">Active Member Queries</p>
@@ -647,16 +711,22 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 2: STUDENT ATTENDANCE TRACKER       -->
       <!-- ========================================== -->
       <div id="view-attendance" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Student Attendance</h2>
+            <p class="page-subtitle">Mark daily attendance, review history and share holiday notices.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
-          <button id="mark-all-present-btn" class="action-btn-write px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] transition flex items-center gap-1">
+          <button id="mark-all-present-btn" data-perm="attendance:create" class="action-btn-write px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl transition flex items-center gap-1">
             <span class="material-symbols-outlined text-sm">done_all</span>
             <span>Mark All Present</span>
           </button>
-          <button id="send-holiday-notice-btn" onclick="openHolidayNoticeModal()" class="action-btn-write px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs rounded-[12px] transition flex items-center gap-1.5">
+          <button id="send-holiday-notice-btn" data-perm="attendance:manage" onclick="openHolidayNoticeModal()" class="action-btn-write px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs rounded-xl transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm text-amber-600">beach_access</span>
             <span>Holiday Notice</span>
           </button>
-          <button id="export-attendance-csv" class="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1">
+          <button id="export-attendance-csv" class="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1">
             <span class="material-symbols-outlined text-sm">download</span>
             <span>Export CSV</span>
           </button>
@@ -671,7 +741,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </div>
             <div class="relative flex-1 sm:w-56">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-              <input type="text" id="attendance-search-input" placeholder="Search athlete or ID..." class="input-with-icon w-full pr-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+              <input type="text" id="attendance-search-input" placeholder="Search athlete or ID..." class="input-with-icon w-full pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
             </div>
             <select id="attendance-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700">
               <option value="all">All Belt Ranks</option>
@@ -718,9 +788,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 2.5: STAFF ATTENDANCE MANAGEMENT    -->
       <!-- ========================================== -->
       <div id="view-staff-attendance" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Staff Attendance</h2>
+            <p class="page-subtitle">Track instructor and staff attendance by date.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
-          <input type="date" id="staff-attendance-date" onchange="renderStaffAttendance()" class="px-3 py-2 bg-white border border-slate-200 rounded-[12px] text-xs font-semibold" />
-          <button type="button" onclick="exportDataset('staff_attendance', 'csv')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+          <input type="date" id="staff-attendance-date" onchange="renderStaffAttendance()" class="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold" />
+          <button type="button" onclick="exportDataset('staff_attendance', 'csv')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">download</span>
             <span>Export CSV</span>
           </button>
@@ -749,15 +825,21 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 3: SCAN FOR ATTENDANCE VIEW         -->
       <!-- ========================================== -->
       <div id="view-kiosk" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">QR Attendance Kiosk</h2>
+            <p class="page-subtitle">Scan student or staff QR passes to log attendance instantly.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end">
-          <button id="toggle-camera-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition flex items-center gap-2">
+          <button id="toggle-camera-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">videocam</span>
             <span>Toggle Camera Scanner</span>
           </button>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div class="lg:col-span-2 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+          <div class="lg:col-span-2 p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="relative w-full aspect-video bg-slate-900 rounded-2xl overflow-hidden flex flex-col items-center justify-center border-2 border-dashed border-red-500 shadow-inner">
               <video id="qr-video" class="hidden w-full h-full object-cover" autoplay playsinline muted></video>
               <canvas id="qr-canvas" class="hidden"></canvas>
@@ -774,8 +856,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <div class="space-y-6">
-            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-              <h3 class="font-extrabold text-sm text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+            <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <h3 class="font-semibold text-sm text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600">verified</span>
                 <span>Last Scanned Result</span>
               </h3>
@@ -784,8 +866,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
             </div>
 
-            <div class="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
-              <h3 class="font-extrabold text-sm text-slate-900">Today's Attendance Scan Log</h3>
+            <div class="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+              <h3 class="font-semibold text-sm text-slate-900">Today's Attendance Scan Log</h3>
               <div id="kiosk-recent-list" class="divide-y divide-slate-100 text-xs"></div>
             </div>
           </div>
@@ -796,23 +878,29 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 4: TRAINING SCHEDULE & TIMINGS      -->
       <!-- ========================================== -->
       <div id="view-schedule" class="tab-content space-y-5">
-        <div class="bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Training Schedule &amp; Timings</h2>
+            <p class="page-subtitle">Plan sessions, assign instructors and publish branch timings.</p>
+          </div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 flex-wrap flex-1">
             <div class="relative flex-1 min-w-[180px] max-w-xs">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-              <input type="text" id="schedule-search-input" onkeyup="renderTrainingSchedule()" placeholder="Search day, session, instructor..." class="input-with-icon w-full text-xs bg-slate-50 border border-slate-200 rounded-[12px]" />
+              <input type="text" id="schedule-search-input" onkeyup="renderTrainingSchedule()" placeholder="Search day, session, instructor..." class="input-with-icon w-full text-xs bg-slate-50 border border-slate-200 rounded-xl" />
             </div>
-            <select id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-[12px] min-w-[150px]">
+            <select id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl min-w-[150px]">
               <option value="all">All Branches</option>
             </select>
           </div>
-          <button id="btn-add-schedule-slot" type="button" onclick="openScheduleEditorModal(null)" class="hidden action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+          <button id="btn-add-schedule-slot" type="button" onclick="openScheduleEditorModal(null)" class="hidden action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5 shrink-0">
             <span class="material-symbols-outlined text-sm">add_circle</span>
             <span>+ Add Schedule Slot</span>
           </button>
         </div>
 
-        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs text-slate-800">
               <thead class="bg-slate-100 text-slate-700 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -837,30 +925,36 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 5: STUDENT DIRECTORY VIEW          -->
       <!-- ========================================== -->
       <div id="view-directory" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Student Directory</h2>
+            <p class="page-subtitle">Search, manage and enrol members across your permitted branches.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <input type="file" id="students-csv-file-input" accept=".csv" class="hidden" />
-          <button id="btn-import-students-csv" type="button" class="action-btn-write px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+          <button id="btn-import-students-csv" data-perm="students:create" type="button" class="action-btn-write px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
             <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-blue-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
             <span>Import Students (CSV)</span>
           </button>
-          <button id="btn-export-students-csv" type="button" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+          <button id="btn-export-students-csv" type="button" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
             <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-emerald-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span>Export CSV</span>
           </button>
-          <button type="button" onclick="exportDataset('students', 'excel')" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-[12px] border border-slate-200 transition flex items-center gap-1.5">
+          <button type="button" onclick="exportDataset('students', 'excel')" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
             <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-emerald-700 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
             <span>Export Excel</span>
           </button>
-          <button class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium text-xs rounded-[12px] shadow transition flex items-center gap-1.5">
+          <button data-perm="students:create" class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">person_add</span>
             <span>+ Add Student</span>
           </button>
         </div>
 
-        <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col lg:flex-row items-center gap-3">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-center gap-3">
           <div class="relative flex-1 w-full">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-            <input type="text" id="dir-search-input" placeholder="Search by athlete name, Student ID, phone, email..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+            <input type="text" id="dir-search-input" placeholder="Search by athlete name, Student ID, phone, email..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
           </div>
           <div class="flex items-center gap-2 w-full lg:w-auto flex-wrap">
             <select id="dir-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
@@ -897,13 +991,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <span id="selected-students-count" class="font-extrabold text-white">0 Students Selected</span>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
-            <button type="button" onclick="bulkChangeStudentBranch()" class="action-btn-write px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
+            <button type="button" data-perm="students:edit" onclick="bulkChangeStudentBranch()" class="action-btn-write px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
               <span class="material-symbols-outlined text-xs">storefront</span> Change Branch
             </button>
             <button type="button" onclick="bulkExportSelectedStudents()" class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1">
               <span class="material-symbols-outlined text-xs">download</span> Export Selected
             </button>
-            <button type="button" onclick="bulkSendIdCardsEmail()" class="action-btn-write px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
+            <button type="button" data-perm="idcards:view" onclick="bulkSendIdCardsEmail()" class="action-btn-write px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
               <span class="material-symbols-outlined text-xs">badge</span> Bulk ID Cards Email
             </button>
           </div>
@@ -915,7 +1009,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
                 <tr>
                   <th class="py-3 px-3 sm:px-4 w-10 text-center">
-                    <input type="checkbox" id="select-all-students-checkbox" onclick="toggleSelectAllStudents(this)" class="rounded-lg border-slate-300 text-red-600 cursor-pointer" />
+                    <input type="checkbox" id="select-all-students-checkbox" onchange="toggleSelectAllStudents(this)" class="oxy-check cursor-pointer" aria-label="Select all students" />
                   </th>
                   <th class="py-3 px-3 sm:px-4">Student ID</th>
                   <th class="py-3 px-3 sm:px-4">Athlete Name</th>
@@ -936,24 +1030,30 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 6: ID CARDS (TABULAR FORMAT)        -->
       <!-- ========================================== -->
       <div id="view-idcards" class="tab-content space-y-5">
-        <div class="bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">ID Cards</h2>
+            <p class="page-subtitle">Preview, download and email digital student and staff ID cards.</p>
+          </div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="relative flex-1 max-w-xs w-full">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-            <input type="text" id="idcards-search-input" onkeyup="renderIDCards()" placeholder="Search Name or ID..." class="input-with-icon w-full text-xs border border-slate-300 rounded-[12px] bg-white" />
+            <input type="text" id="idcards-search-input" onkeyup="renderIDCards()" placeholder="Search Name or ID..." class="input-with-icon w-full text-xs border border-slate-300 rounded-xl bg-white" />
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-[12px] min-w-[150px]">
+            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl min-w-[150px]">
               <option value="all">All (Students &amp; Staff)</option>
               <option value="student">Students Only</option>
               <option value="staff">Staff Only</option>
             </select>
-            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-[12px] min-w-[150px]">
+            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-xl min-w-[150px]">
               <option value="all">All Branches</option>
             </select>
           </div>
         </div>
 
-        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs text-slate-700">
               <thead class="bg-slate-50 text-slate-600 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -976,9 +1076,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
       <!-- ========================================== -->
       <div id="view-financials" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Finance, Ledger &amp; Expenses</h2>
+            <p class="page-subtitle">Invoices, payments, expenses and vendor records in one place.</p>
+          </div>
+        </div>
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2.5">
-            <div class="h-11 px-3.5 bg-emerald-50 border border-emerald-200 rounded-[12px] flex items-center gap-2">
+            <div class="h-11 px-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2">
               <span class="material-symbols-outlined text-emerald-600 text-lg shrink-0">account_balance_wallet</span>
               <div>
                 <span class="text-[10px] font-semibold text-emerald-700 uppercase block leading-tight">Total Earnings</span>
@@ -986,7 +1092,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
             </div>
 
-            <div class="h-11 px-3.5 bg-rose-50 border border-rose-200 rounded-[12px] flex items-center gap-2">
+            <div class="h-11 px-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2">
               <span class="material-symbols-outlined text-rose-600 text-lg shrink-0">shopping_bag</span>
               <div>
                 <span class="text-[10px] font-semibold text-rose-700 uppercase block leading-tight">Total Expenses</span>
@@ -994,7 +1100,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
             </div>
 
-            <div class="h-11 px-3.5 bg-amber-50 border border-amber-200 rounded-[12px] flex items-center gap-2">
+            <div class="h-11 px-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-2">
               <span class="material-symbols-outlined text-amber-600 text-lg shrink-0">pending_actions</span>
               <div>
                 <span class="text-[10px] font-semibold text-amber-700 uppercase block leading-tight">Total Dues</span>
@@ -1002,7 +1108,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
             </div>
 
-            <div class="h-11 px-3.5 bg-blue-50 border border-blue-200 rounded-[12px] flex items-center gap-2">
+            <div class="h-11 px-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2">
               <span class="material-symbols-outlined text-blue-600 text-lg shrink-0">balance</span>
               <div>
                 <span class="text-[10px] font-semibold text-blue-700 uppercase block leading-tight">Net Ledger Balance</span>
@@ -1012,27 +1118,27 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btn-download-financial-pdf" onclick="downloadFinancialLedgerPDF()" class="h-10 px-3.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+            <button id="btn-download-financial-pdf" onclick="downloadFinancialLedgerPDF()" class="h-10 px-3.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm text-red-400 shrink-0">picture_as_pdf</span>
               <span>PDF Statement</span>
             </button>
 
-            <button type="button" onclick="exportDataset('ledger', 'csv')" class="h-10 px-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold text-xs rounded-[12px] transition inline-flex items-center gap-1.5">
+            <button type="button" onclick="exportDataset('ledger', 'csv')" class="h-10 px-3.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold text-xs rounded-xl transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm text-emerald-600 shrink-0">download</span>
               <span>CSV</span>
             </button>
 
-            <button class="open-record-payment-modal action-btn-write h-10 px-4 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+            <button data-perm="financials:create" class="open-record-payment-modal action-btn-write h-10 px-4 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm shrink-0">payments</span>
               <span>Record Payment</span>
             </button>
 
-            <button id="btn-fin-add-expense" onclick="openAddExpenseModal()" class="action-btn-write h-10 px-3.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+            <button id="btn-fin-add-expense" data-perm="expenses:create" onclick="openAddExpenseModal()" class="action-btn-write h-10 px-3.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm shrink-0">add_circle</span>
               <span>+ Add Expense</span>
             </button>
 
-            <button id="btn-fin-add-vendor" onclick="openAddVendorModal()" class="action-btn-write h-10 px-3.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+            <button id="btn-fin-add-vendor" data-perm="expenses:create" onclick="openAddVendorModal()" class="action-btn-write h-10 px-3.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm shrink-0">store</span>
               <span>+ Add Vendor</span>
             </button>
@@ -1041,13 +1147,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         <!-- Unified Financial & Expenses Multi-Tabs -->
         <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
-          <button type="button" id="fin-tab-invoices" onclick="switchFinanceTab('invoices')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-red-600 text-white">Fee Receipts &amp; Invoices</button>
-          <button type="button" id="fin-tab-ledger" onclick="switchFinanceTab('ledger')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">General Ledger (Credits &amp; Debits)</button>
-          <button type="button" id="fin-tab-expenses" onclick="switchFinanceTab('expenses')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Operational Expenses</button>
-          <button type="button" id="fin-tab-vendors" onclick="switchFinanceTab('vendors')" class="px-4 py-2 rounded-[12px] font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Registered Vendors</button>
+          <button type="button" id="fin-tab-invoices" onclick="switchFinanceTab('invoices')" class="px-4 py-2 rounded-xl font-semibold text-xs bg-red-600 text-white">Fee Receipts &amp; Invoices</button>
+          <button type="button" id="fin-tab-ledger" onclick="switchFinanceTab('ledger')" class="px-4 py-2 rounded-xl font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">General Ledger (Credits &amp; Debits)</button>
+          <button type="button" id="fin-tab-expenses" onclick="switchFinanceTab('expenses')" class="px-4 py-2 rounded-xl font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Operational Expenses</button>
+          <button type="button" id="fin-tab-vendors" onclick="switchFinanceTab('vendors')" class="px-4 py-2 rounded-xl font-semibold text-xs bg-slate-100 text-slate-700 hover:bg-slate-200">Registered Vendors</button>
         </div>
 
-        <div id="fin-sec-invoices" class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+        <div id="fin-sec-invoices" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs text-slate-700">
               <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -1067,7 +1173,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
         </div>
 
-        <div id="fin-sec-ledger" class="hidden bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+        <div id="fin-sec-ledger" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs text-slate-700">
               <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -1086,12 +1192,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         </div>
 
         <div id="fin-sec-expenses" class="hidden space-y-4">
-          <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center gap-3">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center gap-3">
             <div class="relative flex-1 w-full">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-              <input type="text" id="expense-search-input" onkeyup="renderExpenses()" placeholder="Search payee, vendor, reference #, description..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-medium" />
+              <input type="text" id="expense-search-input" onkeyup="renderExpenses()" placeholder="Search payee, vendor, reference #, description..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
             </div>
-            <select id="expense-category-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-semibold text-slate-700">
+            <select id="expense-category-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700">
               <option value="all">All Categories</option>
               <option value="Utilities">Utilities &amp; Rent</option>
               <option value="Equipment">Martial Arts Equipment</option>
@@ -1100,12 +1206,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <option value="Maintenance">Maintenance &amp; Repairs</option>
               <option value="Misc">Miscellaneous</option>
             </select>
-            <select id="expense-branch-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-[12px] text-xs font-semibold text-slate-700">
+            <select id="expense-branch-filter" onchange="renderExpenses()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700">
               <option value="all">All Branches</option>
             </select>
           </div>
 
-          <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="overflow-x-auto table-scroll-container">
               <table class="w-full text-left text-xs text-slate-700">
                 <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -1126,15 +1232,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
         </div>
 
-        <div id="fin-sec-vendors" class="hidden bg-white rounded-[12px] border border-slate-200 shadow-sm p-5 space-y-3">
+        <div id="fin-sec-vendors" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
           <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
             <h3 class="font-semibold text-sm text-slate-900">Registered Vendors Directory</h3>
-            <button onclick="openAddVendorModal()" class="action-btn-write px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] inline-flex items-center gap-1">
+            <button data-perm="expenses:create" onclick="openAddVendorModal()" class="action-btn-write px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl inline-flex items-center gap-1">
               <span class="material-symbols-outlined text-sm">store</span>
               <span>+ Add Vendor</span>
             </button>
           </div>
-          <div class="overflow-x-auto border border-slate-200 rounded-[12px] table-scroll-container">
+          <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
             <table class="w-full text-left text-xs text-slate-700">
               <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[10px] border-b border-slate-200">
                 <tr>
@@ -1155,12 +1261,18 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 7.6: MULTIPLE BRANCH MANAGEMENT     -->
       <!-- ========================================== -->
       <div id="view-branches" class="tab-content space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3.5 rounded-[12px] border border-slate-200 shadow-sm">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Branch Management</h2>
+            <p class="page-subtitle">Create, reorder and manage academy branch locations.</p>
+          </div>
+        </div>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
           <div class="text-xs text-slate-600 flex items-center gap-2">
             <span class="material-symbols-outlined text-slate-400 text-base">drag_indicator</span>
             <span>Drag any branch to the top position to set it as the <strong>Default Branch</strong> (top is always default).</span>
           </div>
-          <button id="btn-create-branch-header" onclick="openAddBranchModal()" class="hidden root-only-nav action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+          <button id="btn-create-branch-header" data-perm="branches:create" onclick="openAddBranchModal()" class="hidden root-only-nav action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5 shrink-0">
             <span class="material-symbols-outlined text-sm shrink-0">add_business</span>
             <span>+ Create New Branch</span>
           </button>
@@ -1173,35 +1285,42 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8: STAFF DIRECTORY (TABULAR FORMAT) -->
       <!-- ========================================== -->
       <div id="view-manager-users" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Staff Directory</h2>
+            <p class="page-subtitle">View staff accounts and responsibilities for your scope.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end">
-          <button onclick="openAddStaffModal()" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 shrink-0">
+          <button data-perm="users:create" onclick="openAddStaffModal()" type="button" class="action-btn-write px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5 shrink-0">
             <span class="material-symbols-outlined text-sm shrink-0">person_add</span>
             <span>+ Create Staff Account</span>
           </button>
         </div>
 
         <div id="manager-users-container" class="space-y-4">
-          <div class="bg-white p-4 rounded-[12px] border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
             <div class="relative w-full md:w-80">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-              <input type="text" id="staff-search-input" onkeyup="renderManagerUsers()" placeholder="Search staff name, ID, username..." class="input-with-icon w-full pr-3.5 py-2 text-xs border border-slate-300 rounded-[12px] bg-white" />
+              <input type="text" id="staff-search-input" onkeyup="renderManagerUsers()" placeholder="Search staff name, ID, username..." class="input-with-icon w-full pr-3.5 py-2 text-xs border border-slate-300 rounded-xl bg-white" />
             </div>
 
             <div class="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
-              <select id="staff-role-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+              <select id="staff-role-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold text-xs text-slate-700">
                 <option value="all">All Roles</option>
-                <option value="manager">Manager</option>
+                <option value="root">Root</option>
+                <option value="admin">Admin</option>
+                <option value="global_manager">Global Manager</option>
                 <option value="branch_manager">Branch Manager</option>
                 <option value="receptionist">Receptionist</option>
-                <option value="staff">Staff</option>
+                <option value="instructor">Instructor</option>
                 <option value="viewer">Viewer</option>
                 <option value="member">Member</option>
-                <option value="admin">Admin</option>
               </select>
-              <select id="staff-branch-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+              <select id="staff-branch-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold text-xs text-slate-700">
                 <option value="all">All Branches</option>
               </select>
-              <select id="staff-status-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-[12px] font-semibold text-xs text-slate-700">
+              <select id="staff-status-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold text-xs text-slate-700">
                 <option value="all">All Status</option>
                 <option value="active">Active</option>
                 <option value="disabled">Disabled</option>
@@ -1210,7 +1329,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </div>
           </div>
 
-          <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="overflow-x-auto table-scroll-container">
               <table class="w-full text-left text-xs text-slate-700">
                 <thead class="bg-slate-50 text-slate-600 uppercase font-semibold text-[11px] border-b border-slate-200">
@@ -1235,6 +1354,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE: APPLICATION CONSOLE (3 TABS)       -->
       <!-- ========================================== -->
       <div id="view-belt-exam" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Applications Console</h2>
+            <p class="page-subtitle">Review admission applications, belt exam forms and custom submissions.</p>
+          </div>
+        </div>
         <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
           <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">how_to_reg</span>
@@ -1402,7 +1527,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <h3 class="font-semibold text-base text-slate-900">Configured Application Links</h3>
                 <p class="text-xs text-slate-500">Shareable branch-specific admission, exam, and custom application links with configurable expiry.</p>
               </div>
-              <button type="button" onclick="openCustomFormModal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow text-xs flex items-center gap-1.5 shrink-0">
+              <button type="button" data-perm="applications:configure" onclick="openCustomFormModal()" class="action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow text-xs flex items-center gap-1.5 shrink-0">
                 <span class="material-symbols-outlined text-sm">add_link</span>
                 <span>+ Create Application Link</span>
               </button>
@@ -1431,6 +1556,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8.5: SUPPORT TICKETS (OPS PORTAL)   -->
       <!-- ========================================== -->
       <div id="view-support" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Support Tickets</h2>
+            <p class="page-subtitle">Raise and track support cases for your branch or organisation.</p>
+          </div>
+        </div>
         <div class="flex items-center justify-end gap-2">
           <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
             <option value="all">All Tickets</option>
@@ -1439,12 +1570,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <option value="resolved">Resolved</option>
             <option value="closed">Closed</option>
           </select>
-          <button type="button" onclick="openCreateSupportTicketModal('ops')" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-[12px] shadow flex items-center gap-1.5">
+          <button type="button" data-perm="support:create" onclick="openCreateSupportTicketModal('ops')" class="action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-xl shadow flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">add_comment</span>
             <span>+ New Support Ticket</span>
           </button>
         </div>
-        <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
               <tr>
@@ -1465,19 +1596,25 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8.6: MEMBER / CANDIDATE PORTAL      -->
       <!-- ========================================== -->
       <div id="view-member-portal" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title">Member Portal</h2>
+            <p class="page-subtitle">Manage your membership details, fees, attendance and support requests.</p>
+          </div>
+        </div>
 
         <!-- Member Section 1: My Profile (Default Landing) -->
         <div id="member-sec-profile" class="member-sec-panel space-y-5">
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
-            <div class="lg:col-span-2 bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-red-600">badge</span>
                   <span>Membership Details</span>
                 </h3>
-                <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-[12px] bg-emerald-50 text-emerald-700 border border-emerald-200">Live Member Record</span>
+                <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">Live Member Record</span>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-[12px] border border-slate-200">
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div><span class="text-slate-400 block">Institution</span><strong id="mp-inst" class="font-medium text-slate-800">-</strong></div>
                 <div><span class="text-slate-400 block">Branch</span><strong id="mp-branch" class="font-medium text-slate-800">-</strong></div>
                 <div><span class="text-slate-400 block">Plan</span><strong id="mp-plan" class="font-medium text-slate-800">-</strong></div>
@@ -1486,11 +1623,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div><span class="text-slate-400 block">Monthly Fee</span><strong id="mp-fee" class="font-medium text-slate-900">₹0</strong></div>
               </div>
               <div class="flex flex-wrap items-center gap-2.5 pt-1">
-                <button type="button" onclick="switchMemberSection('fees')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-[12px] inline-flex items-center gap-1.5">
+                <button type="button" onclick="switchMemberSection('fees')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">payments</span>
                   <span>Fees &amp; Payment</span>
                 </button>
-                <button type="button" onclick="switchMemberSection('support')" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold rounded-[12px] inline-flex items-center gap-1.5">
+                <button type="button" onclick="switchMemberSection('support')" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">support_agent</span>
                   <span>Raise Support Case</span>
                 </button>
@@ -1498,9 +1635,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </div>
 
             <!-- Member Profile Card at Right (Consistent with Header/Staff Profile Card) -->
-            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center gap-3.5 border-b border-slate-100 pb-3">
-                <img id="mp-avatar" src="assets/user.jpg" alt="Member" class="w-14 h-14 rounded-[12px] object-cover border border-red-500 bg-white shrink-0" />
+                <img id="mp-avatar" src="assets/user.jpg" alt="Member" class="w-14 h-14 rounded-xl object-cover border border-red-500 bg-white shrink-0" />
                 <div class="min-w-0">
                   <h3 id="mp-name" class="text-base font-semibold text-slate-900 truncate">Member Name</h3>
                   <div id="mp-code" class="font-mono text-xs text-red-600">-</div>
@@ -1512,11 +1649,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div class="flex items-center justify-between"><span class="text-slate-400">Portal Access:</span><strong class="text-emerald-700">Active</strong></div>
               </div>
               <div class="space-y-2">
-                <a id="mp-verify-link" href="/verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-[12px] flex items-center justify-center gap-1.5">
+                <a id="mp-verify-link" href="/verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">qr_code_2</span>
                   <span>View Public Verification Profile</span>
                 </a>
-                <button type="button" onclick="openUserProfileModal()" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-[12px] border border-slate-200 flex items-center justify-center gap-1.5">
+                <button type="button" onclick="openUserProfileModal()" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-xl border border-slate-200 flex items-center justify-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">manage_accounts</span>
                   <span>Account &amp; Password Settings</span>
                 </button>
@@ -1528,47 +1665,82 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <!-- Member Section 2: Fees & Payment -->
         <div id="member-sec-fees" class="member-sec-panel hidden space-y-5">
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="space-y-4">
                 <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
                   <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">payments</span><span>Fee Payment</span></h3>
-                  <span id="mp-gateway-badge" class="text-xs px-2.5 py-0.5 rounded-[12px] bg-slate-100 text-slate-600">Bank Transfer</span>
+                  <span id="mp-gateway-badge" class="text-xs px-2.5 py-0.5 rounded-xl bg-slate-100 text-slate-600">Bank Transfer</span>
                 </div>
-                <div id="mp-bank-details-box" class="p-3.5 rounded-[12px] bg-slate-50 border border-slate-200 text-xs space-y-1"></div>
+                <div id="mp-bank-details-box" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"></div>
               </div>
               <form id="member-pay-form" class="space-y-3 text-xs">
                 <div>
                   <label class="text-slate-700 block mb-1">Payment Mode * <span class="text-red-500 font-bold">(Must select)</span></label>
                   <div id="mp-pay-mode-group" class="space-y-1.5">
-                    <label class="flex items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
                       <input type="radio" name="mp-pay-mode" value="upi" class="accent-red-600" />
                       <span class="font-medium text-slate-800">UPI — Scan QR / Transfer to Institution UPI ID</span>
                     </label>
-                    <label class="flex items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
                       <input type="radio" name="mp-pay-mode" value="bank_transfer" class="accent-red-600" />
                       <span class="font-medium text-slate-800">Bank / UPI Manual Transfer (submit UTR)</span>
                     </label>
-                    <label id="mp-pay-gateway-option" class="hidden items-center gap-2 p-2.5 rounded-[12px] border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                    <label id="mp-pay-gateway-option" class="hidden items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
                       <input type="radio" name="mp-pay-mode" value="gateway" class="accent-red-600" />
                       <span class="font-medium text-slate-800">Online Gateway (Card / UPI via <span id="mp-gw-provider-label">Gateway</span>)</span>
                     </label>
                   </div>
                 </div>
                 <div><label class="text-slate-700 block mb-1">Amount (₹) *</label><input type="number" id="mp-pay-amount" required min="1" value="2500" class="w-full" oninput="renderUpiQrCode()" /></div>
-                <div id="mp-upi-qr-box" class="hidden">
-                  <div id="mp-upi-qr-canvas" class="mx-auto w-fit p-2 bg-white border border-slate-200 rounded-[12px]"></div>
-                  <p class="text-center text-[11px] text-slate-500 mt-1.5">Scan with any UPI app (GPay / PhonePe / Paytm) • Payee: <strong class="font-mono" id="mp-upi-vpa-label">institution UPI ID</strong></p>
+                <div id="mp-upi-qr-box" class="hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-emerald-50 p-3.5 space-y-3">
+                  <div class="flex items-center gap-2.5">
+                    <img id="mp-upi-logo" src="" alt="" class="hidden w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 p-1" />
+                    <div id="mp-upi-logo-fallback" class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-xl">qr_code_2</span></div>
+                    <div class="min-w-0">
+                      <div id="mp-upi-brand-name" class="font-bold text-slate-900 text-sm truncate">Institution UPI</div>
+                      <div id="mp-upi-branch-label" class="text-[11px] text-slate-500 truncate"></div>
+                    </div>
+                  </div>
+                  <div id="mp-upi-qr-canvas" class="mx-auto w-fit p-2 bg-white border border-slate-200 rounded-xl shadow-sm"></div>
+                  <div class="rounded-xl bg-white/80 border border-slate-200 p-2.5 space-y-1 text-[11px]">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-500">Paying to</span>
+                      <span id="mp-upi-payee-name" class="font-semibold text-slate-800 truncate">Institution</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-500">UPI ID (VPA)</span>
+                      <span class="flex items-center gap-1.5 min-w-0">
+                        <strong id="mp-upi-vpa-label" class="font-mono text-slate-900 truncate">institution@upi</strong>
+                        <button type="button" onclick="copyMemberUpiVpa()" class="px-1.5 py-0.5 rounded-md bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-semibold text-[10px]">Copy</button>
+                      </span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-500">Amount</span>
+                      <span id="mp-upi-amount-label" class="font-bold text-emerald-700">₹0</span>
+                    </div>
+                  </div>
+                  <p class="text-center text-[11px] text-slate-500">Scan with any UPI app (GPay / PhonePe / Paytm / BHIM) or tap the button below on your phone.</p>
+                  <div class="flex gap-2">
+                    <a id="mp-upi-open-link" href="#" class="flex-1 text-center py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-[11px]">Open in UPI App</a>
+                    <button type="button" id="mp-upi-refresh-btn" onclick="initiateMemberUpiOrder()" class="flex-1 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold rounded-xl text-[11px]">Refresh QR</button>
+                  </div>
+                  <div id="mp-upi-order-note" class="hidden text-[11px] rounded-xl px-2.5 py-2 bg-amber-50 border border-amber-200 text-amber-800"></div>
+                  <div id="mp-upi-utr-wrap" class="hidden space-y-1.5 pt-1 border-t border-indigo-100">
+                    <label class="text-slate-700 block font-semibold">UPI Reference / UTR * <span class="font-normal text-slate-400">(shown in your UPI app after paying)</span></label>
+                    <input type="text" id="mp-upi-utr" placeholder="e.g. 412345678901" class="w-full font-mono" autocomplete="off" />
+                    <button type="submit" id="mp-btn-confirm-upi" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">Confirm UPI Payment</button>
+                  </div>
                 </div>
                 <div id="mp-pay-customer-upi-wrap" class="hidden"><label class="text-slate-700 block mb-1">Your UPI ID (optional, for records)</label><input type="text" id="mp-pay-customer-upi" placeholder="yourname@okhdfc" class="w-full font-mono" /></div>
-                <div id="mp-pay-ref-wrap"><label class="text-slate-700 block mb-1">Transaction / UTR Reference *</label><input type="text" id="mp-pay-ref" placeholder="Enter Bank/UPI Reference (UTR)" class="w-full font-mono" /></div>
+                <div id="mp-pay-ref-wrap" class="hidden"><label class="text-slate-700 block mb-1">Transaction / UTR Reference * <span class="font-normal text-slate-400">(Bank transfer only)</span></label><input type="text" id="mp-pay-ref" placeholder="Enter Bank Transfer UTR / Reference" class="w-full font-mono" autocomplete="off" /></div>
                 <div class="flex gap-2">
-                  <button type="submit" id="mp-btn-pay-bank" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-[12px]">Submit Payment</button>
-                  <button type="button" id="mp-btn-pay-gateway" onclick="submitMemberGatewayPayment()" class="hidden flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-[12px]">Pay Online Now</button>
+                  <button type="submit" id="mp-btn-pay-bank" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-xl">Continue</button>
+                  <button type="button" id="mp-btn-pay-gateway" onclick="submitMemberGatewayPayment()" class="hidden flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl">Pay Online Now</button>
                 </div>
               </form>
             </div>
 
-            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Payment History</div>
               <div class="overflow-x-auto flex-1">
                 <table class="w-full text-left text-xs">
@@ -1585,7 +1757,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <!-- Member Section 3: Support Cases -->
         <div id="member-sec-support" class="member-sec-panel hidden space-y-5">
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-            <div class="bg-white p-5 rounded-[12px] border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="border-b border-slate-100 pb-3">
                 <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">support_agent</span><span>Submit Support Case</span></h3>
                 <p class="text-xs text-slate-500">Generates a tracked Support Ticket ID automatically.</p>
@@ -1604,11 +1776,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <div><label class="text-slate-700 block mb-1">Subject *</label><input type="text" id="mp-tkt-subject" required placeholder="Brief summary of your query" class="w-full" /></div>
                   <div><label class="text-slate-700 block mb-1">Details *</label><textarea id="mp-tkt-desc" rows="4" required placeholder="Describe your query or issue..." class="w-full"></textarea></div>
                 </div>
-                <button type="submit" class="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-[12px]">Submit Support Case</button>
+                <button type="submit" class="w-full py-2.5 bg-red-600 hover:bg-red-700 text-white font-medium rounded-xl">Submit Support Case</button>
               </form>
             </div>
 
-            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">My Support Cases</div>
               <div class="overflow-x-auto flex-1">
                 <table class="w-full text-left text-xs">
@@ -1625,7 +1797,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <!-- Member Section 4: Attendance & Training Schedule -->
         <div id="member-sec-attendance" class="member-sec-panel hidden space-y-5">
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Attendance Check-Ins</div>
               <div class="overflow-x-auto flex-1">
                 <table class="w-full text-left text-xs">
@@ -1636,7 +1808,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </table>
               </div>
             </div>
-            <div class="bg-white rounded-[12px] border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Branch Training Schedule</div>
               <div class="overflow-x-auto flex-1">
                 <table class="w-full text-left text-xs">
@@ -1656,6 +1828,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 9: SYSTEM ADMINISTRATION PANEL      -->
       <!-- ========================================== -->
       <div id="view-admin-settings" class="tab-content space-y-5">
+        <div class="page-header">
+          <div class="min-w-0">
+            <h2 class="page-title" id="admin-section-title">Administration</h2>
+            <p class="page-subtitle">Platform configuration, access policies and operational controls.</p>
+          </div>
+        </div>
         <div class="space-y-5">
           <!-- Area 0.5: Root-Only Multi-Branch Management (Single Organization) -->
           <div id="admin-sec-branches" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
@@ -1668,13 +1846,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete academy branches.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="openAddRootBranchModal()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-[12px] shadow flex items-center gap-1.5 shrink-0">
+                <button type="button" data-perm="branches:create" onclick="openAddRootBranchModal()" class="action-btn-write root-only-nav px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
                   <span class="material-symbols-outlined text-sm">add_business</span>
                   <span>+ Create Branch</span>
                 </button>
               </div>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-[12px]">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -1690,9 +1868,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 1: Branding & Config (Global or Tenant-Specific) -->
-          <div id="admin-sec-branding" class="admin-tab-area p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+          <div id="admin-sec-branding" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600">tune</span>
                 <span>Branding & Application Configuration</span>
               </h3>
@@ -1783,15 +1961,144 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </div>
               </div>
 
-              <!-- Root-Only Google Sign-In (OAuth) Configuration -->
-              <div class="root-only-nav p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <!-- Root-Only Section Branding & Visibility Controls -->
+              <div class="root-only-nav p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
+                <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">palette</span>
+                  <span>Section Branding &amp; Visibility (Root Administrator Only)</span>
+                </div>
+                <p class="text-[10px] text-slate-500 -mt-2">Leave any override field blank to inherit the core value above. Toggles hide or show each element independently.</p>
+
+                <!-- Sidebar Header -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Sidebar Header</div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-logo" class="oxy-check" /> Show Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-title" class="oxy-check" /> Show Title</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-subtitle" class="oxy-check" /> Show Subtitle</label>
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Logo URL Override</label>
+                    <input type="text" id="cfg-sidebar-logo-url" class="w-full" placeholder="inherit core logo" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Title Override</label>
+                    <input type="text" id="cfg-sidebar-title" class="w-full" maxlength="120" placeholder="inherit core title" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Subtitle Override</label>
+                    <input type="text" id="cfg-sidebar-subtitle" class="w-full" maxlength="120" placeholder="inherit footer text" />
+                  </div>
+                </div>
+
+                <!-- Login Page -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Login Page</div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-logo" class="oxy-check" /> Show Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-title" class="oxy-check" /> Show Title &amp; Subtitle</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-version" class="oxy-check" /> Show Version</label>
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Login Logo URL Override</label>
+                    <input type="text" id="cfg-login-logo-url" class="w-full" placeholder="inherit app icon" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Login Title Override</label>
+                    <input type="text" id="cfg-login-title" class="w-full" maxlength="120" placeholder="inherit core title" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="font-semibold text-slate-700 block mb-1">Login Subtitle Override</label>
+                    <input type="text" id="cfg-login-subtitle" class="w-full" maxlength="120" placeholder="inherit core subtitle" />
+                  </div>
+                </div>
+
+                <!-- Mobile Header -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Mobile Header</div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-logo" class="oxy-check" /> Show Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-title" class="oxy-check" /> Show Title</label>
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Mobile Logo URL Override</label>
+                    <input type="text" id="cfg-mobile-logo-url" class="w-full" placeholder="inherit app icon" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Mobile Title Override</label>
+                    <input type="text" id="cfg-mobile-title" class="w-full" maxlength="120" placeholder="inherit core title" />
+                  </div>
+                </div>
+
+                <!-- ID Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">ID Cards (Digital ID &amp; PNG Download)</div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-branch" class="oxy-check" /> Show Branch</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-contact" class="oxy-check" /> Show Contact</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-qr" class="oxy-check" /> Show QR Code</label>
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Logo URL Override</label>
+                    <input type="text" id="cfg-idcard-logo-url" class="w-full" placeholder="inherit core logo" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Title Override</label>
+                    <input type="text" id="cfg-idcard-title" class="w-full" maxlength="120" placeholder="inherit core title" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Contact Phone Override</label>
+                    <input type="text" id="cfg-idcard-contact-phone" class="w-full" maxlength="40" placeholder="inherit contact phone" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Contact Email Override</label>
+                    <input type="text" id="cfg-idcard-contact-email" class="w-full" maxlength="160" placeholder="inherit contact email" />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Footer Note (next to QR)</label>
+                    <input type="text" id="cfg-idcard-footer-note" class="w-full" maxlength="200" placeholder="Scan QR to verify authenticity" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="pt-2">
+                <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save Branding Configuration</button>
+              </div>
+            </form>
+
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-4">
+              <label for="cfg-belt-exam-enabled" class="cursor-pointer min-w-0">
+                <h4 class="font-semibold text-xs text-slate-900">Belt Examination Portal Visibility &amp; Access</h4>
+                <p class="text-[11px] text-slate-500">Controls both login link visibility and backend direct access to /belt-exam</p>
+              </label>
+              <label for="cfg-belt-exam-enabled" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
+                <input type="checkbox" id="cfg-belt-exam-enabled" onchange="toggleBeltExamActivation(this.checked)" class="oxy-check" />
+                <span class="text-[11px] font-semibold text-slate-700">Enabled</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Area 1A-OIDC: OIDC / Google Sign-In (Root-Only, Dedicated Sidebar Item) -->
+          <div id="admin-sec-oidc" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-indigo-600">fingerprint</span>
+                  <span>OIDC / Google Sign-In</span>
+                </h3>
+                <p class="text-xs text-slate-500">Configure single sign-on for the login panel. Separate from Branding &amp; Application Configuration.</p>
+              </div>
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Root Administrator Only</span>
+            </div>
+            <form id="admin-oidc-form" class="space-y-3 text-xs">
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">fingerprint</span>
-                  <span>Google Sign-In (Root Administrator Only)</span>
+                  <span>Google Sign-In (OAuth 2.0 / OIDC)</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <input type="checkbox" id="cfg-google-oauth-enabled" class="w-4 h-4 text-red-600 rounded" />
-                  <label for="cfg-google-oauth-enabled" class="font-semibold text-slate-700">Enable Google Sign-In on the login panel</label>
+                  <input type="checkbox" id="cfg-google-oauth-enabled" class="oxy-check" />
+                  <label for="cfg-google-oauth-enabled" class="font-semibold text-slate-700 cursor-pointer">Enable Google Sign-In on the login panel</label>
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Google OAuth Client ID</label>
@@ -1807,64 +2114,68 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <code id="google-redirect-uri-display" class="font-mono text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 truncate"><?= $esc($brand['siteUrl']) ?>/api/auth/google/callback</code>
                 </div>
               </div>
-
               <div class="pt-2">
-                <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save Branding Configuration</button>
+                <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save OIDC Configuration</button>
               </div>
             </form>
+          </div>
 
-            <div class="p-4 bg-slate-50 rounded-[12px] border border-slate-200 flex items-center justify-between gap-4">
+          <!-- Area 1B: Ecosystem ID Variables (Root-Only, Dedicated Sidebar Item) -->
+          <div id="admin-sec-ecosystem-id" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h4 class="font-semibold text-xs text-slate-900">Belt Examination Portal Visibility &amp; Access</h4>
-                <p class="text-[11px] text-slate-500">Controls both login link visibility and backend direct access to /belt-exam</p>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-indigo-600">tag</span>
+                  <span>Ecosystem ID Variables</span>
+                </h3>
+                <p class="text-xs text-slate-500">Standardized ID format applied across Staff, Students, Tickets, Admissions, Exams &amp; Finance.</p>
               </div>
-              <input type="checkbox" id="cfg-belt-exam-enabled" onchange="toggleBeltExamActivation(this.checked)" class="w-5 h-5 text-red-600 rounded-[12px] border-slate-300 cursor-pointer" />
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Root Global Scope</span>
             </div>
-
-            <!-- Root-Only Ecosystem ID Variables Config -->
-            <form id="root-id-format-form" class="root-only-nav p-4 bg-slate-50 border border-slate-200 rounded-[12px] space-y-3 text-xs">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                <div>
-                  <h4 class="font-semibold text-xs text-slate-900 flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-sm text-indigo-600">tag</span>
-                    <span>Ecosystem ID Variables (Root Global Standard)</span>
-                  </h4>
-                  <p class="text-[11px] text-slate-500">Standardized ID format applied across Staff, Students, Tickets, Admissions, Exams &amp; Finance.</p>
+              <!-- Root-Only Ecosystem ID Variables Config -->
+              <form id="root-id-format-form" class="root-only-nav p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                  <div>
+                    <h4 class="font-semibold text-xs text-slate-900 flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-sm text-indigo-600">tag</span>
+                      <span>Ecosystem ID Variables (Root Global Standard)</span>
+                    </h4>
+                    <p class="text-[11px] text-slate-500">Standardized ID format applied across Staff, Students, Tickets, Admissions, Exams &amp; Finance.</p>
+                  </div>
+                  <span id="idfmt-live-preview" class="font-mono text-[11px] font-semibold bg-white text-red-600 px-2.5 py-1 rounded-xl border border-slate-200"><?= htmlspecialchars(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($brand['appTitle'] ?? 'OxyFit')) ?: 'OXYFIT')) ?>B001STD202612001</span>
                 </div>
-                <span id="idfmt-live-preview" class="font-mono text-[11px] font-semibold bg-white text-red-600 px-2.5 py-1 rounded-[12px] border border-slate-200">OxyFitB001STD202612001</span>
-              </div>
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div><label class="font-semibold text-slate-700 block mb-1">Org Prefix</label><input type="text" id="idfmt-org" value="OxyFit" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">Branch Prefix</label><input type="text" id="idfmt-branch-prefix" value="B" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">Branch Digits</label><input type="number" id="idfmt-branch-digits" value="3" min="1" max="5" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Date Format</label>
-                  <select id="idfmt-date-format" onchange="renderIdFormatPreview()" class="w-full font-mono">
-                    <option value="YYYYMM">YYYYMM</option>
-                    <option value="YYYY">YYYY</option>
-                    <option value="YYMM">YYMM</option>
-                    <option value="YYYYMMDD">YYYYMMDD</option>
-                    <option value="NONE">None</option>
-                  </select>
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div><label class="font-semibold text-slate-700 block mb-1">Org Prefix</label><input type="text" id="idfmt-org" value="<?= htmlspecialchars($brand['appTitle'] ?? 'OxyFit') ?>" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="font-semibold text-slate-700 block mb-1">Branch Prefix</label><input type="text" id="idfmt-branch-prefix" value="B" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="font-semibold text-slate-700 block mb-1">Branch Digits</label><input type="number" id="idfmt-branch-digits" value="3" min="1" max="5" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Date Format</label>
+                    <select id="idfmt-date-format" onchange="renderIdFormatPreview()" class="w-full font-mono">
+                      <option value="YYYYMM">YYYYMM</option>
+                      <option value="YYYY">YYYY</option>
+                      <option value="YYMM">YYMM</option>
+                      <option value="YYYYMMDD">YYYYMMDD</option>
+                      <option value="NONE">None</option>
+                    </select>
+                  </div>
+                  <div><label class="font-semibold text-slate-700 block mb-1">Sequence Digits</label><input type="number" id="idfmt-seq-digits" value="3" min="2" max="6" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
                 </div>
-                <div><label class="font-semibold text-slate-700 block mb-1">Sequence Digits</label><input type="number" id="idfmt-seq-digits" value="3" min="2" max="6" oninput="renderIdFormatPreview()" class="w-full font-mono" /></div>
-              </div>
-              <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-[11px]">
-                <div><label class="text-slate-600 block mb-0.5">Staff</label><input type="text" id="idfmt-ent-staff" value="STF" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Student</label><input type="text" id="idfmt-ent-student" value="STD" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Ticket</label><input type="text" id="idfmt-ent-ticket" value="TKT" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Admission</label><input type="text" id="idfmt-ent-admission" value="ADM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Exam</label><input type="text" id="idfmt-ent-exam" value="EXM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Invoice</label><input type="text" id="idfmt-ent-invoice" value="INV" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Expense</label><input type="text" id="idfmt-ent-expense" value="EXP" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Ledger</label><input type="text" id="idfmt-ent-ledger" value="LED" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-600 block mb-0.5">Salary</label><input type="text" id="idfmt-ent-salary" value="SAL" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
-              </div>
-              <div id="idfmt-sample-badges" class="flex flex-wrap gap-2 text-[10px] font-mono text-slate-600"></div>
-              <div class="flex justify-end">
-                <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-[12px] shadow transition">Save ID Format Variables</button>
-              </div>
-            </form>
+                <div class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 text-[11px]">
+                  <div><label class="text-slate-600 block mb-0.5">Staff</label><input type="text" id="idfmt-ent-staff" value="STF" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Student</label><input type="text" id="idfmt-ent-student" value="STD" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Ticket</label><input type="text" id="idfmt-ent-ticket" value="TKT" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Admission</label><input type="text" id="idfmt-ent-admission" value="ADM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Exam</label><input type="text" id="idfmt-ent-exam" value="EXM" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Invoice</label><input type="text" id="idfmt-ent-invoice" value="INV" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Expense</label><input type="text" id="idfmt-ent-expense" value="EXP" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Ledger</label><input type="text" id="idfmt-ent-ledger" value="LED" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">Salary</label><input type="text" id="idfmt-ent-salary" value="SAL" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                </div>
+                <div id="idfmt-sample-badges" class="flex flex-wrap gap-2 text-[10px] font-mono text-slate-600"></div>
+                <div class="flex justify-end">
+                  <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow transition">Save ID Format Variables</button>
+                </div>
+              </form>
           </div>
 
           <!-- Area 2A: DEDICATED RBAC POLICY PAGE (FULL NAMED PERMISSIONS + 1-CLICK TOGGLE) -->
@@ -1901,7 +2212,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 2B: DEDICATED USER MANAGEMENT PAGE -->
-          <div id="admin-sec-users" class="admin-tab-area hidden p-5 rounded-[12px] bg-white border border-slate-200 shadow-sm space-y-4">
+          <div id="admin-sec-users" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3 flex items-center justify-between flex-wrap gap-2">
               <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600">manage_accounts</span>
@@ -1911,33 +2222,33 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </div>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[10px] bg-red-50 text-red-600 font-semibold px-2.5 py-1 rounded-[12px] border border-red-200" id="adm-users-scope-badge">Tenant &amp; Branch Scoped</span>
-                <button type="button" onclick="openCreateUserModal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5">
+                <span class="text-[10px] bg-red-50 text-red-600 font-semibold px-2.5 py-1 rounded-xl border border-red-200" id="adm-users-scope-badge">Tenant &amp; Branch Scoped</span>
+                <button type="button" data-perm="users:create" onclick="openCreateUserModal()" class="action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm shrink-0">person_add</span>
                   <span>+ Create User Account</span>
                 </button>
               </div>
             </div>
 
-            <div class="flex flex-col sm:flex-row items-center gap-2.5 bg-slate-50 p-3 rounded-[12px] border border-slate-200">
+            <div class="flex flex-col sm:flex-row items-center gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div class="relative flex-1 w-full">
                 <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-                <input type="text" id="adm-users-search" onkeyup="renderAdminUsersTable()" placeholder="Search name, @username, Staff ID, email..." class="input-with-icon w-full text-xs bg-white border border-slate-300 rounded-[12px]" />
+                <input type="text" id="adm-users-search" onkeyup="renderAdminUsersTable()" placeholder="Search name, @username, Staff ID, email..." class="input-with-icon w-full text-xs bg-white border border-slate-300 rounded-xl" />
               </div>
-              <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-[12px] min-w-[150px]">
+              <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl min-w-[150px]">
                 <option value="all">All Roles</option>
+                <option value="root">Root</option>
                 <option value="admin">Admin</option>
-                <option value="tenant_admin">Tenant Admin</option>
-                <option value="manager">Manager</option>
+                <option value="global_manager">Global Manager</option>
                 <option value="branch_manager">Branch Manager</option>
                 <option value="receptionist">Receptionist</option>
-                <option value="staff">Staff</option>
+                <option value="instructor">Instructor</option>
                 <option value="viewer">Viewer</option>
                 <option value="member">Member</option>
               </select>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-[12px] table-scroll-container">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -1955,9 +2266,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 5: SMTP Config & Templates Manager -->
-          <div id="admin-sec-smtp" class="admin-tab-area hidden p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+          <div id="admin-sec-smtp" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-blue-600">mail</span>
                 <span>SMTP Email Configuration & Profiles</span>
               </h3>
@@ -2043,12 +2354,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <input type="text" id="wa-waba-id" placeholder="e.g. 987654321098765" class="w-full font-mono" />
                 </div>
                 <div id="wa-field-api-token">
-                  <label class="font-semibold text-slate-700 block mb-1">API Access Token *</label>
-                  <input type="password" id="wa-api-token" placeholder="EAAG... or Provider Secret" class="w-full font-mono" />
+                  <label id="wa-api-token-label" class="font-semibold text-slate-700 block mb-1">API Access Token *</label>
+                  <input type="password" id="wa-api-token" placeholder="EAAG... / Provider Secret / Bridge Token" class="w-full font-mono" autocomplete="new-password" />
                 </div>
                 <div id="wa-field-api-base-url">
-                  <label class="font-semibold text-slate-700 block mb-1">Gateway / QR Bridge URL</label>
-                  <input type="url" id="wa-api-base-url" placeholder="https://wa-gateway.yourdomain.com" class="w-full font-mono" />
+                  <label id="wa-api-base-url-label" class="font-semibold text-slate-700 block mb-1">Gateway / QR Bridge URL (Optional)</label>
+                  <input type="url" id="wa-api-base-url" placeholder="http://127.0.0.1:3001 or https://wa-bridge.yourdomain.com" class="w-full font-mono" />
+                  <p id="wa-api-base-url-help" class="text-[10px] text-slate-500 mt-1">Leave blank to auto-detect: WA_BRIDGE_URL env, else WA_BRIDGE_HOST/PORT, else local http://127.0.0.1:3001. Remote/container bridge: use its public HTTPS URL.</p>
                 </div>
                 <div id="wa-field-signature">
                   <label class="font-semibold text-slate-700 block mb-1">Message Signature</label>
@@ -2064,7 +2376,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
 
               <div id="wa-field-consent" class="flex items-center gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                <input type="checkbox" id="wa-consent-required" checked class="w-4 h-4 text-emerald-600" />
+                <input type="checkbox" id="wa-consent-required" checked class="oxy-check" />
                 <label for="wa-consent-required" class="font-medium text-slate-700">Require student/parent communication consent & approved template compliance</label>
               </div>
 
@@ -2073,17 +2385,26 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h4 class="font-semibold text-amber-900">Experimental WhatsApp Web QR Linked Device</h4>
-                    <p class="text-[11px] text-amber-800">Displays connected device and logged-in account with number when paired.</p>
+                    <p class="text-[11px] text-amber-800">Displays connected device and logged-in account with number when paired. Works with the bundled QR bridge on this server, or a remote/container bridge reachable over public HTTPS. Unofficial WhatsApp Web automation &mdash; non-zero account ban risk; use a dedicated number.</p>
                   </div>
                   <button type="button" onclick="requestWhatsAppQr()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shrink-0">Generate QR Code</button>
                 </div>
+                <details class="text-[11px] text-amber-900 bg-white/70 border border-amber-200 rounded-[10px] p-3">
+                  <summary class="font-semibold cursor-pointer">Bridge setup &amp; production deployment</summary>
+                  <div class="mt-2 space-y-1.5 leading-relaxed">
+                    <p><strong>Same server (default):</strong> <code>cd whatsapp-bridge &amp;&amp; npm install &amp;&amp; npm start</code> &mdash; listens on <code>http://127.0.0.1:3001</code>.</p>
+                    <p><strong>Remote / Docker / PaaS:</strong> start the bridge with <code>WA_BRIDGE_HOST=0.0.0.0</code>, <code>WA_BRIDGE_PORT</code>, and <code>WA_BRIDGE_TOKEN</code>, expose it over HTTPS (reverse proxy), then put that HTTPS URL in <em>Gateway / QR Bridge URL</em> above (or set the <code>WA_BRIDGE_URL</code> environment variable on the PHP app). <code>WA_BRIDGE_HOST</code> + <code>WA_BRIDGE_PORT</code> (and optional <code>WA_BRIDGE_SCHEME=https</code>) are also honoured when no URL is configured.</p>
+                    <p><strong>If a bridge token is set,</strong> enter the same value in <em>Bridge API Token</em> so requests are authenticated with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+                    <p>Architecture reference: <a href="https://github.com/rmyndharis/OpenWA" target="_blank" rel="noopener noreferrer" class="underline font-semibold">OpenWA</a> (open-source WhatsApp gateway). Full guide: <code>whatsapp-bridge/README.md</code>.</p>
+                  </div>
+                </details>
                 <div id="wa-qr-connected-info" class="hidden p-3.5 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connected Device</span><strong id="wa-qr-device-name" class="text-slate-900">WhatsApp Web</strong></div>
                   <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-In Account</span><strong id="wa-qr-account-name" class="text-slate-900">-</strong></div>
                   <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone Number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">-</strong></div>
                 </div>
-                <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-amber-200 rounded-[12px] flex flex-col items-center gap-2"></div>
-                <div id="wa-qr-bridge-hint" class="hidden p-3 bg-white border border-amber-300 rounded-[12px] text-[11px] text-amber-900 space-y-1"></div>
+                <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-amber-200 rounded-xl flex flex-col items-center gap-2"></div>
+                <div id="wa-qr-bridge-hint" class="hidden p-3 bg-white border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1"></div>
               </div>
 
               <div class="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
@@ -2127,7 +2448,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </h3>
                 <p class="text-[11px] text-slate-500">Customise Email & WhatsApp templates with dynamic variables in a focused lightbox editor.</p>
               </div>
-              <button type="button" onclick="openTemplateEditorModal(null)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
+              <button type="button" data-perm="communications:configure" onclick="openTemplateEditorModal(null)" class="action-btn-write px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
                 <span class="material-symbols-outlined text-sm">add_circle</span>
                 <span>+ Create Template</span>
               </button>
@@ -2179,7 +2500,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </div>
 
             <!-- Dynamic Email & WhatsApp Tags Reference & Quick Copy -->
-            <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-[12px] space-y-2 text-xs">
+            <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2 text-xs">
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-indigo-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-sm text-indigo-600">sell</span><span>Supported Dynamic Email &amp; WhatsApp Tags (click to copy or insert in Broadcast)</span></span>
               </div>
@@ -2214,11 +2535,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <p class="text-[11px] text-slate-500">Automated triggers for Admissions, Attendance, Fee Collection & Examinations with duplicate prevention.</p>
               </div>
               <div class="flex items-center gap-2">
-                <button type="button" onclick="openWorkflowEditorModal()" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
+                <button type="button" data-perm="workflows:manage" onclick="openWorkflowEditorModal()" class="action-btn-write px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">add_circle</span>
                   <span>+ Create Workflow</span>
                 </button>
-                <button type="button" onclick="runScheduledWorkflowsNow()" class="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
+                <button type="button" data-perm="workflows:manage" onclick="runScheduledWorkflowsNow()" class="action-btn-write px-3.5 py-2 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">play_arrow</span>
                   <span>Run Scheduled</span>
                 </button>
@@ -2240,22 +2561,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </table>
             </div>
 
-            <div class="space-y-2">
-              <h4 class="font-semibold text-xs text-slate-900 uppercase tracking-wider">Workflow Execution History</h4>
-              <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-60 overflow-y-auto">
-                <table class="w-full text-left text-xs">
-                  <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
-                    <tr>
-                      <th class="py-2 px-3">Executed At</th>
-                      <th class="py-2 px-3">Trigger</th>
-                      <th class="py-2 px-3">Status</th>
-                      <th class="py-2 px-3">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody id="workflow-logs-table-body" class="divide-y divide-slate-100"></tbody>
-                </table>
-              </div>
-            </div>
           </div>
 
           <!-- Area 6.1: Online Payment Gateway Configuration (Root Only) -->
@@ -2266,23 +2571,70 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <p class="text-xs text-slate-500">Enable online fee payments for members across tenants.</p>
               </div>
             </div>
-            <form id="admin-payment-gateway-form" class="space-y-3 text-xs">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form id="admin-payment-gateway-form" class="space-y-4 text-xs">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="text-slate-700 block mb-1">Gateway Provider</label>
-                  <select id="pg-provider" class="w-full"><option value="razorpay">Razorpay</option><option value="stripe">Stripe</option><option value="cashfree">Cashfree</option></select>
+                  <select id="pg-provider" class="w-full" onchange="onPaymentProviderChange()">
+                    <option value="razorpay">Razorpay</option>
+                    <option value="stripe">Stripe</option>
+                    <option value="cashfree">Cashfree</option>
+                    <option value="billdesk">BillDesk</option>
+                  </select>
                 </div>
                 <div>
                   <label class="text-slate-700 block mb-1">Mode</label>
-                  <select id="pg-mode" class="w-full"><option value="test">Test / Sandbox</option><option value="live">Production Live</option></select>
+                  <select id="pg-mode" class="w-full" onchange="onPaymentProviderChange()">
+                    <option value="test">Test / Sandbox</option>
+                    <option value="live">Production Live</option>
+                  </select>
                 </div>
-                <div><label class="text-slate-700 block mb-1">Public Key / Key ID</label><input type="text" id="pg-key-id" placeholder="rzp_live_..." class="w-full font-mono" /></div>
-                <div><label class="text-slate-700 block mb-1">Secret Key</label><input type="password" id="pg-key-secret" placeholder="Enter gateway secret" class="w-full font-mono" /></div>
+                <div>
+                  <label class="text-slate-700 block mb-1">Currency</label>
+                  <input type="text" id="pg-currency" placeholder="INR" maxlength="3" class="w-full font-mono uppercase" />
+                </div>
               </div>
+
+              <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold text-slate-800 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-emerald-600">key</span><span>Provider Credentials</span></span>
+                  <span id="pg-ready-badge" class="text-[11px] px-2.5 py-0.5 rounded-xl bg-slate-200 text-slate-600">Checking…</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div><label class="text-slate-700 block mb-1"><span id="pg-key-id-label">Key ID</span></label><input type="text" id="pg-key-id" placeholder="rzp_live_..." class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1"><span id="pg-key-secret-label">Secret Key</span></label><input type="password" id="pg-key-secret" placeholder="Enter gateway secret (leave blank to keep saved)" class="w-full font-mono" autocomplete="new-password" /></div>
+                  <div><label class="text-slate-700 block mb-1">Webhook Secret <span class="font-normal text-slate-400">(optional — falls back to secret key)</span></label><input type="password" id="pg-webhook-secret" placeholder="Leave blank to keep saved" class="w-full font-mono" autocomplete="new-password" /></div>
+                </div>
+                <div id="pg-billdesk-fields" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-200">
+                  <div><label class="text-slate-700 block mb-1">BillDesk Client ID</label><input type="text" id="pg-client-id" placeholder="BillDesk clientid (JWS header)" class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1">BillDesk HMAC Key</label><input type="password" id="pg-hmac-key" placeholder="Leave blank to keep saved" class="w-full font-mono" autocomplete="new-password" /></div>
+                  <div><label class="text-slate-700 block mb-1">BillDesk Merchant ID (mercid)</label><input type="text" id="pg-merchant-id" placeholder="e.g. OXYFIT001" class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1">Item Code</label><input type="text" id="pg-item-code" placeholder="DIRECT" class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1">UAT Merchant Prefix <span class="font-normal text-slate-400">(test only, optional)</span></label><input type="text" id="pg-uat-prefix" placeholder="e.g. OXY" class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1">Merchant Logo URL</label><input type="text" id="pg-merchant-logo" placeholder="https://.../logo.png" class="w-full font-mono" autocomplete="off" /></div>
+                  <div><label class="text-slate-700 block mb-1">SDK Base URL <span class="font-normal text-slate-400">(optional override)</span></label><input type="text" id="pg-sdk-base" placeholder="https://uat.billdesk.com/jssdk/v1/dist/" class="w-full font-mono" autocomplete="off" /></div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <div><label class="text-slate-700 block mb-1">Retry Count</label><input type="number" id="pg-retry-count" min="0" max="10" value="3" class="w-full font-mono" /></div>
+                    <div><label class="text-slate-700 block mb-1">Child Window</label><select id="pg-child-window" class="w-full"><option value="false">No</option><option value="true">Yes</option></select></div>
+                  </div>
+                </div>
+              </div>
+
               <label class="flex items-center gap-2 text-slate-700 cursor-pointer"><input type="checkbox" id="pg-enabled" onchange="togglePaymentGatewayEnabled(this.checked)" /><span>Enable Online Payment Gateway for Member Portal</span></label>
               <div class="text-[11px] text-slate-400 -mt-1.5">Toggling applies instantly — no Save button needed. Fields below still save on submit.</div>
               <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-xl shadow">Save Payment Gateway</button>
             </form>
+
+            <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-indigo-600">link</span><span>Gateway Portal Setup Links</span></div>
+                  <div class="text-[11px] text-slate-500">Paste these URLs into the Razorpay / Stripe / Cashfree / BillDesk merchant dashboard to activate webhooks &amp; redirect callbacks.</div>
+                </div>
+                <span id="pg-site-url-label" class="text-[11px] text-slate-400 font-mono truncate max-w-[200px]"></span>
+              </div>
+              <div id="pg-links-body" class="grid grid-cols-1 gap-2.5"></div>
+            </div>
           </div>
 
           <!-- Area 6.2: Tenant Bank & UPI Payment Details -->
@@ -2291,16 +2643,53 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank & UPI Payment Details</span></h3>
               <p class="text-xs text-slate-500">Shown to members and students for fee transfers inside the Member Portal.</p>
             </div>
-            <form id="tenant-bank-details-form" class="space-y-3 text-xs">
+            <form id="tenant-bank-details-form" class="space-y-4 text-xs">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label class="text-slate-700 block mb-1">Bank Name</label><input type="text" id="bank-name" placeholder="e.g. HDFC Bank" class="w-full" /></div>
                 <div><label class="text-slate-700 block mb-1">Account Holder Name</label><input type="text" id="bank-account-name" placeholder="e.g. OxyFit" class="w-full" /></div>
                 <div><label class="text-slate-700 block mb-1">Account Number</label><input type="text" id="bank-account-number" placeholder="Account number" class="w-full font-mono" /></div>
                 <div><label class="text-slate-700 block mb-1">IFSC Code</label><input type="text" id="bank-ifsc" placeholder="HDFC0001234" class="w-full font-mono uppercase" /></div>
-                <div><label class="text-slate-700 block mb-1">UPI ID (VPA)</label><input type="text" id="bank-upi-id" placeholder="academy@hdfcbank" class="w-full font-mono" /></div>
-                <div><label class="text-slate-700 block mb-1">Payment Instructions</label><input type="text" id="bank-instructions" placeholder="Share UTR reference after transfer" class="w-full" /></div>
+                <div class="sm:col-span-2"><label class="text-slate-700 block mb-1">Payment Instructions</label><input type="text" id="bank-instructions" placeholder="Share UTR reference after transfer" class="w-full" /></div>
               </div>
-              <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow">Save Bank Details</button>
+
+              <div class="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-emerald-50/70 p-3.5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-indigo-600">qr_code_2</span><span>UPI ID (VPA) &amp; Branding Panel</span></div>
+                    <div class="text-[11px] text-slate-500">Controls the dynamic UPI QR card shown to members — payee name, branding, logo and VPA.</div>
+                  </div>
+                  <label class="flex items-center gap-2 text-slate-700 cursor-pointer shrink-0"><input type="checkbox" id="bank-upi-enabled" onchange="renderAdminUpiPreview()" checked /><span class="font-medium">UPI Enabled</span></label>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-5 gap-3 items-start">
+                  <div class="lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2"><label class="text-slate-700 block mb-1">UPI ID (VPA) *</label><input type="text" id="bank-upi-id" placeholder="academy@hdfcbank" class="w-full font-mono" oninput="renderAdminUpiPreview()" /></div>
+                    <div><label class="text-slate-700 block mb-1">Payee Display Name</label><input type="text" id="bank-upi-payee-name" placeholder="e.g. OxyFit Academy" class="w-full" oninput="renderAdminUpiPreview()" /></div>
+                    <div><label class="text-slate-700 block mb-1">Brand Name</label><input type="text" id="bank-upi-brand-name" placeholder="e.g. OxyFit Fitness" class="w-full" oninput="renderAdminUpiPreview()" /></div>
+                    <div><label class="text-slate-700 block mb-1">Branch / Location Label</label><input type="text" id="bank-upi-branch-label" placeholder="e.g. Main Branch — Jaipur" class="w-full" oninput="renderAdminUpiPreview()" /></div>
+                    <div><label class="text-slate-700 block mb-1">Branding Logo URL <span class="font-normal text-slate-400">(optional)</span></label><input type="text" id="bank-upi-logo-url" placeholder="https://.../logo.png" class="w-full font-mono" oninput="renderAdminUpiPreview()" /></div>
+                  </div>
+                  <div class="lg:col-span-2 rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-sm">
+                    <div class="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Live UPI QR Preview</div>
+                    <div class="flex items-center gap-2.5">
+                      <img id="bank-upi-preview-logo" src="" alt="" class="hidden w-9 h-9 rounded-lg object-contain bg-white border border-slate-200 p-0.5" />
+                      <div id="bank-upi-preview-logo-fallback" class="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-lg">qr_code_2</span></div>
+                      <div class="min-w-0">
+                        <div id="bank-upi-preview-brand" class="font-bold text-slate-900 text-xs truncate">Brand Name</div>
+                        <div id="bank-upi-preview-branch" class="text-[10px] text-slate-500 truncate">Branch label</div>
+                      </div>
+                    </div>
+                    <div id="bank-upi-preview-qr" class="mx-auto w-fit p-1.5 bg-white border border-slate-200 rounded-xl"></div>
+                    <div class="text-[11px] space-y-0.5">
+                      <div class="text-slate-500">Payee</div>
+                      <div id="bank-upi-preview-payee" class="font-semibold text-slate-800 truncate">Payee Name</div>
+                      <div class="text-slate-500 pt-1">UPI ID (VPA)</div>
+                      <div id="bank-upi-preview-vpa" class="font-mono text-slate-900 truncate">vpa@bank</div>
+                    </div>
+                    <div id="bank-upi-preview-disabled" class="hidden text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">UPI is disabled — members will only see bank transfer options.</div>
+                  </div>
+                </div>
+              </div>
+              <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow">Save Bank &amp; UPI Details</button>
             </form>
           </div>
 
@@ -2319,7 +2708,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <option value="resolved">Resolved</option>
                   <option value="closed">Closed</option>
                 </select>
-                <button type="button" onclick="openCreateSupportTicketModal('admin')" class="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-xl shadow">+ Create Ticket</button>
+                <button type="button" data-perm="support:create" onclick="openCreateSupportTicketModal('admin')" class="action-btn-write px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-xl shadow">+ Create Ticket</button>
               </div>
             </div>
             <div class="overflow-x-auto border border-slate-200 rounded-xl">
@@ -2340,10 +2729,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 6: Email Delivery Logs -->
-          <div id="admin-sec-emails" class="admin-tab-area hidden p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+          <div id="admin-sec-emails" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-blue-600">outgoing_mail</span>
                   <span>Email Delivery Logs & Retry Console</span>
                 </h3>
@@ -2408,7 +2797,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div id="admin-sec-versions" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-slate-700">new_releases</span>
                   <span>Centralised Version & Release Management</span>
                 </h3>
@@ -2466,9 +2855,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
               <div id="root-full-db-export-bar" class="root-only-nav flex items-center gap-2 flex-wrap">
                 <span class="text-[11px] font-semibold text-red-700 uppercase">Full DB (Root):</span>
-                <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-[12px]">SQL Dump</button>
-                <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-[12px]">JSON Backup</button>
-                <button type="button" onclick="downloadFullDatabaseBackup('csv')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-[12px]">CSV Global</button>
+                <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl">SQL Dump</button>
+                <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-xl">JSON Backup</button>
+                <button type="button" onclick="downloadFullDatabaseBackup('csv')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl">CSV Global</button>
               </div>
             </div>
             <div class="overflow-x-auto border border-slate-200 rounded-xl">
@@ -2579,7 +2968,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 8: ROOT DANGER ZONE (3-STEP DEEP CLEAN WIPE WIZARD) -->
-          <div id="admin-sec-danger" class="admin-tab-area root-only-nav hidden p-5 rounded-[12px] bg-white border border-red-200 shadow-sm space-y-5">
+          <div id="admin-sec-danger" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-red-200 shadow-sm space-y-5">
             <div class="border-b border-red-100 pb-3 flex items-center justify-between">
               <div>
                 <h3 class="font-semibold text-base text-red-700 flex items-center gap-2">
@@ -2588,12 +2977,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </h3>
                 <p class="text-xs text-slate-600">Permanently destroy all operational data, settings, custom users, branches, logs, and reset to a fresh database.</p>
               </div>
-              <span class="px-2.5 py-1 bg-red-100 text-red-700 text-[11px] font-semibold rounded-[12px]" id="wipe-step-badge">Step 1 of 3</span>
+              <span class="px-2.5 py-1 bg-red-100 text-red-700 text-[11px] font-semibold rounded-xl" id="wipe-step-badge">Step 1 of 3</span>
             </div>
 
             <!-- Wizard Step 1: Warning & Optional Backup -->
             <div id="wipe-wizard-step-1" class="space-y-4 text-xs">
-              <div class="p-4 bg-red-50 border border-red-200 rounded-[12px] space-y-2 text-red-900">
+              <div class="p-4 bg-red-50 border border-red-200 rounded-xl space-y-2 text-red-900">
                 <strong class="block font-semibold">What will be permanently destroyed:</strong>
                 <ul class="list-disc pl-5 space-y-1 text-red-800">
                   <li>All Students, Attendance Records, Pending Admissions, Belt Exams, &amp; Custom Forms</li>
@@ -2602,14 +2991,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <li>All SMTP, WhatsApp, Notification, Workflow, Audit &amp; Activity Logs</li>
                 </ul>
               </div>
-              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <strong class="text-slate-900 block">Recommended: Download Full Backup First</strong>
                   <span class="text-slate-500">Save an offline SQL or JSON copy before wiping.</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 text-white rounded-[12px] font-medium">Download SQL</button>
-                  <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 text-white rounded-[12px] font-medium">Download JSON</button>
+                  <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 text-white rounded-xl font-medium">Download SQL</button>
+                  <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 text-white rounded-xl font-medium">Download JSON</button>
                 </div>
               </div>
               <label class="flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
@@ -2617,13 +3006,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <span>Also permanently delete server backup files in <code>/backups</code></span>
               </label>
               <div class="flex justify-end pt-2 border-t border-slate-100">
-                <button type="button" onclick="setDangerWipeStep(2)" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px]">Continue to Confirmation &rarr;</button>
+                <button type="button" onclick="setDangerWipeStep(2)" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl">Continue to Confirmation &rarr;</button>
               </div>
             </div>
 
             <!-- Wizard Step 2: Type Phrase -->
             <div id="wipe-wizard-step-2" class="hidden space-y-4 text-xs">
-              <div class="p-4 bg-amber-50 border border-amber-200 rounded-[12px] text-amber-900">
+              <div class="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900">
                 To prevent accidental destruction, type the exact phrase <strong class="font-mono select-all">DESTROY ALL DATA</strong> below.
               </div>
               <div>
@@ -2631,14 +3020,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <input type="text" id="wipe-confirm-phrase" placeholder="Type DESTROY ALL DATA" class="w-full font-mono uppercase" />
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-                <button type="button" onclick="setDangerWipeStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
-                <button type="button" onclick="validateWipeStep2()" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px]">Verify Phrase &rarr;</button>
+                <button type="button" onclick="setDangerWipeStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">&larr; Back</button>
+                <button type="button" onclick="validateWipeStep2()" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl">Verify Phrase &rarr;</button>
               </div>
             </div>
 
             <!-- Wizard Step 3: Verify Root Password -->
             <form id="danger-wipe-wizard-form" class="hidden space-y-4 text-xs wipe-wizard-step" data-step="3">
-              <div class="p-4 bg-red-50 border border-red-200 rounded-[12px] text-red-900 font-medium">
+              <div class="p-4 bg-red-50 border border-red-200 rounded-xl text-red-900 font-medium">
                 Final Authorization Required: Enter your <strong>Root Password</strong> to execute immediate irreversible database destruction and fresh reset.
               </div>
               <div>
@@ -2646,8 +3035,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <input type="password" id="wipe-root-password" required placeholder="Enter Root password" class="w-full" />
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-                <button type="button" onclick="setDangerWipeStep(2)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
-                <button type="submit" class="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold rounded-[12px] shadow">Permanently Wipe &amp; Reset Fresh DB</button>
+                <button type="button" onclick="setDangerWipeStep(2)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">&larr; Back</button>
+                <button type="submit" class="px-5 py-2 bg-red-700 hover:bg-red-800 text-white font-semibold rounded-xl shadow">Permanently Wipe &amp; Reset Fresh DB</button>
               </div>
             </form>
           </div>
@@ -2704,19 +3093,19 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         </a>
       </div>
       <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
-        <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-red-600 font-semibold">
+        <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-semibold">
           <span class="material-symbols-outlined text-xl">person</span>
           <span class="text-[10px]">Profile</span>
         </a>
-        <a href="#" data-tab="member-portal" data-member-sec="fees" data-mob-tab="member-fees" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+        <a href="#" data-tab="member-portal" data-member-sec="fees" data-mob-tab="member-fees" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
           <span class="material-symbols-outlined text-xl">payments</span>
           <span class="text-[10px]">Fees</span>
         </a>
-        <a href="#" data-tab="member-portal" data-member-sec="support" data-mob-tab="member-support" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+        <a href="#" data-tab="member-portal" data-member-sec="support" data-mob-tab="member-support" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
           <span class="material-symbols-outlined text-xl">support_agent</span>
           <span class="text-[10px]">Support</span>
         </a>
-        <a href="#" data-tab="member-portal" data-member-sec="attendance" data-mob-tab="member-attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-[12px] text-slate-500 font-medium">
+        <a href="#" data-tab="member-portal" data-member-sec="attendance" data-mob-tab="member-attendance" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
           <span class="material-symbols-outlined text-xl">calendar_month</span>
           <span class="text-[10px]">Schedule</span>
         </a>
@@ -2983,15 +3372,16 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <div><label class="font-semibold text-slate-700 block mb-1">Primary Branch *</label><select id="usr-branch" class="w-full font-semibold"><option value="HQ">Main HQ Dojo</option></select></div>
         <div class="sm:col-span-2">
           <label class="font-semibold text-slate-700 block mb-1">Assign System Role *</label>
-          <select id="usr-role" class="w-full font-semibold">
-            <option value="tenant_admin" id="usr-role-tenant-admin-option">Tenant Administrator — Institution Admin (Root Only)</option>
-            <option value="manager">Manager — Multi-Branch Operations</option>
+          <select id="usr-role" onchange="window.updateCreateUserRoleHints()" class="w-full font-semibold">
+            <option value="admin" id="usr-role-tenant-admin-option">Administrator (Admin) — Root Only</option>
+            <option value="global_manager">Global Manager — Multi-Branch Operations</option>
             <option value="branch_manager">Branch Manager — Single Branch Management</option>
-            <option value="receptionist">Receptionist — Attendance & Front Desk</option>
-            <option value="staff">Staff / Instructor</option>
-            <option value="member">Member / Candidate Portal (Minimal Read-Only)</option>
+            <option value="receptionist">Receptionist — Attendance &amp; Front Desk</option>
+            <option value="instructor">Instructor — Training &amp; Attendance</option>
             <option value="viewer">Viewer — Read-Only Access</option>
+            <option value="member">Member — Member Portal</option>
           </select>
+          <div id="usr-role-hint" class="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed"></div>
         </div>
         <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button type="button" onclick="closeSpecificModal('create-user-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
@@ -3111,7 +3501,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-red-600 text-2xl">notifications</span>
           <div>
-            <h3 class="font-extrabold text-base text-slate-900">System Activity Logs</h3>
+            <h3 class="font-semibold text-base text-slate-900">System Activity Logs</h3>
             <p class="text-xs text-slate-500">Complete Audit Trail of Application Operations</p>
           </div>
         </div>
@@ -3290,7 +3680,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <div id="reset-password-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">lock_reset</span><span>Change Account Password</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">lock_reset</span><span>Change Account Password</span></h3>
         <button id="close-reset-pass-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="reset-password-form" class="space-y-3.5 text-xs">
@@ -3309,7 +3699,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <div id="manager-verify-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">lock_reset</span><span>Manager Security Verification</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">lock_reset</span><span>Manager Security Verification</span></h3>
         <button id="close-mgr-verify-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="mgr-verify-form" class="space-y-4 text-xs">
@@ -3342,6 +3732,44 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <button id="lb-btn-confirm" type="button" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow flex items-center gap-1.5">
           <span id="lb-confirm-text">OK</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PAYMENT GATEWAY CHECKOUT LIGHTBOX -->
+  <div id="oxyfit-gateway-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 modal-backdrop-container">
+    <div class="bg-white w-full max-w-2xl max-h-[94vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="gw-modal-icon" class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-xl">lock</span></div>
+          <div class="min-w-0">
+            <h3 id="gw-modal-title" class="font-extrabold text-base text-slate-900 truncate">Secure Checkout</h3>
+            <p id="gw-modal-subtitle" class="text-[11px] text-slate-500 truncate">Complete your payment securely</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="gw-modal-amount" class="text-sm font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">₹0</span>
+          <button type="button" id="gw-modal-close" onclick="closeGatewayCheckout()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500" title="Cancel payment"><span class="material-symbols-outlined">close</span></button>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center gap-2 text-[11px] text-slate-600 shrink-0">
+        <span class="material-symbols-outlined text-base text-emerald-600">verified_user</span>
+        <span id="gw-modal-status">Initialising secure gateway session…</span>
+      </div>
+      <div id="gw-modal-body" class="flex-1 overflow-auto bg-slate-50 p-4 min-h-[320px] flex flex-col items-center justify-center">
+        <div id="gw-modal-loading" class="text-center space-y-3 py-10">
+          <div class="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin mx-auto"></div>
+          <p class="text-xs text-slate-500 font-medium">Preparing secure checkout…</p>
+        </div>
+        <div id="gw-modal-mount" class="hidden w-full"></div>
+        <iframe id="gw-modal-frame" class="hidden w-full rounded-xl border border-slate-200 bg-white" style="height:70vh" title="Payment gateway checkout"></iframe>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0 text-[11px] text-slate-500">
+        <span id="gw-modal-order-ref" class="font-mono truncate"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="gw-modal-verify-btn" onclick="verifyGatewayCheckout()" class="hidden px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs">I've Completed Payment — Verify</button>
+          <button type="button" id="gw-modal-cancel-btn" onclick="closeGatewayCheckout()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs">Cancel</button>
+        </div>
       </div>
     </div>
   </div>
@@ -3452,7 +3880,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
           <div class="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-200">
             <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-800 text-xs">
-              <input type="checkbox" id="new-student-uniform-check" checked class="w-4 h-4" />
+              <input type="checkbox" id="new-student-uniform-check" checked class="oxy-check" />
               <span>Uniform Kit Fee</span>
             </label>
             <span class="font-extrabold text-slate-900 text-xs">+ ₹2,500</span>
@@ -3531,7 +3959,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[95vh] overflow-y-auto modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Official Payment Receipt</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Official Payment Receipt</span></h3>
         <button id="close-receipt-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <div id="receipt-card-wrapper"></div>
@@ -3664,7 +4092,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Academy Holiday Notice</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Academy Holiday Notice</span></h3>
         <button onclick="closeHolidayNoticeModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="holiday-notice-form" class="space-y-3.5 text-xs">
@@ -3683,7 +4111,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <div id="staff-invoice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">receipt_long</span><span>Generate Staff Salary Invoice</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">receipt_long</span><span>Generate Staff Salary Invoice</span></h3>
         <button onclick="closeStaffInvoiceModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="staff-invoice-form" class="space-y-3.5 text-xs">
@@ -3719,14 +4147,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div><label class="font-semibold text-slate-700 block mb-1">Password *</label><input type="password" id="new-staff-password" required placeholder="Minimum 6 characters" class="w-full" /></div>
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Operational Role *</label>
-            <select id="new-staff-role" class="w-full font-bold">
+            <select id="new-staff-role" onchange="window.updateCreateUserRoleHints()" class="w-full font-bold">
               <option value="receptionist">Receptionist (Front Desk)</option>
               <option value="branch_manager">Branch Manager</option>
-              <option value="manager">Manager (Multi-Branch)</option>
-              <option value="staff">Staff / Instructor</option>
+              <option value="global_manager">Global Manager (Multi-Branch)</option>
+              <option value="instructor">Instructor</option>
               <option value="viewer">Viewer (Read Only)</option>
-              <option value="member">Member / Candidate</option>
+              <option value="member">Member</option>
             </select>
+            <div id="new-staff-role-hint" class="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed"></div>
           </div>
           <div><label class="font-semibold text-slate-700 block mb-1">Designation</label><input type="text" id="new-staff-designation" class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Department</label><input type="text" id="new-staff-department" class="w-full" /></div>
@@ -3836,7 +4265,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
   <!-- MODAL: RAISE SUPPORT TICKET (SEARCHABLE CANDIDATE / STAFF PICKER REQUIRED) -->
   <div id="support-ticket-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+    <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-red-600 text-xl">support_agent</span>
@@ -3845,7 +4274,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <p class="text-xs text-slate-500">Select a valid student/candidate or staff member to attach ticket</p>
           </div>
         </div>
-        <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="support-ticket-create-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
         <input type="hidden" id="tkt-scope-hidden" value="ops" />
@@ -3884,8 +4313,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <textarea id="tkt-description" rows="3" required placeholder="Enter full query details..." class="w-full"></textarea>
         </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
-          <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">Cancel</button>
-          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px] shadow">Submit Ticket</button>
+          <button type="button" onclick="closeSpecificModal('support-ticket-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow">Submit Ticket</button>
         </div>
       </form>
     </div>
@@ -3893,7 +4322,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
   <!-- MODAL: QUICK BUG REPORT (2-STEP WIZARD) -->
   <div id="bug-report-wizard" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+    <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-indigo-50/60 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-indigo-600 text-xl">bug_report</span>
@@ -3902,13 +4331,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <p class="text-xs text-slate-500">Quickly share a bug, glitch, or error — 2 quick steps</p>
           </div>
         </div>
-        <button type="button" onclick="closeSpecificModal('bug-report-wizard')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" onclick="closeSpecificModal('bug-report-wizard')" class="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
 
       <form id="bug-report-wizard-form" class="overflow-y-auto text-xs" onsubmit="return false;">
         <!-- WIZARD STEP 1: WHAT'S WRONG -->
         <div id="bug-wizard-step-1" class="p-5 space-y-3.5">
-          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-[12px]">Step 1 of 2 — What's wrong</span>
+          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-xl">Step 1 of 2 — What's wrong</span>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="font-semibold text-slate-700 block mb-1">Bug Type *</label>
@@ -3938,13 +4367,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <textarea id="bug-description" rows="3" required placeholder="What did you expect vs. what happened?" class="w-full"></textarea>
           </div>
           <div class="flex justify-end pt-2 border-t border-slate-100">
-            <button type="button" onclick="goToBugStep(2)" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-[12px]">Continue &rarr;</button>
+            <button type="button" onclick="goToBugStep(2)" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Continue &rarr;</button>
           </div>
         </div>
 
         <!-- WIZARD STEP 2: SCREENSHOT + CONFIRM -->
         <div id="bug-wizard-step-2" class="hidden p-5 space-y-3.5">
-          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-[12px]">Step 2 of 2 — Screenshot (optional)</span>
+          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-xl">Step 2 of 2 — Screenshot (optional)</span>
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Attach Screenshot</label>
             <div class="flex flex-col sm:flex-row gap-2">
@@ -3955,13 +4384,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <input type="url" id="bug-screenshot-url" placeholder="https://…/screenshot.png" class="w-full" oninput="onBugScreenshotUrl(this)" />
             </div>
             <div id="bug-screenshot-preview" class="hidden mt-2">
-              <img id="bug-screenshot-img" src="" alt="Screenshot preview" class="max-h-40 rounded-[12px] border border-slate-200 shadow-sm object-contain bg-slate-50" />
-              <button type="button" onclick="clearBugScreenshot()" class="mt-1.5 px-2.5 py-1 bg-slate-100 text-slate-600 rounded-[12px] font-medium text-[11px] hover:bg-slate-200">Remove</button>
+              <img id="bug-screenshot-img" src="" alt="Screenshot preview" class="max-h-40 rounded-xl border border-slate-200 shadow-sm object-contain bg-slate-50" />
+              <button type="button" onclick="clearBugScreenshot()" class="mt-1.5 px-2.5 py-1 bg-slate-100 text-slate-600 rounded-xl font-medium text-[11px] hover:bg-slate-200">Remove</button>
             </div>
           </div>
           <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-            <button type="button" onclick="goToBugStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">&larr; Back</button>
-            <button type="button" id="bug-submit-btn" onclick="submitBugReport()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-[12px]">Submit Bug Report</button>
+            <button type="button" onclick="goToBugStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">&larr; Back</button>
+            <button type="button" id="bug-submit-btn" onclick="submitBugReport()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Submit Bug Report</button>
           </div>
         </div>
       </form>
@@ -3970,7 +4399,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
   <!-- MODAL: BUG TICKET SCREENSHOT VIEWER -->
   <div id="ticket-screenshot-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-3xl rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <div class="bg-white w-full max-w-3xl rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
       <div class="p-4 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-indigo-600">image</span>
@@ -3979,17 +4408,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <p class="text-xs text-slate-500" id="ticket-screenshot-title">Ticket attached screenshot</p>
           </div>
         </div>
-        <button type="button" onclick="closeSpecificModal('ticket-screenshot-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" onclick="closeSpecificModal('ticket-screenshot-modal')" class="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
       <div class="overflow-auto bg-slate-50 p-4">
-        <img id="ticket-screenshot-img" src="" alt="Ticket screenshot" class="max-w-full max-h-[70vh] rounded-[12px] border border-slate-200 shadow-sm object-contain bg-white" />
+        <img id="ticket-screenshot-img" src="" alt="Ticket screenshot" class="max-w-full max-h-[70vh] rounded-xl border border-slate-200 shadow-sm object-contain bg-white" />
       </div>
     </div>
   </div>
 
   <!-- MODAL: TRAINING SCHEDULE EDITOR (ADMIN / MANAGER / BRANCH MANAGER / ROOT) -->
   <div id="schedule-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-lg rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
+    <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-red-600 text-xl">calendar_month</span>
@@ -3998,7 +4427,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <p class="text-xs text-slate-500">Configure training days, start/end timings, and program focus</p>
           </div>
         </div>
-        <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="schedule-editor-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
         <input type="hidden" id="sched-id" />
@@ -4045,8 +4474,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
           <label class="flex items-center gap-2 font-semibold text-slate-700"><input type="checkbox" id="sched-active" checked /><span>Session Active</span></label>
           <div class="flex gap-2">
-            <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-[12px]">Cancel</button>
-            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-[12px] shadow">Save Schedule</button>
+            <button type="button" onclick="closeSpecificModal('schedule-editor-modal')" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow">Save Schedule</button>
           </div>
         </div>
       </form>
@@ -4055,13 +4484,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
   <!-- MODAL: DIGITAL ID CARD QUICK VIEW -->
   <div id="idcard-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-md rounded-[12px] shadow-2xl border border-slate-200 overflow-hidden flex flex-col modal-box">
+    <div class="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col modal-box">
       <div class="p-4 bg-slate-50 flex items-center justify-between border-b border-slate-200">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-red-600 text-xl">badge</span>
           <h3 class="font-semibold text-sm text-slate-900">Digital ID Card Preview</h3>
         </div>
-        <button type="button" onclick="closeSpecificModal('idcard-preview-modal')" class="p-1.5 rounded-[12px] bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
+        <button type="button" onclick="closeSpecificModal('idcard-preview-modal')" class="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
       <div id="idcard-preview-mount" class="p-5 flex justify-center bg-slate-50"></div>
     </div>
@@ -4074,14 +4503,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   </div>
 
   <!-- FLOATING UPDATE SNACKBAR WITH DYNAMIC CHANGELOG DROPDOWN -->
-  <div id="update-notification-snackbar" class="hidden fixed bottom-6 right-6 z-[1300] max-w-md w-[calc(100%-2rem)] bg-slate-900 text-white rounded-[12px] p-4 shadow-2xl border border-slate-700 space-y-3">
+  <div id="update-notification-snackbar" class="hidden fixed bottom-6 right-6 z-[1300] max-w-md w-[calc(100%-2rem)] bg-slate-900 text-white rounded-xl p-4 shadow-2xl border border-slate-700 space-y-3">
     <div class="flex items-start gap-3">
-      <div class="w-9 h-9 rounded-[12px] bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0"><span class="material-symbols-outlined text-lg">system_update</span></div>
+      <div class="w-9 h-9 rounded-xl bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0"><span class="material-symbols-outlined text-lg">system_update</span></div>
       <div class="flex-1 min-w-0 space-y-1">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <h4 class="font-semibold text-sm text-white truncate">New Code Update Published</h4>
-            <span id="update-snackbar-version" class="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-600/25 text-emerald-300 border border-emerald-500/40 rounded-[12px] shrink-0"></span>
+            <span id="update-snackbar-version" class="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-600/25 text-emerald-300 border border-emerald-500/40 rounded-xl shrink-0"></span>
           </div>
           <button type="button" onclick="dismissUpdateSnackbar()" class="text-slate-400 hover:text-white p-1 shrink-0"><span class="material-symbols-outlined text-sm">close</span></button>
         </div>
@@ -4094,14 +4523,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <span class="flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">list_alt</span><span id="update-snackbar-toggle-label">Updates &amp; Fixes</span></span>
         <span id="update-snackbar-chevron" class="material-symbols-outlined text-sm transition-transform">expand_more</span>
       </button>
-      <div id="update-snackbar-dropdown" class="hidden mt-1.5 p-2.5 bg-slate-800/80 border border-slate-700 rounded-[12px] max-h-40 overflow-y-auto">
+      <div id="update-snackbar-dropdown" class="hidden mt-1.5 p-2.5 bg-slate-800/80 border border-slate-700 rounded-xl max-h-40 overflow-y-auto">
         <ul id="update-snackbar-points" class="list-disc pl-4 space-y-1 text-[11px] text-slate-200"></ul>
       </div>
     </div>
 
     <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-800">
-      <button type="button" onclick="dismissUpdateSnackbar()" class="px-3.5 py-1.5 bg-slate-800 text-slate-300 font-medium text-xs rounded-[12px]">Later</button>
-      <button type="button" onclick="window.location.reload()" class="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-[12px]">Refresh Now</button>
+      <button type="button" onclick="dismissUpdateSnackbar()" class="px-3.5 py-1.5 bg-slate-800 text-slate-300 font-medium text-xs rounded-xl">Later</button>
+      <button type="button" onclick="window.location.reload()" class="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl">Refresh Now</button>
     </div>
   </div>
 

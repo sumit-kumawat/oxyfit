@@ -318,9 +318,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Step 0 prerequisite or directory permission checks failed. Please fix permissions before continuing.';
     } elseif ($dbDriver === 'mysql' && (empty($dbHost) || empty($dbName) || empty($dbUser))) {
         $error = 'Step 1 requires DB Host, DB Name, and DB Username.';
-    } elseif ($rootName === '' || $rootEmail === '' || $rootPass === '') {
-        $error = 'Step 2 requires ROOT Name, ROOT Email, and ROOT Password (Username is locked as root).';
-    } elseif (!filter_var($rootEmail, FILTER_VALIDATE_EMAIL)) {
+    } elseif ($rootName === '' || $rootPass === '') {
+        $error = 'Step 2 requires ROOT Name and ROOT Password (Username is locked as root). ROOT Email is optional.';
+    } elseif ($rootEmail !== '' && !filter_var($rootEmail, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid ROOT Email address.';
     } elseif (strlen($rootPass) < 8) {
         $error = 'ROOT Password must be at least 8 characters long.';
@@ -410,26 +410,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             runDatabaseMigrations($pdo);
             $postAudit = inspectSchemaAgainstCodebase($pdo);
 
-            // Save Ecosystem ID format variables configured in Step 2
-            saveEcosystemIdConfig($pdo, [
-                'orgPrefix' => $_POST['id_org_prefix'] ?? 'OxyFit',
-                'branchPrefix' => $_POST['id_branch_prefix'] ?? 'B',
-                'branchDigits' => (int)($_POST['id_branch_digits'] ?? 3),
-                'dateFormat' => $_POST['id_date_format'] ?? 'YYYYMM',
-                'seqDigits' => (int)($_POST['id_seq_digits'] ?? 3),
-                'entities' => [
-                    'staff' => $_POST['id_code_staff'] ?? 'STF',
-                    'student' => $_POST['id_code_student'] ?? 'STD',
-                    'ticket' => $_POST['id_code_ticket'] ?? 'TKT',
-                    'admission' => $_POST['id_code_admission'] ?? 'ADM',
-                    'exam' => $_POST['id_code_exam'] ?? 'EXM',
-                    'invoice' => $_POST['id_code_invoice'] ?? 'INV',
-                    'expense' => $_POST['id_code_expense'] ?? 'EXP',
-                    'ledger' => $_POST['id_code_ledger'] ?? 'LED',
-                    'salary' => $_POST['id_code_salary'] ?? 'SAL'
-                ]
-            ]);
-
             // Auto-provision admin password cleanly if left optional/blank during install
             $effectiveAdminPass = $adminPass !== '' ? $adminPass : generateStrongInitialSecret(14);
 
@@ -495,7 +475,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') ? "https" : "http";
             $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-            $cronUrl = "{$scheme}://{$host}/api/cron/update";
             $cronCliPath = realpath(__DIR__ . '/api/cron.php') ?: (__DIR__ . '/api/cron.php');
 
             $installSummary = [
@@ -527,6 +506,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'password' => $effectiveAdminPass
                 ],
                 'credentialsVerified' => true
+            ];
+
+            // Generate a persistent cron secret for URL-based cron runners (shared hosting / cPanel)
+            $cronSecret = '';
+            try {
+                $cronSecretRow = $pdo->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn();
+                $cronSecret = is_string($cronSecretRow) ? trim($cronSecretRow) : '';
+                if ($cronSecret === '') {
+                    $cronSecret = bin2hex(random_bytes(24));
+                    $cronStmt = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('cron_secret', ?)");
+                    $cronStmt->execute([$cronSecret]);
+                }
+            } catch (Throwable $t) {
+                $cronSecret = '';
+            }
+            $installSummary['cron'] = [
+                'intervalMinutes' => preg_replace('/[^0-9]/', '', (string)$cronInterval) ?: '5',
+                'schedule' => '*/' . (preg_replace('/[^0-9]/', '', (string)$cronInterval) ?: '5') . ' * * * *',
+                'phpBinary' => PHP_BINARY ?: 'php',
+                'scriptPath' => $cronCliPath,
+                'command' => escapeshellarg(PHP_BINARY ?: 'php') . ' ' . escapeshellarg($cronCliPath),
+                'url' => "{$scheme}://{$host}/api/cron.php",
+                'urlWithSecret' => "{$scheme}://{$host}/api/cron.php?secret=" . rawurlencode($cronSecret),
+                'secret' => $cronSecret
             ];
 
             $success = "Installation Completed! Database verified ({$postAudit['existingCount']} tables ready), ROOT account initialized, and both reserved logins (root + admin) were verified against the passwords you provided.";
@@ -589,7 +592,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <div id="step-tab-2" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(2)">
           <div id="step-badge-2" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">2</div>
           <span id="step-title-2" class="text-xs font-medium text-slate-500 mt-1.5">ROOT Account</span>
-          <span class="text-[10px] text-slate-400 hidden md:block">Root &amp; Ecosystem IDs</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Root Account Setup</span>
         </div>
         <div id="step-tab-3" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(3)">
           <div id="step-badge-3" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">3</div>
@@ -624,7 +627,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <div>Username (Fixed): <strong class="font-mono text-red-600">root</strong></div>
               <div>Password: <strong class="font-mono text-red-600"><?= htmlspecialchars($installSummary['rootAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
               <div>Name: <strong><?= htmlspecialchars($installSummary['rootAccount']['name']) ?></strong></div>
-              <div>Email: <strong class="font-mono"><?= htmlspecialchars($installSummary['rootAccount']['email']) ?></strong></div>
+              <div>Email: <strong class="font-mono"><?= $installSummary['rootAccount']['email'] !== '' ? htmlspecialchars($installSummary['rootAccount']['email']) : '<span class="text-slate-400">(none provided)</span>' ?></strong></div>
               <div class="pt-1 mt-2 border-t border-slate-100">Default Admin Login: <strong class="font-mono">admin</strong></div>
               <div>Admin Password (One-Time): <strong class="font-mono text-amber-600"><?= htmlspecialchars($installSummary['defaultAdminAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
             </div>
@@ -654,10 +657,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
           </div>
 
-          <div class="p-4 bg-white rounded-[12px] border border-slate-200 text-left space-y-2 text-xs">
-            <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px]">Optional Hosting Cron Sync (Every <?= htmlspecialchars($cronInterval) ?> Mins)</div>
-            <div class="p-2.5 bg-slate-900 rounded-[12px] text-emerald-400 font-mono text-[11px] select-all break-all">
-              */<?= htmlspecialchars($cronInterval) ?> * * * * /usr/local/bin/php <?= htmlspecialchars($cronCliPath ?? '') ?> >/dev/null 2>&1
+          <div class="p-4 bg-white rounded-[12px] border border-slate-200 text-left space-y-3 text-xs">
+            <div>
+              <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px]">Optional Hosting Cron Sync (Every <?= htmlspecialchars($installSummary['cron']['intervalMinutes'] ?? $cronInterval) ?> Mins)</div>
+              <p class="text-[11px] text-slate-500 mt-1">Pick the method your hosting panel supports. Never paste the schedule (<span class="font-mono">*/N * * * *</span>) into the Command field — cPanel/Webmin have separate schedule fields. When a field is split, copy each box separately.</p>
+            </div>
+            <div class="space-y-2">
+              <div>
+                <div class="font-semibold text-slate-700 text-[11px]">Option A — PHP CLI (cPanel "Add Cron Job" / system crontab)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+                  <div>
+                    <div class="text-[10px] text-slate-500 mb-0.5">Schedule field(s)</div>
+                    <input type="text" readonly class="w-full font-mono text-[11px] bg-slate-900 text-emerald-400 border-slate-700" value="<?= htmlspecialchars($installSummary['cron']['schedule'] ?? '') ?>" onclick="this.select()" />
+                  </div>
+                  <div>
+                    <div class="text-[10px] text-slate-500 mb-0.5">Command field (no redirection needed)</div>
+                    <input type="text" readonly class="w-full font-mono text-[11px] bg-slate-900 text-emerald-400 border-slate-700" value="<?= htmlspecialchars($installSummary['cron']['command'] ?? '') ?>" onclick="this.select()" />
+                  </div>
+                </div>
+            </div>
+              <div>
+                <div class="font-semibold text-slate-700 text-[11px]">Option B — URL Cron (shared hosting, no CLI required)</div>
+                <div class="text-[10px] text-slate-500 mb-0.5 mt-1">Request URL (set this as the cron target; sends the secret automatically)</div>
+                <input type="text" readonly class="w-full font-mono text-[11px] bg-slate-900 text-emerald-400 border-slate-700" value="<?= htmlspecialchars($installSummary['cron']['urlWithSecret'] ?? '') ?>" onclick="this.select()" />
+                <div class="text-[10px] text-slate-500 mt-1">Or send header <span class="font-mono">X-Cron-Secret: <?= htmlspecialchars($installSummary['cron']['secret'] ?? '') ?></span> to <span class="font-mono"><?= htmlspecialchars($installSummary['cron']['url'] ?? '') ?></span>. The secret is stored in the database and included in your downloaded backup.</div>
+              </div>
             </div>
           </div>
 
@@ -687,7 +711,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 '[1. ROOT USER ACCOUNT]',
                 'Username     : ' + d.rootAccount.username,
                 'Display Name : ' + d.rootAccount.name,
-                'Email        : ' + d.rootAccount.email,
+                'Email        : ' + (d.rootAccount.email || '(none)'),
                 'Password     : ' + d.rootAccount.password,
                 '',
                 '[2. DEFAULT TENANT ADMIN ACCOUNT]',
@@ -705,6 +729,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'DB Password  : ' + (d.database.password || '(none)'),
                 'Install Mode : ' + d.database.mode,
                 'Tables Count : ' + d.database.tablesVerified,
+                '',
+                '',
+                '[4. CRON SYNC]',
+                'Schedule     : ' + (d.cron ? d.cron.schedule : '*/5 * * * *'),
+                'CLI Command  : ' + (d.cron ? d.cron.command : ''),
+                'URL          : ' + (d.cron ? d.cron.urlWithSecret : ''),
+                'Cron Secret  : ' + (d.cron ? d.cron.secret : ''),
                 '',
                 'KEEP THIS FILE SECURE AND DELETE FROM PUBLIC DOWNLOADS AFTER STORING.'
               ].join('\n');
@@ -833,7 +864,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="border-b border-slate-100 pb-3">
               <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600 text-xl">admin_panel_settings</span>
-                <span>Step 2: Setup ROOT Account &amp; Ecosystem IDs</span>
+                <span>Step 2: Setup ROOT Account</span>
               </h2>
               <p class="text-xs text-slate-500">Configure the platform-level <strong>ROOT</strong> user (Username <code>root</code> is fixed and cannot be changed).</p>
             </div>
@@ -852,8 +883,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Email Address <span class="text-red-600">*</span></label>
-                  <input type="email" name="root_email" id="root_email" value="" required autocomplete="off" placeholder="root@yourdomain.com" class="w-full" />
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Email Address <span class="text-slate-400 font-medium">(Optional)</span></label>
+                  <input type="email" name="root_email" id="root_email" value="" autocomplete="off" placeholder="root@yourdomain.com — leave blank if not available" class="w-full" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Password <span class="text-red-600">*</span></label>
@@ -880,39 +911,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </div>
             </div>
 
-            <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-3">
-              <div class="flex items-center justify-between flex-wrap gap-2">
-                <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">3. Ecosystem ID Variables</div>
-                <span id="setup-id-preview" class="text-[11px] font-mono font-bold text-red-600 bg-white px-2.5 py-1 rounded-[12px] border border-slate-200">OxyFitB001STD202612001</span>
-              </div>
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                <div><label class="block font-semibold text-slate-700 mb-1">Org Prefix</label><input type="text" name="id_org_prefix" id="id_org_prefix" value="OxyFit" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="block font-semibold text-slate-700 mb-1">Branch Prefix</label><input type="text" name="id_branch_prefix" id="id_branch_prefix" value="B" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="block font-semibold text-slate-700 mb-1">Branch Digits</label><input type="number" name="id_branch_digits" id="id_branch_digits" value="3" min="1" max="5" oninput="updateSetupIdPreview()" class="w-full font-mono" /></div>
-                <div>
-                  <label class="block font-semibold text-slate-700 mb-1">Date Token</label>
-                  <select name="id_date_format" id="id_date_format" onchange="updateSetupIdPreview()" class="w-full font-mono">
-                    <option value="YYYYMM" selected>YYYYMM</option>
-                    <option value="YYYY">YYYY</option>
-                    <option value="YYMM">YYMM</option>
-                    <option value="YYYYMMDD">YYYYMMDD</option>
-                    <option value="NONE">None</option>
-                  </select>
-                </div>
-                <div><label class="block font-semibold text-slate-700 mb-1">Seq Digits</label><input type="number" name="id_seq_digits" id="id_seq_digits" value="3" min="2" max="6" oninput="updateSetupIdPreview()" class="w-full font-mono" /></div>
-              </div>
-              <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-[11px]">
-                <div><label class="block text-slate-600 mb-0.5">Staff</label><input type="text" name="id_code_staff" id="id_code_staff" value="STF" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Student</label><input type="text" name="id_code_student" id="id_code_student" value="STD" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Ticket</label><input type="text" name="id_code_ticket" id="id_code_ticket" value="TKT" oninput="updateSetupIdPreview()" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Admission</label><input type="text" name="id_code_admission" value="ADM" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Belt Exam</label><input type="text" name="id_code_exam" value="EXM" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Invoice</label><input type="text" name="id_code_invoice" value="INV" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Expense</label><input type="text" name="id_code_expense" value="EXP" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Ledger</label><input type="text" name="id_code_ledger" value="LED" class="w-full font-mono uppercase" /></div>
-                <div><label class="block text-slate-600 mb-0.5">Salary</label><input type="text" name="id_code_salary" value="SAL" class="w-full font-mono uppercase" /></div>
-              </div>
-            </div>
           </div>
 
           <!-- STEP 3: FINAL REVIEW & INSTALL -->
@@ -929,7 +927,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Target:</span><strong id="summary-db" class="font-mono text-slate-900">-</strong></div>
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Mode:</span><strong id="summary-db-mode" class="text-slate-900">-</strong></div>
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">ROOT Account:</span><strong id="summary-root" class="font-mono text-slate-900">-</strong></div>
-              <div class="flex justify-between"><span class="text-slate-500">ID Sample Preview:</span><strong id="summary-id-sample" class="font-mono text-red-600">-</strong></div>
             </div>
           </div>
 
@@ -1024,7 +1021,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         document.getElementById('summary-db').textContent = `${drv.toUpperCase()} (${host} / ${dbName})`;
         document.getElementById('summary-db-mode').textContent = modeVal === 'fresh' ? 'Fresh Setup (Clear older tables & create fresh)' : 'Verify / Create Missing Tables & Columns';
         document.getElementById('summary-root').textContent = `${document.getElementById('root_name')?.value || 'ROOT'} (@root • ${document.getElementById('root_email')?.value || '-'})`;
-        document.getElementById('summary-id-sample').textContent = document.getElementById('setup-id-preview')?.textContent || 'OxyFitB001STD202612001';
       } else {
         btnNext.disabled = false;
         btnNext.className = 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer';
@@ -1067,12 +1063,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       const rEmail = document.getElementById('root_email')?.value.trim() || '';
       const rPass = document.getElementById('root_pass')?.value || '';
       const aPass = document.getElementById('admin_pass')?.value || '';
-      if (!rName || !rEmail || !rPass) {
-        alert('Please fill in ROOT Full Name, ROOT Email, and ROOT Password.');
+      if (!rName || !rPass) {
+        alert('Please fill in ROOT Full Name and ROOT Password (ROOT Email is optional).');
         return false;
       }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rEmail)) {
-        alert('Please enter a valid ROOT Email address.');
+      if (rEmail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rEmail)) {
+        alert('If provided, please enter a valid ROOT Email address.');
         return false;
       }
       if (rPass.length < 8) {
@@ -1202,28 +1198,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
     }
 
-    function updateSetupIdPreview() {
-      const org = (document.getElementById('id_org_prefix')?.value || 'OxyFit').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'OxyFit';
-      const bp = (document.getElementById('id_branch_prefix')?.value || 'B').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const bd = Math.max(1, Math.min(5, parseInt(document.getElementById('id_branch_digits')?.value || '3', 10) || 3));
-      const df = document.getElementById('id_date_format')?.value || 'YYYYMM';
-      const sd = Math.max(2, Math.min(6, parseInt(document.getElementById('id_seq_digits')?.value || '3', 10) || 3));
-      const ent = (document.getElementById('id_code_student')?.value || 'STD').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'STD';
-      const bSeg = bp + '1'.padStart(bd, '0');
-      const now = new Date();
-      const yyyy = String(now.getFullYear());
-      const mm = String(now.getMonth() + 1).padStart(2, '0');
-      const dd = String(now.getDate()).padStart(2, '0');
-      let dSeg = yyyy + mm;
-      if (df === 'YYYY') dSeg = yyyy;
-      else if (df === 'YYMM') dSeg = yyyy.slice(2) + mm;
-      else if (df === 'YYYYMMDD') dSeg = yyyy + mm + dd;
-      else if (df === 'NONE') dSeg = '';
-      const seq = '1'.padStart(sd, '0');
-      const pv = document.getElementById('setup-id-preview');
-      if (pv) pv.textContent = org + bSeg + ent + dSeg + seq;
-    }
-
     document.addEventListener('DOMContentLoaded', () => {
       ['db_host', 'db_port', 'db_name', 'db_user', 'db_pass'].forEach(id => {
         const el = document.getElementById(id);
@@ -1232,7 +1206,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           el.addEventListener('change', resetDbTestStatus);
         }
       });
-      updateSetupIdPreview();
       updateStepUI();
     });
   </script>

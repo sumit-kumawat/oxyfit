@@ -26,7 +26,7 @@ function runDatabaseMigrations(PDO $pdo) {
         // SQLite compatible DDL
         $sqliteTables = [
             "CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT)",
-            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, appTitle TEXT, appSubtitle TEXT, receiptHeader TEXT, receiptFooter TEXT, whatsappSignature TEXT, beltExamEnabled INTEGER DEFAULT 0, notificationPrefsJson TEXT, bankName TEXT, bankAccountName TEXT, bankAccountNumber TEXT, bankIfsc TEXT, upiId TEXT, paymentInstructions TEXT, upiPayeeName TEXT, upiBrandName TEXT, upiLogoUrl TEXT, upiBranchLabel TEXT, upiEnabled INTEGER DEFAULT 1)",
             "CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', name TEXT NOT NULL, code TEXT NOT NULL, city TEXT, state TEXT, address TEXT, phone TEXT, email TEXT, logoUrl TEXT, accentColor TEXT DEFAULT '#d90429', serialCode TEXT, isDefault INTEGER DEFAULT 0, sortOrder INTEGER DEFAULT 1, managerUserId TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, name TEXT NOT NULL, email TEXT, phone TEXT, role TEXT NOT NULL DEFAULT 'receptionist', branchId TEXT DEFAULT 'HQ', branchIdsJson TEXT, designation TEXT, department TEXT, joiningDate TEXT, avatar TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, lastLoginAt TEXT, permissions TEXT, userPermissionsJson TEXT, isSystemReserved INTEGER DEFAULT 0, mustChangePassword INTEGER DEFAULT 0, passwordChangedAt TEXT, monthlySalary REAL DEFAULT 0, staffId TEXT)",
             "CREATE TABLE IF NOT EXISTS user_branches (id TEXT PRIMARY KEY, userId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL, createdAt TEXT)",
@@ -45,13 +45,15 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE TABLE IF NOT EXISTS smtp_profiles (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL DEFAULT 587, encryption TEXT NOT NULL DEFAULT 'tls', username TEXT, passwordEnc TEXT, fromName TEXT, fromEmail TEXT, isDefault INTEGER DEFAULT 0, status TEXT DEFAULT 'active', lastTestedAt TEXT, lastTestStatus TEXT, createdAt TEXT)",
             "CREATE TABLE IF NOT EXISTS email_templates (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', code TEXT NOT NULL, name TEXT NOT NULL, subject TEXT NOT NULL, bodyHtml TEXT NOT NULL, isActive INTEGER DEFAULT 1, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS email_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', profileId TEXT, category TEXT, targetEmail TEXT, targetName TEXT, subject TEXT, subtitle TEXT, contentHtml TEXT, triggeredBy TEXT, status TEXT DEFAULT 'pending', retryCount INTEGER DEFAULT 0, nextRetryAt TEXT, error TEXT, timestamp TEXT, metaJson TEXT)",
-            "CREATE TABLE IF NOT EXISTS whatsapp_configs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, provider TEXT NOT NULL DEFAULT 'meta_cloud_api', phoneNumberId TEXT, businessAccountId TEXT, apiToken TEXT, webhookVerifyToken TEXT, apiBaseUrl TEXT, senderPhone TEXT, qrPairingData TEXT, connectionStatus TEXT DEFAULT 'disconnected', lastCheckedAt TEXT, status TEXT DEFAULT 'inactive', updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS whatsapp_configs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, provider TEXT NOT NULL DEFAULT 'meta_cloud_api', phoneNumberId TEXT, businessAccountId TEXT, apiToken TEXT, webhookVerifyToken TEXT, apiBaseUrl TEXT, senderPhone TEXT, qrPairingData TEXT, connectionStatus TEXT DEFAULT 'disconnected', connectedDevice TEXT, connectedAccount TEXT, connectedPhone TEXT, lastCheckedAt TEXT, status TEXT DEFAULT 'inactive', updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS whatsapp_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', recipientName TEXT, recipientPhone TEXT NOT NULL, category TEXT, templateName TEXT, messageText TEXT, providerMessageId TEXT, status TEXT DEFAULT 'pending', error TEXT, triggeredBy TEXT, createdAt TEXT)",
             "CREATE TABLE IF NOT EXISTS job_queue (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', jobType TEXT NOT NULL, payloadJson TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, maxAttempts INTEGER NOT NULL DEFAULT 3, lastError TEXT, runAt TEXT, completedAt TEXT, createdAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS activity_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, title TEXT, subtitle TEXT, timestamp TEXT, type TEXT DEFAULT 'system', user TEXT, action TEXT, isRead INTEGER DEFAULT 0, isPrivateRoot INTEGER DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', actorUserId TEXT, actorUsername TEXT, actorRole TEXT, module TEXT NOT NULL, action TEXT NOT NULL, entityType TEXT, entityId TEXT, summary TEXT NOT NULL, detailsJson TEXT, ipAddress TEXT, userAgent TEXT, isPrivateRoot INTEGER DEFAULT 0, createdAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', activeBranchId TEXT, userJson TEXT NOT NULL, ipAddress TEXT, userAgent TEXT, expiresAt TEXT, createdAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS rate_limits (rateKey TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, windowStart INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS password_resets (id TEXT PRIMARY KEY, userId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', tokenHash TEXT NOT NULL, expiresAt TEXT NOT NULL, usedAt TEXT, requestedBy TEXT, createdAt TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pwd_reset_token ON password_resets (tokenHash)",
             "CREATE TABLE IF NOT EXISTS rbac_policies (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, updatedBy TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS message_templates (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', code TEXT NOT NULL, name TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'both', whatsappTemplateName TEXT, subject TEXT NOT NULL, emailBodyHtml TEXT NOT NULL, whatsappBodyText TEXT NOT NULL, variablesJson TEXT, isActive INTEGER DEFAULT 1, updatedBy TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', eventCode TEXT NOT NULL, recipientType TEXT DEFAULT 'student', recipientName TEXT, recipientPhone TEXT, recipientEmail TEXT, channel TEXT NOT NULL DEFAULT 'both', templateCode TEXT, subject TEXT, messageText TEXT, whatsappStatus TEXT DEFAULT 'pending', emailStatus TEXT DEFAULT 'pending', providerMessageId TEXT, attempts INTEGER NOT NULL DEFAULT 0, maxAttempts INTEGER NOT NULL DEFAULT 3, lastError TEXT, consentObtained INTEGER DEFAULT 1, isRead INTEGER DEFAULT 0, readAt TEXT, scheduledAt TEXT, sentAt TEXT, createdAt TEXT NOT NULL)",
@@ -59,7 +61,12 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE TABLE IF NOT EXISTS workflow_execution_logs (id TEXT PRIMARY KEY, workflowId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', targetKey TEXT UNIQUE NOT NULL, triggerEvent TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'executed', notificationId TEXT, details TEXT, executedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS version_history (id TEXT PRIMARY KEY, version TEXT UNIQUE NOT NULL, title TEXT NOT NULL, notes TEXT, releasedBy TEXT, releasedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS training_schedules (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'all', dayOfWeek TEXT NOT NULL, startTime TEXT NOT NULL DEFAULT '17:30', endTime TEXT NOT NULL DEFAULT '19:00', sessionTitle TEXT NOT NULL, programFocus TEXT, instructorName TEXT, isActive INTEGER DEFAULT 1, sortOrder INTEGER DEFAULT 1, updatedBy TEXT, updatedAt TEXT)",
-            "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, resolvedBy TEXT, resolvedAt TEXT, screenshot TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS payment_orders (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, studentName TEXT, invoiceId TEXT, provider TEXT NOT NULL, providerMode TEXT DEFAULT 'test', orderMode TEXT DEFAULT 'upi', orderAmount REAL NOT NULL, discount REAL DEFAULT 0, finalPaid REAL NOT NULL, paymentMethod TEXT, paymentInstructions TEXT, upiId TEXT, upiPayloadUrl TEXT, referenceKey TEXT NOT NULL, providerOrderId TEXT, providerTransactionId TEXT, providerAuthToken TEXT, providerRedirectUrl TEXT, providerPayload TEXT, status TEXT NOT NULL DEFAULT 'pending', currency TEXT DEFAULT 'INR', transactionRef TEXT, customerUpi TEXT, failureReason TEXT, expiresAt TEXT, verifiedAt TEXT, recordedInvoiceId TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pay_orders_reference ON payment_orders (referenceKey)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pay_orders_provider_order ON payment_orders (provider, providerOrderId)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pay_orders_provider_txn ON payment_orders (provider, providerTransactionId)",
+            "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, assignedRole TEXT, escalationLevel INTEGER DEFAULT 0, escalatedBy TEXT, escalatedAt TEXT, resolvedBy TEXT, resolvedAt TEXT, screenshot TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS support_ticket_events (id TEXT PRIMARY KEY, ticketId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', action TEXT NOT NULL, fromLevel INTEGER DEFAULT 0, toLevel INTEGER DEFAULT 0, actorId TEXT, actorName TEXT, actorRole TEXT, note TEXT, createdAt TEXT NOT NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, branchId, studentId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, branchId, staffId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_branch ON user_branches (userId, branchId)",
@@ -89,6 +96,11 @@ function runDatabaseMigrations(PDO $pdo) {
         ['institutions', 'bankIfsc', 'VARCHAR(50) NULL'],
         ['institutions', 'upiId', 'VARCHAR(150) NULL'],
         ['institutions', 'paymentInstructions', 'TEXT NULL'],
+        ['institutions', 'upiPayeeName', 'VARCHAR(150) NULL'],
+        ['institutions', 'upiBrandName', 'VARCHAR(150) NULL'],
+        ['institutions', 'upiLogoUrl', 'TEXT NULL'],
+        ['institutions', 'upiBranchLabel', 'VARCHAR(150) NULL'],
+        ['institutions', 'upiEnabled', 'TINYINT(1) DEFAULT 1'],
 
         ['branches', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
         ['branches', 'state', 'VARCHAR(100) NULL'],
@@ -126,6 +138,9 @@ function runDatabaseMigrations(PDO $pdo) {
         ['whatsapp_configs', 'messageSignature', 'VARCHAR(180) NULL'],
         ['whatsapp_configs', 'consentRequired', 'TINYINT(1) DEFAULT 1'],
         ['whatsapp_configs', 'notificationPrefsJson', 'LONGTEXT NULL'],
+        ['whatsapp_configs', 'connectedDevice', 'VARCHAR(150) NULL'],
+        ['whatsapp_configs', 'connectedAccount', 'VARCHAR(150) NULL'],
+        ['whatsapp_configs', 'connectedPhone', 'VARCHAR(50) NULL'],
 
         ['students', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
         ['students', 'bloodGroup', 'VARCHAR(20) NULL'],
@@ -199,7 +214,11 @@ function runDatabaseMigrations(PDO $pdo) {
         ['sessions', 'userAgent', 'VARCHAR(255) NULL'],
         ['sessions', 'expiresAt', 'VARCHAR(100) NULL'],
 
-        ['support_tickets', 'screenshot', 'TEXT NULL']
+        ['support_tickets', 'screenshot', 'TEXT NULL'],
+        ['support_tickets', 'assignedRole', 'VARCHAR(50) NULL'],
+        ['support_tickets', 'escalationLevel', 'INT DEFAULT 0'],
+        ['support_tickets', 'escalatedBy', 'VARCHAR(100) NULL'],
+        ['support_tickets', 'escalatedAt', 'VARCHAR(100) NULL']
     ];
 
     $existingColsCache = [];
@@ -225,7 +244,7 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
     $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
     $requiredTables = [
         'config' => ['key', 'value'],
-        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'status'],
+        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'status'],
         'branches' => ['id', 'institutionId', 'name', 'code', 'serialCode', 'isDefault', 'sortOrder', 'status'],
         'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId'],
         'user_branches' => ['id', 'userId', 'institutionId', 'branchId'],
@@ -251,6 +270,7 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'audit_logs' => ['id', 'institutionId', 'branchId', 'module', 'action', 'summary', 'isPrivateRoot', 'createdAt'],
         'sessions' => ['token', 'institutionId', 'activeBranchId', 'userJson', 'expiresAt'],
         'rate_limits' => ['rateKey', 'hits', 'windowStart'],
+        'password_resets' => ['id', 'userId', 'institutionId', 'tokenHash', 'expiresAt', 'usedAt', 'requestedBy', 'createdAt'],
         'rbac_policies' => ['id', 'institutionId', 'role', 'permissionsJson'],
         'message_templates' => ['id', 'institutionId', 'code', 'name', 'subject'],
         'notifications' => ['id', 'institutionId', 'branchId', 'eventCode', 'channel'],
@@ -258,7 +278,9 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'workflow_execution_logs' => ['id', 'workflowId', 'institutionId', 'targetKey', 'status'],
         'version_history' => ['id', 'version', 'title', 'releasedAt'],
         'training_schedules' => ['id', 'institutionId', 'branchId', 'dayOfWeek', 'startTime', 'endTime', 'sessionTitle'],
-        'support_tickets' => ['id', 'ticketId', 'institutionId', 'branchId', 'subject', 'status']
+        'payment_orders' => ['id', 'institutionId', 'referenceKey', 'provider', 'providerOrderId', 'providerTransactionId', 'status', 'orderAmount', 'finalPaid', 'recordedInvoiceId', 'expiresAt'],
+        'support_tickets' => ['id', 'ticketId', 'institutionId', 'branchId', 'subject', 'status', 'escalationLevel', 'assignedRole'],
+        'support_ticket_events' => ['id', 'ticketId', 'institutionId', 'action', 'createdAt']
     ];
 
     $existingTables = [];
@@ -352,10 +374,16 @@ function seedDefaultSystemData(PDO $pdo) {
     // 2b. Ensure single Root Core Admin ('root') & single Reserved Default Admin ('admin') cleanly without hardcoded passwords
     ensureReservedAccounts($pdo);
 
-    // Migrate legacy branch_admin role cleanly to branch_manager
+    // Normalize legacy role keys onto the canonical 8-role model and purge retired roles globally
     try {
+        $pdo->exec("UPDATE users SET role = 'root' WHERE LOWER(role) = 'super_admin'");
+        $pdo->exec("UPDATE users SET role = 'admin' WHERE LOWER(role) = 'tenant_admin'");
+        $pdo->exec("UPDATE users SET role = 'global_manager' WHERE LOWER(role) = 'manager'");
         $pdo->exec("UPDATE users SET role = 'branch_manager' WHERE LOWER(role) = 'branch_admin'");
-        $pdo->exec("DELETE FROM rbac_policies WHERE LOWER(role) = 'branch_admin'");
+        $pdo->exec("UPDATE users SET role = 'instructor' WHERE LOWER(role) IN ('staff', 'instructur')");
+        $pdo->exec("UPDATE users SET role = 'member' WHERE LOWER(role) IN ('student', 'candidate')");
+        $pdo->exec("UPDATE users SET role = 'viewer' WHERE LOWER(role) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')");
+        $pdo->exec("DELETE FROM rbac_policies WHERE LOWER(role) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')");
     } catch (Throwable $e) {}
 
     // 3. Ensure default HQ branch exists with serialCode B001 & default ordering
@@ -429,10 +457,8 @@ function seedDefaultSystemData(PDO $pdo) {
     ];
     $defaultGranularMatrix = [
         'root' => ['*'],
-        'super_admin' => ['*'],
         'admin' => $tenantFullPerms,
-        'tenant_admin' => $tenantFullPerms,
-        'manager' => [
+        'global_manager' => [
             'dashboard' => ['view'],
             'branches' => ['view'],
             'users' => ['view', 'create', 'edit'],
@@ -480,7 +506,7 @@ function seedDefaultSystemData(PDO $pdo) {
             'support' => ['view', 'create'],
             'communications' => ['view', 'create']
         ],
-        'staff' => [
+        'instructor' => [
             'dashboard' => ['view'],
             'students' => ['view'],
             'attendance' => ['view', 'create'],
@@ -501,18 +527,6 @@ function seedDefaultSystemData(PDO $pdo) {
             'reports' => ['view']
         ],
         'member' => [
-            'membership' => ['view'],
-            'idcards' => ['view'],
-            'payments' => ['create'],
-            'support' => ['view', 'create']
-        ],
-        'student' => [
-            'membership' => ['view'],
-            'idcards' => ['view'],
-            'payments' => ['create'],
-            'support' => ['view', 'create']
-        ],
-        'candidate' => [
             'membership' => ['view'],
             'idcards' => ['view'],
             'payments' => ['create'],
@@ -544,10 +558,10 @@ function seedDefaultSystemData(PDO $pdo) {
         'beltExamExpiry' => '',
         'rbac_policies' => json_encode([
             'admin' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'branches', 'settings', 'logs', 'whatsapp', 'reports'],
-            'manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'branches', 'schedules', 'support', 'reports'],
+            'global_manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'branches', 'schedules', 'support', 'reports'],
             'branch_manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'schedules', 'support', 'reports'],
             'receptionist' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'financials', 'schedules', 'support'],
-            'staff' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'schedules', 'support'],
+            'instructor' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'schedules', 'support'],
             'viewer' => ['dashboard', 'directory', 'attendance', 'idcards', 'belt_exams', 'schedules']
         ]),
         'rbac_granular_matrix' => json_encode($defaultGranularMatrix)
@@ -595,12 +609,76 @@ function seedDefaultSystemData(PDO $pdo) {
         ]);
     }
 
+    // 6b. Migrate legacy RBAC role rows/config keys to the canonical 8-role model
+    try {
+        $legacyRoleMap = [
+            'super_admin' => 'root',
+            'tenant_admin' => 'admin',
+            'manager' => 'global_manager',
+            'staff' => 'instructor',
+            'instructur' => 'instructor',
+            'branch_admin' => 'branch_manager',
+            'student' => 'member',
+            'candidate' => 'member'
+        ];
+        $rows = $pdo->query("SELECT id, institutionId, role, permissionsJson, updatedBy, updatedAt FROM rbac_policies")->fetchAll(PDO::FETCH_ASSOC);
+        $seen = [];
+        foreach ($rows as $row) {
+            $rawRole = strtolower(trim((string)($row['role'] ?? '')));
+            if (isset($legacyRoleMap[$rawRole])) {
+                $mapped = $legacyRoleMap[$rawRole];
+                $pdo->prepare("DELETE FROM rbac_policies WHERE id = ?")->execute([$row['id']]);
+                if ($mapped === 'root') continue;
+                $key = $row['institutionId'] . '|' . $mapped;
+                if (isset($seen[$key])) continue;
+                $exists = $pdo->prepare("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = ? AND role = ?");
+                $exists->execute([$row['institutionId'], $mapped]);
+                if ((int)$exists->fetchColumn() === 0) {
+                    $newId = $row['institutionId'] === 'global' ? "rbac_global_{$mapped}" : $row['id'];
+                    $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
+                        ->execute([$newId, $row['institutionId'], $mapped, $row['permissionsJson'], $row['updatedBy'], $row['updatedAt']]);
+                }
+                $seen[$key] = true;
+            }
+        }
+        // Rewrite config JSON blobs keyed by legacy role names (top-level role keys only)
+        $renameRoleKeys = static function ($data, $map) {
+            if (!is_array($data)) return $data;
+            $canonical = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+            $out = [];
+            foreach ($data as $k => $v) {
+                $rawKey = strtolower(trim((string)$k));
+                $nk = $map[$rawKey] ?? $rawKey;
+                if (!in_array($nk, $canonical, true)) continue;
+                $out[$nk] = $v;
+            }
+            return $out;
+        };
+        foreach (['rbac_policies', 'rbac_granular_matrix'] as $cfgKey) {
+            $sel = $pdo->prepare("SELECT `value` FROM config WHERE `key` = ?");
+            $sel->execute([$cfgKey]);
+            $rawVal = $sel->fetchColumn();
+            if ($rawVal === false || $rawVal === null || $rawVal === '') continue;
+            $decoded = json_decode((string)$rawVal, true);
+            if (!is_array($decoded)) continue;
+            $cleaned = $renameRoleKeys($decoded, $legacyRoleMap);
+            if ($cfgKey === 'rbac_granular_matrix') {
+                // Guarantee every canonical non-root role exists in the matrix
+                foreach ($defaultGranularMatrix as $rName => $rPerms) {
+                    if ($rName === 'root') continue;
+                    if (!isset($cleaned[$rName])) $cleaned[$rName] = $rPerms;
+                }
+            }
+            $pdo->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")->execute([json_encode($cleaned), $cfgKey]);
+        }
+    } catch (Throwable $e) {}
+
     // 7. Seed & synchronize global rbac_policies rows from baseline matrix
     $rbacCount = (int)$pdo->query("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = 'global'")->fetchColumn();
     if ($rbacCount === 0) {
         $stmtR = $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, 'global', ?, ?, 'system', ?)");
         foreach ($defaultGranularMatrix as $roleName => $rolePerms) {
-            if ($roleName === 'root' || $roleName === 'super_admin') continue;
+            if ($roleName === 'root') continue;
             $stmtR->execute(["rbac_global_{$roleName}", $roleName, json_encode($rolePerms), $now]);
         }
     } else {
@@ -608,7 +686,7 @@ function seedDefaultSystemData(PDO $pdo) {
         $chkRole = $pdo->prepare("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = 'global' AND role = ?");
         $insRole = $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, 'global', ?, ?, 'system', ?)");
         foreach ($defaultGranularMatrix as $roleName => $rolePerms) {
-            if ($roleName === 'root' || $roleName === 'super_admin') continue;
+            if ($roleName === 'root') continue;
             $chkRole->execute([$roleName]);
             if ((int)$chkRole->fetchColumn() === 0) {
                 $insRole->execute(["rbac_global_{$roleName}", $roleName, json_encode($rolePerms), $now]);

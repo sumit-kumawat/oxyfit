@@ -5,14 +5,56 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 
+// Canonical OxyFit role model: exactly 8 roles.
+const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+const OXYFIT_ASSIGNABLE_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+
+// Map legacy/removed role keys onto the canonical 8-role model so older rows keep working.
+function normalizeRoleKey($role) {
+    $r = strtolower(trim((string)$role));
+    $map = [
+        'super_admin' => 'root',
+        'tenant_admin' => 'admin',
+        'manager' => 'global_manager',
+        'staff' => 'instructor',
+        'instructur' => 'instructor',
+        'branch_admin' => 'branch_manager',
+        'student' => 'member',
+        'candidate' => 'member',
+    ];
+    return $map[$r] ?? $r;
+}
+
+function isValidRoleKey($role) {
+    return in_array(strtolower(trim((string)$role)), OXYFIT_ROLES, true);
+}
+
+function isAssignableRoleKey($role) {
+    return in_array(strtolower(trim((string)$role)), OXYFIT_ASSIGNABLE_ROLES, true);
+}
+
+function roleDisplayLabel($role) {
+    $r = normalizeRoleKey($role);
+    $labels = [
+        'root' => 'ROOT',
+        'admin' => 'ADMIN',
+        'global_manager' => 'GLOBAL MANAGER',
+        'branch_manager' => 'BRANCH MANAGER',
+        'receptionist' => 'RECEPTIONIST',
+        'instructor' => 'INSTRUCTOR',
+        'viewer' => 'VIEWER',
+        'member' => 'MEMBER',
+    ];
+    return $labels[$r] ?? strtoupper($r);
+}
+
 function isRootUser($roleOrUser) {
     if (is_array($roleOrUser)) {
         $uname = strtolower(trim((string)($roleOrUser['username'] ?? '')));
-        $r = strtolower(trim((string)($roleOrUser['role'] ?? '')));
-        return $uname === 'root' || $r === 'root' || $r === 'super_admin';
+        $r = normalizeRoleKey($roleOrUser['role'] ?? '');
+        return $uname === 'root' || $r === 'root';
     }
-    $r = strtolower(trim((string)$roleOrUser));
-    return $r === 'root' || $r === 'super_admin';
+    return normalizeRoleKey($roleOrUser) === 'root';
 }
 
 function isSuperAdminRole($roleOrUser) {
@@ -20,13 +62,11 @@ function isSuperAdminRole($roleOrUser) {
 }
 
 function isTenantAdmin($role) {
-    $r = strtolower(trim((string)$role));
-    return $r === 'admin' || $r === 'tenant_admin';
+    return normalizeRoleKey($role) === 'admin';
 }
 
 function isMemberPortalRole($role) {
-    $r = strtolower(trim((string)$role));
-    return in_array($r, ['member', 'student', 'candidate'], true);
+    return normalizeRoleKey($role) === 'member';
 }
 
 function isReservedCoreUsername($username) {
@@ -39,6 +79,56 @@ function nonRootUsersWhere($user, $alias = '') {
     }
     $p = $alias ? "{$alias}." : '';
     return " AND LOWER({$p}username) != 'root' AND LOWER({$p}role) NOT IN ('root', 'super_admin')";
+}
+
+// True for the single protected Root account or an account carrying the Admin role.
+function isProtectedPrivilegedAccount($userOrRow) {
+    if (is_array($userOrRow)) {
+        $uname = strtolower(trim((string)($userOrRow['username'] ?? '')));
+        $r = normalizeRoleKey($userOrRow['role'] ?? '');
+        return $uname === 'root' || $r === 'root' || $r === 'admin' || $uname === 'admin';
+    }
+    $r = normalizeRoleKey($userOrRow);
+    return $r === 'root' || $r === 'admin';
+}
+
+// ---- One-time password reset tokens (stored hashed; never persisted in plaintext) ----
+function passwordResetTokenHash($token) {
+    return hash('sha256', trim((string)$token));
+}
+
+function isPlaceholderEmail($email) {
+    $e = strtolower(trim((string)$email));
+    if ($e === '' || !filter_var($e, FILTER_VALIDATE_EMAIL)) return true;
+    return (bool)preg_match('/@(oxyfit\.app|oxyfit\.local|example\.com|example\.org|localhost)$/i', $e);
+}
+
+// Create a single-use reset token for a user; invalidates any previously issued unused tokens.
+function createPasswordResetToken(PDO $db, array $target, string $requestedBy = 'root', int $ttlSeconds = 3600) {
+    try {
+        $db->prepare("UPDATE password_resets SET usedAt = ? WHERE userId = ? AND usedAt IS NULL")
+           ->execute([date('c'), $target['id']]);
+    } catch (Throwable $e) {}
+    $token = bin2hex(random_bytes(32));
+    $id = generateUuid('pwr');
+    $now = date('c');
+    $expiresAt = date('c', time() + $ttlSeconds);
+    $db->prepare("INSERT INTO password_resets (id, userId, institutionId, tokenHash, expiresAt, usedAt, requestedBy, createdAt) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)")
+       ->execute([$id, $target['id'], $target['institutionId'] ?? 'inst_default', passwordResetTokenHash($token), $expiresAt, $requestedBy, $now]);
+    return ['id' => $id, 'token' => $token, 'expiresAt' => $expiresAt];
+}
+
+// Look up an active (unused, unexpired) reset token row joined with the target user.
+function findPasswordResetByToken(PDO $db, $token) {
+    $raw = trim((string)$token);
+    if ($raw === '' || !preg_match('/^[a-f0-9]{32,128}$/i', $raw)) return null;
+    $stmt = $db->prepare("SELECT * FROM password_resets WHERE tokenHash = ? LIMIT 1");
+    $stmt->execute([passwordResetTokenHash($raw)]);
+    $row = $stmt->fetch();
+    if (!$row) return null;
+    if (!empty($row['usedAt'])) return null;
+    if (strtotime((string)$row['expiresAt']) < time()) return null;
+    return $row;
 }
 
 function visibleLogsWhere($user, $alias = '') {
@@ -58,7 +148,7 @@ function visibleActivityWhere($user, $alias = '') {
 }
 
 function getUserBranchIds(PDO $db, array $userRow) {
-    $role = strtolower((string)($userRow['role'] ?? 'receptionist'));
+    $role = normalizeRoleKey($userRow['role'] ?? 'receptionist');
     $instId = $userRow['institutionId'] ?? 'inst_default';
 
     // Root Users and Tenant Administrators can access all branches within their tenant scope
@@ -110,11 +200,18 @@ function getGlobalRbacMatrix(PDO $db) {
         foreach ($rows as $r) {
             $decoded = json_decode($r['permissionsJson'] ?? '{}', true);
             if (is_array($decoded)) {
-                $matrix[strtolower($r['role'])] = $decoded;
+                $matrix[normalizeRoleKey($r['role'])] = $decoded;
             }
         }
     } catch (Throwable $e) {}
-    if (!empty($matrix)) return $matrix;
+    if (!empty($matrix)) {
+        $normalized = [];
+        foreach ($matrix as $k => $v) {
+            $nk = normalizeRoleKey($k);
+            if (isValidRoleKey($nk)) $normalized[$nk] = $v;
+        }
+        if (!empty($normalized)) return $normalized;
+    }
 
     try {
         $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = 'rbac_granular_matrix'");
@@ -122,7 +219,14 @@ function getGlobalRbacMatrix(PDO $db) {
         $val = $stmt->fetchColumn();
         if ($val) {
             $decoded = json_decode($val, true);
-            if (is_array($decoded)) return $decoded;
+            if (is_array($decoded)) {
+                $normalized = [];
+                foreach ($decoded as $k => $v) {
+                    $nk = normalizeRoleKey($k);
+                    if (isValidRoleKey($nk) && is_array($v)) $normalized[$nk] = $v;
+                }
+                return $normalized;
+            }
         }
     } catch (Throwable $e) {}
     return [];
@@ -157,7 +261,8 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
         $stmt = $db->prepare("SELECT role, permissionsJson FROM rbac_policies WHERE institutionId = ?");
         $stmt->execute([$institutionId]);
         foreach ($stmt->fetchAll() as $r) {
-            $roleKey = strtolower($r['role']);
+            $roleKey = normalizeRoleKey($r['role']);
+            if (!isValidRoleKey($roleKey)) continue;
             $decoded = json_decode($r['permissionsJson'] ?? '{}', true);
             if (is_array($decoded)) {
                 $ceiling = $global[$roleKey] ?? [];
@@ -169,7 +274,8 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
 }
 
 function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null, $activeInstitutionId = null) {
-    $role = strtolower($userRow['role'] ?? 'receptionist');
+    $role = normalizeRoleKey($userRow['role'] ?? 'receptionist');
+    if (!isValidRoleKey($role)) $role = 'viewer';
     $branchIds = $db ? getUserBranchIds($db, $userRow) : [$userRow['branchId'] ?? 'HQ'];
     $rawPerms = is_string($userRow['permissions'] ?? null)
         ? (json_decode($userRow['permissions'], true) ?: [])
@@ -182,7 +288,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
 
     $resolvedBranch = $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ');
     if ($activeBranchId) {
-        if ($activeBranchId === 'all' && (isRootUser($role) || isTenantAdmin($role) || $role === 'manager')) {
+        if ($activeBranchId === 'all' && (isRootUser($role) || isTenantAdmin($role) || $role === 'global_manager')) {
             $resolvedBranch = 'all';
         } elseif (isRootUser($role) || isTenantAdmin($role) || in_array($activeBranchId, $branchIds, true) || in_array('*', $branchIds, true)) {
             $resolvedBranch = $activeBranchId;
@@ -190,7 +296,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
     }
 
     $matrix = $db ? getGranularRbacMatrix($db, $instId) : [];
-    $roleGranular = $matrix[$role] ?? ($role === 'admin' ? ($matrix['tenant_admin'] ?? []) : []);
+    $roleGranular = $matrix[$role] ?? ($role === 'admin' ? ($matrix['admin'] ?? []) : []);
     $userPermsOverride = is_string($userRow['userPermissionsJson'] ?? null)
         ? (json_decode($userRow['userPermissionsJson'], true) ?: [])
         : ($userRow['userPermissionsJson'] ?? []);
@@ -209,6 +315,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         'email' => $userRow['email'] ?? '',
         'phone' => $userRow['phone'] ?? '',
         'role' => $role,
+        'roleLabel' => roleDisplayLabel($role),
         'branchId' => $userRow['branchId'] ?? 'HQ',
         'branchIds' => $branchIds,
         'activeBranchId' => $resolvedBranch,
@@ -288,8 +395,8 @@ function getCurrentUser() {
         if ($headerInst !== null && !preg_match('/^[A-Za-z0-9_\-]{1,64}$/', $headerInst)) $headerInst = null;
 
         // Non-root users must never be able to switch institution context via spoofed headers
-        $liveRole = strtolower((string)($liveUser['role'] ?? ''));
-        $isPrivileged = in_array($liveRole, ['root', 'super_admin'], true);
+        $liveRole = normalizeRoleKey($liveUser['role'] ?? '');
+        $isPrivileged = isRootUser($liveUser);
         if (!$isPrivileged) {
             $headerInst = null;
             if ($headerBranch !== null && $headerBranch !== 'all') {
@@ -298,7 +405,7 @@ function getCurrentUser() {
                     $headerBranch = null;
                 }
             }
-            if ($headerBranch === 'all' && !in_array($liveRole, ['admin', 'tenant_admin', 'manager'], true)) {
+            if ($headerBranch === 'all' && !in_array($liveRole, ['admin', 'global_manager'], true)) {
                 $headerBranch = null;
             }
         }
@@ -445,11 +552,8 @@ function requireAuth($allowedRoles = []) {
         if (isRootUser($user)) {
             return $user;
         }
-        $role = strtolower((string)$user['role']);
-        $effectiveAllowed = array_map('strtolower', $allowedRoles);
-        if (in_array('admin', $effectiveAllowed, true) && !in_array('tenant_admin', $effectiveAllowed, true)) {
-            $effectiveAllowed[] = 'tenant_admin';
-        }
+        $role = normalizeRoleKey($user['role']);
+        $effectiveAllowed = array_values(array_unique(array_map('normalizeRoleKey', $allowedRoles)));
         if (!in_array($role, $effectiveAllowed, true)) {
             jsonError('403 Forbidden. Access denied for current user role.', 403);
         }
@@ -461,7 +565,7 @@ function hasPermission(array $user, $module, $action = 'view') {
     if (isRootUser($user)) {
         return true;
     }
-    $role = strtolower($user['role'] ?? 'viewer');
+    $role = normalizeRoleKey($user['role'] ?? 'viewer');
 
     // Check explicit structured user-specific permissions (userPermissionsJson)
     $uSpecific = $user['userPermissions'] ?? [];
@@ -509,12 +613,12 @@ function requirePermission($module, $action = 'view') {
 }
 
 function getScopedBranchIds(array $user, ?PDO $db = null) {
-    $role = strtolower($user['role'] ?? 'viewer');
+    $role = normalizeRoleKey($user['role'] ?? 'viewer');
     if (isRootUser($role) || isTenantAdmin($role)) {
         return null; // Unrestricted across branches within active institution
     }
     $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? 'HQ'];
-    if ($role === 'manager' && in_array('*', $branchIds, true)) {
+    if ($role === 'global_manager' && in_array('*', $branchIds, true)) {
         return null;
     }
     return array_values(array_unique(array_filter($branchIds)));
@@ -557,4 +661,69 @@ function buildScopeWhere(array $user, $alias, array &$params, $requestedBranch =
     }
 
     return implode(' AND ', $clauses);
+}
+
+// ============================================================================
+// Support Ticket Escalation Hierarchy
+//   0 = Branch Manager (default handler for a branch's tickets)
+//   1 = Global Manager (tenant-wide)
+//   2 = Admin          (tenant-wide)
+//   3 = Root           (all tenants / platform)
+// ============================================================================
+
+function supportTicketRoleKeyForRole($role) {
+    $r = normalizeRoleKey($role);
+    if ($r === 'root') return 'root';
+    if ($r === 'admin') return 'admin';
+    if ($r === 'global_manager') return 'global_manager';
+    if ($r === 'branch_manager') return 'branch_manager';
+    return '';
+}
+
+function supportTicketTierForRole($role) {
+    $key = supportTicketRoleKeyForRole($role);
+    if ($key === 'root') return 3;
+    if ($key === 'admin') return 2;
+    if ($key === 'global_manager') return 1;
+    if ($key === 'branch_manager') return 0;
+    return -1;
+}
+
+function supportTicketTierLabel($level) {
+    $map = [0 => 'Branch Manager', 1 => 'Global Manager', 2 => 'Admin', 3 => 'Root'];
+    $lvl = (int)$level;
+    return isset($map[$lvl]) ? $map[$lvl] : 'Branch Manager';
+}
+
+function supportTicketRoleKeyForLevel($level) {
+    $map = [0 => 'branch_manager', 1 => 'global_manager', 2 => 'admin', 3 => 'root'];
+    $lvl = (int)$level;
+    return isset($map[$lvl]) ? $map[$lvl] : 'branch_manager';
+}
+
+function supportTicketIsTenantWideManager(array $user) {
+    $key = supportTicketRoleKeyForRole($user['role'] ?? '');
+    return $key === 'global_manager';
+}
+
+function supportTicketLogEvent($db, array $ticket, $action, $fromLevel, $toLevel, array $user, $note = '') {
+    try {
+        $stmt = $db->prepare("INSERT INTO support_ticket_events (id, ticketId, institutionId, branchId, action, fromLevel, toLevel, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([
+            generateUuid('tktev'),
+            $ticket['ticketId'] ?? '',
+            $ticket['institutionId'] ?? 'inst_default',
+            $ticket['branchId'] ?? 'HQ',
+            (string)$action,
+            (int)$fromLevel,
+            (int)$toLevel,
+            $user['id'] ?? '',
+            $user['name'] ?? ($user['username'] ?? ''),
+            $user['role'] ?? '',
+            (string)$note,
+            date('c')
+        ]);
+    } catch (Throwable $e) {
+        // Event log is best-effort; never block the ticket action itself
+    }
 }
