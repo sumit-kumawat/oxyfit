@@ -92,8 +92,14 @@ function handleCommsAdminRoutes($path, $method) {
         if ($host === '' || strlen($host) > 253 || !preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/', $host)) {
             jsonError('Valid SMTP host is required.');
         }
+        // SSRF guard: reject loopback/private/link-local/metadata resolutions and DNS-rebinding style hosts.
+        if (!isSafeExternalHttpUrl('https://' . $host, true)) {
+            jsonError('SMTP host must resolve to a public internet address (private, loopback or local hosts are blocked).', 400);
+        }
         $port = (int)($body['port'] ?? 587);
-        if ($port < 1 || $port > 65535) jsonError('SMTP port must be between 1 and 65535.');
+        if (!in_array($port, [25, 465, 587, 2525, 2465], true)) {
+            jsonError('SMTP port must be one of 25, 465, 587, 2525 or 2465.');
+        }
         $encryption = strtolower(trim((string)($body['encryption'] ?? 'tls')));
         if (!in_array($encryption, ['tls', 'ssl', 'none', ''], true)) jsonError('Invalid SMTP encryption.');
         $fromEmailRaw = trim((string)($body['fromEmail'] ?? $body['username'] ?? ''));
@@ -231,7 +237,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/emails/clear-logs' && $method === 'POST') {
-        $user = requireAuth(['admin']);
+        $user = requirePermission('communications', 'manage');
         $instId = $user['institutionId'] ?? 'inst_default';
         if (isRootUser($user) && (($_GET['institutionId'] ?? '') === 'all')) {
             $db->exec("DELETE FROM email_logs");
@@ -286,15 +292,13 @@ function handleCommsAdminRoutes($path, $method) {
             }
             $oldToken = (string)($exWa['apiToken'] ?? '');
             $inToken = trim((string)($body['apiToken'] ?? ''));
-            $finalToken = ($inToken !== '' && $inToken !== '••••••••') ? $inToken : $oldToken;
+            $finalToken = ($inToken !== '' && $inToken !== '••••••••')
+                ? oxyfitEncryptSecret($inToken)
+                : $oldToken;
 
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
-            $db->prepare($sql)->execute([
-                $id, $instId, $branchId,
+            $now = date('c');
+            $rowValues = [
+                $instId, $branchId,
                 $provider,
                 trim($body['phoneNumberId'] ?? ''),
                 trim($body['businessAccountId'] ?? ''),
@@ -313,8 +317,16 @@ function handleCommsAdminRoutes($path, $method) {
                 (string)($exWa['connectedPhone'] ?? ''),
                 (string)($exWa['lastCheckedAt'] ?? ''),
                 $body['status'] ?? 'active',
-                date('c')
-            ]);
+                $now
+            ];
+            if (!empty($exWa)) {
+                $rowValues[] = $id;
+                $rowValues[] = $instId;
+                $db->prepare("UPDATE whatsapp_configs SET institutionId = ?, branchId = ?, provider = ?, phoneNumberId = ?, businessAccountId = ?, apiToken = ?, webhookVerifyToken = ?, apiBaseUrl = ?, senderName = ?, senderPhone = ?, messageSignature = ?, consentRequired = ?, notificationPrefsJson = ?, qrPairingData = ?, connectionStatus = ?, connectedDevice = ?, connectedAccount = ?, connectedPhone = ?, lastCheckedAt = ?, status = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")->execute($rowValues);
+            } else {
+                array_unshift($rowValues, $id);
+                $db->prepare("INSERT INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")->execute($rowValues);
+            }
 
             logAudit('communications', 'whatsapp_config_saved', 'whatsapp_config', $id, 'Saved WhatsApp configuration.', ['provider' => $body['provider'] ?? 'meta_cloud_api'], $user);
             jsonResponse(['success' => true, 'id' => $id, 'message' => 'WhatsApp configuration saved successfully.']);
@@ -327,10 +339,16 @@ function handleCommsAdminRoutes($path, $method) {
         $instId = $user['institutionId'] ?? 'inst_default';
         $branchId = trim((string)($body['branchId'] ?? '')) ?: null;
         $cfg = getWhatsAppConfig($db, $instId, $branchId) ?: [];
-        $merged = array_merge($cfg, array_filter($body, fn($v) => $v !== '' && $v !== '••••••••'));
+        // Whitelist user-editable fields; ownership/id/provider always come from the server-side config.
+        $allowedBody = ['apiBaseUrl', 'senderName', 'senderPhone', 'messageSignature', 'phoneNumberId', 'businessAccountId', 'apiToken', 'webhookVerifyToken', 'consentRequired'];
+        $filteredBody = array_intersect_key($body, array_flip($allowedBody));
+        $merged = array_merge($cfg, array_filter($filteredBody, fn($v) => $v !== '' && $v !== '••••••••'));
         $merged['institutionId'] = $instId;
         $merged['branchId'] = $branchId;
         $merged['provider'] = 'whatsapp_web_experimental';
+        if (empty($merged['id']) || (isset($cfg['institutionId']) && $cfg['institutionId'] !== $instId)) {
+            $merged['id'] = $branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}";
+        }
         $requestedBase = trim((string)($merged['apiBaseUrl'] ?? ''));
         if ($requestedBase !== '' && !isValidWhatsAppBridgeUrl($requestedBase)) {
             jsonError('WhatsApp Web QR Bridge URL must be a loopback http:// URL (local bridge on this server) or a public HTTPS endpoint (private/local IPs denied).', 400);
@@ -363,8 +381,20 @@ function handleCommsAdminRoutes($path, $method) {
         $user = requirePermission('communications', 'configure');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
-        $cfg = getWhatsAppConfig($db, $instId, $body['branchId'] ?? null) ?: [];
-        $merged = array_merge($cfg, array_filter($body, fn($v) => $v !== '' && $v !== '••••••••'));
+        $branchId = trim((string)($body['branchId'] ?? '')) ?: null;
+        $cfg = getWhatsAppConfig($db, $instId, $branchId) ?: [];
+        // Whitelist mutable provider fields; never allow body to override id/institutionId/branchId.
+        $allowedBody = ['provider', 'phoneNumberId', 'businessAccountId', 'apiBaseUrl', 'apiToken', 'webhookVerifyToken', 'senderName', 'senderPhone', 'messageSignature', 'consentRequired'];
+        $filteredBody = array_intersect_key($body, array_flip($allowedBody));
+        $merged = array_merge($cfg, array_filter($filteredBody, fn($v) => $v !== '' && $v !== '••••••••'));
+        $merged['institutionId'] = $instId;
+        $merged['branchId'] = $branchId;
+        if (empty($merged['id']) || (isset($cfg['institutionId']) && $cfg['institutionId'] !== $instId)) {
+            $merged['id'] = $branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}";
+        }
+        if (!in_array((string)($merged['provider'] ?? 'meta_cloud_api'), ['meta_cloud_api', 'approved_bsp', 'whatsapp_web_experimental'], true)) {
+            jsonError('Unsupported WhatsApp provider.', 400);
+        }
         $res = testWhatsAppProviderConnection($db, $merged);
         jsonResponse($res, !empty($res['success']) ? 200 : 400);
     }
@@ -517,7 +547,9 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/notifications/mark-read' && $method === 'POST') {
-        $user = requireAuth();
+        // Notification read state is shared tenant-wide (the notifications table has no per-user column),
+        // so only roles with communications:view may mutate it.
+        $user = requirePermission('communications', 'view');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
         $now = date('c');
@@ -750,6 +782,10 @@ function handleCommsAdminRoutes($path, $method) {
 
     if ($path === '/workflows/run' && $method === 'POST') {
         $user = requirePermission('workflows', 'manage');
+        // Global workflow/job runners touch every tenant; only root may run them cross-tenant.
+        if (!isRootUser($user)) {
+            jsonError('403 Forbidden. Only root can trigger the global workflow and job runner.', 403);
+        }
         $res = runScheduledWorkflows($db);
         $qRes = processPendingJobs($db, 25);
         logAudit('workflows', 'workflows_executed', 'automation_workflow', '', "Ran scheduled workflows: {$res['scheduledExecuted']} triggered, {$qRes['succeeded']} queued jobs succeeded.", $res, $user);
@@ -758,7 +794,9 @@ function handleCommsAdminRoutes($path, $method) {
 
     // 5. Centralised Activity, Audit & 14-Tab System Logs Hub
     if ($path === '/logs/mark-all-read' && $method === 'POST') {
-        $user = requireAuth();
+        // Mark-read mutates the tenant activity feed / notification read flags; align with the
+        // communications module so management roles that can open the activity-log modal are allowed.
+        $user = requirePermission('communications', 'view');
         $instId = $user['institutionId'] ?? 'inst_default';
         $db->prepare("UPDATE activity_logs SET isRead = 1 WHERE institutionId = ?" . visibleActivityWhere($user))->execute([$instId]);
         $db->prepare("UPDATE notifications SET isRead = 1, readAt = ? WHERE institutionId = ?")->execute([date('c'), $instId]);
@@ -766,7 +804,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/logs/clear' && $method === 'POST') {
-        $user = requireAuth(['admin']);
+        $user = requirePermission('communications', 'manage');
         $body = getJsonBody();
         $reqInst = trim((string)($body['institutionId'] ?? ($_GET['institutionId'] ?? '')));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -792,12 +830,13 @@ function handleCommsAdminRoutes($path, $method) {
                 $stmt->execute([$targetInst]);
                 $cleared += $stmt->rowCount();
             }
-            // Audit trail for the purged institution is removed too (deep clean), but a new
-            // audit entry records that this purge happened.
-            $stmt = $db->prepare("DELETE FROM audit_logs WHERE institutionId = ?");
-            $stmt->execute([$targetInst]);
-            $cleared += $stmt->rowCount();
-            logAudit('audit_logs', 'institution_logs_cleared', 'system', $targetInst, "Permanently purged all logs for institution {$targetInst} (activity, audit, email, WhatsApp, notifications).", [], $user, $targetInst);
+            // Audit logs are immutable/compliance-sensitive and may only be purged by root.
+            if (isRootUser($user)) {
+                $stmt = $db->prepare("DELETE FROM audit_logs WHERE institutionId = ?");
+                $stmt->execute([$targetInst]);
+                $cleared += $stmt->rowCount();
+            }
+            logAudit('audit_logs', 'institution_logs_cleared', 'system', $targetInst, "Permanently purged all logs for institution {$targetInst} (activity, email, WhatsApp, notifications).", [], $user, $targetInst);
             jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => "All logs for the target institution permanently purged ({$cleared} log entries removed)."]);
         }
     }
@@ -821,7 +860,16 @@ function handleCommsAdminRoutes($path, $method) {
         if ($isExport) {
             requirePermission('audit_logs', 'export');
         }
+        $allowedTabs = [
+            'overview', 'email_logs', 'whatsapp_logs', 'notification_logs', 'background_jobs',
+            'user_activity', 'auth_login', 'student_activity', 'staff_activity', 'application_logs',
+            'financial_transactions', 'system_events', 'config_changes', 'security_access'
+        ];
         $tab = strtolower(trim((string)($_GET['tab'] ?? 'overview')));
+        if (!in_array($tab, $allowedTabs, true)) {
+            $tab = 'overview';
+        }
+        $tabSlug = preg_replace('/[^a-z0-9_]/', '', $tab);
         $branch = trim((string)($_GET['branch'] ?? 'all'));
         $reqInst = trim((string)($_GET['institutionId'] ?? ''));
         $effectiveUser = $user;
@@ -1038,16 +1086,17 @@ function handleCommsAdminRoutes($path, $method) {
                 $r['category'], strtoupper($r['status']), $r['summary'], $r['ipAddress']
             ], $filtered);
             logAudit('exports', 'system_logs_exported', 'system_logs', $tab, "Exported system logs tab '{$tab}' ({$format}).", ['count' => count($exportRows)], $user);
+            $exportBase = "OXYFIT_SystemLogs_{$tabSlug}_" . date('Y-m-d');
             if ($format === 'excel' || $format === 'xls') {
-                outputExcelDownload("OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".xls", ucfirst($tab), $headers, $exportRows);
+                outputExcelDownload("{$exportBase}.xls", ucfirst($tab), $headers, $exportRows);
             } elseif ($format === 'pdf') {
                 $pdf = generateSimpleReportPdf("System & Audit Logs ({$tab})", "Generated: " . date('Y-m-d H:i'), ['Total Matching Events: ' . count($exportRows)], array_slice($headers, 0, 7), array_map(fn($r) => array_slice($r, 0, 7), $exportRows));
                 header('Content-Type: application/pdf');
-                header("Content-Disposition: attachment; filename=\"OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".pdf\"");
+                header("Content-Disposition: attachment; filename=\"{$exportBase}.pdf\"");
                 echo $pdf;
                 exit;
             } else {
-                outputCsvDownload("OXYFIT_SystemLogs_{$tab}_" . date('Y-m-d') . ".csv", $headers, $exportRows);
+                outputCsvDownload("{$exportBase}.csv", $headers, $exportRows);
             }
         }
 
@@ -1068,7 +1117,7 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/system-logs/retention' && $method === 'POST') {
-        $user = requireAuth(['admin']);
+        $user = requirePermission('audit_logs', 'view');
         $body = getJsonBody();
         $days = max(7, min(3650, (int)($body['retentionDays'] ?? 90)));
         $cutoff = date('c', time() - ($days * 86400));
@@ -1108,14 +1157,20 @@ function handleCommsAdminRoutes($path, $method) {
     }
 
     if ($path === '/admin/jobs/run' && $method === 'POST') {
-        $user = requireAuth(['admin', 'global_manager']);
+        $user = requirePermission('workflows', 'manage');
+        if (!isRootUser($user)) {
+            jsonError('403 Forbidden. Only root can trigger the global job queue runner.', 403);
+        }
         $res = processPendingJobs($db, 25);
         logAudit('system', 'job_queue_run', 'job_queue', '', "Manually triggered queue run: {$res['succeeded']}/{$res['processed']} succeeded.", $res, $user);
         jsonResponse(array_merge(['success' => true], $res));
     }
 
     if ($path === '/admin/jobs/retry' && $method === 'POST') {
-        $user = requireAuth(['admin', 'global_manager']);
+        $user = requirePermission('workflows', 'manage');
+        if (!isRootUser($user)) {
+            jsonError('403 Forbidden. Only root can trigger the global job queue runner.', 403);
+        }
         $body = getJsonBody();
         $id = trim($body['id'] ?? '');
         $db->prepare("UPDATE job_queue SET status = 'pending', runAt = ?, lastError = NULL WHERE id = ? AND institutionId = ?")

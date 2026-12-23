@@ -10,7 +10,8 @@ require_once __DIR__ . '/../includes/services/workflows.php';
 
 $isAuthorizedCron = (php_sapi_name() === 'cli');
 if (!$isAuthorizedCron) {
-    $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ($_GET['secret'] ?? '')));
+    // Secrets are accepted only via the X-Cron-Secret header (never query string, which leaks in logs/referrers).
+    $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ''));
     $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
     $dbSecret = '';
     if ($dbChk = getDB()) {

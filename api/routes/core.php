@@ -85,6 +85,9 @@ function handleCoreRoutes($path, $method) {
         $newHash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
         $now = date('c');
         $db->prepare("UPDATE users SET password = ?, mustChangePassword = 0, passwordChangedAt = ?, updatedAt = ? WHERE id = ?")->execute([$newHash, $now, $now, $user['id']]);
+        // Revoke every other session for this account; keep the current session alive.
+        $currentToken = $user['sessionToken'] ?? getRequestBearerToken();
+        revokeUserSessions($db, (string)$user['id'], $currentToken ? (string)$currentToken : null);
         logAudit('auth', 'password_changed', 'user', $user['id'], "User {$user['username']} updated their password.", [], $user);
         jsonResponse(['success' => true, 'message' => 'Password updated successfully.']);
     }
@@ -99,7 +102,9 @@ function handleCoreRoutes($path, $method) {
         $targetBranch = trim((string)($body['branchId'] ?? ''));
         $targetInst = trim((string)($body['institutionId'] ?? $user['institutionId']));
 
-        if (!isSuperAdminRole($user['role']) && $targetInst !== $user['homeInstitutionId']) {
+        $homeInst = (string)($user['homeInstitutionId'] ?? ($user['institutionId'] ?? ''));
+        $liveInst = (string)($user['institutionId'] ?? '');
+        if ($targetInst !== $homeInst || ($liveInst !== '' && $targetInst !== $liveInst)) {
             jsonError('403 Forbidden. Cross-institution switch denied.', 403);
         }
         if ($targetBranch === '') {
@@ -329,23 +334,37 @@ function handleCoreRoutes($path, $method) {
             }
 
             // Config (skip ephemeral captcha_ keys; secrets are NEVER returned to any client)
+            $canViewFullConfig = $isSuper
+                || isTenantAdmin($user['role'] ?? '')
+                || hasPermission($user, 'settings', 'view')
+                || hasPermission($user, 'settings', 'configure');
             $configRows = $db->query("SELECT `key`, `value` FROM config WHERE `key` NOT LIKE 'captcha_%'")->fetchAll();
-            $config = [];
+            $decodedConfig = [];
             foreach ($configRows as $r) {
                 $decoded = json_decode($r['value'], true);
-                $config[$r['key']] = $decoded !== null ? $decoded : $r['value'];
+                $decodedConfig[$r['key']] = $decoded !== null ? $decoded : $r['value'];
             }
-            if (isset($config['smtp']) && is_array($config['smtp'])) {
-                $config['smtp']['password'] = !empty($config['smtp']['password']) ? '••••••••' : '';
-                if (isset($config['smtp']['passwordEnc'])) {
-                    $config['smtp']['passwordEnc'] = !empty($config['smtp']['passwordEnc']) ? '••••••••' : '';
+            if ($canViewFullConfig) {
+                $config = $decodedConfig;
+                if (isset($config['smtp']) && is_array($config['smtp'])) {
+                    $config['smtp']['password'] = !empty($config['smtp']['password']) ? '••••••••' : '';
+                    if (isset($config['smtp']['passwordEnc'])) {
+                        $config['smtp']['passwordEnc'] = !empty($config['smtp']['passwordEnc']) ? '••••••••' : '';
+                    }
                 }
-            }
-            if (isset($config['googleClientSecret'])) {
-                $config['googleClientSecret'] = ((string)$config['googleClientSecret'] !== '') ? '••••••••' : '';
-            }
-            if (isset($config['cron_secret'])) {
+                if (isset($config['googleClientSecret'])) {
+                    $config['googleClientSecret'] = ((string)$config['googleClientSecret'] !== '') ? '••••••••' : '';
+                }
                 unset($config['cron_secret']);
+            } else {
+                // Non-privileged users only receive the public UI/branding flags they actually render.
+                $publicConfigKeys = ['appTitle', 'appSubtitle', 'logoUrl', 'receiptHeader', 'receiptFooter', 'beltExamEnabled', 'beltExamExpiry', 'beltExamLimit', 'belt_exam_active', 'newAdmissionEnabled', 'new_admission_active', 'regFee', 'uniformFee'];
+                $config = [];
+                foreach ($publicConfigKeys as $publicKey) {
+                    if (array_key_exists($publicKey, $decodedConfig)) {
+                        $config[$publicKey] = $decodedConfig[$publicKey];
+                    }
+                }
             }
             $config['siteUrl'] = function_exists('oxyfit_site_url') ? oxyfit_site_url() : '';
 
@@ -423,51 +442,69 @@ function handleCoreRoutes($path, $method) {
                 }
             } catch (Throwable $e) {}
 
-            // Global Administration Overview Stats (Platform-wide for Root; all-branches tenant-wide for Admin)
+            // Global Administration Overview Stats (Platform-wide for Root; branch-scoped for tenant users)
             $allBranches = $isSuper
                 ? $db->query("SELECT * FROM branches ORDER BY institutionId ASC, name ASC")->fetchAll()
                 : $branches;
             $todayDate = date('Y-m-d');
+            $canViewFinancials = hasPermission($user, 'financials', 'view') || hasPermission($user, 'financials', 'manage');
+            $canViewExpenses = hasPermission($user, 'expenses', 'view') || hasPermission($user, 'expenses', 'manage');
             if ($isSuper) {
                 $totalInstCount = (int)$db->query("SELECT COUNT(*) FROM institutions")->fetchColumn();
                 $totalBranchCount = (int)$db->query("SELECT COUNT(*) FROM branches")->fetchColumn();
                 $ovStudents = $db->query("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students")->fetchAll();
                 $ovUsers = $db->query("SELECT status FROM users WHERE LOWER(username) != 'root'")->fetchAll();
-                $ovFin = $db->query("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials")->fetchAll();
-                $ovExp = (float)$db->query("SELECT COALESCE(SUM(amount), 0) FROM expenses")->fetchColumn();
-                $ovSal = (float)$db->query("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries")->fetchColumn();
+                $ovFin = $canViewFinancials ? $db->query("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials")->fetchAll() : [];
+                $ovExp = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(amount), 0) FROM expenses")->fetchColumn() : 0.0;
+                $ovSal = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries")->fetchColumn() : 0.0;
                 $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE date = ? AND status = 'present'");
                 $pStmt->execute([$todayDate]);
                 $ovPresent = (int)$pStmt->fetchColumn();
             } else {
-                $tInst = $user['institutionId'] ?? 'inst_default';
                 $totalInstCount = 1;
-                $bCntStmt = $db->prepare("SELECT COUNT(*) FROM branches WHERE institutionId = ?");
-                $bCntStmt->execute([$tInst]);
-                $totalBranchCount = (int)$bCntStmt->fetchColumn();
+                $totalBranchCount = count($branches);
 
-                $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students WHERE institutionId = ?");
-                $sOvStmt->execute([$tInst]);
+                $ovSParams = [];
+                $ovSWhere = buildScopeWhere($user, '', $ovSParams, $requestedBranch);
+                $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students WHERE {$ovSWhere}");
+                $sOvStmt->execute($ovSParams);
                 $ovStudents = $sOvStmt->fetchAll();
 
-                $uOvStmt = $db->prepare("SELECT status FROM users WHERE institutionId = ? AND LOWER(username) != 'root' AND LOWER(role) NOT IN ('root','super_admin')");
-                $uOvStmt->execute([$tInst]);
+                $ovUParams = [];
+                $ovUWhere = buildScopeWhere($user, '', $ovUParams, $requestedBranch) . nonRootUsersWhere($user);
+                $uOvStmt = $db->prepare("SELECT status FROM users WHERE {$ovUWhere}");
+                $uOvStmt->execute($ovUParams);
                 $ovUsers = $uOvStmt->fetchAll();
 
-                $fOvStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE institutionId = ?");
-                $fOvStmt->execute([$tInst]);
-                $ovFin = $fOvStmt->fetchAll();
+                $ovFin = [];
+                if ($canViewFinancials) {
+                    $ovFParams = [];
+                    $ovFWhere = buildScopeWhere($user, '', $ovFParams, $requestedBranch);
+                    $fOvStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$ovFWhere}");
+                    $fOvStmt->execute($ovFParams);
+                    $ovFin = $fOvStmt->fetchAll();
+                }
 
-                $eOvStmt = $db->prepare("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE institutionId = ?");
-                $eOvStmt->execute([$tInst]);
-                $ovExp = (float)$eOvStmt->fetchColumn();
+                $ovExp = 0.0;
+                $ovSal = 0.0;
+                if ($canViewExpenses) {
+                    $ovEParams = [];
+                    $ovEWhere = buildScopeWhere($user, '', $ovEParams, $requestedBranch);
+                    $eOvStmt = $db->prepare("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE {$ovEWhere}");
+                    $eOvStmt->execute($ovEParams);
+                    $ovExp = (float)$eOvStmt->fetchColumn();
 
-                $saOvStmt = $db->prepare("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries WHERE institutionId = ?");
-                $saOvStmt->execute([$tInst]);
-                $ovSal = (float)$saOvStmt->fetchColumn();
+                    $ovSaParams = [];
+                    $ovSaWhere = buildScopeWhere($user, '', $ovSaParams, $requestedBranch);
+                    $saOvStmt = $db->prepare("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries WHERE {$ovSaWhere}");
+                    $saOvStmt->execute($ovSaParams);
+                    $ovSal = (float)$saOvStmt->fetchColumn();
+                }
 
-                $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE institutionId = ? AND date = ? AND status = 'present'");
-                $pStmt->execute([$tInst, $todayDate]);
+                $ovPParams = [];
+                $ovPWhere = buildScopeWhere($user, '', $ovPParams, $requestedBranch);
+                $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE {$ovPWhere} AND date = ? AND status = 'present'");
+                $pStmt->execute(array_merge($ovPParams, [$todayDate]));
                 $ovPresent = (int)$pStmt->fetchColumn();
             }
 
@@ -599,7 +636,17 @@ function handleCoreRoutes($path, $method) {
             $instId = $user['institutionId'] ?? 'inst_default';
             $now = date('c');
 
-            dbRunInTransaction(function (PDO $tx) use ($body, $user, $instId, $now) {
+            // Non-terminating branch guard: throws so the transaction rolls back cleanly;
+            // the 403 is converted back to a JSON error after dbRunInTransaction() exits.
+            $guardBranch = function (string $branchId) use ($user, $instId) {
+                $err = getBranchAccessError($user, $branchId, $instId);
+                if ($err !== null) {
+                    throw new RuntimeException($err, 403);
+                }
+            };
+
+            try {
+            dbRunInTransaction(function (PDO $tx) use ($body, $user, $instId, $now, $guardBranch) {
                 $driver = $tx->getAttribute(PDO::ATTR_DRIVER_NAME);
                 $replacePrefix = $driver === 'mysql' ? 'REPLACE INTO' : 'INSERT OR REPLACE INTO';
 
@@ -613,22 +660,30 @@ function handleCoreRoutes($path, $method) {
                     }
                 }
 
-                // 2. Sync Students if provided and user has permission
+                // 2. Sync Students if provided and user has permission.
+                // Existing rows are matched strictly within the caller's institution,
+                // validated for branch access, and updated in place (never REPLACE).
                 if (!empty($body['students']) && is_array($body['students']) && hasPermission($user, 'students', 'create')) {
-                    $chkStmt = $tx->prepare("SELECT id, institutionId, branchId FROM students WHERE studentId = ? OR id = ?");
-                    $insStmt = $tx->prepare("{$replacePrefix} students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, emergName, emergPhone, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    $chkByStudentId = $tx->prepare("SELECT * FROM students WHERE institutionId = ? AND studentId = ? LIMIT 1");
+                    $chkById = $tx->prepare("SELECT * FROM students WHERE institutionId = ? AND id = ? LIMIT 1");
+                    $insStmt = $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, emergName, emergPhone, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                     foreach ($body['students'] as $s) {
-                        $brId = $s['branchId'] ?? ($user['branchId'] ?? 'HQ');
-                        assertBranchAccess($user, $brId, $instId);
-                        $chkStmt->execute([$s['studentId'] ?? '', (string)($s['id'] ?? '')]);
-                        $existing = $chkStmt->fetch();
-                        if ($existing && $existing['institutionId'] !== $instId && !isSuperAdminRole($user['role'])) {
-                            continue;
+                        if (!is_array($s)) continue;
+                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        if ($brId === '') $brId = 'HQ';
+                        $guardBranch($brId);
+                        $reqSid = trim((string)($s['studentId'] ?? ''));
+                        $reqId = trim((string)($s['id'] ?? ''));
+                        $existing = false;
+                        if ($reqSid !== '') {
+                            $chkByStudentId->execute([$instId, $reqSid]);
+                            $existing = $chkByStudentId->fetch();
                         }
-                        $insStmt->execute([
-                            (string)($s['id'] ?? generateUuid('std')),
-                            $existing['institutionId'] ?? $instId,
-                            $s['studentId'] ?? generateStudentId($instId),
+                        if (!$existing && $reqId !== '') {
+                            $chkById->execute([$instId, $reqId]);
+                            $existing = $chkById->fetch();
+                        }
+                        $common = [
                             $s['name'] ?? 'Student',
                             $s['firstName'] ?? '',
                             $s['middleName'] ?? '',
@@ -646,91 +701,192 @@ function handleCoreRoutes($path, $method) {
                             $s['pincode'] ?? '',
                             $s['avatar'] ?? '',
                             $s['accountStatus'] ?? 'active',
-                            $brId,
                             $s['joinDate'] ?? date('Y-m-d'),
                             (int)($s['matHours'] ?? 0),
                             (float)($s['monthlyFee'] ?? 2500),
                             $s['status'] ?? 'present',
-                            $s['createdAt'] ?? $now,
-                            $now,
                             $s['membershipPlan'] ?? 'Monthly'
-                        ]);
+                        ];
+                        if ($existing) {
+                            // Verify branch scope for the existing row too (cannot move rows across branches).
+                            $existingBranch = (string)($existing['branchId'] ?? '');
+                            if ($existingBranch !== '' && $existingBranch !== $brId) {
+                                $guardBranch($existingBranch);
+                            }
+                            $guardBranch($brId);
+                            $sidOut = $reqSid !== '' ? $reqSid : $existing['studentId'];
+                            $stmt = $tx->prepare("UPDATE students SET studentId = ?, name = ?, firstName = ?, middleName = ?, lastName = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, address = ?, city = ?, state = ?, pincode = ?, avatar = ?, accountStatus = ?, branchId = ?, joinDate = ?, matHours = ?, monthlyFee = ?, status = ?, updatedAt = ?, membershipPlan = ? WHERE id = ? AND institutionId = ?");
+                            $stmt->execute(array_merge([$sidOut], array_slice($common, 0, 17), [$brId], array_slice($common, 17, 4), [$now], array_slice($common, 21, 1), [$existing['id'], $instId]));
+                        } else {
+                            $sidOut = $reqSid !== '' ? $reqSid : generateStudentId($instId);
+                            $insStmt->execute(array_merge([
+                                generateUuid('std'),
+                                $instId,
+                                $sidOut,
+                            ], array_slice($common, 0, 17), [
+                                $brId,
+                            ], array_slice($common, 17, 4), [
+                                $now,
+                                $now,
+                            ], array_slice($common, 21, 1)));
+                        }
                     }
                 }
 
                 // 3. Sync Attendance if provided and user has permission
                 if (!empty($body['attendance']) && is_array($body['attendance']) && hasPermission($user, 'attendance', 'create')) {
-                    $upStmt = $tx->prepare("{$replacePrefix} attendance (id, institutionId, date, studentId, studentName, branchId, time, status, checkInBy, checkInAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    $attLookup = $tx->prepare("SELECT * FROM attendance WHERE institutionId = ? AND studentId = ? AND date = ? LIMIT 1");
+                    $attInsert = $tx->prepare("INSERT INTO attendance (id, institutionId, date, studentId, studentName, branchId, time, status, checkInBy, checkInAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    $attUpdate = $tx->prepare("UPDATE attendance SET studentName = ?, time = ?, status = ?, branchId = ?, checkInBy = ?, checkInAt = ?, updatedAt = ? WHERE id = ? AND institutionId = ?");
+                    $stuLookup = $tx->prepare("SELECT id, branchId, name FROM students WHERE institutionId = ? AND (studentId = ? OR id = ?) LIMIT 1");
+                    $attIdLookup = $tx->prepare("SELECT id FROM attendance WHERE institutionId = ? AND id = ? LIMIT 1");
                     foreach ($body['attendance'] as $a) {
-                        $brId = $a['branchId'] ?? ($user['branchId'] ?? 'HQ');
-                        assertBranchAccess($user, $brId, $instId);
-                        $date = $a['date'] ?? date('Y-m-d');
-                        $sid = $a['studentId'] ?? '';
+                        if (!is_array($a)) continue;
+                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        if ($brId === '') $brId = 'HQ';
+                        $guardBranch($brId);
+                        $date = trim((string)($a['date'] ?? date('Y-m-d')));
+                        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) continue;
+                        $sid = trim((string)($a['studentId'] ?? ''));
                         if ($sid === '') continue;
-                        // Reuse existing ID for unique (institutionId, branchId, studentId, date)
-                        $ex = $tx->prepare("SELECT id FROM attendance WHERE institutionId = ? AND branchId = ? AND studentId = ? AND date = ?");
-                        $ex->execute([$instId, $brId, $sid, $date]);
-                        $existingId = $ex->fetchColumn();
-                        $upStmt->execute([
-                            $existingId ?: (string)($a['id'] ?? generateUuid('att')),
-                            $instId,
-                            $date,
-                            $sid,
-                            $a['studentName'] ?? '',
-                            $brId,
-                            $a['timestamp'] ?? $a['time'] ?? date('h:i A'),
-                            $a['status'] ?? 'present',
-                            $user['username'],
-                            $now,
-                            $a['createdAt'] ?? $now,
-                            $now
-                        ]);
+                        // Student must belong to this institution (and the requested branch).
+                        $stuLookup->execute([$instId, $sid, $sid]);
+                        $stu = $stuLookup->fetch();
+                        if (!$stu) continue;
+                        $stuBranch = (string)($stu['branchId'] ?? '');
+                        if ($stuBranch !== '' && $stuBranch !== $brId) continue;
+                        // Reuse existing ID for unique (institutionId, studentId, date)
+                        $attLookup->execute([$instId, $sid, $date]);
+                        $existing = $attLookup->fetch();
+                        $timeVal = $a['timestamp'] ?? $a['time'] ?? date('h:i A');
+                        $statusVal = $a['status'] ?? 'present';
+                        if ($existing) {
+                            $existingBranch = (string)($existing['branchId'] ?? '');
+                            if ($existingBranch !== '' && $existingBranch !== $brId) {
+                                $guardBranch($existingBranch);
+                            }
+                            $attUpdate->execute([
+                                $a['studentName'] ?? $existing['studentName'] ?? $stu['name'] ?? '',
+                                $timeVal,
+                                $statusVal,
+                                $brId,
+                                $user['username'],
+                                $now,
+                                $now,
+                                $existing['id'],
+                                $instId
+                            ]);
+                        } else {
+                            // Never accept a client-chosen primary key that could point at another row.
+                            $newId = generateUuid('att');
+                            $clientId = trim((string)($a['id'] ?? ''));
+                            if ($clientId !== '') {
+                                $attIdLookup->execute([$instId, $clientId]);
+                                if (!$attIdLookup->fetchColumn()) $newId = $clientId;
+                            }
+                            $attInsert->execute([
+                                $newId,
+                                $instId,
+                                $date,
+                                $sid,
+                                $a['studentName'] ?? $stu['name'] ?? '',
+                                $brId,
+                                $timeVal,
+                                $statusVal,
+                                $user['username'],
+                                $now,
+                                $now,
+                                $now
+                            ]);
+                        }
                     }
                 }
 
                 // 4. Sync Financials if provided & not yet recorded
                 if (!empty($body['financials']) && is_array($body['financials']) && hasPermission($user, 'financials', 'create')) {
+                    $finChk = $tx->prepare("SELECT id FROM financials WHERE institutionId = ? AND (invoiceId = ? OR id = ?) LIMIT 1");
+                    $stuLookupFin = $tx->prepare("SELECT id, branchId, name FROM students WHERE institutionId = ? AND (studentId = ? OR id = ?) LIMIT 1");
                     foreach ($body['financials'] as $f) {
-                        $invId = $f['invoiceId'] ?? $f['id'] ?? '';
+                        if (!is_array($f)) continue;
+                        $invId = trim((string)($f['invoiceId'] ?? $f['id'] ?? ''));
                         if ($invId === '') continue;
-                        $chk = $tx->prepare("SELECT id FROM financials WHERE invoiceId = ? OR id = ?");
-                        $chk->execute([$invId, $invId]);
-                        if (!$chk->fetch()) {
-                            $brId = $f['branchId'] ?? ($user['branchId'] ?? 'HQ');
-                            assertBranchAccess($user, $brId, $instId);
+                        $finChk->execute([$instId, $invId, $invId]);
+                        if ($finChk->fetch()) continue;
+                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        if ($brId === '') $brId = 'HQ';
+                        $guardBranch($brId);
+                        $studentId = trim((string)($f['studentId'] ?? ''));
+                        $studentName = trim((string)($f['studentName'] ?? ''));
+                        if ($studentId !== '') {
+                            $stuLookupFin->execute([$instId, $studentId, $studentId]);
+                            $stu = $stuLookupFin->fetch();
+                            if (!$stu) continue; // reject foreign/unknown students
+                            $stuBranch = (string)($stu['branchId'] ?? '');
+                            if ($stuBranch !== '' && $stuBranch !== $brId) continue;
+                            if ($studentName === '') $studentName = (string)($stu['name'] ?? 'Student');
+                        }
+                        $txnDate = trim((string)($f['date'] ?? ($f['dueDate'] ?? date('Y-m-d'))));
+                        $dueDate = trim((string)($f['dueDate'] ?? $txnDate));
+                        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $txnDate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueDate)) continue;
+                        $allowedStatus = ['Paid', 'Pending', 'Partial', 'Overdue', 'Refunded', 'Failed', 'paid', 'pending', 'partial', 'overdue', 'refunded', 'failed'];
+                        $statusVal = (string)($f['status'] ?? 'Paid');
+                        if (!in_array($statusVal, $allowedStatus, true)) $statusVal = 'Paid';
+                        try {
                             recordFeePaymentTransaction([
-                                'id' => (string)$invId,
-                                'invoiceId' => (string)$invId,
+                                'id' => generateUuid('fin'),
+                                'invoiceId' => $invId,
                                 'institutionId' => $instId,
                                 'branchId' => $brId,
-                                'studentId' => $f['studentId'] ?? '',
-                                'studentName' => $f['studentName'] ?? 'Student',
+                                'studentId' => $studentId,
+                                'studentName' => $studentName !== '' ? $studentName : 'Student',
                                 'origAmount' => (float)($f['origAmount'] ?? $f['amount'] ?? 0),
                                 'discount' => (float)($f['discount'] ?? 0),
                                 'finalPaid' => (float)($f['finalPaid'] ?? $f['amount'] ?? 0),
                                 'paymentMethod' => $f['paymentMethod'] ?? 'Cash',
-                                'date' => $f['date'] ?? $f['dueDate'] ?? date('Y-m-d'),
-                                'dueDate' => $f['dueDate'] ?? date('Y-m-d'),
-                                'status' => $f['status'] ?? 'Paid'
+                                'date' => $txnDate,
+                                'dueDate' => $dueDate,
+                                'status' => $statusVal
                             ], $user);
+                        } catch (Throwable $rowErr) {
+                            // Skip malformed/duplicate rows instead of aborting the whole sync.
+                            continue;
                         }
                     }
                 }
 
                 // 5. Sync Belt Exams statuses
                 if (!empty($body['beltExams']) && is_array($body['beltExams']) && hasPermission($user, 'exams', 'edit')) {
-                    $uEx = $tx->prepare("UPDATE belt_exams SET targetBelt = ?, status = ? WHERE (id = ? OR examAppId = ?) AND institutionId = ?");
+                    $exLookup = $tx->prepare("SELECT id, institutionId, dojoBranch, status FROM belt_exams WHERE institutionId = ? AND (id = ? OR examAppId = ?) LIMIT 1");
+                    $uEx = $tx->prepare("UPDATE belt_exams SET targetBelt = ?, status = ? WHERE id = ? AND institutionId = ?");
+                    $allowedExamStatus = ['pending', 'submitted', 'approved', 'rejected', 'cancelled', 'completed'];
                     foreach ($body['beltExams'] as $be) {
-                        $uEx->execute([
-                            $be['targetBelt'] ?? 'Yellow Belt',
-                            $be['status'] ?? 'pending',
-                            $be['id'] ?? '',
-                            $be['examAppId'] ?? ($be['id'] ?? ''),
-                            $instId
-                        ]);
+                        if (!is_array($be)) continue;
+                        $beId = trim((string)($be['id'] ?? ''));
+                        $examAppId = trim((string)($be['examAppId'] ?? $beId));
+                        if ($beId === '' && $examAppId === '') continue;
+                        $exLookup->execute([$instId, $beId, $examAppId]);
+                        $row = $exLookup->fetch();
+                        if (!$row) continue;
+                        $rowBranch = trim((string)($row['dojoBranch'] ?? ($be['branchId'] ?? '')));
+                        if ($rowBranch !== '') {
+                            $guardBranch($rowBranch);
+                        } else {
+                            $guardBranch(trim((string)($be['branchId'] ?? '')));
+                        }
+                        $newStatus = strtolower(trim((string)($be['status'] ?? $row['status'] ?? 'pending')));
+                        if (!in_array($newStatus, $allowedExamStatus, true)) $newStatus = (string)($row['status'] ?? 'pending');
+                        $newBelt = trim((string)($be['targetBelt'] ?? 'Yellow Belt'));
+                        if ($newBelt === '') $newBelt = 'Yellow Belt';
+                        $uEx->execute([$newBelt, $newStatus, $row['id'], $instId]);
                     }
                 }
             });
+            } catch (Throwable $syncErr) {
+                if ((int)$syncErr->getCode() === 403) {
+                    jsonError($syncErr->getMessage(), 403);
+                }
+                throw $syncErr;
+            }
 
             jsonResponse(['success' => true, 'message' => 'Database synchronized successfully.']);
         }
@@ -752,33 +908,74 @@ function handleCoreRoutes($path, $method) {
         if ($method === 'POST' || $method === 'PUT') {
             $user = requireRoot();
             $body = getJsonBody();
-            $id = trim($body['id'] ?? '') ?: generateUuid('inst');
-            $name = trim($body['name'] ?? '');
-            $code = strtoupper(trim($body['code'] ?? ''));
+            $id = trim((string)($body['id'] ?? ''));
+            $name = trim((string)($body['name'] ?? ''));
+            $code = strtoupper(trim((string)($body['code'] ?? '')));
             if ($name === '' || $code === '') {
                 jsonError('Institution name and code are required.');
             }
+            if (!preg_match('/^[A-Z0-9_\-]{2,32}$/', $code)) {
+                jsonError('Institution code must be 2-32 characters using letters, numbers, hyphen or underscore.');
+            }
+            $isUpdate = false;
+            $existing = [];
+            if ($id !== '') {
+                $stmt = $db->prepare("SELECT * FROM institutions WHERE id = ?");
+                $stmt->execute([$id]);
+                $existing = $stmt->fetch() ?: [];
+                $isUpdate = !empty($existing);
+            }
+            if ($method === 'PUT' && !$isUpdate) {
+                jsonError('Institution not found.', 404);
+            }
+            if (!$isUpdate && $id === '') {
+                $id = generateUuid('inst');
+            }
+            $dupStmt = $db->prepare("SELECT id FROM institutions WHERE UPPER(code) = ? AND id != ? LIMIT 1");
+            $dupStmt->execute([$code, $id]);
+            if ($dupStmt->fetchColumn()) {
+                jsonError('An institution with this code already exists.', 409);
+            }
+            $emailCheck = validateEmailValue($body['email'] ?? ($existing['email'] ?? ''));
+            if (!$emailCheck['valid']) {
+                jsonError($emailCheck['error']);
+            }
+            $status = strtolower(trim((string)($body['status'] ?? ($existing['status'] ?? 'active')))) === 'inactive' ? 'inactive' : 'active';
+            $primaryColor = trim((string)($body['primaryColor'] ?? ($existing['primaryColor'] ?? '#d90429')));
+            if (!preg_match('/^#[0-9a-fA-F]{6}$/', $primaryColor)) {
+                $primaryColor = '#d90429';
+            }
+            $maxBranches = max(1, (int)($body['maxBranches'] ?? ($existing['maxBranches'] ?? 50)));
+            $maxStudents = max(1, (int)($body['maxStudents'] ?? ($existing['maxStudents'] ?? 10000)));
             $now = date('c');
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO institutions (id, name, code, email, phone, address, city, state, logoUrl, primaryColor, plan, maxBranches, maxStudents, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO institutions (id, name, code, email, phone, address, city, state, logoUrl, primaryColor, plan, maxBranches, maxStudents, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            $db->prepare($sql)->execute([
-                $id, $name, $code,
-                trim($body['email'] ?? ''),
-                trim($body['phone'] ?? ''),
-                trim($body['address'] ?? ''),
-                trim($body['city'] ?? ''),
-                trim($body['state'] ?? ''),
-                trim($body['logoUrl'] ?? 'assets/oxyfit-logo.png'),
-                trim($body['primaryColor'] ?? '#d90429'),
-                trim($body['plan'] ?? 'enterprise'),
-                (int)($body['maxBranches'] ?? 50),
-                (int)($body['maxStudents'] ?? 10000),
-                $body['status'] ?? 'active',
-                $body['createdAt'] ?? $now,
-                $now
-            ]);
+            $fields = [
+                'name' => $name,
+                'code' => $code,
+                'email' => $emailCheck['email'],
+                'phone' => trim((string)($body['phone'] ?? ($existing['phone'] ?? ''))),
+                'address' => trim((string)($body['address'] ?? ($existing['address'] ?? ''))),
+                'city' => trim((string)($body['city'] ?? ($existing['city'] ?? ''))),
+                'state' => trim((string)($body['state'] ?? ($existing['state'] ?? ''))),
+                'logoUrl' => sanitizeConfigUrl((string)($body['logoUrl'] ?? ($existing['logoUrl'] ?? 'assets/oxyfit-logo.png'))),
+                'primaryColor' => $primaryColor,
+                'plan' => trim((string)($body['plan'] ?? ($existing['plan'] ?? 'enterprise'))) ?: 'enterprise',
+                'maxBranches' => $maxBranches,
+                'maxStudents' => $maxStudents,
+                'status' => $status,
+                'updatedAt' => $now,
+            ];
+            if ($isUpdate) {
+                $setSql = implode(', ', array_map(fn($k) => "{$k} = ?", array_keys($fields)));
+                $params = array_values($fields);
+                $params[] = $id;
+                $db->prepare("UPDATE institutions SET {$setSql} WHERE id = ?")->execute($params);
+            } else {
+                $fields['id'] = $id;
+                $fields['createdAt'] = $now;
+                $cols = array_keys($fields);
+                $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+                $db->prepare("INSERT INTO institutions (" . implode(', ', $cols) . ") VALUES ({$placeholders})")->execute(array_values($fields));
+            }
             logAudit('institutions', 'institution_saved', 'institution', $id, "Saved institution {$name} ({$code}).", $body, $user);
             $all = $db->query("SELECT * FROM institutions ORDER BY name ASC")->fetchAll();
             jsonResponse(['success' => true, 'institutions' => $all, 'message' => "Institution '{$name}' saved."]);
@@ -789,8 +986,29 @@ function handleCoreRoutes($path, $method) {
             if ($id === '' || $id === 'inst_default') {
                 jsonError('Cannot delete primary default institution.');
             }
-            $db->prepare("DELETE FROM institutions WHERE id = ?")->execute([$id]);
-            logAudit('institutions', 'institution_deleted', 'institution', $id, "Deleted institution {$id}.", [], $user);
+            $existsStmt = $db->prepare("SELECT id, name FROM institutions WHERE id = ?");
+            $existsStmt->execute([$id]);
+            $instRow = $existsStmt->fetch();
+            if (!$instRow) {
+                jsonError('Institution not found.', 404);
+            }
+            $dependencyCounts = [
+                'branches' => "SELECT COUNT(*) FROM branches WHERE institutionId = ?",
+                'users' => "SELECT COUNT(*) FROM users WHERE institutionId = ?",
+                'students' => "SELECT COUNT(*) FROM students WHERE institutionId = ?",
+                'financials' => "SELECT COUNT(*) FROM financials WHERE institutionId = ?",
+            ];
+            foreach ($dependencyCounts as $label => $sql) {
+                $cStmt = $db->prepare($sql);
+                $cStmt->execute([$id]);
+                if ((int)$cStmt->fetchColumn() > 0) {
+                    jsonError("Cannot delete institution with existing {$label}. Remove or migrate dependent records first.", 409);
+                }
+            }
+            dbRunInTransaction(function ($tx) use ($id) {
+                $tx->prepare("DELETE FROM institutions WHERE id = ?")->execute([$id]);
+            });
+            logAudit('institutions', 'institution_deleted', 'institution', $id, "Deleted institution {$id}.", [], $user, $id);
             $all = $db->query("SELECT * FROM institutions ORDER BY name ASC")->fetchAll();
             jsonResponse(['success' => true, 'institutions' => $all, 'message' => 'Institution deleted.']);
         }
@@ -825,19 +1043,54 @@ function handleCoreRoutes($path, $method) {
             if ($name === '' || $code === '') {
                 jsonError('Branch name and code are required.');
             }
-            $id = trim($body['id'] ?? '') ?: $code;
-            $instId = trim($body['institutionId'] ?? '') ?: ($user['institutionId'] ?? 'inst_default');
+            if (!preg_match('/^[A-Z0-9_\-]{2,32}$/', $code)) {
+                jsonError('Branch code must be 2-32 characters using letters, numbers, hyphen or underscore.');
+            }
+            $requestedInstId = trim((string)($body['institutionId'] ?? ''));
+            $instId = $requestedInstId !== '' ? $requestedInstId : ($user['institutionId'] ?? 'inst_default');
+            $instCheckStmt = $db->prepare("SELECT id FROM institutions WHERE id = ?");
+            $instCheckStmt->execute([$instId]);
+            if (!$instCheckStmt->fetchColumn()) {
+                jsonError('Target institution not found.', 404);
+            }
+            $id = trim((string)($body['id'] ?? ''));
+            if ($id === '') {
+                $id = $code;
+            }
             $now = date('c');
-            $existingRowStmt = $db->prepare("SELECT serialCode, isDefault, sortOrder FROM branches WHERE id = ? OR code = ? LIMIT 1");
-            $existingRowStmt->execute([$id, $code]);
-            $existingRow = $existingRowStmt->fetch() ?: [];
+
+            // Locate existing branch scoped by institution (avoid cross-tenant overwrite by id/code collision)
+            $existingRow = [];
+            $existingByIdStmt = $db->prepare("SELECT * FROM branches WHERE id = ? AND institutionId = ? LIMIT 1");
+            $existingByIdStmt->execute([$id, $instId]);
+            $existingRow = $existingByIdStmt->fetch() ?: [];
+            if (empty($existingRow)) {
+                $existingByCodeStmt = $db->prepare("SELECT * FROM branches WHERE code = ? AND institutionId = ? LIMIT 1");
+                $existingByCodeStmt->execute([$code, $instId]);
+                $existingRow = $existingByCodeStmt->fetch() ?: [];
+            }
+            $isUpdate = !empty($existingRow);
+            if ($method === 'PUT' && !$isUpdate) {
+                jsonError('Branch not found.', 404);
+            }
+            if ($isUpdate) {
+                $id = $existingRow['id'];
+            }
+            // Code uniqueness within institution (excluding self)
+            $dupStmt = $db->prepare("SELECT id FROM branches WHERE institutionId = ? AND UPPER(code) = ? AND id != ? LIMIT 1");
+            $dupStmt->execute([$instId, $code, $id]);
+            if ($dupStmt->fetchColumn()) {
+                jsonError('A branch with this code already exists in the institution.', 409);
+            }
 
             $serialCode = strtoupper(trim((string)($body['serialCode'] ?? ($existingRow['serialCode'] ?? ''))));
             if ($serialCode === '') {
                 if (strcasecmp($code, 'HQ') === 0 || strcasecmp($id, 'HQ') === 0) {
                     $serialCode = 'B001';
                 } else {
-                    $cntB = (int)$db->query("SELECT COUNT(*) FROM branches")->fetchColumn();
+                    $cntBStmt = $db->prepare("SELECT COUNT(*) FROM branches WHERE institutionId = ?");
+                    $cntBStmt->execute([$instId]);
+                    $cntB = (int)$cntBStmt->fetchColumn();
                     $idCfg = getEcosystemIdConfig($db);
                     $serialCode = ($idCfg['branchPrefix'] ?? 'B') . str_pad((string)($cntB + 1), (int)($idCfg['branchDigits'] ?? 3), '0', STR_PAD_LEFT);
                 }
@@ -848,37 +1101,53 @@ function handleCoreRoutes($path, $method) {
             $isDefaultVal = isset($existingRow['isDefault']) ? (int)$existingRow['isDefault'] : ($instBranchCount === 0 ? 1 : 0);
             $sortOrderVal = isset($existingRow['sortOrder']) && (int)$existingRow['sortOrder'] > 0 ? (int)$existingRow['sortOrder'] : ($instBranchCount + 1);
 
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO branches (id, institutionId, name, code, city, state, address, phone, email, logoUrl, accentColor, serialCode, isDefault, sortOrder, managerUserId, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO branches (id, institutionId, name, code, city, state, address, phone, email, logoUrl, accentColor, serialCode, isDefault, sortOrder, managerUserId, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            $branchEmail = trim((string)($body['email'] ?? ''));
+            $branchEmail = trim((string)($body['email'] ?? ($existingRow['email'] ?? '')));
             if ($branchEmail !== '' && !filter_var($branchEmail, FILTER_VALIDATE_EMAIL)) {
                 $branchEmail = '';
             }
-            $branchLogo = sanitizeConfigUrl((string)($body['logoUrl'] ?? ''));
-            $branchAccent = trim((string)($body['accentColor'] ?? '#d90429'));
+            $branchLogoInput = $body['logoUrl'] ?? ($existingRow['logoUrl'] ?? '');
+            $branchLogo = sanitizeConfigUrl((string)$branchLogoInput);
+            $branchAccent = trim((string)($body['accentColor'] ?? ($existingRow['accentColor'] ?? '#d90429')));
             if (!preg_match('/^#[0-9a-fA-F]{6}$/', $branchAccent)) {
                 $branchAccent = '#d90429';
             }
-            $db->prepare($sql)->execute([
-                $id, $instId, $name, $code,
-                trim($body['city'] ?? ''),
-                trim($body['state'] ?? ''),
-                trim($body['address'] ?? ''),
-                trim($body['phone'] ?? ''),
-                $branchEmail,
-                $branchLogo,
-                $branchAccent,
-                $serialCode,
-                $isDefaultVal,
-                $sortOrderVal,
-                $body['managerUserId'] ?? null,
-                $body['status'] ?? 'active',
-                $body['createdAt'] ?? $now,
-                $now
-            ]);
-            logAudit('branches', "branch_{$action}d", 'branch', $id, "Root User saved branch '{$name}' ({$code}) for tenant {$instId}.", $body, $user);
+            $branchStatus = strtolower(trim((string)($body['status'] ?? ($existingRow['status'] ?? 'active')))) === 'inactive' ? 'inactive' : 'active';
+            $managerUserId = array_key_exists('managerUserId', $body)
+                ? (trim((string)($body['managerUserId'] ?? '')) ?: null)
+                : ($existingRow['managerUserId'] ?? null);
+            $fields = [
+                'institutionId' => $instId,
+                'name' => $name,
+                'code' => $code,
+                'city' => trim((string)($body['city'] ?? ($existingRow['city'] ?? ''))),
+                'state' => trim((string)($body['state'] ?? ($existingRow['state'] ?? ''))),
+                'address' => trim((string)($body['address'] ?? ($existingRow['address'] ?? ''))),
+                'phone' => trim((string)($body['phone'] ?? ($existingRow['phone'] ?? ''))),
+                'email' => $branchEmail,
+                'logoUrl' => $branchLogo,
+                'accentColor' => $branchAccent,
+                'serialCode' => $serialCode,
+                'isDefault' => $isDefaultVal,
+                'sortOrder' => $sortOrderVal,
+                'managerUserId' => $managerUserId,
+                'status' => $branchStatus,
+                'updatedAt' => $now,
+            ];
+            if ($isUpdate) {
+                $setSql = implode(', ', array_map(fn($k) => "{$k} = ?", array_keys($fields)));
+                $params = array_values($fields);
+                $params[] = $id;
+                $params[] = $instId;
+                $db->prepare("UPDATE branches SET {$setSql} WHERE id = ? AND institutionId = ?")->execute($params);
+            } else {
+                $fields['id'] = $id;
+                $fields['createdAt'] = $now;
+                $cols = array_keys($fields);
+                $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+                $db->prepare("INSERT INTO branches (" . implode(', ', $cols) . ") VALUES ({$placeholders})")->execute(array_values($fields));
+            }
+            $auditAction = $isUpdate ? 'branch_updated' : 'branch_created';
+            logAudit('branches', $auditAction, 'branch', $id, "Root User saved branch '{$name}' ({$code}) for tenant {$instId}.", $body, $user, $instId);
 
             $allBranches = $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$branchOrderSql}")->fetchAll();
             $stmt = $db->prepare("SELECT * FROM branches WHERE institutionId = ? ORDER BY {$branchOrderSql}");
@@ -892,25 +1161,44 @@ function handleCoreRoutes($path, $method) {
                 jsonError('Cannot delete primary HQ branch.');
             }
             $instId = trim($_GET['institutionId'] ?? '');
-            if ($instId !== '') {
-                $db->prepare("DELETE FROM branches WHERE id = ? AND institutionId = ?")->execute([$id, $instId]);
-            } else {
-                $db->prepare("DELETE FROM branches WHERE id = ?")->execute([$id]);
+            $findStmt = $instId !== ''
+                ? $db->prepare("SELECT id, institutionId, code FROM branches WHERE id = ? AND institutionId = ?")
+                : $db->prepare("SELECT id, institutionId, code FROM branches WHERE id = ?");
+            $findStmt->execute($instId !== '' ? [$id, $instId] : [$id]);
+            $branchRow = $findStmt->fetch();
+            if (!$branchRow) {
+                jsonError('Branch not found.', 404);
             }
-            // Ensure top remaining branch stays default (especially when only 1 branch remains)
-            $remInst = $instId ?: ($user['institutionId'] ?? 'inst_default');
-            $remRows = $db->prepare("SELECT id, isDefault FROM branches WHERE institutionId = ? ORDER BY {$branchOrderSql}");
-            $remRows->execute([$remInst]);
-            $remList = $remRows->fetchAll();
-            if (!empty($remList)) {
-                $hasDef = false;
-                foreach ($remList as $r) { if ((int)($r['isDefault'] ?? 0) === 1) { $hasDef = true; break; } }
-                if (count($remList) === 1 || !$hasDef) {
-                    $db->prepare("UPDATE branches SET isDefault = 0 WHERE institutionId = ?")->execute([$remInst]);
-                    $db->prepare("UPDATE branches SET isDefault = 1, sortOrder = 1 WHERE id = ? AND institutionId = ?")->execute([$remList[0]['id'], $remInst]);
+            $remInst = $branchRow['institutionId'] ?: ($user['institutionId'] ?? 'inst_default');
+            $branchCode = $branchRow['code'] ?: $branchRow['id'];
+            $depChecks = [
+                'staff' => ["SELECT COUNT(*) FROM users WHERE institutionId = ? AND (branchId = ? OR branchId = ?)", [$remInst, $branchRow['id'], $branchCode]],
+                'students' => ["SELECT COUNT(*) FROM students WHERE institutionId = ? AND branchId IN (?, ?)", [$remInst, $branchRow['id'], $branchCode]],
+            ];
+            foreach ($depChecks as $label => $cfg) {
+                $cStmt = $db->prepare($cfg[0]);
+                $cStmt->execute($cfg[1]);
+                if ((int)$cStmt->fetchColumn() > 0) {
+                    jsonError("Cannot delete branch with assigned {$label}. Reassign them first.", 409);
                 }
             }
-            logAudit('branches', 'branch_deleted', 'branch', $id, "Root User deleted branch {$id}.", [], $user);
+            // Ensure top remaining branch stays default (especially when only 1 branch remains)
+            dbRunInTransaction(function ($tx) use ($branchRow, $remInst, $branchOrderSql) {
+                $tx->prepare("DELETE FROM user_branches WHERE branchId = ? AND institutionId = ?")->execute([$branchRow['id'], $remInst]);
+                $tx->prepare("DELETE FROM branches WHERE id = ? AND institutionId = ?")->execute([$branchRow['id'], $remInst]);
+                $remRows = $tx->prepare("SELECT id, isDefault FROM branches WHERE institutionId = ? ORDER BY {$branchOrderSql}");
+                $remRows->execute([$remInst]);
+                $remList = $remRows->fetchAll();
+                if (!empty($remList)) {
+                    $hasDef = false;
+                    foreach ($remList as $r) { if ((int)($r['isDefault'] ?? 0) === 1) { $hasDef = true; break; } }
+                    if (count($remList) === 1 || !$hasDef) {
+                        $tx->prepare("UPDATE branches SET isDefault = 0 WHERE institutionId = ?")->execute([$remInst]);
+                        $tx->prepare("UPDATE branches SET isDefault = 1, sortOrder = 1 WHERE id = ? AND institutionId = ?")->execute([$remList[0]['id'], $remInst]);
+                    }
+                }
+            });
+            logAudit('branches', 'branch_deleted', 'branch', $id, "Root User deleted branch {$id}.", [], $user, $remInst);
 
             $allBranches = $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$branchOrderSql}")->fetchAll();
             $stmt = $db->prepare("SELECT * FROM branches WHERE institutionId = ? ORDER BY {$branchOrderSql}");
@@ -999,8 +1287,21 @@ function handleCoreRoutes($path, $method) {
             jsonError('Cannot disable primary HQ branch.');
         }
         $status = strtolower(trim((string)($body['status'] ?? 'active'))) === 'inactive' ? 'inactive' : 'active';
-        $db->prepare("UPDATE branches SET status = ?, updatedAt = ? WHERE id = ? OR code = ?")->execute([$status, date('c'), $id, $id]);
-        logAudit('branches', 'branch_status_changed', 'branch', $id, "Root User set branch {$id} status to {$status}.", [], $user);
+        $instFilter = trim((string)($body['institutionId'] ?? ''));
+        if ($instFilter !== '') {
+            $findStmt = $db->prepare("SELECT id, institutionId FROM branches WHERE (id = ? OR code = ?) AND institutionId = ? LIMIT 1");
+            $findStmt->execute([$id, $id, $instFilter]);
+        } else {
+            $findStmt = $db->prepare("SELECT id, institutionId FROM branches WHERE id = ? OR code = ? ORDER BY CASE WHEN institutionId = ? THEN 0 ELSE 1 END LIMIT 1");
+            $findStmt->execute([$id, $id, $user['institutionId'] ?? 'inst_default']);
+        }
+        $branchTarget = $findStmt->fetch();
+        if (!$branchTarget) {
+            jsonError('Branch not found.', 404);
+        }
+        $db->prepare("UPDATE branches SET status = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+           ->execute([$status, date('c'), $branchTarget['id'], $branchTarget['institutionId']]);
+        logAudit('branches', 'branch_status_changed', 'branch', $branchTarget['id'], "Root User set branch {$branchTarget['id']} status to {$status}.", [], $user, $branchTarget['institutionId']);
         $allBranches = $db->query("SELECT * FROM branches ORDER BY institutionId ASC, isDefault DESC, COALESCE(sortOrder, 999) ASC, name ASC")->fetchAll();
         jsonResponse(['success' => true, 'status' => $status, 'branches' => $allBranches, 'allBranches' => $allBranches, 'message' => 'Branch status set to ' . strtoupper($status) . '.']);
     }
@@ -1085,8 +1386,6 @@ function handleCoreRoutes($path, $method) {
             jsonError("Role 'branch_admin' has been removed. Please assign 'branch_manager'.", 400);
         }
         $role = normalizeRoleKey($rawRole);
-        $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
-        $branchIds = !empty($body['branchIds']) && is_array($body['branchIds']) ? $body['branchIds'] : [$branchId];
 
         if ($password === '' || $name === '') {
             jsonError('Full name and password are required.');
@@ -1097,8 +1396,8 @@ function handleCoreRoutes($path, $method) {
         if (isReservedCoreUsername($username)) {
             jsonError("Username '{$username}' is reserved by the platform and cannot be duplicated.", 403);
         }
-        if (strlen($password) < 6) {
-            jsonError('Password must be at least 6 characters long.');
+        if (strlen($password) < 8) {
+            jsonError('Password must be at least 8 characters long.');
         }
         if (in_array($role, ['root', 'admin'], true)) {
             if ($role === 'root' || !isRootUser($user)) {
@@ -1113,7 +1412,51 @@ function handleCoreRoutes($path, $method) {
             jsonError($emailCheck['error']);
         }
         $emailVal = $emailCheck['email'] !== '' ? $emailCheck['email'] : ($username . '@oxyfit.app');
-        assertBranchAccess($user, $branchId);
+
+        $isRootActor = isRootUser($user);
+        $instId = ($isRootActor && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
+        if ($isRootActor) {
+            $instChk = $db->prepare("SELECT id FROM institutions WHERE id = ? LIMIT 1");
+            $instChk->execute([$instId]);
+            if (!$instChk->fetch()) {
+                // Root provisioning may target a newly staged tenant id; keep contracts permissive.
+                $instId = trim((string)$body['institutionId']) ?: ($user['institutionId'] ?? 'inst_default');
+            }
+        }
+
+        $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+        $branchId = $rawBranchId !== '' ? $rawBranchId : 'HQ';
+        $rawBranchIds = (!empty($body['branchIds']) && is_array($body['branchIds'])) ? $body['branchIds'] : [$branchId];
+        $branchIds = [];
+        foreach ($rawBranchIds as $bid) {
+            $bid = trim((string)$bid);
+            if ($bid === '') continue;
+            if (!in_array($bid, $branchIds, true)) $branchIds[] = $bid;
+        }
+        if (empty($branchIds)) $branchIds = [$branchId];
+        if (!in_array($branchId, $branchIds, true)) array_unshift($branchIds, $branchId);
+        if (in_array('*', $branchIds, true) || $branchId === '*') {
+            jsonError("Wildcard branch assignment '*' is not permitted.", 400);
+        }
+
+        $roleKeyActor = normalizeRoleKey($user['role'] ?? '');
+        $canAssignAllBranches = $isRootActor || isTenantAdmin($roleKeyActor) || $roleKeyActor === 'global_manager';
+        foreach ($branchIds as $bid) {
+            if ($bid === 'all') {
+                if (!$canAssignAllBranches) {
+                    jsonError("403 Forbidden. Cannot assign the 'all' branch sentinel.", 403);
+                }
+                continue;
+            }
+            assertBranchAccess($user, $bid, $instId);
+            if (!$isRootActor) {
+                $bChk = $db->prepare("SELECT id FROM branches WHERE institutionId = ? AND (id = ? OR code = ?) LIMIT 1");
+                $bChk->execute([$instId, $bid, $bid]);
+                if (!$bChk->fetch()) {
+                    jsonError("Invalid branch '{$bid}' for this institution.", 400);
+                }
+            }
+        }
 
         $chk = $db->prepare("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)");
         $chk->execute([$username]);
@@ -1121,20 +1464,57 @@ function handleCoreRoutes($path, $method) {
             jsonError('Username already exists.');
         }
 
-        $instId = (isSuperAdminRole($user['role']) && !empty($body['institutionId'])) ? trim($body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
+        // Sanitize legacy module list permissions
+        $rawLegacyPerms = $body['permissions'] ?? ['attendance', 'directory'];
+        if (is_string($rawLegacyPerms)) {
+            $decodedLegacy = json_decode($rawLegacyPerms, true);
+            $rawLegacyPerms = is_array($decodedLegacy) ? $decodedLegacy : [];
+        }
+        $legacyPerms = [];
+        if (is_array($rawLegacyPerms)) {
+            foreach ($rawLegacyPerms as $p) {
+                if (!is_string($p)) continue;
+                $p = strtolower(trim($p));
+                if ($p === '' || $p === '*') continue;
+                if (!preg_match('/^[a-z0-9_]{1,64}$/', $p)) continue;
+                if (!in_array($p, $legacyPerms, true)) $legacyPerms[] = $p;
+            }
+        }
+        if (empty($legacyPerms)) $legacyPerms = ['attendance', 'directory'];
+
+        // Sanitize and clamp structured user permissions
+        $userPermsJson = null;
+        if (array_key_exists('userPermissions', $body) && $body['userPermissions'] !== null) {
+            $rawUp = $body['userPermissions'];
+            if (is_string($rawUp)) {
+                $rawUp = json_decode($rawUp, true);
+            }
+            if (!is_array($rawUp)) {
+                jsonError('userPermissions must be an object map of module to actions.');
+            }
+            $cleanUp = oxyfit_sanitize_permission_map($rawUp);
+            if (!$isRootActor) {
+                $globalMatrix = getGlobalRbacMatrix($db);
+                if (!empty($globalMatrix)) {
+                    $cleanUp = clampTenantRolePermissions($cleanUp, $globalMatrix[$role] ?? []);
+                }
+            }
+            if (!empty($cleanUp)) $userPermsJson = json_encode($cleanUp);
+        }
+
         $staffId = generateStaffId($branchId, $instId);
         $newId = generateUuid('usr');
         $now = date('c');
-        $userPermsJson = !empty($body['userPermissions']) && is_array($body['userPermissions']) ? json_encode($body['userPermissions']) : null;
         $defaultAvatar = 'assets/user.jpg';
         $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
         $linkedStdId = trim((string)($body['linkedStudentId'] ?? ''));
+        $legacyPermsJson = json_encode($legacyPerms);
 
-        dbRunInTransaction(function (PDO $tx) use ($newId, $instId, $username, $password, $name, $emailVal, $body, $role, $branchId, $branchIds, $staffId, $now, $userPermsJson, $avatarVal, $linkedStdId) {
+        dbRunInTransaction(function (PDO $tx) use ($newId, $instId, $username, $password, $name, $emailVal, $body, $role, $branchId, $branchIds, $staffId, $now, $userPermsJson, $legacyPermsJson, $avatarVal, $linkedStdId) {
             $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)")
                ->execute([
                    $newId, $instId, $username,
-                   password_hash($password, PASSWORD_BCRYPT),
+                   password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
                    $name,
                    $emailVal,
                    trim($body['phone'] ?? ''),
@@ -1146,7 +1526,7 @@ function handleCoreRoutes($path, $method) {
                    trim($body['joiningDate'] ?? date('Y-m-d')),
                    $avatarVal,
                    $now, $now,
-                   json_encode($body['permissions'] ?? ['attendance', 'directory']),
+                   $legacyPermsJson,
                    $userPermsJson,
                    (float)($body['monthlySalary'] ?? 15000),
                    $staffId,
@@ -1217,45 +1597,176 @@ function handleCoreRoutes($path, $method) {
             jsonError($emailCheck['error']);
         }
 
-        $branchId = isSuperAdminRole($user['role']) ? $target['branchId'] : trim($body['branchId'] ?? $target['branchId']);
-        $branchIds = isSuperAdminRole($user['role'])
-            ? (json_decode($target['branchIdsJson'] ?? '[]', true) ?: [$target['branchId']])
-            : (!empty($body['branchIds']) && is_array($body['branchIds']) ? $body['branchIds'] : [$branchId]);
-        $perms = $body['permissions'] ?? json_decode($target['permissions'] ?? '[]', true);
-        $userPermsJson = isset($body['userPermissions'])
-            ? (is_string($body['userPermissions']) ? $body['userPermissions'] : json_encode($body['userPermissions']))
-            : ($target['userPermissionsJson'] ?? null);
-        $targetInstId = (isSuperAdminRole($user['role']) && !empty($body['institutionId'])) ? trim($body['institutionId']) : $target['institutionId'];
-        $now = date('c');
+        $isRootActor = isRootUser($user);
+        $actorRoleKey = normalizeRoleKey($user['role'] ?? '');
+        $targetInstId = $target['institutionId'];
+        if ($isRootActor && !empty($body['institutionId'])) {
+            $targetInstId = trim((string)$body['institutionId']);
+        } elseif (isset($body['institutionId']) && trim((string)$body['institutionId']) !== '' && trim((string)$body['institutionId']) !== $target['institutionId']) {
+            jsonError('403 Forbidden. Only Root can move accounts between institutions.', 403);
+        }
 
-        dbRunInTransaction(function (PDO $tx) use ($targetId, $target, $targetInstId, $body, $emailCheck, $newRole, $branchId, $branchIds, $perms, $userPermsJson, $now) {
+        $hasBranchInput = array_key_exists('branchId', $body) || array_key_exists('branchIds', $body);
+        $existingBranchIds = json_decode($target['branchIdsJson'] ?? '[]', true);
+        if (!is_array($existingBranchIds) || empty($existingBranchIds)) $existingBranchIds = [$target['branchId']];
+        $branchId = ($hasBranchInput && isset($body['branchId']) && trim((string)$body['branchId']) !== '')
+            ? trim((string)$body['branchId'])
+            : $target['branchId'];
+        if (!empty($body['branchIds']) && is_array($body['branchIds'])) {
+            $rawBranchIds = $body['branchIds'];
+        } elseif ($hasBranchInput && array_key_exists('branchId', $body)) {
+            $rawBranchIds = [$branchId];
+        } else {
+            $rawBranchIds = $existingBranchIds;
+        }
+        $branchIds = [];
+        foreach ($rawBranchIds as $bid) {
+            $bid = trim((string)$bid);
+            if ($bid === '') continue;
+            if (!in_array($bid, $branchIds, true)) $branchIds[] = $bid;
+        }
+        if (empty($branchIds)) $branchIds = [$branchId];
+        if (!in_array($branchId, $branchIds, true)) array_unshift($branchIds, $branchId);
+        if (in_array('*', $branchIds, true) || $branchId === '*') {
+            jsonError("Wildcard branch assignment '*' is not permitted.", 400);
+        }
+        $canAssignAllBranches = $isRootActor || isTenantAdmin($actorRoleKey) || $actorRoleKey === 'global_manager';
+        if ($hasBranchInput) {
+            foreach ($branchIds as $bid) {
+                if ($bid === 'all') {
+                    if (!$canAssignAllBranches) {
+                        jsonError("403 Forbidden. Cannot assign the 'all' branch sentinel.", 403);
+                    }
+                    continue;
+                }
+                assertBranchAccess($user, $bid, $targetInstId);
+                if (!$isRootActor) {
+                    $bChk = $db->prepare("SELECT id FROM branches WHERE institutionId = ? AND (id = ? OR code = ?) LIMIT 1");
+                    $bChk->execute([$targetInstId, $bid, $bid]);
+                    if (!$bChk->fetch()) {
+                        jsonError("Invalid branch '{$bid}' for this institution.", 400);
+                    }
+                }
+            }
+        } elseif (in_array('*', $branchIds, true) || in_array('all', $branchIds, true)) {
+            if (in_array('all', $branchIds, true) && !$canAssignAllBranches) {
+                jsonError("403 Forbidden. Cannot retain the 'all' branch sentinel.", 403);
+            }
+            if (in_array('*', $branchIds, true)) {
+                $branchIds = array_values(array_filter($existingBranchIds, function ($b) {
+                    $b = trim((string)$b);
+                    return $b !== '' && $b !== '*' && $b !== 'all';
+                }));
+                if (empty($branchIds)) $branchIds = [$branchId];
+                if (!in_array($branchId, $branchIds, true)) array_unshift($branchIds, $branchId);
+            }
+        }
+
+        // Legacy module permissions sanitization
+        $rawPerms = $body['permissions'] ?? json_decode($target['permissions'] ?? '[]', true);
+        if (is_string($rawPerms)) {
+            $decodedPerms = json_decode($rawPerms, true);
+            $rawPerms = is_array($decodedPerms) ? $decodedPerms : [];
+        }
+        $perms = [];
+        if (is_array($rawPerms)) {
+            foreach ($rawPerms as $p) {
+                if (!is_string($p)) continue;
+                $p = strtolower(trim($p));
+                if ($p === '' || $p === '*') continue;
+                if (!preg_match('/^[a-z0-9_]{1,64}$/', $p)) continue;
+                if (!in_array($p, $perms, true)) $perms[] = $p;
+            }
+        }
+
+        // Structured user permission overrides sanitization & escalation clamp
+        if (array_key_exists('userPermissions', $body)) {
+            $rawUp = $body['userPermissions'];
+            if (is_string($rawUp)) {
+                $rawUp = json_decode($rawUp, true);
+            }
+            if ($rawUp !== null && !is_array($rawUp)) {
+                jsonError('userPermissions must be an object map of module to actions.');
+            }
+            if (is_array($rawUp)) {
+                $cleanUp = oxyfit_sanitize_permission_map($rawUp);
+                if (!$isRootActor) {
+                    $globalMatrix = getGlobalRbacMatrix($db);
+                    if (!empty($globalMatrix)) {
+                        $cleanUp = clampTenantRolePermissions($cleanUp, $globalMatrix[$newRole] ?? []);
+                        if (!isTenantAdmin($actorRoleKey)) {
+                            $callerCeiling = $globalMatrix[$actorRoleKey] ?? [];
+                            $cleanUp = clampTenantRolePermissions($cleanUp, $callerCeiling);
+                        }
+                    } else {
+                        $cleanUp = [];
+                    }
+                }
+                $userPermsJson = empty($cleanUp) ? null : json_encode($cleanUp);
+            } else {
+                $userPermsJson = null;
+            }
+        } else {
+            $userPermsJson = $target['userPermissionsJson'] ?? null;
+        }
+
+        // Validate status whitelist
+        $newStatus = $target['status'] ?? 'active';
+        if (array_key_exists('status', $body)) {
+            $rawStatus = strtolower(trim((string)$body['status']));
+            if (!in_array($rawStatus, ['active', 'disabled', 'retired'], true)) {
+                jsonError("Invalid status '{$rawStatus}'. Allowed: active, disabled, retired.", 400);
+            }
+            if (isRootUser($target) && $rawStatus !== 'active' && !$isRootActor) {
+                jsonError('403 Forbidden.', 403);
+            }
+            if ((isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) && $rawStatus !== 'active') {
+                jsonError('Cannot disable reserved core accounts (root / admin).', 403);
+            }
+            $newStatus = $rawStatus;
+        }
+
+        $now = date('c');
+        $permsJson = json_encode($perms);
+        $needsSessionRevoke = ($newRole !== $currentTargetRole)
+            || ($branchId !== $target['branchId'])
+            || (json_encode(array_values($branchIds)) !== json_encode(array_values($existingBranchIds)))
+            || ($newStatus !== ($target['status'] ?? 'active'));
+
+        dbRunInTransaction(function (PDO $tx) use ($targetId, $target, $targetInstId, $body, $emailCheck, $newRole, $branchId, $branchIds, $permsJson, $userPermsJson, $newStatus, $now) {
             $tx->prepare("UPDATE users SET institutionId = ?, name = ?, email = ?, phone = ?, role = ?, branchId = ?, branchIdsJson = ?, designation = ?, department = ?, monthlySalary = ?, permissions = ?, userPermissionsJson = ?, status = ?, updatedAt = ? WHERE id = ?")
                ->execute([
                    $targetInstId,
-                   trim($body['name'] ?? $target['name']),
+                   trim((string)($body['name'] ?? $target['name'])),
                    $emailCheck['email'],
-                   trim($body['phone'] ?? $target['phone']),
+                   trim((string)($body['phone'] ?? $target['phone'])),
                    $newRole,
                    $branchId,
                    json_encode($branchIds),
-                   trim($body['designation'] ?? $target['designation']),
-                   trim($body['department'] ?? $target['department']),
+                   trim((string)($body['designation'] ?? $target['designation'])),
+                   trim((string)($body['department'] ?? $target['department'])),
                    isset($body['monthlySalary']) ? (float)$body['monthlySalary'] : (float)$target['monthlySalary'],
-                   is_string($perms) ? $perms : json_encode($perms),
+                   $permsJson,
                    $userPermsJson,
-                   $body['status'] ?? $target['status'],
+                   $newStatus,
                    $now,
                    $targetId
                ]);
 
             $tx->prepare("DELETE FROM user_branches WHERE userId = ?")->execute([$targetId]);
             $ubStmt = $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)");
+            $seen = [];
             foreach ($branchIds as $bId) {
+                if (isset($seen[$bId])) continue;
+                $seen[$bId] = true;
                 $ubStmt->execute([generateUuid('ub'), $targetId, $targetInstId, $bId, $now]);
             }
         });
+        if ($needsSessionRevoke) {
+            try { revokeUserSessions($db, $targetId); } catch (Throwable $se) {}
+        }
 
-        logAudit('users', 'staff_updated', 'user', $targetId, "Updated user {$target['username']} (role: {$newRole}, branches: " . implode(',', $branchIds) . ").", $body, $user);
+        logAudit('users', 'staff_updated', 'user', $targetId, "Updated user {$target['username']} (role: {$newRole}, branches: " . implode(',', $branchIds) . ").", ['role' => $newRole, 'branchId' => $branchId, 'branchIds' => $branchIds, 'status' => $newStatus], $user);
         jsonResponse(['success' => true, 'message' => 'Staff account updated successfully.']);
     }
 
@@ -1263,7 +1774,11 @@ function handleCoreRoutes($path, $method) {
         $user = requirePermission('users', 'edit');
         $body = getJsonBody();
         $staffId = $body['staffId'] ?? '';
-        $status = $body['status'] === 'disabled' ? 'disabled' : ($body['status'] === 'retired' ? 'retired' : 'active');
+        $rawStatus = strtolower(trim((string)($body['status'] ?? '')));
+        if (!in_array($rawStatus, ['active', 'disabled', 'retired'], true)) {
+            jsonError("Invalid status. Allowed values: active, disabled, retired.", 400);
+        }
+        $status = $rawStatus;
         $stmt = $db->prepare("SELECT * FROM users WHERE staffId = ? OR id = ?");
         $stmt->execute([$staffId, $staffId]);
         $target = $stmt->fetch();
@@ -1279,7 +1794,7 @@ function handleCoreRoutes($path, $method) {
         $db->prepare("UPDATE users SET status = ?, retiredAt = ?, retiredBy = ?, updatedAt = ? WHERE id = ?")
            ->execute([$status, $retiredAt, $retiredBy, $now, $target['id']]);
         if ($status !== 'active') {
-            $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute(['%"id":"' . $target['id'] . '"%']);
+            revokeUserSessions($db, (string)$target['id']);
         }
         logAudit('users', 'staff_status_changed', 'user', $target['id'], "Set {$target['username']} status to {$status}.", [], $user);
         jsonResponse(['success' => true, 'status' => $status, 'message' => "Account status updated to " . strtoupper($status)]);
@@ -1298,10 +1813,12 @@ function handleCoreRoutes($path, $method) {
             jsonError('Cannot delete reserved core system accounts (root / admin).', 403);
         }
 
-        $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute(['%"id":"' . $target['id'] . '"%']);
-        $db->prepare("DELETE FROM user_branches WHERE userId = ?")->execute([$target['id']]);
-        $db->prepare("DELETE FROM users WHERE id = ?")->execute([$target['id']]);
-        logAudit('users', 'profile_deleted', 'user', $target['id'], "Root permanently deleted profile {$target['username']} ({$target['role']}).", [], $user);
+        dbRunInTransaction(function () use ($db, $target, $user) {
+            revokeUserSessions($db, (string)$target['id']);
+            $db->prepare("DELETE FROM user_branches WHERE userId = ?")->execute([$target['id']]);
+            $db->prepare("DELETE FROM users WHERE id = ?")->execute([$target['id']]);
+            logAudit('users', 'profile_deleted', 'user', $target['id'], "Root permanently deleted profile {$target['username']} ({$target['role']}).", [], $user);
+        });
         jsonResponse(['success' => true, 'message' => "Profile {$target['username']} permanently deleted."]);
     }
 
@@ -1321,8 +1838,8 @@ function handleCoreRoutes($path, $method) {
         if ($targetId === '' || ($newPass === '' && $newUsername === '')) {
             jsonError('Target userId and a new password or username are required.');
         }
-        if ($newPass !== '' && strlen($newPass) < 6) {
-            jsonError('New password must be at least 6 characters long.');
+        if ($newPass !== '' && strlen($newPass) < 8) {
+            jsonError('New password must be at least 8 characters long.');
         }
 
         $stmt = $db->prepare("SELECT id, institutionId, username, role, isSystemReserved, linkedStudentId FROM users WHERE id = ? OR username = ? OR staffId = ? LIMIT 1");
@@ -1375,9 +1892,7 @@ function handleCoreRoutes($path, $method) {
         $db->prepare("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?")->execute($vals);
 
         // Terminate active sessions for target so updated credentials are enforced immediately
-        try {
-            $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute(['%"id":"' . $target['id'] . '"%']);
-        } catch (Throwable $se) {}
+        revokeUserSessions($db, (string)$target['id'], !$isRoot && (string)($target['id'] ?? '') === (string)($user['id'] ?? '') ? getRequestBearerToken() : null);
 
         $actorTag = $isRoot ? 'Root' : 'Admin';
         logAudit('users', 'credentials_reset', 'user', $target['id'], "{$actorTag} reset login credentials for @{$updatedUsername}.", ['usernameChanged' => ($updatedUsername !== $target['username']), 'passwordChanged' => ($newPass !== '')], $user, $target['institutionId'] ?? 'inst_default');

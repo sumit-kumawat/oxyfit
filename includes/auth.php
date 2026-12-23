@@ -50,9 +50,7 @@ function roleDisplayLabel($role) {
 
 function isRootUser($roleOrUser) {
     if (is_array($roleOrUser)) {
-        $uname = strtolower(trim((string)($roleOrUser['username'] ?? '')));
-        $r = normalizeRoleKey($roleOrUser['role'] ?? '');
-        return $uname === 'root' || $r === 'root';
+        return normalizeRoleKey($roleOrUser['role'] ?? '') === 'root';
     }
     return normalizeRoleKey($roleOrUser) === 'root';
 }
@@ -195,13 +193,18 @@ function getUserBranchIds(PDO $db, array $userRow) {
 
 function getGlobalRbacMatrix(PDO $db) {
     $matrix = [];
+    $exact = [];
     try {
-        $rows = $db->query("SELECT role, permissionsJson FROM rbac_policies WHERE institutionId = 'global'")->fetchAll();
+        $rows = $db->query("SELECT role, permissionsJson FROM rbac_policies WHERE institutionId = 'global' ORDER BY role ASC")->fetchAll();
         foreach ($rows as $r) {
             $decoded = json_decode($r['permissionsJson'] ?? '{}', true);
-            if (is_array($decoded)) {
-                $matrix[normalizeRoleKey($r['role'])] = $decoded;
-            }
+            if (!is_array($decoded)) continue;
+            $raw = strtolower(trim((string)($r['role'] ?? '')));
+            $key = normalizeRoleKey($raw);
+            // Canonical role rows always win over legacy aliases that normalise to the same key.
+            if (isset($exact[$key]) && $raw !== $key) continue;
+            $matrix[$key] = $decoded;
+            if ($raw === $key) $exact[$key] = true;
         }
     } catch (Throwable $e) {}
     if (!empty($matrix)) {
@@ -232,21 +235,43 @@ function getGlobalRbacMatrix(PDO $db) {
     return [];
 }
 
-function clampTenantRolePermissions(array $tenantPerms, array $rootCeiling) {
-    if (empty($rootCeiling)) return $tenantPerms;
-    $clamped = [];
-    foreach ($tenantPerms as $module => $actions) {
-        if (!is_array($actions) || !isset($rootCeiling[$module]) || !is_array($rootCeiling[$module])) {
-            continue;
+function oxyfit_sanitize_permission_map($perms) {
+    if (!is_array($perms)) return [];
+    $out = [];
+    foreach ($perms as $module => $actions) {
+        if (!is_string($module) || !preg_match('/^[a-z0-9_]{1,64}$/', $module)) continue;
+        if (!is_array($actions)) continue;
+        $clean = [];
+        foreach ($actions as $act) {
+            if (!is_string($act)) continue;
+            $act = strtolower(trim($act));
+            if ($act === '' || $act === '*') continue;
+            if (!preg_match('/^[a-z0-9_:\-]{1,64}$/', $act)) continue;
+            if (!in_array($act, $clean, true)) $clean[] = $act;
         }
+        if (!empty($clean)) $out[$module] = $clean;
+    }
+    return $out;
+}
+
+function clampTenantRolePermissions(array $tenantPerms, array $rootCeiling) {
+    // A tenant role with no root-granted ceiling gets no permissions at all.
+    if (empty($rootCeiling)) return [];
+    $tenantPerms = oxyfit_sanitize_permission_map($tenantPerms);
+    $clamped = [];
+    // Root ceiling may be the flat wildcard form ['*'] -> allow tenant explicit actions.
+    if (in_array('*', $rootCeiling, true)) {
+        return $tenantPerms;
+    }
+    foreach ($tenantPerms as $module => $actions) {
+        if (!isset($rootCeiling[$module]) || !is_array($rootCeiling[$module])) continue;
+        $ceilingActions = oxyfit_sanitize_permission_map([$module => $rootCeiling[$module]])[$module] ?? [];
         if (in_array('*', $rootCeiling[$module], true)) {
             $clamped[$module] = array_values(array_unique($actions));
-        } else {
-            $allowed = array_values(array_intersect($actions, $rootCeiling[$module]));
-            if (!empty($allowed)) {
-                $clamped[$module] = $allowed;
-            }
+            continue;
         }
+        $allowed = array_values(array_intersect($actions, $ceilingActions));
+        if (!empty($allowed)) $clamped[$module] = $allowed;
     }
     return $clamped;
 }
@@ -265,6 +290,7 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
             if (!isValidRoleKey($roleKey)) continue;
             $decoded = json_decode($r['permissionsJson'] ?? '{}', true);
             if (is_array($decoded)) {
+                // Tenant rows are always clamped to the root-defined role ceiling.
                 $ceiling = $global[$roleKey] ?? [];
                 $effective[$roleKey] = clampTenantRolePermissions($decoded, $ceiling);
             }
@@ -289,9 +315,11 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
     $resolvedBranch = $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ');
     if ($activeBranchId) {
         if ($activeBranchId === 'all') {
-            // 'all' means "all branches permitted to this user"; backend queries
-            // remain clamped to the user's permitted branchIds via buildScopeWhere().
-            $resolvedBranch = 'all';
+            // 'all' means "all branches permitted to this user"; only admin/global_manager
+            // (or users explicitly granted '*') may hold the sentinel.
+            if (isRootUser($role) || isTenantAdmin($role) || $role === 'global_manager' || in_array('*', $branchIds, true)) {
+                $resolvedBranch = 'all';
+            }
         } elseif (isRootUser($role) || isTenantAdmin($role) || in_array($activeBranchId, $branchIds, true) || in_array('*', $branchIds, true)) {
             $resolvedBranch = $activeBranchId;
         }
@@ -303,6 +331,18 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         ? (json_decode($userRow['userPermissionsJson'], true) ?: [])
         : ($userRow['userPermissionsJson'] ?? []);
     $isRoot = isRootUser($userRow);
+    if (!$isRoot) {
+        if (!is_array($rawPerms)) $rawPerms = [];
+        $isAssocPerms = !array_is_list($rawPerms);
+        if ($isAssocPerms) {
+            $rawPerms = oxyfit_sanitize_permission_map($rawPerms);
+        } else {
+            $rawPerms = array_values(array_filter($rawPerms, function ($p) {
+                return is_string($p) && $p !== '*' && preg_match('/^[a-z0-9_]{1,64}$/', $p);
+            }));
+        }
+        $userPermsOverride = oxyfit_sanitize_permission_map($userPermsOverride);
+    }
 
     return [
         'id' => (string)$userRow['id'],
@@ -349,6 +389,49 @@ function getRequestBearerToken() {
     return null;
 }
 
+if (!defined('OXYFIT_SESSION_IDLE_SECONDS')) define('OXYFIT_SESSION_IDLE_SECONDS', 15 * 60);
+if (!defined('OXYFIT_SESSION_MAX_SECONDS')) define('OXYFIT_SESSION_MAX_SECONDS', 12 * 60 * 60);
+
+function oxyfit_session_cookie_options($expires) {
+    return [
+        'expires' => $expires,
+        'path' => '/',
+        'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+        'httponly' => true,
+        'samesite' => 'Lax'
+    ];
+}
+
+// Revoke all sessions for a user, optionally keeping the caller's current session token.
+function revokeUserSessions(PDO $db, string $userId, ?string $keepToken = null) {
+    try {
+        $stmt = $db->prepare("SELECT token, userJson FROM sessions");
+        $stmt->execute();
+        $tokens = [];
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $u = json_decode((string)($row['userJson'] ?? ''), true);
+            if (is_array($u) && (string)($u['id'] ?? '') === $userId) {
+                if ($keepToken !== null && (string)$row['token'] === $keepToken) continue;
+                $tokens[] = (string)$row['token'];
+            }
+        }
+        if (!empty($tokens)) {
+            $del = $db->prepare("DELETE FROM sessions WHERE token = ?");
+            foreach ($tokens as $t) $del->execute([$t]);
+        }
+    } catch (Throwable $e) {
+        // Fallback for sessions that carry a malformed/legacy payload
+        try {
+            $like = '%"id":"' . $userId . '"%';
+            if ($keepToken !== null) {
+                $db->prepare("DELETE FROM sessions WHERE userJson LIKE ? AND token != ?")->execute([$like, $keepToken]);
+            } else {
+                $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute([$like]);
+            }
+        } catch (Throwable $e2) {}
+    }
+}
+
 function getCurrentUser() {
     $token = getRequestBearerToken();
     if (!$token) {
@@ -367,7 +450,15 @@ function getCurrentUser() {
         if (!$sessionRow || empty($sessionRow['userJson'])) {
             return null;
         }
-        if (!empty($sessionRow['expiresAt']) && strtotime($sessionRow['expiresAt']) < time()) {
+        $now = time();
+        $sessionCreatedAt = !empty($sessionRow['createdAt']) ? strtotime((string)$sessionRow['createdAt']) : 0;
+        $sessionMaxExpiresAt = $sessionCreatedAt > 0 ? ($sessionCreatedAt + OXYFIT_SESSION_MAX_SECONDS) : 0;
+        $sessionExpiresAt = !empty($sessionRow['expiresAt']) ? strtotime((string)$sessionRow['expiresAt']) : 0;
+        if ($sessionExpiresAt > 0 && $sessionExpiresAt < $now) {
+            $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            return null;
+        }
+        if ($sessionMaxExpiresAt > 0 && $sessionMaxExpiresAt <= $now) {
             $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
             return null;
         }
@@ -382,11 +473,13 @@ function getCurrentUser() {
         $uStmt->execute([$sessionUser['id']]);
         $liveUser = $uStmt->fetch();
         if (!$liveUser || in_array(strtolower((string)($liveUser['status'] ?? 'active')), ['disabled', 'retired'], true)) {
+            $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
             return null;
         }
 
-        // Sliding 15-minute idle expiration for active sessions
-        $newExp = date('c', time() + (15 * 60));
+        // Sliding idle expiration, capped by the session's absolute max lifetime
+        $newExpTs = min($now + OXYFIT_SESSION_IDLE_SECONDS, $sessionMaxExpiresAt > 0 ? $sessionMaxExpiresAt : PHP_INT_MAX);
+        $newExp = date('c', $newExpTs);
         try {
             $db->prepare("UPDATE sessions SET expiresAt = ? WHERE token = ?")->execute([$newExp, $token]);
         } catch (Throwable $e) {}
@@ -399,26 +492,55 @@ function getCurrentUser() {
         // Non-root users must never be able to switch institution context via spoofed headers
         $liveRole = normalizeRoleKey($liveUser['role'] ?? '');
         $isPrivileged = isRootUser($liveUser);
+        $liveInstitution = (string)($liveUser['institutionId'] ?? 'inst_default');
+        $sessionBranch = (string)($sessionRow['activeBranchId'] ?? '');
+        $sessionInst = (string)($sessionRow['institutionId'] ?? '');
+        $allowedBranches = [];
         if (!$isPrivileged) {
             $headerInst = null;
-            if ($headerBranch !== null && $headerBranch !== 'all') {
-                $allowedBranches = array_map('strval', getUserBranchIds($db, $liveUser));
-                if (!empty($allowedBranches) && !in_array($headerBranch, $allowedBranches, true) && $headerBranch !== (string)($liveUser['branchId'] ?? '')) {
-                    $headerBranch = null;
-                }
+            $allowedBranches = array_map('strval', getUserBranchIds($db, $liveUser));
+            $liveBranch = (string)($liveUser['branchId'] ?? '');
+            // Only branch-wide roles (admin/global_manager) may use the 'all' sentinel.
+            $canUseAllBranches = in_array($liveRole, ['admin', 'global_manager'], true) || in_array('*', $allowedBranches, true);
+            $isBranchAllowed = function ($branch) use ($allowedBranches, $liveBranch, $canUseAllBranches) {
+                if ($branch === 'all') return $canUseAllBranches;
+                return $branch === $liveBranch || in_array($branch, $allowedBranches, true);
+            };
+            // Revalidate stored session branch and any header branch against live permissions
+            if ($sessionBranch !== '' && !$isBranchAllowed($sessionBranch)) {
+                $sessionBranch = $liveBranch !== '' ? $liveBranch : 'HQ';
             }
-            // 'all' is always clamped server-side to the user's permitted branches
-            // (getScopedBranchIds/buildScopeWhere), so every role can default to it.
-        }
-
-        $activeBranch = $headerBranch ?: ($sessionRow['activeBranchId'] ?? ($liveUser['branchId'] ?? 'HQ'));
-        $activeInst = $headerInst ?: ($sessionRow['institutionId'] ?? ($liveUser['institutionId'] ?? 'inst_default'));
-        if ($isPrivileged && $headerInst !== null) {
+            if ($headerBranch !== null && !$isBranchAllowed($headerBranch)) {
+                $headerBranch = null;
+            }
+            $sessionInst = $liveInstitution;
+        } else {
+            if ($sessionInst === '') $sessionInst = $liveInstitution;
             try {
                 $chk = $db->prepare("SELECT id FROM institutions WHERE id = ? LIMIT 1");
-                $chk->execute([$headerInst]);
-                if (!$chk->fetchColumn()) $activeInst = $liveUser['institutionId'] ?? 'inst_default';
-            } catch (Throwable $e) { $activeInst = $liveUser['institutionId'] ?? 'inst_default'; }
+                $chk->execute([$sessionInst]);
+                if (!$chk->fetchColumn()) $sessionInst = $liveInstitution;
+            } catch (Throwable $e) { $sessionInst = $liveInstitution; }
+            if ($headerInst !== null) {
+                try {
+                    $chk = $db->prepare("SELECT id FROM institutions WHERE id = ? LIMIT 1");
+                    $chk->execute([$headerInst]);
+                    if (!$chk->fetchColumn()) $headerInst = null;
+                } catch (Throwable $e) { $headerInst = null; }
+            }
+        }
+
+        $activeBranch = $headerBranch ?: ($sessionBranch !== '' ? $sessionBranch : ((string)($liveUser['branchId'] ?? '') ?: 'HQ'));
+        $activeInst = $headerInst ?: ($sessionInst !== '' ? $sessionInst : $liveInstitution);
+        if (!$isPrivileged && $activeInst !== $liveInstitution) {
+            $activeInst = $liveInstitution;
+        }
+
+        // Persist any revalidated branch/institution context back to the session row
+        if ((string)($sessionRow['activeBranchId'] ?? '') !== $activeBranch || (string)($sessionRow['institutionId'] ?? '') !== $activeInst) {
+            try {
+                $db->prepare("UPDATE sessions SET activeBranchId = ?, institutionId = ? WHERE token = ?")->execute([$activeBranch, $activeInst, $token]);
+            } catch (Throwable $e) {}
         }
 
         $dto = sanitizeUserDto($liveUser, $db, $activeBranch, $activeInst);
@@ -436,7 +558,7 @@ function saveTokenInDb($token, array $userDto, $institutionId = 'inst_default', 
     if (!$db) return;
     $userJson = json_encode($userDto);
     $createdAt = date('c');
-    $expiresAt = date('c', time() + (15 * 60));
+    $expiresAt = date('c', time() + OXYFIT_SESSION_IDLE_SECONDS);
 
     $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
         ? "REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -505,7 +627,7 @@ function authenticateUser($username, $password) {
 
     // Upgrade legacy plaintext password to bcrypt
     if (!$isHashed) {
-        $newHash = password_hash($password, PASSWORD_BCRYPT);
+        $newHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
         $db->prepare("UPDATE users SET password = ?, updatedAt = ? WHERE id = ?")->execute([$newHash, date('c'), $user['id']]);
     }
 
@@ -519,13 +641,7 @@ function authenticateUser($username, $password) {
 
     $_SESSION['user'] = $dto;
     $_SESSION['token'] = $token;
-    @setcookie('oxyfit_session', $token, [
-        'expires' => time() + (15 * 60),
-        'path' => '/',
-        'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
-        'httponly' => true,
-        'samesite' => 'Lax'
-    ]);
+    @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options(min(time() + OXYFIT_SESSION_IDLE_SECONDS, time() + OXYFIT_SESSION_MAX_SECONDS)));
 
     logAudit('auth', 'login_success', 'user', $dto['id'], "User {$dto['username']} logged in.", ['role' => $dto['role']], $dto);
 
@@ -567,11 +683,17 @@ function hasPermission(array $user, $module, $action = 'view') {
         return true;
     }
     $role = normalizeRoleKey($user['role'] ?? 'viewer');
+    $module = strtolower(trim((string)$module));
+    $action = strtolower(trim((string)$action));
+    if ($module === '' || $action === '' || $action === '*' || $module === '*') {
+        return false;
+    }
 
-    // Check explicit structured user-specific permissions (userPermissionsJson)
+    // Check explicit structured user-specific permissions (userPermissionsJson).
+    // Wildcards stored on non-root accounts are intentionally ignored.
     $uSpecific = $user['userPermissions'] ?? [];
     if (is_array($uSpecific) && isset($uSpecific[$module]) && is_array($uSpecific[$module])) {
-        if (in_array('*', $uSpecific[$module], true) || in_array($action, $uSpecific[$module], true)) {
+        if (in_array($action, $uSpecific[$module], true)) {
             return true;
         }
         if (array_key_exists($module, $uSpecific)) {
@@ -581,23 +703,27 @@ function hasPermission(array $user, $module, $action = 'view') {
 
     // Check explicit user permission overrides if structured in legacy field
     $userPerms = $user['permissions'] ?? [];
-    if (in_array('*', $userPerms, true)) {
-        return true;
+    if (is_string($userPerms)) {
+        $decodedPerms = json_decode($userPerms, true);
+        $userPerms = is_array($decodedPerms) ? $decodedPerms : [];
     }
-    if (isset($userPerms[$module]) && is_array($userPerms[$module])) {
-        if (in_array('*', $userPerms[$module], true) || in_array($action, $userPerms[$module], true)) {
+    if (is_array($userPerms) && isset($userPerms[$module]) && is_array($userPerms[$module])) {
+        if (in_array($action, $userPerms[$module], true)) {
             return true;
         }
     }
 
-    // Check role granular matrix (tenant-scoped clamped to root ceiling)
+    // Check role granular matrix (tenant-scoped clamped to root ceiling).
+    // 'all' user-permission overrides never grant wildcard actions to non-root.
     $matrix = $user['granularPermissions'] ?? [];
     if (isset($matrix[$module]) && is_array($matrix[$module])) {
-        return in_array('*', $matrix[$module], true) || in_array($action, $matrix[$module], true);
+        if (in_array($action, $matrix[$module], true)) {
+            return true;
+        }
     }
 
     // Legacy module-level permissions compatibility
-    if (in_array($module, $userPerms, true) && $action === 'view') {
+    if (is_array($userPerms) && in_array($module, $userPerms, true) && $action === 'view') {
         return true;
     }
 
@@ -625,13 +751,27 @@ function getScopedBranchIds(array $user, ?PDO $db = null) {
     return array_values(array_unique(array_filter($branchIds)));
 }
 
-function assertBranchAccess(array $user, $targetBranchId, $targetInstitutionId = null) {
-    if ($targetInstitutionId !== null && !isSuperAdminRole($user['role']) && $targetInstitutionId !== $user['institutionId']) {
-        jsonError('403 Forbidden. Cross-institution data access denied.', 403);
+/**
+ * Non-terminating branch/institution scope check.
+ * Returns an error message when access is denied, or null when allowed.
+ * Use this inside transactions (where jsonError() would exit before commit/rollback);
+ * use assertBranchAccess() outside transactions.
+ */
+function getBranchAccessError(array $user, $targetBranchId, $targetInstitutionId = null) {
+    if ($targetInstitutionId !== null && !isSuperAdminRole($user['role'] ?? '') && $targetInstitutionId !== ($user['institutionId'] ?? '')) {
+        return '403 Forbidden. Cross-institution data access denied.';
     }
     $allowed = getScopedBranchIds($user);
     if ($allowed !== null && $targetBranchId !== null && $targetBranchId !== '' && !in_array($targetBranchId, $allowed, true)) {
-        jsonError("403 Forbidden. Access denied for branch '{$targetBranchId}'.", 403);
+        return "403 Forbidden. Access denied for branch '{$targetBranchId}'.";
+    }
+    return null;
+}
+
+function assertBranchAccess(array $user, $targetBranchId, $targetInstitutionId = null) {
+    $err = getBranchAccessError($user, $targetBranchId, $targetInstitutionId);
+    if ($err !== null) {
+        jsonError($err, 403);
     }
 }
 

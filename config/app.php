@@ -13,22 +13,109 @@ $indexFile = __DIR__ . '/../index.php';
 $buildHashInput = (file_exists($appJsFile) ? filesize($appJsFile) : 0) . (file_exists($indexFile) ? filesize($indexFile) : 0) . (file_exists($versionFile) ? filesize($versionFile) : 0);
 define('SERVER_BUILD_ID', 'BUILD_' . substr(md5('OXYFIT_MANAGER_V2_' . $buildHashInput . '_' . APP_VERSION), 0, 12));
 
-// Detect HTTPS reliably behind shared-hosting reverse proxies (Hostinger/LiteSpeed/Cloudflare)
+// Check whether an IP matches an allowlist entry (plain IP or CIDR).
+function oxyfit_ip_in_list($ip, $list) {
+    $ip = trim((string)$ip);
+    if ($ip === '') return false;
+    $ipBin = @inet_pton($ip);
+    if ($ipBin === false) return false;
+    foreach (preg_split('/[\s,]+/', (string)$list) as $entry) {
+        $entry = trim($entry);
+        if ($entry === '') continue;
+        if (strpos($entry, '/') === false) {
+            $eBin = @inet_pton($entry);
+            if ($eBin !== false && $eBin === $ipBin) return true;
+            continue;
+        }
+        [$subnet, $bits] = explode('/', $entry, 2);
+        $subBin = @inet_pton($subnet);
+        if ($subBin === false || !is_numeric($bits) || strlen($subBin) !== strlen($ipBin)) continue;
+        $bits = (int)$bits;
+        $maxBits = strlen($ipBin) * 8;
+        if ($bits < 0 || $bits > $maxBits) continue;
+        $bytes = intdiv($bits, 8);
+        $rem = $bits % 8;
+        if ($bytes > 0 && substr($ipBin, 0, $bytes) !== substr($subBin, 0, $bytes)) continue;
+        if ($rem > 0) {
+            $mask = (0xFF << (8 - $rem)) & 0xFF;
+            if ((ord($ipBin[$bytes]) & $mask) !== (ord($subBin[$bytes]) & $mask)) continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+function oxyfit_is_trusted_proxy() {
+    $remote = $_SERVER['REMOTE_ADDR'] ?? '';
+    if ($remote === '') return false;
+    $configured = getenv('OXYFIT_TRUSTED_PROXIES');
+    if ($configured === false || trim($configured) === '') {
+        // Safe default: loopback proxies only. Override via OXYFIT_TRUSTED_PROXIES for
+        // shared-hosting/Cloudflare setups that need to trust a specific proxy range.
+        $configured = '127.0.0.1,::1';
+    }
+    return oxyfit_ip_in_list($remote, $configured);
+}
+
+// Detect HTTPS. Proxy headers are only honoured when the request arrived from a trusted proxy.
 function oxyfit_is_https() {
     if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') return true;
     if ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443) return true;
+    if (!oxyfit_is_trusted_proxy()) return false;
     $proto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
     if ($proto === 'https') return true;
     if (stripos((string)($_SERVER['HTTP_CF_VISITOR'] ?? ''), 'https') !== false) return true;
     return false;
 }
 
-// Canonical site URL (honours proxy headers; used for OAuth redirect URIs and links)
+function oxyfit_normalize_canonical_url($url) {
+    $url = trim((string)$url);
+    if ($url === '') return '';
+    $parts = @parse_url($url);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) return '';
+    $scheme = strtolower($parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') return '';
+    if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) return '';
+    $host = strtolower($parts['host']);
+    if (!preg_match('/^[a-z0-9.\-:\[\]]+$/', $host)) return '';
+    $port = isset($parts['port']) ? ':' . (int)$parts['port'] : '';
+    $path = isset($parts['path']) ? rtrim($parts['path'], '/') : '';
+    return $scheme . '://' . $host . $port . $path;
+}
+
+// Canonical site URL (canonical env/config first; Host header only when allowlisted/local)
 function oxyfit_site_url() {
-    $envUrl = getenv('OXYFIT_SITE_URL');
-    if ($envUrl) return rtrim($envUrl, '/');
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    if (!preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $host)) $host = 'localhost';
+    foreach (['OXYFIT_SITE_URL', 'APP_URL'] as $envKey) {
+        $envUrl = getenv($envKey);
+        if ($envUrl !== false) {
+            $normalized = oxyfit_normalize_canonical_url($envUrl);
+            if ($normalized !== '') return $normalized;
+        }
+    }
+    $host = trim((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if (!preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $host)) $host = '';
+    $hostLower = strtolower($host);
+    $bareHost = preg_replace('/:\d+$/', '', $hostLower);
+    $isLocal = in_array($bareHost, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+    $allowed = getenv('OXYFIT_ALLOWED_HOSTS');
+    $serverName = strtolower((string)($_SERVER['SERVER_NAME'] ?? ''));
+    $isAllowed = false;
+    if ($hostLower !== '') {
+        if ($allowed !== false && trim((string)$allowed) !== '') {
+            foreach (preg_split('/[\s,]+/', (string)$allowed) as $allowHost) {
+                $allowHost = strtolower(trim($allowHost));
+                if ($allowHost !== '' && ($allowHost === $hostLower || $allowHost === $bareHost)) {
+                    $isAllowed = true;
+                    break;
+                }
+            }
+        } elseif ($serverName !== '' && ($serverName === $hostLower || $serverName === $bareHost)) {
+            $isAllowed = true;
+        }
+    }
+    if ($hostLower === '' || (!$isLocal && !$isAllowed)) {
+        $host = 'localhost';
+    }
     $scheme = oxyfit_is_https() ? 'https' : 'http';
     return $scheme . '://' . $host;
 }

@@ -181,7 +181,10 @@ function googleVerifyIdToken(string $jwt): ?array {
     try {
         $clientId = (string)(getSiteBrandingConfig($db ?: null)['googleClientId'] ?? '');
     } catch (Throwable $e) {}
-    if ($clientId !== '' && (string)($payload['aud'] ?? '') !== $clientId) return null;
+    if ($clientId === '') return null; // fail closed: never verify a token without a configured audience
+    $aud = $payload['aud'] ?? '';
+    $audOk = is_array($aud) ? in_array($clientId, $aud, true) : ((string)$aud === $clientId);
+    if (!$audOk) return null;
     return $payload;
 }
 
@@ -297,7 +300,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         }
         $claims = googleVerifyIdToken((string)$tokenResp['id_token']);
         if (!$claims) $fail('Token verification failed. Please try again.');
-        $emailVerified = (bool)($claims['email_verified'] ?? false);
+        $emailVerified = (($claims['email_verified'] ?? false) === true);
         $email = strtolower(trim((string)($claims['email'] ?? '')));
         if (!$emailVerified || $email === '' || strlen($email) > 160 || strpos($email, '@') === false) {
             $fail('Your Google email is not verified. Please try with a verified account.');
@@ -316,10 +319,12 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         $token = 'gx_' . bin2hex(random_bytes(24));
         saveTokenInDb($token, $dto, (string)($userRow['institutionId'] ?? 'inst_default'), (string)($userRow['branchId'] ?? 'HQ'));
 
-        // Short-lived one-time exchange code (60s), stored in sessions as a
-        // marker row with a 60-second expiry so replay is impossible.
+        // Short-lived one-time exchange code (random, independent of the session
+        // bearer token). The redirect URL never carries the usable session token;
+        // the code maps server-side to the token and is deleted on first use.
+        $exchangeCode = bin2hex(random_bytes(24));
+        $marker = 'gxc_' . $exchangeCode;
         try {
-            $marker = 'gxc_' . $token;
             $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
                 ? "REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
                 : "INSERT OR REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
@@ -327,7 +332,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
                 $marker,
                 (string)($userRow['institutionId'] ?? 'inst_default'),
                 (string)($userRow['branchId'] ?? 'HQ'),
-                json_encode(['gx' => $token]),
+                json_encode(['gx_session' => $token]),
                 $ip,
                 'google-oauth',
                 date('c', time() + 60),
@@ -335,11 +340,12 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             ]);
         } catch (Throwable $e) {
             error_log('[Google OAuth] exchange marker write failed: ' . $e->getMessage());
+            $fail('Sign-in failed. Please try again.');
         }
 
         logActivity('Google Sign-In', 'User signed in via Google OAuth.', 'auth', 'google-oauth', 'google_login', 'inst_default', 'HQ', (string)$userRow['id'], null);
 
-        header('Location: ' . $redirect . '?google_code=' . rawurlencode($token));
+        header('Location: ' . $redirect . '?google_code=' . rawurlencode($exchangeCode));
         exit;
     }
 
@@ -354,18 +360,33 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
 
         $body = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($body)) $body = $_POST;
-        $token = trim((string)($body['code'] ?? ''));
-        if ($token === '' || !preg_match('/^gx_[a-f0-9]{48}$/', $token)) {
+        $exchangeCode = trim((string)($body['code'] ?? ''));
+        if ($exchangeCode === '' || !preg_match('/^[a-f0-9]{48}$/', $exchangeCode)) {
             jsonError('Invalid or expired Google sign-in code. Please sign in again.', 400);
         }
 
-        // One-time use: the real session token row must exist, and the 60-second
-        // marker row must still be present. Atomically delete the marker first;
-        // a failed/empty delete means the code was already exchanged (or expired),
-        // which prevents replay-based session theft.
-        $delMarker = $db->prepare("DELETE FROM sessions WHERE token = ? AND expiresAt > ?");
-        $delMarker->execute(['gxc_' . $token, date('c', time() - 5)]);
-        if ($delMarker->rowCount() === 0) {
+        // One-time use: atomically delete the 60-second exchange marker first.
+        // The marker only maps to the real session token server-side, so the
+        // code in the redirect URL is useless after this single exchange.
+        $markerRow = null;
+        try {
+            $stmt = $db->prepare("SELECT userJson FROM sessions WHERE token = ? AND expiresAt > ?");
+            $stmt->execute(['gxc_' . $exchangeCode, date('c', time() - 5)]);
+            $markerRow = $stmt->fetch();
+            if ($markerRow) {
+                $delMarker = $db->prepare("DELETE FROM sessions WHERE token = ? AND expiresAt > ?");
+                $delMarker->execute(['gxc_' . $exchangeCode, date('c', time() - 5)]);
+                if ($delMarker->rowCount() === 0) $markerRow = null;
+            }
+        } catch (Throwable $e) {
+            $markerRow = null;
+        }
+        if (!$markerRow) {
+            jsonError('Invalid or expired Google sign-in code. Please sign in again.', 400);
+        }
+        $markerData = json_decode((string)$markerRow['userJson'], true);
+        $token = is_array($markerData) ? (string)($markerData['gx_session'] ?? '') : '';
+        if (!preg_match('/^gx_[a-f0-9]{48}$/', $token)) {
             jsonError('Invalid or expired Google sign-in code. Please sign in again.', 400);
         }
 

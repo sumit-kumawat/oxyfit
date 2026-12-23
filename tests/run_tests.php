@@ -256,6 +256,22 @@ assertTrue($rViewerFin['code'] === 403, 'RBAC: Viewer blocked (403) from viewing
 $rViewerExport = httpReq('GET', '/api/exports/data?dataset=financials&format=csv', null, $viewerToken);
 assertTrue($rViewerExport['code'] === 403, 'RBAC: Viewer blocked (403) from exporting financials');
 
+// Viewer self-service bug reports: every signed-in role can file & view own support tickets
+$rViewerBug = httpReq('POST', '/api/support-tickets', [
+    'subject' => 'Viewer self bug report',
+    'description' => 'Sidebar button did not open.',
+    'category' => 'Bug Report: UI',
+    'selfReport' => true
+], $viewerToken);
+$rViewerSupportList = httpReq('GET', '/api/support-tickets', null, $viewerToken);
+$viewerSupportIds = array_column($rViewerSupportList['json']['tickets'] ?? [], 'ticketId');
+assertTrue(
+    $rViewerBug['code'] === 200 && !empty($rViewerBug['json']['ticketId']) &&
+    $rViewerSupportList['code'] === 200 &&
+    in_array($rViewerBug['json']['ticketId'], $viewerSupportIds, true),
+    'RBAC: Viewer can submit a self-report bug ticket and view own support tickets'
+);
+
 // 6. Financial Transactions, Duplicate Prevention & Ledger Integrity
 $rPay = httpReq('POST', '/api/financials', [
     'studentId' => $northStudentId,
@@ -315,6 +331,14 @@ assertTrue($rAttCorr['code'] === 200, 'Attendance correction with PUT succeeds')
 
 $rStaffAtt = httpReq('POST', '/api/staff-attendance', ['staffId' => $rStaff1['json']['staffId'], 'date' => $today, 'status' => 'present'], $northToken);
 assertTrue($rStaffAtt['code'] === 200, 'Staff attendance marking succeeds');
+
+// Idempotent re-saves (same values) must succeed even on MySQL where affected rows = 0
+$rAttCorrSame = httpReq('PUT', '/api/attendance', ['studentId' => $northStudentId, 'date' => $today, 'status' => 'excused', 'correctionReason' => 'Medical note'], $northToken);
+$rStaffAttSame = httpReq('POST', '/api/staff-attendance', ['staffId' => $rStaff1['json']['staffId'], 'date' => $today, 'status' => 'present'], $northToken);
+assertTrue(
+    $rAttCorrSame['code'] === 200 && $rStaffAttSame['code'] === 200,
+    'No-op attendance corrections and same-value staff attendance re-saves succeed'
+);
 
 // 8. Public CAPTCHA, Admission Workflow, Belt Exam & Dynamic Link Expiration
 $cap1 = httpReq('GET', '/api/public/captcha')['json'];
@@ -1422,13 +1446,37 @@ $rBtNoRef = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 
 $btRef = 'UTRBT' . strtoupper(bin2hex(random_bytes(4)));
 $rBtOk = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRef], $memToken);
 $rBtDup = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRef], $memToken);
+$btOrderId = $rBtOk['json']['orderId'] ?? '';
+$rBtQueue = httpReq('GET', '/api/admin/payment-orders?status=pending&provider=bank_transfer', null, $rootToken);
+$btQueueIds = array_column($rBtQueue['json']['orders'] ?? [], 'id');
+$rBtSelfVerify = httpReq('POST', '/api/member/payments/verify', ['orderId' => $btOrderId], $memToken);
+$rBtApprove = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $btOrderId, 'action' => 'approve'], $rootToken);
+$rBtApproveAgain = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $btOrderId, 'action' => 'approve'], $rootToken);
+$btInvoiceId = $rBtApprove['json']['invoiceId'] ?? '';
+$btRef2 = 'UTRBT' . strtoupper(bin2hex(random_bytes(4)));
+$rBtSecond = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRef2], $memToken);
+$btOrderId2 = $rBtSecond['json']['orderId'] ?? '';
+$rBtApproveReuse = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $btOrderId2, 'action' => 'approve', 'transactionRef' => $btRef], $rootToken);
 assertTrue(
     $rBtNoRef['code'] === 400 &&
     $rBtOk['code'] === 200 &&
-    ($rBtOk['json']['status'] ?? '') === 'paid' &&
-    !empty($rBtOk['json']['invoiceId']) &&
-    $rBtDup['code'] === 400,
-    'Manual bank transfer requires UTR reference, records paid invoice once, and rejects duplicate UTR'
+    ($rBtOk['json']['status'] ?? '') === 'pending' &&
+    $btOrderId !== '' &&
+    $rBtDup['code'] === 400 &&
+    $rBtQueue['code'] === 200 && in_array($btOrderId, $btQueueIds, true) &&
+    $rBtSelfVerify['code'] === 200 && ($rBtSelfVerify['json']['status'] ?? '') === 'pending' &&
+    $rBtApprove['code'] === 200 &&
+    ($rBtApprove['json']['status'] ?? '') === 'paid' &&
+    $btInvoiceId !== '' &&
+    ($rBtApprove['json']['alreadyRecorded'] ?? true) === false &&
+    $rBtApproveAgain['code'] === 200 &&
+    ($rBtApproveAgain['json']['status'] ?? '') === 'paid' &&
+    ($rBtApproveAgain['json']['invoiceId'] ?? '') === $btInvoiceId &&
+    ($rBtApproveAgain['json']['alreadyRecorded'] ?? false) === true &&
+    $rBtSecond['code'] === 200 &&
+    $btOrderId2 !== '' &&
+    $rBtApproveReuse['code'] === 400,
+    'Manual bank transfer requires UTR reference, creates pending order, admin approval records the invoice once, and duplicate UTRs are rejected'
 );
 
 $rUpiInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 999, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
@@ -1446,17 +1494,30 @@ assertTrue(
 );
 $rUpiPending = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId], $memToken);
 $upiUtr = 'UTRUPI' . strtoupper(bin2hex(random_bytes(4)));
-$rUpiPaid = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr, 'customerUpi' => 'payer@upi'], $memToken);
+$rUpiSubmit = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr, 'customerUpi' => 'payer@upi'], $memToken);
+$rUpiSubmitAgain = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr], $memToken);
+$rUpiOther = httpReq('POST', '/api/member/payments/initiate', ['amount' => 120, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
+$rUpiOtherId = $rUpiOther['json']['orderId'] ?? '';
+$rUpiDup = httpReq('POST', '/api/member/payments/verify', ['orderId' => $rUpiOtherId, 'transactionRef' => $upiUtr], $memToken);
+$rUpiApprove = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $upiOrderId, 'action' => 'approve'], $rootToken);
 $rUpiPaidAgain = httpReq('POST', '/api/member/payments/verify', ['orderId' => $upiOrderId, 'transactionRef' => $upiUtr], $memToken);
 assertTrue(
     $rUpiPending['code'] === 200 &&
     ($rUpiPending['json']['status'] ?? '') === 'pending' &&
-    $rUpiPaid['code'] === 200 &&
-    ($rUpiPaid['json']['status'] ?? '') === 'paid' &&
-    !empty($rUpiPaid['json']['invoiceId']) &&
+    $rUpiSubmit['code'] === 200 &&
+    ($rUpiSubmit['json']['status'] ?? '') === 'pending' &&
+    ($rUpiSubmit['json']['transactionRef'] ?? '') === $upiUtr &&
+    $rUpiSubmitAgain['code'] === 200 &&
+    ($rUpiSubmitAgain['json']['status'] ?? '') === 'pending' &&
+    $rUpiOtherId !== '' &&
+    $rUpiDup['code'] === 400 &&
+    $rUpiApprove['code'] === 200 &&
+    ($rUpiApprove['json']['status'] ?? '') === 'paid' &&
+    !empty($rUpiApprove['json']['invoiceId']) &&
     $rUpiPaidAgain['code'] === 200 &&
-    ($rUpiPaidAgain['json']['status'] ?? '') === 'paid',
-    'UPI order verifies as pending without UTR, records paid invoice with UTR, and is idempotent on re-verify'
+    ($rUpiPaidAgain['json']['status'] ?? '') === 'paid' &&
+    ($rUpiPaidAgain['json']['invoiceId'] ?? '') === ($rUpiApprove['json']['invoiceId'] ?? '-'),
+    'UPI order stays pending without UTR, submitting UTR keeps it pending for admin approval, duplicate UTRs are rejected, and approved orders report paid idempotently'
 );
 
 $rUpiDisabled = httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'upiEnabled' => false], $rootToken);
@@ -1473,6 +1534,21 @@ $cfgPdo->exec("DELETE FROM config WHERE `key` IN ('paymentGatewayKeySecret','pay
 $cfgPdo = null;
 $rGwNotReady = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'gateway'], $memToken);
 assertTrue($rGwNotReady['code'] === 400, 'Gateway payment initiation is blocked cleanly while provider credentials are incomplete');
+
+// Rejected orders are terminal: member cannot resubmit and admin cannot approve them
+$btRejectRef = 'UTRREJ' . strtoupper(bin2hex(random_bytes(4)));
+$rRejInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 300, 'paymentMode' => 'bank_transfer', 'transactionRef' => $btRejectRef], $memToken);
+$rejOrderId = $rRejInit['json']['orderId'] ?? '';
+$rRejAction = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $rejOrderId, 'action' => 'reject', 'reason' => 'Invalid UTR'], $rootToken);
+$rRejMemberVerify = httpReq('POST', '/api/member/payments/verify', ['orderId' => $rejOrderId, 'transactionRef' => $btRejectRef], $memToken);
+$rRejAdminApprove = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $rejOrderId, 'action' => 'approve', 'transactionRef' => $btRejectRef], $rootToken);
+assertTrue(
+    $rRejInit['code'] === 200 && $rejOrderId !== '' &&
+    $rRejAction['code'] === 200 && ($rRejAction['json']['status'] ?? '') === 'failed' &&
+    $rRejMemberVerify['code'] === 409 &&
+    $rRejAdminApprove['code'] === 400,
+    'Rejected payment orders are terminal: member verification returns 409 and admin approval is blocked (400)'
+);
 
 // ============================================================================
 // Admission Date Validation/Default + Date-Driven Fee Status + Dynamic Version

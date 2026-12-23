@@ -385,6 +385,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance</span>
               <span class="truncate">Bank & Payment Details</span>
             </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="orders" id="nav-admin-orders-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">fact_check</span>
+              <span class="truncate">Payment Verification</span>
+            </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="support" id="nav-admin-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
               <span class="truncate">Support Tickets</span>
@@ -2662,6 +2666,54 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
               <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow">Save Bank &amp; UPI Details</button>
             </form>
+          </div>
+
+          <!-- Area 6.2b: Manual Payment Verification Queue (UPI / Bank Transfer) -->
+          <div id="admin-sec-orders" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">fact_check</span><span>Payment Verification Queue</span></h3>
+                <p class="text-xs text-slate-500">Review member-submitted UPI and bank transfer payments. Approving records the fee receipt and updates dues instantly.</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium min-w-[130px]">
+                  <option value="pending">Pending Verification</option>
+                  <option value="paid">Approved</option>
+                  <option value="failed">Rejected</option>
+                  <option value="expired">Expired</option>
+                  <option value="all">All Status</option>
+                </select>
+                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
+                  <option value="manual">UPI &amp; Bank Transfer</option>
+                  <option value="upi">UPI Only</option>
+                  <option value="bank_transfer">Bank Transfer Only</option>
+                  <option value="gateway">Online Gateway</option>
+                  <option value="all">All Providers</option>
+                </select>
+                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1">
+                  <span class="material-symbols-outlined text-sm">refresh</span>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-4">Order ID</th>
+                    <th class="py-2.5 px-4">Member &amp; Student</th>
+                    <th class="py-2.5 px-4">Branch</th>
+                    <th class="py-2.5 px-4">Method</th>
+                    <th class="py-2.5 px-4">Amount</th>
+                    <th class="py-2.5 px-4">UTR / Payer UPI</th>
+                    <th class="py-2.5 px-4">Submitted</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
           </div>
 
           <!-- Area 6.3: Support Tickets Management (System Administration) -->

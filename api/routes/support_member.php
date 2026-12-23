@@ -108,8 +108,9 @@ function handleSupportAndMemberRoutes($path, $method) {
             if (!$db) jsonError('Database unavailable.', 503);
             $isMember = isMemberPortalRole($user['role'] ?? '');
             $body = getJsonBody();
-            $isSelfBugReportReq = !empty($body['selfReport']) || stripos(trim((string)($body['category'] ?? '')), 'bug report') === 0;
-            if (!$isMember && !$isSelfBugReportReq && !isRootUser($user) && !isTenantAdmin($user['role']) && !hasPermission($user, 'support', 'create')) {
+            // Every ticket submission requires support:create (or member portal / root / tenant admin).
+            // The selfReport flag only binds the ticket to the caller's own identity; it never grants permission.
+            if (!$isMember && !isRootUser($user) && !isTenantAdmin($user['role'] ?? '') && !hasPermission($user, 'support', 'create')) {
                 jsonError('403 Forbidden. Permission required to submit support ticket.', 403);
             }
 
@@ -154,14 +155,19 @@ function handleSupportAndMemberRoutes($path, $method) {
                     }
                 }
             } else {
-                // Self bug-report path: a non-member may file their own bug ticket without attaching a
-                // related person when selfReport=true (or when the category is a Bug Report) and no
-                // relatedId was provided. The requester becomes the authenticated user themselves.
-                $isSelfBugReport = !empty($body['selfReport']) || stripos($category, 'bug report') === 0;
-                if ($relatedId === '') {
-                    if (!$isSelfBugReport) {
-                        jsonError('Please select a valid Candidate/Student or Staff member from the list.', 400);
-                    }
+                // Self-report path: only the explicit selfReport flag routes a ticket to the caller's
+                // own identity. The caller cannot attach arbitrary relatedId / impersonate another
+                // user through this path; category text alone never grants that behaviour.
+                $isSelfBugReport = !empty($body['selfReport']);
+                if ($isSelfBugReport) {
+                    $resolvedUserId = $user['id'] ?? '';
+                    $resolvedStudentId = null;
+                    $resolvedName = $user['name'] ?? ($user['username'] ?? 'Staff');
+                    $resolvedRole = normalizeRoleKey($user['role'] ?? 'staff');
+                    $branchId = $user['branchId'] ?? $branchId;
+                    $relatedId = '';
+                } elseif ($relatedId === '') {
+                    jsonError('Please select a valid Candidate/Student or Staff member from the list.', 400);
                 } else {
                     $foundValid = false;
                 if ($relatedType === 'student' || $relatedType === '') {
@@ -685,6 +691,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         $amount = round((float)($body['amount'] ?? 0), 2);
         $mode = strtolower(trim((string)($body['paymentMode'] ?? 'bank_transfer')));
         $txnRef = trim((string)($body['transactionRef'] ?? ''));
+        $customerUpi = trim((string)($body['customerUpi'] ?? ''));
 
         if ($amount <= 0) jsonError('Payment amount must be greater than zero.');
         if (!in_array($mode, ['gateway', 'bank_transfer', 'upi'], true)) {
@@ -702,12 +709,23 @@ function handleSupportAndMemberRoutes($path, $method) {
         } else {
             if ($txnRef === '') {
                 jsonError($mode === 'upi'
-                    ? 'UPI transaction reference (UTR) is required to record this payment.'
+                    ? 'UPI transaction reference (UTR) is required to submit this payment.'
                     : 'Transaction / UTR Reference is required for bank transfer.');
             }
         }
 
         $payer = oxyfitResolveMemberPayer($db, $user);
+        $instId = $payer['institutionId'];
+
+        if ($mode !== 'gateway') {
+            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+            $dupOrder->execute([$instId, $txnRef]);
+            $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+            $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
+            if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
+                jsonError('This transaction reference / UTR has already been submitted.', 400);
+            }
+        }
 
         $categoryMap = [
             'gateway' => 'Online Gateway Payment',
@@ -721,30 +739,41 @@ function handleSupportAndMemberRoutes($path, $method) {
         ];
 
         try {
-            $res = recordFeePaymentTransaction([
+            // Members cannot self-confirm payments: create a pending order for admin/manager verification.
+            $orderId = 'ord_' . bin2hex(random_bytes(8));
+            oxyfitCreatePaymentOrder($db, [
+                'id' => $orderId,
                 'institutionId' => $instId,
                 'branchId' => $payer['branchId'],
+                'userId' => $user['id'] ?? null,
                 'studentId' => $payer['studentId'],
                 'studentName' => $payer['studentName'],
-                'feeType' => 'tuition',
-                'category' => $categoryMap[$mode],
-                'origAmount' => $amount,
+                'provider' => $mode,
+                'providerMode' => 'manual',
+                'orderMode' => $mode,
+                'orderAmount' => $amount,
                 'discount' => 0,
                 'finalPaid' => $amount,
                 'paymentMethod' => $methodMap[$mode],
-                'transactionRef' => $txnRef
-            ], $user);
+                'currency' => 'INR',
+                'transactionRef' => $txnRef !== '' ? $txnRef : null,
+                'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
+                'createdBy' => $user['username'] ?? 'member'
+            ]);
+            logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
+                "Member submitted {$mode} payment of {$amount} (pending verification).", [], $user, $instId, $payer['branchId']);
 
             jsonResponse([
                 'success' => true,
-                'status' => 'paid',
+                'status' => 'pending',
                 'mode' => $mode,
-                'invoiceId' => $res['invoiceId'],
+                'orderId' => $orderId,
                 'transactionRef' => $txnRef,
-                'message' => "Payment recorded cleanly (Receipt #{$res['invoiceId']})."
+                'message' => 'Payment submitted — awaiting verification by the administration.'
             ]);
-        } catch (Exception $e) {
-            jsonError($e->getMessage(), 400);
+        } catch (Throwable $e) {
+            error_log('Member pay-online order creation failed: ' . $e->getMessage());
+            jsonError('Could not submit payment right now. Please try again.', 500);
         }
     }
 
@@ -764,36 +793,54 @@ function handleSupportAndMemberRoutes($path, $method) {
         $payer = oxyfitResolveMemberPayer($db, $user);
         $instId = $payer['institutionId'];
 
-        // --- Manual Bank Transfer: UTR / Transaction reference is mandatory ---
+        // --- Manual Bank Transfer: UTR / Transaction reference is mandatory (pending admin verification) ---
         if ($mode === 'bank_transfer') {
             if ($txnRef === '') {
                 jsonError('Transaction / UTR Reference is required for bank transfer.', 400);
             }
+            // Reject duplicate UTRs across pending manual orders and already-recorded transactions.
+            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+            $dupOrder->execute([$instId, $txnRef]);
+            $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+            $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
+            if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
+                jsonError('This transaction reference / UTR has already been submitted.', 400);
+            }
             try {
-                $res = recordFeePaymentTransaction([
+                // Members cannot self-confirm: create a pending order for admin/manager verification.
+                $orderId = 'ord_' . bin2hex(random_bytes(8));
+                oxyfitCreatePaymentOrder($db, [
+                    'id' => $orderId,
                     'institutionId' => $instId,
                     'branchId' => $payer['branchId'],
+                    'userId' => $user['id'] ?? null,
                     'studentId' => $payer['studentId'],
                     'studentName' => $payer['studentName'],
-                    'feeType' => 'tuition',
-                    'category' => 'Bank Transfer',
-                    'origAmount' => $amount,
+                    'provider' => 'bank_transfer',
+                    'providerMode' => 'manual',
+                    'orderMode' => 'bank_transfer',
+                    'orderAmount' => $amount,
                     'discount' => 0,
                     'finalPaid' => $amount,
                     'paymentMethod' => 'Bank Transfer',
+                    'currency' => 'INR',
                     'transactionRef' => $txnRef,
-                    'notes' => 'Manual bank transfer payment submitted by member (UTR ' . $txnRef . ').'
-                ], $user);
+                    'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
+                    'createdBy' => $user['username'] ?? 'member'
+                ]);
+                logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
+                    "Member submitted bank transfer of {$amount} (UTR {$txnRef}, pending verification).", [], $user, $instId, $payer['branchId']);
                 jsonResponse([
                     'success' => true,
-                    'status' => 'paid',
+                    'status' => 'pending',
                     'mode' => 'bank_transfer',
-                    'invoiceId' => $res['invoiceId'],
+                    'orderId' => $orderId,
                     'transactionRef' => $txnRef,
-                    'message' => "Bank transfer recorded cleanly (Receipt #{$res['invoiceId']})."
+                    'message' => 'Bank transfer submitted — awaiting verification by the administration.'
                 ]);
-            } catch (Exception $e) {
-                jsonError($e->getMessage(), 400);
+            } catch (Throwable $e) {
+                error_log('Member bank transfer order creation failed: ' . $e->getMessage());
+                jsonError('Could not submit bank transfer right now. Please try again.', 500);
             }
         }
 
@@ -832,8 +879,9 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
                     'createdBy' => $user['username'] ?? 'member'
                 ]);
-            } catch (Exception $e) {
-                jsonError('Could not create UPI payment order: ' . $e->getMessage(), 500);
+            } catch (Throwable $e) {
+                error_log('UPI order creation failed: ' . $e->getMessage());
+                jsonError('Could not create UPI payment order. Please try again.', 500);
             }
             $payee = trim((string)($inst['upiPayeeName'] ?? ''));
             if ($payee === '') $payee = trim((string)($inst['upiBrandName'] ?? ''));
@@ -898,8 +946,9 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'currency' => $currency,
                 'createdBy' => $user['username'] ?? 'member'
             ]);
-        } catch (Exception $e) {
-            jsonError('Could not create payment order: ' . $e->getMessage(), 500);
+        } catch (Throwable $e) {
+            error_log('Gateway order creation failed: ' . $e->getMessage());
+            jsonError('Could not create payment order. Please try again.', 500);
         }
 
         $providerOrderId = '';
@@ -1023,8 +1072,13 @@ function handleSupportAndMemberRoutes($path, $method) {
                 ];
             }
         } catch (Throwable $e) {
-            oxyfitFailPaymentOrder($db, $orderRow, 'Gateway initiation failed: ' . $e->getMessage());
-            jsonError('Unable to start ' . ucfirst($provider) . ' checkout: ' . $e->getMessage(), 502);
+            error_log('Gateway initiation failed: ' . $e->getMessage());
+            try {
+                oxyfitFailPaymentOrder($db, $orderRow, 'Gateway initiation failed.');
+            } catch (Throwable $ignore) {
+                error_log('Failed to mark gateway order failed: ' . $ignore->getMessage());
+            }
+            jsonError('Unable to start ' . ucfirst($provider) . ' checkout. Please try again.', 502);
         }
 
         try {
@@ -1038,8 +1092,13 @@ function handleSupportAndMemberRoutes($path, $method) {
                     $localOrderId
                 ]);
         } catch (Throwable $e) {
-            oxyfitFailPaymentOrder($db, $orderRow, 'Could not persist gateway order: ' . $e->getMessage());
-            jsonError('Could not store payment order details.', 500);
+            error_log('Gateway order persistence failed: ' . $e->getMessage());
+            try {
+                oxyfitFailPaymentOrder($db, $orderRow, 'Could not persist gateway order.');
+            } catch (Throwable $ignore) {
+                error_log('Failed to mark gateway order failed: ' . $ignore->getMessage());
+            }
+            jsonError('Could not store payment order details. Please try again.', 500);
         }
 
         jsonResponse(array_merge([
@@ -1061,8 +1120,20 @@ function handleSupportAndMemberRoutes($path, $method) {
         $order = oxyfitGetPaymentOrder($db, $orderId);
         if (!$order) jsonError('Payment order not found.', 404);
 
+        // Institution scoping: never allow cross-tenant order access.
+        $isRoot = isRootUser($user);
+        $userInst = (string)($user['institutionId'] ?? 'inst_default');
+        $orderInst = (string)($order['institutionId'] ?? 'inst_default');
+        if (!$isRoot && $orderInst !== $userInst) {
+            jsonError('403 Forbidden. You cannot access this payment order.', 403);
+        }
+
         $isOwner = ($order['userId'] ?? '') !== '' && $order['userId'] === ($user['id'] ?? '');
-        $isManager = isRootUser($user) || isTenantAdmin($user['role'] ?? '');
+        $isManager = $isRoot || (
+            $orderInst === $userInst &&
+            (isTenantAdmin($user['role'] ?? '') || supportTicketIsTenantWideManager($user)) &&
+            hasPermission($user, 'financials', 'manage')
+        );
         if (!$isOwner && !$isManager) {
             jsonError('403 Forbidden. You cannot access this payment order.', 403);
         }
@@ -1076,65 +1147,52 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'message' => 'Payment already verified and recorded.'
             ]);
         }
+        if (in_array((string)($order['status'] ?? ''), ['failed', 'expired'], true)) {
+            jsonError('This payment order is no longer pending and cannot be updated. Please start a new payment.', 409);
+        }
 
         $txnRef = trim((string)($body['transactionRef'] ?? ''));
         $customerUpi = trim((string)($body['customerUpi'] ?? ''));
         $provider = strtolower((string)($order['provider'] ?? ''));
 
-        // --- UPI manual order: attach UTR / reference to confirm ---
-        if ($provider === 'upi') {
+        // --- Manual orders (UPI / bank transfer): attach UTR / reference, stay pending until admin approval ---
+        if (in_array($provider, ['upi', 'bank_transfer'], true)) {
             $utr = $txnRef !== '' ? $txnRef : trim((string)($order['transactionRef'] ?? ''));
-            if ($utr === '') {
-                if ($customerUpi !== '') {
-                    $db->prepare("UPDATE payment_orders SET customerUpi = ?, updatedAt = ? WHERE id = ?")
-                        ->execute([$customerUpi, date('c'), $orderId]);
+            if ($utr !== '') {
+                // Reject a UTR that is already attached to another order or already recorded as a transaction.
+                $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND id != ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+                $dupOrder->execute([$orderInst, $utr, $orderId]);
+                $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+                $dupFin->execute([$orderInst, "txn:{$orderInst}:{$utr}"]);
+                if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
+                    jsonError('This transaction reference / UTR has already been submitted.', 400);
                 }
+            }
+            if ($utr === '' && $customerUpi === '') {
                 jsonResponse([
                     'success' => true,
                     'status' => 'pending',
                     'orderId' => $orderId,
-                    'message' => 'Waiting for UPI payment confirmation. Submit the UPI reference / UTR after paying.'
+                    'message' => $provider === 'upi'
+                        ? 'Waiting for UPI payment confirmation. Submit the UPI reference / UTR after paying.'
+                        : 'Waiting for bank transfer details. Submit the transaction / UTR reference.'
                 ]);
             }
             try {
-                $instId = $order['institutionId'] ?? ($user['institutionId'] ?? 'inst_default');
-                $branchId = $order['branchId'] ?? 'HQ';
-                $studentId = $order['studentId'] ?? '';
-                $invoiceId = ($order['invoiceId'] ?? '') !== '' ? $order['invoiceId'] : generateInvoiceNo($studentId, $branchId, $instId);
-                $res = recordFeePaymentTransaction([
-                    'institutionId' => $instId,
-                    'branchId' => $branchId,
-                    'studentId' => $studentId,
-                    'studentName' => $order['studentName'] ?? '',
-                    'feeType' => 'tuition',
-                    'category' => 'UPI Transfer',
-                    'origAmount' => $order['orderAmount'],
-                    'discount' => $order['discount'],
-                    'finalPaid' => $order['finalPaid'],
-                    'paymentMethod' => 'UPI',
-                    'transactionRef' => $utr,
-                    'date' => date('Y-m-d'),
-                    'invoiceId' => $invoiceId,
-                    'referenceKey' => "txn:{$instId}:{$utr}",
-                    'notes' => 'UPI payment verified by member (order ' . $orderId . ', VPA ' . ($order['upiId'] ?? '') . ').',
-                    'status' => 'Paid',
-                    'createdBy' => $user['username'] ?? 'member'
-                ], $user);
-                $recordedInvoice = $res['invoiceId'] ?? $invoiceId;
-                $db->prepare("UPDATE payment_orders SET status = 'paid', verifiedAt = ?, recordedInvoiceId = ?, transactionRef = ?, customerUpi = CASE WHEN ? != '' THEN ? ELSE customerUpi END, updatedAt = ? WHERE id = ?")
-                    ->execute([date('c'), $recordedInvoice, $utr, $customerUpi, $customerUpi, date('c'), $orderId]);
-                logAudit('financials', 'payment_recorded', 'financials', $recordedInvoice,
-                    "UPI payment verified for order {$orderId} (UTR {$utr}).", [], $user, $instId);
+                $db->prepare("UPDATE payment_orders SET transactionRef = CASE WHEN ? != '' THEN ? ELSE transactionRef END, customerUpi = CASE WHEN ? != '' THEN ? ELSE customerUpi END, updatedAt = ? WHERE id = ? AND status = 'pending'")
+                    ->execute([$utr, $utr, $customerUpi, $customerUpi, date('c'), $orderId]);
+                logAudit('financials', 'payment_order_submitted', 'payment_orders', $orderId,
+                    "Member submitted {$provider} reference " . ($utr !== '' ? $utr : '(none)') . " for order {$orderId} (pending verification).", [], $user, $orderInst, $order['branchId'] ?? null);
                 jsonResponse([
                     'success' => true,
-                    'status' => 'paid',
+                    'status' => 'pending',
                     'orderId' => $orderId,
-                    'invoiceId' => $recordedInvoice,
                     'transactionRef' => $utr,
-                    'message' => "UPI payment recorded cleanly (Receipt #{$recordedInvoice})."
+                    'message' => ($provider === 'upi' ? 'UPI' : 'Bank transfer') . ' payment details submitted — awaiting verification by the administration.'
                 ]);
-            } catch (Exception $e) {
-                jsonError($e->getMessage(), 400);
+            } catch (Throwable $e) {
+                error_log('Member payment reference submission failed: ' . $e->getMessage());
+                jsonError('Could not submit payment details right now. Please try again.', 500);
             }
         }
 
@@ -1167,7 +1225,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                 jsonError('Unsupported payment provider.', 400);
             }
         } catch (Throwable $e) {
-            jsonError('Unable to verify payment with ' . ucfirst($provider) . ': ' . $e->getMessage(), 502);
+            error_log('Gateway verification failed: ' . $e->getMessage());
+            jsonError('Unable to verify payment with ' . ucfirst($provider) . '. Please try again later.', 502);
         }
 
         $vStatus = strtolower((string)($verified['status'] ?? 'pending'));
@@ -1190,7 +1249,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'message' => "Payment verified and recorded cleanly (Receipt #{$invoiceId})."
                 ]);
             } catch (Throwable $e) {
-                jsonError($e->getMessage(), 400);
+                error_log('Gateway payment recording failed: ' . $e->getMessage());
+                jsonError('Could not record this payment. Please contact the administrator.', 400);
             }
         }
         if ($vStatus === 'failed') {
@@ -1208,6 +1268,229 @@ function handleSupportAndMemberRoutes($path, $method) {
             'status' => 'pending',
             'orderId' => $orderId,
             'message' => 'Payment is still pending. Please complete it in the gateway window.'
+        ]);
+    }
+
+    // ========================================================================
+    // Admin / Manager: Payment Order Queue & Manual Verification
+    // ========================================================================
+
+    if ($path === '/admin/payment-orders' && $method === 'GET') {
+        $user = requirePermission('financials', 'view');
+        if (!$db) jsonError('Database unavailable.', 503);
+
+        $params = [];
+        $whereClauses = [];
+        $isRoot = isRootUser($user);
+
+        if ($isRoot) {
+            $instFilter = trim((string)($_GET['institutionId'] ?? ''));
+            if ($instFilter !== '' && $instFilter !== 'all') {
+                $whereClauses[] = 'institutionId = ?';
+                $params[] = $instFilter;
+            }
+        } else {
+            $scope = buildScopeWhere($user, '', $params, $_GET['branch'] ?? ($_GET['branchId'] ?? 'all'));
+            if ($scope !== '') $whereClauses[] = $scope;
+        }
+
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'pending')));
+        if ($statusFilter !== '' && $statusFilter !== 'all') {
+            if (!in_array($statusFilter, ['pending', 'paid', 'failed', 'expired'], true)) {
+                jsonError('Invalid status filter. Use pending, paid, failed, expired or all.', 400);
+            }
+            $whereClauses[] = 'status = ?';
+            $params[] = $statusFilter;
+        }
+
+        $providerFilter = strtolower(trim((string)($_GET['provider'] ?? 'manual')));
+        if ($providerFilter !== '' && $providerFilter !== 'all') {
+            if (!in_array($providerFilter, ['manual', 'upi', 'bank_transfer', 'gateway', 'razorpay', 'stripe', 'cashfree', 'billdesk'], true)) {
+                jsonError('Invalid provider filter.', 400);
+            }
+            if ($providerFilter === 'manual') {
+                $whereClauses[] = "provider IN ('upi','bank_transfer')";
+            } elseif ($providerFilter === 'gateway') {
+                $whereClauses[] = "provider IN ('razorpay','stripe','cashfree','billdesk','gateway')";
+            } else {
+                $whereClauses[] = 'provider = ?';
+                $params[] = $providerFilter;
+            }
+        }
+
+        $whereSql = $whereClauses ? ('WHERE ' . implode(' AND ', $whereClauses)) : '';
+        try {
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, userId, studentId, studentName, invoiceId, provider, providerMode, orderMode, orderAmount, discount, finalPaid, paymentMethod, upiId, transactionRef, customerUpi, status, currency, failureReason, expiresAt, verifiedAt, recordedInvoiceId, createdBy, createdAt, updatedAt FROM payment_orders {$whereSql} ORDER BY createdAt DESC LIMIT 500");
+            $stmt->execute($params);
+            $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            error_log('Payment order listing failed: ' . $e->getMessage());
+            jsonError('Could not load payment orders. Please try again.', 500);
+        }
+
+        jsonResponse(['success' => true, 'orders' => $orders]);
+    }
+
+    if ($path === '/admin/payment-orders/verify' && $method === 'POST') {
+        // Manual payment confirmation is a privileged action.
+        $user = requirePermission('financials', 'manage');
+        if (!$db) jsonError('Database unavailable.', 503);
+
+        $body = getJsonBody();
+        $orderId = trim((string)($body['orderId'] ?? ''));
+        $action = strtolower(trim((string)($body['action'] ?? 'approve')));
+        $reason = trim((string)($body['reason'] ?? ''));
+        if ($orderId === '') jsonError('Payment order ID is required.', 400);
+        if (!in_array($action, ['approve', 'reject'], true)) {
+            jsonError('Invalid action. Use approve or reject.', 400);
+        }
+
+        $order = oxyfitGetPaymentOrder($db, $orderId);
+        if (!$order) jsonError('Payment order not found.', 404);
+
+        $isRoot = isRootUser($user);
+        $userInst = (string)($user['institutionId'] ?? 'inst_default');
+        $orderInst = (string)($order['institutionId'] ?? 'inst_default');
+        if (!$isRoot && $orderInst !== $userInst) {
+            jsonError('403 Forbidden. Cross-institution payment order access denied.', 403);
+        }
+        if (!in_array(strtolower((string)($order['provider'] ?? '')), ['upi', 'bank_transfer'], true)) {
+            jsonError('Only manual UPI or bank transfer payment orders can be verified here.', 400);
+        }
+        // Branch-scoped managers may only act on orders within their allowed branches.
+        assertBranchAccess($user, $order['branchId'] ?? null, $orderInst);
+
+        if (($order['status'] ?? '') === 'paid') {
+            jsonResponse([
+                'success' => true,
+                'status' => 'paid',
+                'orderId' => $orderId,
+                'invoiceId' => $order['recordedInvoiceId'] ?? ($order['invoiceId'] ?? ''),
+                'alreadyRecorded' => true,
+                'message' => 'Payment order was already verified and recorded.'
+            ]);
+        }
+
+        if ($action === 'reject') {
+            if (($order['status'] ?? '') === 'failed') {
+                jsonResponse([
+                    'success' => true,
+                    'status' => 'failed',
+                    'orderId' => $orderId,
+                    'message' => 'Payment order was already rejected.'
+                ]);
+            }
+            $rejectReason = $reason !== '' ? $reason : 'Rejected by administrator';
+            try {
+                oxyfitFailPaymentOrder($db, $order, $rejectReason);
+                logAudit('financials', 'payment_order_rejected', 'payment_orders', $orderId,
+                    "Manual payment order {$orderId} rejected: {$rejectReason}", [], $user, $orderInst, $order['branchId'] ?? null);
+            } catch (Throwable $e) {
+                error_log('Payment order rejection failed: ' . $e->getMessage());
+                jsonError('Could not reject this payment order. Please try again.', 500);
+            }
+            jsonResponse([
+                'success' => true,
+                'status' => 'failed',
+                'orderId' => $orderId,
+                'message' => 'Payment order rejected.'
+            ]);
+        }
+
+        if (($order['status'] ?? '') === 'failed' || ($order['status'] ?? '') === 'expired') {
+            jsonError('This payment order is no longer pending and cannot be approved.', 400);
+        }
+
+        $utr = trim((string)($body['transactionRef'] ?? ($order['transactionRef'] ?? '')));
+        if ($utr === '') {
+            jsonError('A transaction reference / UTR is required before approving this payment.', 400);
+        }
+
+        $provider = strtolower((string)$order['provider']);
+        $paymentMethod = $provider === 'upi' ? 'UPI' : 'Bank Transfer';
+        $category = $provider === 'upi' ? 'UPI Transfer' : 'Bank Transfer';
+        $actorName = $user['username'] ?? ($user['name'] ?? 'admin');
+
+        try {
+            $result = dbRunInTransaction(function (PDO $tx) use ($orderId, $orderInst, $utr, $paymentMethod, $category, $actorName, $user, $reason) {
+                // Re-read inside the transaction so concurrent approvals cannot double-record.
+                $fresh = oxyfitGetPaymentOrder($tx, $orderId);
+                if (!$fresh) {
+                    throw new RuntimeException('Payment order disappeared during approval.');
+                }
+                if (($fresh['status'] ?? '') === 'paid') {
+                    return [
+                        'alreadyRecorded' => true,
+                        'invoiceId' => $fresh['recordedInvoiceId'] ?? ($fresh['invoiceId'] ?? ''),
+                        'transactionRef' => $fresh['transactionRef'] ?? $utr
+                    ];
+                }
+                if (($fresh['status'] ?? '') !== 'pending') {
+                    throw new RuntimeException('Payment order is not pending.');
+                }
+
+                $branchId = $fresh['branchId'] ?? 'HQ';
+                $studentId = $fresh['studentId'] ?? '';
+                $invoiceId = ($fresh['invoiceId'] ?? '') !== '' ? $fresh['invoiceId'] : generateInvoiceNo($studentId, $branchId, $orderInst);
+                $notes = "Manual {$paymentMethod} payment approved by {$actorName} (order {$orderId})"
+                    . ($reason !== '' ? ". Note: {$reason}" : '.');
+                $res = recordFeePaymentTransaction([
+                    'institutionId' => $orderInst,
+                    'branchId' => $branchId,
+                    'studentId' => $studentId,
+                    'studentName' => $fresh['studentName'] ?? '',
+                    'feeType' => 'tuition',
+                    'category' => $category,
+                    'origAmount' => $fresh['orderAmount'],
+                    'discount' => $fresh['discount'],
+                    'finalPaid' => $fresh['finalPaid'],
+                    'paymentMethod' => $paymentMethod,
+                    'transactionRef' => $utr,
+                    'date' => date('Y-m-d'),
+                    'invoiceId' => $invoiceId,
+                    'referenceKey' => "txn:{$orderInst}:{$utr}",
+                    'notes' => $notes,
+                    'status' => 'Paid',
+                    'createdBy' => $actorName
+                ], $user);
+                $recordedInvoice = $res['invoiceId'] ?? $invoiceId;
+
+                $upd = $tx->prepare("UPDATE payment_orders SET status = 'paid', verifiedAt = ?, recordedInvoiceId = ?, transactionRef = ?, updatedAt = ? WHERE id = ? AND status = 'pending'");
+                $upd->execute([date('c'), $recordedInvoice, $utr, date('c'), $orderId]);
+                if ($upd->rowCount() < 1) {
+                    throw new RuntimeException('Payment order changed state during approval.');
+                }
+                logAudit('financials', 'payment_recorded', 'financials', $recordedInvoice,
+                    "Manual {$paymentMethod} payment verified for order {$orderId} (UTR {$utr}).", [], $user, $orderInst, $branchId);
+                return [
+                    'alreadyRecorded' => false,
+                    'invoiceId' => $recordedInvoice,
+                    'transactionRef' => $utr
+                ];
+            });
+        } catch (Throwable $e) {
+            error_log('Manual payment approval failed: ' . $e->getMessage());
+            $eMsg = $e->getMessage();
+            // Concurrent state change: the order was paid/rejected/expired while approving.
+            if (stripos($eMsg, 'not pending') !== false || stripos($eMsg, 'changed state') !== false || stripos($eMsg, 'disappeared') !== false) {
+                jsonError('This payment order is no longer pending and could not be approved. Refresh and try again.', 409);
+            }
+            $msg = strpos($eMsg, 'Duplicate') !== false || strpos($eMsg, 'already exists') !== false || strpos($eMsg, 'already been') !== false
+                ? 'This transaction reference / UTR has already been recorded.'
+                : 'Could not record this payment. Please check the details and try again.';
+            jsonError($msg, 400);
+        }
+
+        jsonResponse([
+            'success' => true,
+            'status' => 'paid',
+            'orderId' => $orderId,
+            'invoiceId' => $result['invoiceId'] ?? '',
+            'transactionRef' => $result['transactionRef'] ?? $utr,
+            'alreadyRecorded' => !empty($result['alreadyRecorded']),
+            'message' => !empty($result['alreadyRecorded'])
+                ? 'Payment order was already verified and recorded.'
+                : 'Payment verified and recorded cleanly (Receipt #' . ($result['invoiceId'] ?? '') . ').'
         ]);
     }
 }

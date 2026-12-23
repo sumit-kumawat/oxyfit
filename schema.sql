@@ -170,7 +170,7 @@ CREATE TABLE IF NOT EXISTS `attendance` (
   `notes` TEXT NULL,
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL,
-  UNIQUE KEY `uniq_att_student_date` (`institutionId`, `branchId`, `studentId`, `date`),
+  UNIQUE KEY `uniq_att_student_date` (`institutionId`, `studentId`, `date`),
   INDEX `idx_att_date` (`date`),
   INDEX `idx_att_student` (`studentId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -191,7 +191,7 @@ CREATE TABLE IF NOT EXISTS `staff_attendance` (
   `markedBy` VARCHAR(100) NULL,
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL,
-  UNIQUE KEY `uniq_staff_att_date` (`institutionId`, `branchId`, `staffId`, `date`),
+  UNIQUE KEY `uniq_staff_att_date` (`institutionId`, `staffId`, `date`),
   INDEX `idx_staff_att_date` (`date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -631,6 +631,7 @@ CREATE TABLE IF NOT EXISTS `notifications` (
   `templateCode` VARCHAR(80) NULL,
   `subject` VARCHAR(255) NULL,
   `messageText` TEXT NULL,
+  `emailHtml` TEXT NULL,
   `whatsappStatus` VARCHAR(30) DEFAULT 'pending',
   `emailStatus` VARCHAR(30) DEFAULT 'pending',
   `providerMessageId` VARCHAR(120) NULL,
@@ -791,5 +792,7 @@ CREATE TABLE IF NOT EXISTS `payment_orders` (
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL,
   INDEX `idx_pay_orders_inst_status` (`institutionId`, `status`),
-  INDEX `idx_pay_orders_reference` (`referenceKey`)
+  UNIQUE KEY `uniq_pay_orders_reference` (`referenceKey`),
+  UNIQUE KEY `uniq_pay_orders_provider_order` (`provider`, `providerOrderId`),
+  UNIQUE KEY `uniq_pay_orders_provider_txn` (`provider`, `providerTransactionId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

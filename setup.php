@@ -147,6 +147,110 @@ function setup_require_root_or_deny() {
     }
 }
 
+// Resolve a user-supplied SQLite path to a file directly inside the app root.
+// Returns null for traversal/arbitrary paths so the installer can never open or
+// create a database outside the application directory.
+function setup_resolve_sqlite_path($input) {
+    $raw = trim((string)$input);
+    if ($raw === '') {
+        return __DIR__ . '/oxyfit_manager.sqlite';
+    }
+    if (strpos($raw, "\0") !== false) {
+        return null;
+    }
+    $isAbsolute = (strpos($raw, '/') === 0) || (bool)preg_match('/^[A-Za-z]:[\\\\\/]/', $raw);
+    $candidate = $isAbsolute ? $raw : (__DIR__ . '/' . $raw);
+    $appRoot = realpath(__DIR__);
+    $realDir = realpath(dirname($candidate));
+    if ($appRoot === false || $realDir === false || $realDir !== $appRoot) {
+        return null;
+    }
+    $base = basename($candidate);
+    if ($base === '' || $base === '.' || $base === '..' || !preg_match('/^[A-Za-z0-9._-]+\.sqlite$/i', $base)) {
+        return null;
+    }
+    return $appRoot . DIRECTORY_SEPARATOR . $base;
+}
+
+// One-time credential backup download. The payload lives only in the installer
+// session for 15 minutes and is never embedded in the rendered HTML/JS.
+if (isset($_GET['action']) && $_GET['action'] === 'download_backup') {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store, no-cache, must-revalidate, private');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'error' => 'POST required.']);
+        exit;
+    }
+    $postedCsrf = (string)($_POST['csrf_token'] ?? '');
+    $sessToken = (string)($_SESSION['setup_csrf_token'] ?? '');
+    if ($sessToken === '' || !hash_equals($sessToken, $postedCsrf)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Security token mismatch.']);
+        exit;
+    }
+    $payload = $_SESSION['setup_backup_payload'] ?? null;
+    $expires = (int)($_SESSION['setup_backup_expires'] ?? 0);
+    if (!is_array($payload) || $expires < time()) {
+        unset($_SESSION['setup_backup_payload'], $_SESSION['setup_backup_expires']);
+        http_response_code(410);
+        echo json_encode(['success' => false, 'error' => 'Credentials backup is no longer available. Sign in as root to manage credentials.']);
+        exit;
+    }
+    $format = strtolower(trim((string)($_POST['format'] ?? 'json')));
+    if ($format !== 'txt' && $format !== 'json') {
+        $format = 'json';
+    }
+    $filename = 'oxyfit-manager-credentials-backup.' . $format;
+    header('Content-Disposition: attachment; filename="' . $filename . '"');
+    header('X-Content-Type-Options: nosniff');
+    if ($format === 'json') {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+    $cron = is_array($payload['cron'] ?? null) ? $payload['cron'] : [];
+    $lines = [
+        'OxyFit MANAGER - INSTALLATION CREDENTIALS & DATABASE BACKUP',
+        '==========================================================',
+        'Installed At : ' . ($payload['installedAt'] ?? ''),
+        'Portal URL   : ' . ($payload['appUrl'] ?? ''),
+        '',
+        '[1. ROOT USER ACCOUNT]',
+        'Username     : ' . ($payload['rootAccount']['username'] ?? ''),
+        'Display Name : ' . ($payload['rootAccount']['name'] ?? ''),
+        'Email        : ' . (($payload['rootAccount']['email'] ?? '') !== '' ? $payload['rootAccount']['email'] : '(none)'),
+        'Password     : ' . ($payload['rootAccount']['password'] ?? ''),
+        '',
+        '[2. DEFAULT TENANT ADMIN ACCOUNT]',
+        'Username     : ' . ($payload['defaultAdminAccount']['username'] ?? ''),
+        'Display Name : ' . ($payload['defaultAdminAccount']['name'] ?? ''),
+        'Email        : ' . ($payload['defaultAdminAccount']['email'] ?? ''),
+        'Password     : ' . ($payload['defaultAdminAccount']['password'] ?? ''),
+        '',
+        '[3. DATABASE CONFIGURATION]',
+        'Driver       : ' . ($payload['database']['driver'] ?? ''),
+        'Host         : ' . ($payload['database']['host'] ?? ''),
+        'Port         : ' . ($payload['database']['port'] ?? ''),
+        'DB Name      : ' . ($payload['database']['name'] ?? ''),
+        'DB Username  : ' . ($payload['database']['username'] ?? ''),
+        'DB Password  : ' . (($payload['database']['password'] ?? '') !== '' ? $payload['database']['password'] : '(none)'),
+        'Install Mode : ' . ($payload['database']['mode'] ?? ''),
+        'Tables Count : ' . ($payload['database']['tablesVerified'] ?? ''),
+        '',
+        '[4. CRON SYNC]',
+        'Schedule     : ' . ($cron['schedule'] ?? '*/5 * * * *'),
+        'CLI Command  : ' . ($cron['command'] ?? ''),
+        'URL          : ' . ($cron['url'] ?? ''),
+        'Header       : X-Cron-Secret: ' . ($cron['secret'] ?? ''),
+        '',
+        'KEEP THIS FILE SECURE AND DELETE FROM PUBLIC DOWNLOADS AFTER STORING.'
+    ];
+    header('Content-Type: text/plain; charset=utf-8');
+    echo implode("\n", $lines);
+    exit;
+}
+
 // Action: Attempt to create & set directory permissions safely
 if (isset($_GET['action']) && $_GET['action'] === 'fix_perms') {
     setup_require_root_or_deny();
@@ -179,11 +283,15 @@ if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
     $dbName = trim($_POST['db_name'] ?? '');
     $dbUser = trim($_POST['db_user'] ?? '');
     $dbPass = trim($_POST['db_pass'] ?? '');
-    $sqliteFile = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/oxyfit_manager.sqlite');
+    $sqliteFile = setup_resolve_sqlite_path($_POST['sqlite_file'] ?? '');
 
     if ($dbDriver === 'sqlite') {
         if (!extension_loaded('pdo_sqlite')) {
             echo json_encode(['success' => false, 'error' => 'PDO SQLite extension is not enabled on this PHP runtime.']);
+            exit;
+        }
+        if ($sqliteFile === null) {
+            echo json_encode(['success' => false, 'error' => 'SQLite database file must be a .sqlite file inside the application root directory.']);
             exit;
         }
         try {
@@ -298,7 +406,8 @@ $dbPort = trim($_POST['db_port'] ?? '');
 $dbName = trim($_POST['db_name'] ?? '');
 $dbUser = trim($_POST['db_user'] ?? '');
 $dbPass = (string)($_POST['db_pass'] ?? '');
-$sqliteFileInput = trim($_POST['sqlite_file'] ?? '') ?: (__DIR__ . '/oxyfit_manager.sqlite');
+$sqliteFileRaw = trim($_POST['sqlite_file'] ?? '');
+$sqliteFileInput = setup_resolve_sqlite_path($sqliteFileRaw);
 
 $rootName = trim($_POST['root_name'] ?? 'ROOT');
 $rootEmail = trim($_POST['root_email'] ?? '');
@@ -316,6 +425,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Security Token Mismatch. Please refresh the page and try again.';
     } elseif (!$allRequirementsPassed) {
         $error = 'Step 0 prerequisite or directory permission checks failed. Please fix permissions before continuing.';
+    } elseif ($dbDriver === 'sqlite' && $sqliteFileInput === null) {
+        $error = 'SQLite database file must be a .sqlite file inside the application root directory.';
     } elseif ($dbDriver === 'mysql' && (empty($dbHost) || empty($dbName) || empty($dbUser))) {
         $error = 'Step 1 requires DB Host, DB Name, and DB Username.';
     } elseif ($rootName === '' || $rootPass === '') {
@@ -521,16 +632,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $t) {
                 $cronSecret = '';
             }
+            $intervalMins = preg_replace('/[^0-9]/', '', (string)$cronInterval) ?: '5';
             $installSummary['cron'] = [
-                'intervalMinutes' => preg_replace('/[^0-9]/', '', (string)$cronInterval) ?: '5',
-                'schedule' => '*/' . (preg_replace('/[^0-9]/', '', (string)$cronInterval) ?: '5') . ' * * * *',
+                'intervalMinutes' => $intervalMins,
+                'schedule' => '*/' . $intervalMins . ' * * * *',
                 'phpBinary' => PHP_BINARY ?: 'php',
                 'scriptPath' => $cronCliPath,
                 'command' => escapeshellarg(PHP_BINARY ?: 'php') . ' ' . escapeshellarg($cronCliPath),
                 'url' => "{$scheme}://{$host}/api/cron.php",
-                'urlWithSecret' => "{$scheme}://{$host}/api/cron.php?secret=" . rawurlencode($cronSecret),
                 'secret' => $cronSecret
             ];
+
+            // Deliver full credentials only through a one-time, session-backed download.
+            // The rendered page never embeds passwords or secrets in HTML/JS.
+            session_regenerate_id(true);
+            $_SESSION['setup_csrf_token'] = bin2hex(random_bytes(32));
+            $csrfToken = $_SESSION['setup_csrf_token'];
+            $_SESSION['setup_backup_payload'] = $installSummary;
+            $_SESSION['setup_backup_expires'] = time() + 900;
+
+            $displaySummary = $installSummary;
+            $displaySummary['database']['password'] = $installSummary['database']['password'] !== '' ? '••••••••' : '';
+            $displaySummary['rootAccount']['password'] = '••••••••';
+            $displaySummary['defaultAdminAccount']['password'] = '••••••••';
+            $displaySummary['cron']['secret'] = $installSummary['cron']['secret'] !== '' ? '••••••••' : '';
+            $installSummary = $displaySummary;
 
             $success = "Installation Completed! Database verified ({$postAudit['existingCount']} tables ready), ROOT account initialized, and both reserved logins (root + admin) were verified against the passwords you provided.";
         } catch (Throwable $t) {
@@ -630,6 +756,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <div>Email: <strong class="font-mono"><?= $installSummary['rootAccount']['email'] !== '' ? htmlspecialchars($installSummary['rootAccount']['email']) : '<span class="text-slate-400">(none provided)</span>' ?></strong></div>
               <div class="pt-1 mt-2 border-t border-slate-100">Default Admin Login: <strong class="font-mono">admin</strong></div>
               <div>Admin Password (One-Time): <strong class="font-mono text-amber-600"><?= htmlspecialchars($installSummary['defaultAdminAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
+              <div class="text-[11px] text-slate-500 pt-1">Passwords are masked here for safety. Use <strong>Download Backup</strong> below to save the full credentials; the download link is one-time and expires in 15 minutes.</div>
             </div>
             <div class="space-y-1.5">
               <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">Database Details</div>
@@ -637,6 +764,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <div>Host / DB: <strong class="font-mono"><?= htmlspecialchars($installSummary['database']['host']) ?> / <?= htmlspecialchars($installSummary['database']['name']) ?></strong></div>
               <div>Mode: <strong><?= htmlspecialchars($installSummary['database']['mode']) ?></strong></div>
               <div>Tables Verified: <strong><?= (int)$installSummary['database']['tablesVerified'] ?></strong></div>
+              <div class="text-[11px] text-slate-500 pt-1">Database username and password are included in the credentials backup file only.</div>
             </div>
           </div>
 
@@ -678,9 +806,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
               <div>
                 <div class="font-semibold text-slate-700 text-[11px]">Option B — URL Cron (shared hosting, no CLI required)</div>
-                <div class="text-[10px] text-slate-500 mb-0.5 mt-1">Request URL (set this as the cron target; sends the secret automatically)</div>
-                <input type="text" readonly class="w-full font-mono text-[11px] bg-slate-900 text-emerald-400 border-slate-700" value="<?= htmlspecialchars($installSummary['cron']['urlWithSecret'] ?? '') ?>" onclick="this.select()" />
-                <div class="text-[10px] text-slate-500 mt-1">Or send header <span class="font-mono">X-Cron-Secret: <?= htmlspecialchars($installSummary['cron']['secret'] ?? '') ?></span> to <span class="font-mono"><?= htmlspecialchars($installSummary['cron']['url'] ?? '') ?></span>. The secret is stored in the database and included in your downloaded backup.</div>
+                <div class="text-[10px] text-slate-500 mb-0.5 mt-1">Cron target URL</div>
+                <input type="text" readonly class="w-full font-mono text-[11px] bg-slate-900 text-emerald-400 border-slate-700" value="<?= htmlspecialchars($installSummary['cron']['url'] ?? '') ?>" onclick="this.select()" />
+                <div class="text-[10px] text-slate-500 mt-1">Send header <span class="font-mono">X-Cron-Secret: <?= htmlspecialchars($installSummary['cron']['secret'] ?? '') ?></span> with the request. Copy the exact secret value from your downloaded backup file — the secret is stored encrypted in the database and is never placed in the URL.</div>
               </div>
             </div>
           </div>
@@ -693,62 +821,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
         </div>
         <script>
-          const __OxyFit_BACKUP_PAYLOAD = <?= json_encode($installSummary, JSON_UNESCAPED_SLASHES) ?>;
-          function downloadInstallBackup(ext) {
-            const d = __OxyFit_BACKUP_PAYLOAD;
-            let content = '';
-            let mime = 'text/plain;charset=utf-8';
-            if (ext === 'json') {
-              content = JSON.stringify(d, null, 2);
-              mime = 'application/json;charset=utf-8';
-            } else {
-              content = [
-                'OxyFit MANAGER - INSTALLATION CREDENTIALS & DATABASE BACKUP',
-                '==========================================================',
-                'Installed At : ' + d.installedAt,
-                'Portal URL   : ' + d.appUrl,
-                '',
-                '[1. ROOT USER ACCOUNT]',
-                'Username     : ' + d.rootAccount.username,
-                'Display Name : ' + d.rootAccount.name,
-                'Email        : ' + (d.rootAccount.email || '(none)'),
-                'Password     : ' + d.rootAccount.password,
-                '',
-                '[2. DEFAULT TENANT ADMIN ACCOUNT]',
-                'Username     : ' + d.defaultAdminAccount.username,
-                'Display Name : ' + d.defaultAdminAccount.name,
-                'Email        : ' + d.defaultAdminAccount.email,
-                'Password     : ' + d.defaultAdminAccount.password,
-                '',
-                '[3. DATABASE CONFIGURATION]',
-                'Driver       : ' + d.database.driver,
-                'Host         : ' + d.database.host,
-                'Port         : ' + d.database.port,
-                'DB Name      : ' + d.database.name,
-                'DB Username  : ' + d.database.username,
-                'DB Password  : ' + (d.database.password || '(none)'),
-                'Install Mode : ' + d.database.mode,
-                'Tables Count : ' + d.database.tablesVerified,
-                '',
-                '',
-                '[4. CRON SYNC]',
-                'Schedule     : ' + (d.cron ? d.cron.schedule : '*/5 * * * *'),
-                'CLI Command  : ' + (d.cron ? d.cron.command : ''),
-                'URL          : ' + (d.cron ? d.cron.urlWithSecret : ''),
-                'Cron Secret  : ' + (d.cron ? d.cron.secret : ''),
-                '',
-                'KEEP THIS FILE SECURE AND DELETE FROM PUBLIC DOWNLOADS AFTER STORING.'
-              ].join('\n');
+          const __OxyFit_SETUP_CSRF = <?= json_encode($csrfToken, JSON_UNESCAPED_SLASHES) ?>;
+          async function downloadInstallBackup(ext) {
+            const format = ext === 'json' ? 'json' : 'txt';
+            try {
+              const body = new URLSearchParams();
+              body.set('csrf_token', __OxyFit_SETUP_CSRF);
+              body.set('format', format);
+              const res = await fetch('setup.php?action=download_backup', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+              });
+              if (!res.ok) {
+                let message = 'Credentials backup is no longer available.';
+                try {
+                  const data = await res.json();
+                  if (data && data.error) message = data.error;
+                } catch (_) {}
+                alert(message);
+                return;
+              }
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'oxyfit-manager-credentials-backup.' + format;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+              alert('Could not download the credentials backup. Please try again.');
             }
-            const blob = new Blob([content], { type: mime });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'oxyfit-manager-credentials-backup.' + ext;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
           }
           document.getElementById('step-badge-0').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
           document.getElementById('step-badge-1').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';

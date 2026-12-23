@@ -150,19 +150,30 @@ function dispatchCentralNotification(PDO $db, array $opts) {
     $lastError = !empty($errors) ? implode(' | ', $errors) : null;
     $sentAt = ($waStatus === 'sent' || $emailStatus === 'sent') ? $now : null;
 
-    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-    $sql = $driver === 'mysql'
-        ? "REPLACE INTO notifications (id, institutionId, branchId, eventCode, recipientType, recipientName, recipientPhone, recipientEmail, channel, templateCode, subject, messageText, whatsappStatus, emailStatus, providerMessageId, attempts, maxAttempts, lastError, consentObtained, scheduledAt, sentAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        : "INSERT OR REPLACE INTO notifications (id, institutionId, branchId, eventCode, recipientType, recipientName, recipientPhone, recipientEmail, channel, templateCode, subject, messageText, whatsappStatus, emailStatus, providerMessageId, attempts, maxAttempts, lastError, consentObtained, scheduledAt, sentAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
     $attempts = (int)($opts['attempts'] ?? 1);
-    $db->prepare($sql)->execute([
-        $notifId, $institutionId, $branchId, $eventCode, $recipientType,
-        $recipientName, $recipientPhone, $recipientEmail, $channel, $templateCode,
-        $renderedSubject, $renderedWaText, $waStatus, $emailStatus, $providerMsgId,
-        $attempts, $maxAttempts, $lastError, $consentObtained ? 1 : 0,
-        $opts['scheduledAt'] ?? $now, $sentAt, $opts['createdAt'] ?? $now
-    ]);
+    $existing = $db->prepare("SELECT id, isRead, readAt FROM notifications WHERE id = ?");
+    $existing->execute([$notifId]);
+    $existingRow = $existing->fetch();
+    if ($existingRow) {
+        // Preserve isRead/readAt so a retry or re-dispatch never wipes read state.
+        $db->prepare("UPDATE notifications SET institutionId = ?, branchId = ?, eventCode = ?, recipientType = ?, recipientName = ?, recipientPhone = ?, recipientEmail = ?, channel = ?, templateCode = ?, subject = ?, messageText = ?, emailHtml = ?, whatsappStatus = ?, emailStatus = ?, providerMessageId = ?, attempts = ?, maxAttempts = ?, lastError = ?, consentObtained = ?, scheduledAt = ?, sentAt = ? WHERE id = ?")
+           ->execute([
+               $institutionId, $branchId, $eventCode, $recipientType,
+               $recipientName, $recipientPhone, $recipientEmail, $channel, $templateCode,
+               $renderedSubject, $renderedWaText, $renderedEmailHtml, $waStatus, $emailStatus, $providerMsgId,
+               $attempts, $maxAttempts, $lastError, $consentObtained ? 1 : 0,
+               $opts['scheduledAt'] ?? $now, $sentAt, $notifId
+           ]);
+    } else {
+        $db->prepare("INSERT INTO notifications (id, institutionId, branchId, eventCode, recipientType, recipientName, recipientPhone, recipientEmail, channel, templateCode, subject, messageText, emailHtml, whatsappStatus, emailStatus, providerMessageId, attempts, maxAttempts, lastError, consentObtained, scheduledAt, sentAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+           ->execute([
+               $notifId, $institutionId, $branchId, $eventCode, $recipientType,
+               $recipientName, $recipientPhone, $recipientEmail, $channel, $templateCode,
+               $renderedSubject, $renderedWaText, $renderedEmailHtml, $waStatus, $emailStatus, $providerMsgId,
+               $attempts, $maxAttempts, $lastError, $consentObtained ? 1 : 0,
+               $opts['scheduledAt'] ?? $now, $sentAt, $opts['createdAt'] ?? $now
+           ]);
+    }
 
     // Alert admin if notification failed so failures are never silently lost
     if ($waStatus === 'failed' || $emailStatus === 'failed') {
@@ -207,6 +218,7 @@ function retryNotificationById(PDO $db, $notificationId, $institutionId) {
         'templateCode' => $row['templateCode'],
         'subject' => $row['subject'],
         'messageText' => $row['messageText'],
+        'emailHtml' => $row['emailHtml'] ?? null,
         'consentObtained' => (bool)$row['consentObtained'],
         'attempts' => ((int)$row['attempts']) + 1,
         'maxAttempts' => (int)$row['maxAttempts'],

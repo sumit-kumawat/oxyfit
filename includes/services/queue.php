@@ -26,8 +26,9 @@ function enqueueJob(PDO $db, $jobType, array $payload, $institutionId = 'inst_de
 
 function processPendingJobs(PDO $db, $limit = 20) {
     $now = date('c');
-    $stmt = $db->prepare("SELECT * FROM job_queue WHERE status = 'pending' AND (runAt IS NULL OR runAt <= ?) ORDER BY createdAt ASC LIMIT ?");
-    $stmt->execute([$now, (int)$limit]);
+    $safeLimit = max(1, min(100, (int)$limit));
+    $stmt = $db->prepare("SELECT * FROM job_queue WHERE status = 'pending' AND (runAt IS NULL OR runAt <= ?) ORDER BY createdAt ASC LIMIT {$safeLimit}");
+    $stmt->execute([$now]);
     $jobs = $stmt->fetchAll();
 
     $processed = 0;
@@ -35,12 +36,18 @@ function processPendingJobs(PDO $db, $limit = 20) {
     $failed = 0;
 
     foreach ($jobs as $job) {
-        $processed++;
-        $attempts = (int)$job['attempts'] + 1;
         $maxAttempts = max(1, (int)$job['maxAttempts']);
         $payload = json_decode($job['payloadJson'] ?? '{}', true) ?: [];
 
-        $db->prepare("UPDATE job_queue SET status = 'processing', attempts = ? WHERE id = ?")->execute([$attempts, $job['id']]);
+        // Atomic claim: only one worker may pick up a pending job. The rowCount
+        // guard prevents duplicate processing when two cron runs overlap.
+        $claim = $db->prepare("UPDATE job_queue SET status = 'processing', attempts = attempts + 1 WHERE id = ? AND status = 'pending'");
+        $claim->execute([$job['id']]);
+        if ($claim->rowCount() !== 1) {
+            continue;
+        }
+        $processed++;
+        $attempts = ((int)$job['attempts']) + 1;
 
         $ok = false;
         $err = null;

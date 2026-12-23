@@ -23,6 +23,8 @@ DirectoryIndex index.php
     RewriteRule ^(schema\.sql|seed\.php|db\.json|version\.txt|router\.php)$ - [F,L]
     RewriteRule ^oxyfit_manager\.sqlite - [F,L]
     RewriteRule ^\. - [F,L]
+    # Never serve deploy archives or backups over HTTP
+    RewriteRule \.(zip|tar|gz|tgz|rar|7z|phar)$ - [F,L]
     # Explicit secret-file blocks (defense in depth even if the rules above change)
     RewriteRule ^\.bootstrap_credentials\.json$ - [F,L]
     RewriteRule ^config/(database|app_key)\.php$ - [F,L]
@@ -48,7 +50,7 @@ DirectoryIndex index.php
 </IfModule>
 
 # Hard deny for data/secret files even where the module is enabled
-<FilesMatch "\.(sqlite|sqlite-wal|sqlite-shm|sql|lock|log|bak|env|ini|sh)$">
+<FilesMatch "\.(sqlite|sqlite-wal|sqlite-shm|sql|lock|log|bak|env|ini|sh|zip|tar|gz|tgz|rar|7z|phar)$">
     Require all denied
 </FilesMatch>
 

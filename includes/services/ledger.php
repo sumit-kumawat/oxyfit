@@ -5,10 +5,14 @@ require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
 
 function postLedgerEntry(PDO $db, array $opts) {
-    $referenceKey = $opts['referenceKey'] ?? null;
-    if ($referenceKey) {
-        $chk = $db->prepare("SELECT id, entryNo FROM financial_ledger WHERE referenceKey = ?");
-        $chk->execute([$referenceKey]);
+    $institutionId = trim((string)($opts['institutionId'] ?? 'inst_default')) ?: 'inst_default';
+    $branchId = trim((string)($opts['branchId'] ?? 'HQ')) ?: 'HQ';
+    $referenceKey = isset($opts['referenceKey']) ? trim((string)$opts['referenceKey']) : null;
+    if ($referenceKey === '') $referenceKey = null;
+
+    if ($referenceKey !== null) {
+        $chk = $db->prepare("SELECT id, entryNo FROM financial_ledger WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+        $chk->execute([$institutionId, $referenceKey]);
         $existing = $chk->fetch();
         if ($existing) {
             return ['duplicate' => true, 'id' => $existing['id'], 'entryNo' => $existing['entryNo']];
@@ -16,36 +20,55 @@ function postLedgerEntry(PDO $db, array $opts) {
     }
 
     $id = $opts['id'] ?? generateUuid('led');
-    $branchForId = $opts['branchId'] ?? 'HQ';
-    $instForId = $opts['institutionId'] ?? 'inst_default';
-    $entryNo = $opts['entryNo'] ?? generateLedgerEntryNo($branchForId, $instForId);
-    $txnDate = $opts['txnDate'] ?? date('Y-m-d');
-    $entryType = strtolower($opts['entryType'] ?? 'credit') === 'debit' ? 'debit' : 'credit';
-    $amount = round((float)($opts['amount'] ?? 0), 2);
+    $entryNo = $opts['entryNo'] ?? generateLedgerEntryNo($branchId, $institutionId);
+    $txnDate = trim((string)($opts['txnDate'] ?? ''));
+    if ($txnDate === '') $txnDate = date('Y-m-d');
+    if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($txnDate)) {
+        throw new Exception('Invalid ledger transaction date. Expected YYYY-MM-DD.');
+    }
+    $entryType = strtolower((string)($opts['entryType'] ?? 'credit')) === 'debit' ? 'debit' : 'credit';
+    $rawAmount = $opts['amount'] ?? 0;
+    if (!is_numeric($rawAmount) || !is_finite((float)$rawAmount)) {
+        throw new Exception('Ledger amount must be a valid number.');
+    }
+    $amount = round((float)$rawAmount, 2);
     if ($amount < 0) {
         throw new Exception('Ledger amount cannot be negative.');
     }
 
     $stmt = $db->prepare("INSERT INTO financial_ledger (id, institutionId, branchId, entryNo, txnDate, entryType, category, sourceType, sourceId, referenceKey, description, partyName, paymentMethod, amount, status, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    $stmt->execute([
-        $id,
-        $opts['institutionId'] ?? 'inst_default',
-        $opts['branchId'] ?? 'HQ',
-        $entryNo,
-        $txnDate,
-        $entryType,
-        $opts['category'] ?? 'General',
-        $opts['sourceType'] ?? 'other',
-        $opts['sourceId'] ?? null,
-        $referenceKey,
-        $opts['description'] ?? '',
-        $opts['partyName'] ?? '',
-        $opts['paymentMethod'] ?? 'Cash',
-        $amount,
-        $opts['status'] ?? 'posted',
-        $opts['createdBy'] ?? 'system',
-        date('c')
-    ]);
+    try {
+        $stmt->execute([
+            $id,
+            $institutionId,
+            $branchId,
+            $entryNo,
+            $txnDate,
+            $entryType,
+            $opts['category'] ?? 'General',
+            $opts['sourceType'] ?? 'other',
+            $opts['sourceId'] ?? null,
+            $referenceKey,
+            $opts['description'] ?? '',
+            $opts['partyName'] ?? '',
+            $opts['paymentMethod'] ?? 'Cash',
+            $amount,
+            $opts['status'] ?? 'posted',
+            $opts['createdBy'] ?? 'system',
+            date('c')
+        ]);
+    } catch (PDOException $e) {
+        // Handle unique-key races on referenceKey / entryNo gracefully.
+        if ($referenceKey !== null) {
+            $chk = $db->prepare("SELECT id, entryNo FROM financial_ledger WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+            $chk->execute([$institutionId, $referenceKey]);
+            $existing = $chk->fetch();
+            if ($existing) {
+                return ['duplicate' => true, 'id' => $existing['id'], 'entryNo' => $existing['entryNo']];
+            }
+        }
+        throw new Exception('Unable to post ledger entry: ' . $e->getMessage());
+    }
 
     return ['duplicate' => false, 'id' => $id, 'entryNo' => $entryNo];
 }
@@ -56,21 +79,58 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
         $branchId = $opts['branchId'] ?? ($actor['branchId'] ?? 'HQ');
         $studentId = trim((string)($opts['studentId'] ?? ''));
         $studentName = trim((string)($opts['studentName'] ?? 'Student'));
-        $origAmount = round((float)($opts['origAmount'] ?? $opts['amount'] ?? 0), 2);
-        $discount = max(0, round((float)($opts['discount'] ?? 0), 2));
+
+        $rawOrig = $opts['origAmount'] ?? $opts['amount'] ?? 0;
+        if (!is_numeric($rawOrig) || !is_finite((float)$rawOrig)) {
+            throw new Exception('Invalid original amount.');
+        }
+        $origAmount = round((float)$rawOrig, 2);
+        if ($origAmount < 0) {
+            throw new Exception('Original amount cannot be negative.');
+        }
+
+        $rawDiscount = $opts['discount'] ?? 0;
+        if (!is_numeric($rawDiscount) || !is_finite((float)$rawDiscount)) {
+            throw new Exception('Invalid discount amount.');
+        }
+        $discount = max(0, round((float)$rawDiscount, 2));
         if ($discount > $origAmount) $discount = $origAmount;
-        $finalPaid = round((float)($opts['finalPaid'] ?? max(0, $origAmount - $discount)), 2);
+
+        $rawFinal = $opts['finalPaid'] ?? max(0, $origAmount - $discount);
+        if (!is_numeric($rawFinal) || !is_finite((float)$rawFinal)) {
+            throw new Exception('Invalid paid amount.');
+        }
+        $finalPaid = round((float)$rawFinal, 2);
+        if ($finalPaid < 0) {
+            throw new Exception('Paid amount cannot be negative.');
+        }
+
         $feeType = $opts['feeType'] ?? 'tuition';
         $category = $opts['category'] ?? ($feeType === 'admission' ? 'Admission Fee' : ($feeType === 'exam' ? 'Examination Fee' : 'Tuition Fee'));
         $paymentMethod = $opts['paymentMethod'] ?? 'Cash';
         $transactionRef = trim((string)($opts['transactionRef'] ?? ''));
-        $txnDate = $opts['date'] ?? date('Y-m-d');
+
+        $txnDate = trim((string)($opts['date'] ?? ''));
+        if ($txnDate === '') $txnDate = date('Y-m-d');
+        if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($txnDate)) {
+            throw new Exception('Invalid transaction date. Expected YYYY-MM-DD.');
+        }
+
+        $dueDate = trim((string)($opts['dueDate'] ?? ''));
+        if ($dueDate === '') $dueDate = $txnDate;
+        if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($dueDate)) {
+            throw new Exception('Invalid due date. Expected YYYY-MM-DD.');
+        }
+
+        $status = trim((string)($opts['status'] ?? 'Paid'));
+        if ($status === '') $status = 'Paid';
+
         $invoiceId = $opts['invoiceId'] ?? generateInvoiceNo($studentId, $branchId, $institutionId);
         $referenceKey = $opts['referenceKey'] ?? ($transactionRef ? "txn:{$institutionId}:{$transactionRef}" : "inv:{$invoiceId}");
 
-        // Prevent duplicate invoice or duplicate transaction reference
-        $dupChk = $db->prepare("SELECT id, invoiceId FROM financials WHERE invoiceId = ? OR (referenceKey IS NOT NULL AND referenceKey = ?)");
-        $dupChk->execute([$invoiceId, $referenceKey]);
+        // Prevent duplicate invoice or duplicate transaction reference within the same institution
+        $dupChk = $db->prepare("SELECT id, invoiceId FROM financials WHERE institutionId = ? AND (invoiceId = ? OR (referenceKey IS NOT NULL AND referenceKey = ?)) LIMIT 1");
+        $dupChk->execute([$institutionId, $invoiceId, $referenceKey]);
         if ($dupChk->fetch()) {
             throw new Exception("Duplicate financial transaction detected for invoice/reference '{$invoiceId}'.");
         }
@@ -79,32 +139,36 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
         $now = date('c');
 
         $stmt = $db->prepare("INSERT INTO financials (id, institutionId, invoiceId, date, studentId, studentName, branchId, feeType, category, amount, discount, finalPaid, paymentMethod, transactionRef, referenceKey, notes, status, createdBy, createdAt, origAmount, dueDate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([
-            $finId,
-            $institutionId,
-            $invoiceId,
-            $txnDate,
-            $studentId,
-            $studentName,
-            $branchId,
-            $feeType,
-            $category,
-            $origAmount,
-            $discount,
-            $finalPaid,
-            $paymentMethod,
-            $transactionRef,
-            $referenceKey,
-            $opts['notes'] ?? '',
-            $opts['status'] ?? 'Paid',
-            $actor['username'] ?? 'system',
-            $now,
-            $origAmount,
-            $opts['dueDate'] ?? $txnDate
-        ]);
+        try {
+            $stmt->execute([
+                $finId,
+                $institutionId,
+                $invoiceId,
+                $txnDate,
+                $studentId,
+                $studentName,
+                $branchId,
+                $feeType,
+                $category,
+                $origAmount,
+                $discount,
+                $finalPaid,
+                $paymentMethod,
+                $transactionRef,
+                $referenceKey,
+                $opts['notes'] ?? '',
+                $status,
+                $actor['username'] ?? 'system',
+                $now,
+                $origAmount,
+                $dueDate
+            ]);
+        } catch (PDOException $e) {
+            throw new Exception("Duplicate or invalid financial transaction for invoice/reference '{$invoiceId}'.");
+        }
 
         // Post immutable credit ledger entry if paid > 0 and status is Paid
-        if ($finalPaid > 0 && strtolower($opts['status'] ?? 'Paid') === 'paid') {
+        if ($finalPaid > 0 && strtolower($status) === 'paid') {
             postLedgerEntry($db, [
                 'institutionId' => $institutionId,
                 'branchId' => $branchId,
@@ -122,10 +186,24 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
             ]);
         }
 
-        // Update student payment metadata if student exists
+        // Update student payment metadata and persist recomputed fee status
         if ($studentId !== '') {
-            $db->prepare("UPDATE students SET lastPaymentDate = ?, updatedAt = ? WHERE (studentId = ? OR id = ?) AND institutionId = ?")
-               ->execute([$txnDate, $now, $studentId, $studentId, $institutionId]);
+            $sStmt = $db->prepare("SELECT * FROM students WHERE (studentId = ? OR id = ?) AND institutionId = ? LIMIT 1");
+            $sStmt->execute([$studentId, $studentId, $institutionId]);
+            $studentRow = $sStmt->fetch();
+            if ($studentRow) {
+                $paidStmt = $db->prepare("SELECT COALESCE(SUM(COALESCE(finalPaid, amount)), 0) FROM financials WHERE institutionId = ? AND studentId IN (?, ?)");
+                $paidStmt->execute([$institutionId, $studentId, (string)$studentRow['studentId']]);
+                $totalPaid = (float)$paidStmt->fetchColumn();
+                if (function_exists('oxyfitComputeStudentFeeStatus')) {
+                    $feeInfo = oxyfitComputeStudentFeeStatus($studentRow, $totalPaid, date('Y-m-d'));
+                    $db->prepare("UPDATE students SET lastPaymentDate = ?, dueAmount = ?, feeStatus = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                       ->execute([$txnDate, $feeInfo['dueAmount'], $feeInfo['key'], $now, $studentRow['id'], $institutionId]);
+                } else {
+                    $db->prepare("UPDATE students SET lastPaymentDate = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                       ->execute([$txnDate, $now, $studentRow['id'], $institutionId]);
+                }
+            }
         }
 
         logAudit('financials', 'payment_recorded', 'invoice', $invoiceId, "Recorded {$category} ₹{$finalPaid} for {$studentName} ({$studentId}).", [
@@ -149,8 +227,8 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
             'finalPaid' => $finalPaid,
             'paymentMethod' => $paymentMethod,
             'date' => $txnDate,
-            'dueDate' => $opts['dueDate'] ?? $txnDate,
-            'status' => $opts['status'] ?? 'Paid'
+            'dueDate' => $dueDate,
+            'status' => $status
         ];
     });
 }
@@ -159,28 +237,39 @@ function recordExpenseTransaction(array $opts, ?array $actor = null) {
     return dbRunInTransaction(function (PDO $db) use ($opts, $actor) {
         $institutionId = $opts['institutionId'] ?? ($actor['institutionId'] ?? 'inst_default');
         $branchId = $opts['branchId'] ?? ($actor['branchId'] ?? 'HQ');
-        $id = $opts['id'] ?? generateUuid('exp');
-        $expenseId = $opts['expenseId'] ?? generateExpenseId($branchId, $institutionId);
-        $txnDate = $opts['date'] ?? date('Y-m-d');
-        $amount = round((float)($opts['amount'] ?? 0), 2);
+        // Never trust client-supplied row IDs for expenses (prevents REPLACE overwrite / IDOR).
+        $id = generateUuid('exp');
+        $expenseId = generateExpenseId($branchId, $institutionId);
+
+        $txnDate = trim((string)($opts['date'] ?? ''));
+        if ($txnDate === '') $txnDate = date('Y-m-d');
+        if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($txnDate)) {
+            throw new Exception('Invalid expense date. Expected YYYY-MM-DD.');
+        }
+
+        $rawAmount = $opts['amount'] ?? 0;
+        if (!is_numeric($rawAmount) || !is_finite((float)$rawAmount)) {
+            throw new Exception('Expense amount must be a valid number.');
+        }
+        $amount = round((float)$rawAmount, 2);
         if ($amount <= 0) {
             throw new Exception('Expense amount must be greater than zero.');
         }
 
-        $approvalStatus = $opts['approvalStatus'] ?? 'approved';
+        $approvalStatus = strtolower(trim((string)($opts['approvalStatus'] ?? 'approved')));
+        if (!in_array($approvalStatus, ['approved', 'pending', 'rejected'], true)) {
+            $approvalStatus = 'pending';
+        }
+        $category = trim((string)($opts['category'] ?? 'Equipment')) ?: 'Equipment';
         $status = $approvalStatus === 'approved' ? ($opts['status'] ?? 'paid') : 'pending_approval';
         $now = date('c');
 
-        $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
-            ? "REPLACE INTO expenses (id, institutionId, expenseId, date, category, vendorId, vendor, description, amount, branchId, receiptData, approvalStatus, approvedBy, approvedAt, status, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            : "INSERT OR REPLACE INTO expenses (id, institutionId, expenseId, date, category, vendorId, vendor, description, amount, branchId, receiptData, approvalStatus, approvedBy, approvedAt, status, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
-        $db->prepare($sql)->execute([
+        $db->prepare("INSERT INTO expenses (id, institutionId, expenseId, date, category, vendorId, vendor, description, amount, branchId, receiptData, approvalStatus, approvedBy, approvedAt, status, createdBy, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")->execute([
             $id,
             $institutionId,
             $expenseId,
             $txnDate,
-            $opts['category'] ?? 'Equipment',
+            $category,
             $opts['vendorId'] ?? null,
             $opts['vendor'] ?? 'Vendor',
             $opts['description'] ?? '',
@@ -195,17 +284,17 @@ function recordExpenseTransaction(array $opts, ?array $actor = null) {
             $now
         ]);
 
-        if ($approvalStatus === 'approved' && strtolower($status) === 'paid') {
+        if ($approvalStatus === 'approved' && strtolower((string)$status) === 'paid') {
             postLedgerEntry($db, [
                 'institutionId' => $institutionId,
                 'branchId' => $branchId,
                 'txnDate' => $txnDate,
                 'entryType' => 'debit',
-                'category' => $opts['category'] ?? 'Expense',
+                'category' => $category,
                 'sourceType' => 'expense',
                 'sourceId' => $expenseId,
                 'referenceKey' => "exp:{$id}",
-                'description' => ($opts['category'] ?? 'Expense') . ' - ' . ($opts['description'] ?? $opts['vendor'] ?? ''),
+                'description' => $category . ' - ' . ($opts['description'] ?? $opts['vendor'] ?? ''),
                 'partyName' => $opts['vendor'] ?? 'Vendor',
                 'paymentMethod' => $opts['paymentMethod'] ?? 'Bank/Cash',
                 'amount' => $amount,
@@ -213,7 +302,7 @@ function recordExpenseTransaction(array $opts, ?array $actor = null) {
             ]);
         }
 
-        logAudit('expenses', 'expense_recorded', 'expense', $expenseId, "Recorded expense ₹{$amount} ({$opts['category']}) for {$branchId}.", [
+        logAudit('expenses', 'expense_recorded', 'expense', $expenseId, "Recorded expense ₹{$amount} ({$category}) for {$branchId}.", [
             'expenseId' => $expenseId,
             'amount' => $amount,
             'approvalStatus' => $approvalStatus

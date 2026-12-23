@@ -3,8 +3,48 @@
 // Generates genuine downloadable PDF binaries with tables & headers without external dependencies.
 
 function pdfEscapeText($text) {
-    $clean = preg_replace('/[^\x20-\x7E]/', ' ', (string)$text);
-    return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $clean);
+    $text = (string)$text;
+    // Transcode Unicode to Windows-1252 (WinAnsiEncoding) so non-ASCII text like currency symbols renders properly.
+    $map = [
+        '₹' => 'Rs. ',
+        '–' => '-', '—' => '-', '−' => '-',
+        '‘' => "'", '’' => "'", '“' => '"', '”' => '"',
+        '…' => '...', '•' => '-', "\xC2\xA0" => ' ',
+        '→' => '->', '←' => '<-', '≤' => '<=', '≥' => '>=', '×' => 'x', '✓' => 'v', '✔' => 'v',
+        "\t" => ' ', "\r" => ' ', "\n" => ' '
+    ];
+    $text = strtr($text, $map);
+
+    $converted = false;
+    if (function_exists('iconv')) {
+        $encoded = @iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text);
+        if ($encoded !== false) {
+            $text = $encoded;
+            $converted = true;
+        }
+    }
+    if (!$converted && function_exists('mb_convert_encoding')) {
+        $encoded = @mb_convert_encoding($text, 'Windows-1252', 'UTF-8');
+        if (is_string($encoded)) {
+            $text = $encoded;
+            $converted = true;
+        }
+    }
+    if (!$converted) {
+        $text = preg_replace('/[^\x20-\x7E]/', ' ', $text);
+    }
+
+    // Strip remaining PDF control characters while preserving printable WinAnsi bytes.
+    $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', ' ', $text);
+    return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $text);
+}
+
+function pdfTruncateText($text, $maxChars) {
+    $text = (string)$text;
+    if (function_exists('mb_substr')) {
+        return mb_substr($text, 0, $maxChars, 'UTF-8');
+    }
+    return substr($text, 0, $maxChars);
 }
 
 function generateSimpleReportPdf($title, $subtitle, array $summaryLines, array $headers, array $rows) {
@@ -44,7 +84,7 @@ function generateSimpleReportPdf($title, $subtitle, array $summaryLines, array $
         $colCount = max(1, count($headers));
         $colWidth = 515 / $colCount;
         foreach ($headers as $i => $h) {
-            $addLine(substr((string)$h, 0, 22), 40 + ($i * $colWidth), $y, 8, true);
+            $addLine(pdfTruncateText($h, 22), 40 + ($i * $colWidth), $y, 8, true);
         }
         $y -= 18;
     };
@@ -61,7 +101,7 @@ function generateSimpleReportPdf($title, $subtitle, array $summaryLines, array $
         }
         foreach ($row as $i => $cell) {
             $maxChars = max(10, (int)floor($colWidth / 5));
-            $addLine(substr((string)$cell, 0, $maxChars), 40 + ($i * $colWidth), $y, 8, false);
+            $addLine(pdfTruncateText($cell, $maxChars), 40 + ($i * $colWidth), $y, 8, false);
         }
         $y -= 14;
     }
@@ -89,8 +129,8 @@ function generateSimpleReportPdf($title, $subtitle, array $summaryLines, array $
 
     $kidsStr = implode(' ', array_map(fn($id) => "{$id} 0 R", $pageObjIds));
     $objects[2] = "2 0 obj << /Type /Pages /Kids [{$kidsStr}] /Count " . count($pageObjIds) . " >> endobj";
-    $objects[3] = "3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj";
-    $objects[4] = "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj";
+    $objects[3] = "3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj";
+    $objects[4] = "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >> endobj";
 
     ksort($objects);
 

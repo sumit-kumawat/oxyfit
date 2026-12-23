@@ -33,8 +33,10 @@ function getClientIp() {
             return $first;
         }
     }
-    // Cloudflare / Hostinger edge proxy marker: only when peer is private/loopback
-    if ($xff !== '' && (strpos($remote, '127.') === 0 || strpos($remote, '10.') === 0 || strpos($remote, '192.168.') === 0)) {
+    // Local reverse proxy on the same host (loopback only). Do not trust arbitrary
+    // private LAN peers, which would let any local client spoof the rate-limit IP.
+    $isLoopback = ($remote === '::1' || $remote === '0:0:0:0:0:0:0:1' || strpos($remote, '127.') === 0);
+    if ($xff !== '' && $isLoopback) {
         $first = trim(explode(',', $xff)[0]);
         if (filter_var($first, FILTER_VALIDATE_IP)) {
             return $first;
@@ -72,10 +74,15 @@ function verifyCsrfRequest() {
     if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
         return true;
     }
-    // Bearer-token authenticated API calls are not ambient-credential (no CSRF vector)
+    // Explicit Bearer-token API calls are not ambient-credential (no CSRF vector).
+    // Reject the bypass when the header merely repeats the session cookie token.
     $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-    if (stripos($authHeader, 'Bearer ') === 0 && trim(substr($authHeader, 7)) !== '') {
-        return true;
+    if (stripos($authHeader, 'Bearer ') === 0) {
+        $bearer = trim(substr($authHeader, 7));
+        $sessionCookie = (string)($_COOKIE['oxyfit_session'] ?? '');
+        if ($bearer !== '' && !($sessionCookie !== '' && hash_equals($sessionCookie, $bearer))) {
+            return true;
+        }
     }
     // Cookie-authenticated browser requests MUST present matching CSRF header
     $hasSessionCookie = !empty($_COOKIE['oxyfit_session']);
@@ -628,10 +635,10 @@ function validateUploadedFileData($dataUri, $maxBytes = 5242880, $allowedMimes =
         }
         $ext = strtolower(pathinfo((string)parse_url($dataUri, PHP_URL_PATH), PATHINFO_EXTENSION));
         $urlMime = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf'][$ext] ?? '';
-        if ($urlMime !== '' && !in_array($urlMime, $allowedMimes, true)) {
+        if ($urlMime === '' || !in_array($urlMime, $allowedMimes, true)) {
             return ['valid' => false, 'error' => 'URL points to an unsupported file type.'];
         }
-        return ['valid' => true, 'data' => $dataUri, 'mime' => $urlMime ?: 'application/octet-stream'];
+        return ['valid' => true, 'data' => $dataUri, 'mime' => $urlMime];
     }
     if (!preg_match('/^data:([a-zA-Z0-9\/+.-]+);base64,(.+)$/s', $dataUri, $m)) {
         return ['valid' => false, 'error' => 'Invalid file format.'];

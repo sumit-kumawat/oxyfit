@@ -74,6 +74,7 @@ let appState = {
   memberUpiOrder: null,
   memberPaymentGateway: {},
   memberBankDetails: {},
+  paymentOrders: [],
   isAuthenticated: false
 };
 
@@ -437,7 +438,7 @@ const OPS_ROLE_DEFAULT_TABS = {
   branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
   receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'support'],
   instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support'],
-  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule']
+  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support']
 };
 
 const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
@@ -962,7 +963,7 @@ async function checkAuth() {
     try {
       const res = await fetch(getApiUrl('/api/verify-session'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }),
         body: JSON.stringify({ token })
       });
       if (res.ok) {
@@ -2287,6 +2288,7 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'users') renderAdminUsersTable();
   if (secName === 'payments') loadAdminPaymentGateway();
   if (secName === 'bank') loadTenantBankDetails();
+  if (secName === 'orders') loadAdminPaymentOrders();
   if (secName === 'support') loadSupportTickets('admin');
   if (secName === 'smtp') loadSmtpConfigForm();
   if (secName === 'whatsapp') loadWhatsAppConfig();
@@ -2325,6 +2327,7 @@ async function renderAllViews() {
       if (appState.activeAdminSec === 'logs') renderSystemLogsSection();
       if (appState.activeAdminSec === 'whatsapp') loadWhatsAppConfig();
       if (appState.activeAdminSec === 'notifications') loadNotificationsCenter();
+      if (appState.activeAdminSec === 'orders') loadAdminPaymentOrders();
     }
     return;
   }
@@ -2632,18 +2635,35 @@ async function markBulkAttendance(status) {
   const dateStr = document.getElementById('attendance-date')?.value || getTodayDateStr();
   const branchFilter = document.getElementById('attendance-branch-filter')?.value || 'all';
   const targets = (appState.students || []).filter(s => s.accountStatus !== 'inactive' && (branchFilter === 'all' || (s.branchId || 'HQ') === branchFilter));
+  const canEdit = canUserAccessModule('attendance', 'edit');
+  const existingByStudent = new Map();
+  (appState.attendance || []).forEach(a => {
+    if (a.date === dateStr) existingByStudent.set(String(a.studentId), a);
+  });
   let count = 0;
+  let skipped = 0;
   for (const s of targets) {
+    const existing = existingByStudent.get(String(s.studentId));
+    if (existing && !canEdit) { skipped++; continue; }
     const res = await apiFetch('/api/attendance', {
-      method: 'POST',
+      method: existing ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId: s.studentId, date: dateStr, status, allowUpdate: true })
+      body: JSON.stringify({
+        studentId: s.studentId,
+        date: dateStr,
+        status,
+        allowUpdate: true,
+        correctionReason: existing ? 'Bulk attendance update' : ''
+      })
     });
     if (res.ok) count++;
+    else if (res.status === 409) skipped++;
   }
   await loadDatabase();
   await renderAllViews();
-  showToast(`Updated attendance for ${count} students.`);
+  showToast(skipped > 0
+    ? `Updated attendance for ${count} students (${skipped} skipped — already marked and you lack correction permission).`
+    : `Updated attendance for ${count} students.`);
 }
 
 function setupAttendanceTrackerEvents() {
@@ -5560,7 +5580,8 @@ function getFallbackRbacMatrix() {
     },
     viewer: {
       dashboard: ['view'], students: ['view'], attendance: ['view'], schedules: ['view'],
-      idcards: ['view'], applications: ['view'], exams: ['view'], reports: ['view']
+      idcards: ['view'], applications: ['view'], exams: ['view'], reports: ['view'],
+      support: ['view', 'create']
     },
     member: {
       membership: ['view'], idcards: ['view'], payments: ['create'], support: ['view', 'create']
@@ -8517,6 +8538,189 @@ window.togglePaymentGatewayEnabled = async function (checked) {
   }
 };
 
+// ==========================================
+// ADMIN: MEMBER MANUAL PAYMENT VERIFICATION QUEUE
+// ==========================================
+window.loadAdminPaymentOrders = async function () {
+  const tbody = document.getElementById('admin-payment-orders-table-body');
+  if (tbody && !appState.paymentOrders.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">Loading payment orders...</td></tr>`;
+  }
+  const status = document.getElementById('admin-orders-status-filter')?.value || 'pending';
+  const provider = document.getElementById('admin-orders-provider-filter')?.value || 'manual';
+  const branch = appState.activeBranchId || 'all';
+  const qs = new URLSearchParams({ status, provider, branch });
+  try {
+    const res = await apiFetch(`/api/admin/payment-orders?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      appState.paymentOrders = [];
+      renderAdminPaymentOrdersTable(data.error || 'Could not load payment orders.');
+      if (res.status !== 403 && data.error) showToast(data.error);
+      return;
+    }
+    appState.paymentOrders = data.orders || [];
+    renderAdminPaymentOrdersTable();
+  } catch (e) {
+    appState.paymentOrders = [];
+    renderAdminPaymentOrdersTable('Network error while loading payment orders.');
+  }
+};
+
+function getPaymentOrderStatusBadge(status) {
+  const st = String(status || 'pending').toLowerCase();
+  const map = {
+    pending: ['Pending Verification', 'bg-amber-50 text-amber-700 border-amber-200'],
+    paid: ['Approved', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+    failed: ['Rejected', 'bg-red-50 text-red-700 border-red-200'],
+    expired: ['Expired', 'bg-slate-100 text-slate-600 border-slate-200']
+  };
+  const [label, cls] = map[st] || [st, map.pending[1]];
+  return `<span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${cls}">${escHtml(label)}</span>`;
+}
+
+function renderAdminPaymentOrdersTable(errorMessage = '') {
+  const tbody = document.getElementById('admin-payment-orders-table-body');
+  if (!tbody) return;
+  const canManage = isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole) || canUserAccessModule('financials', 'manage');
+  if (errorMessage) {
+    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-500 text-xs">${escHtml(errorMessage)}</td></tr>`;
+    return;
+  }
+  const list = appState.paymentOrders || [];
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">No payment orders match the selected filters.</td></tr>`;
+    return;
+  }
+  const providerLabel = (p) => {
+    const k = String(p || '').toLowerCase();
+    if (k === 'upi') return 'UPI';
+    if (k === 'bank_transfer') return 'Bank Transfer';
+    if (k === 'razorpay') return 'Razorpay';
+    if (k === 'stripe') return 'Stripe';
+    if (k === 'cashfree') return 'Cashfree';
+    if (k === 'billdesk') return 'BillDesk';
+    return k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Manual';
+  };
+  const fmtAmount = (o) => {
+    const v = Number(o.finalPaid ?? o.orderAmount ?? 0);
+    const orig = Number(o.orderAmount ?? v);
+    const disc = Number(o.discount ?? 0);
+    const main = `₹${v.toLocaleString('en-IN')}`;
+    return disc > 0
+      ? `<div class="font-bold text-slate-900">${main}</div><div class="text-[10px] text-slate-400">was ₹${orig.toLocaleString('en-IN')} (discount ₹${disc.toLocaleString('en-IN')})</div>`
+      : `<div class="font-bold text-slate-900">${main}</div>`;
+  };
+  tbody.innerHTML = list.map(o => {
+    const st = String(o.status || 'pending').toLowerCase();
+    const id = String(o.id || '');
+    const ref = String(o.transactionRef || '');
+    const customerUpi = String(o.customerUpi || '');
+    const submitted = String(o.createdAt || '').replace('T', ' ').slice(0, 16);
+    const recorded = o.recordedInvoiceId ? String(o.recordedInvoiceId) : (o.invoiceId ? String(o.invoiceId) : '');
+    let actions = '';
+    if (st === 'pending') {
+      actions = canManage
+        ? `<button type="button" onclick="approvePaymentOrder('${escHtmlJs(id)}')" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-[12px] text-[11px] font-medium hover:bg-emerald-100">Approve</button>
+           <button type="button" onclick="rejectPaymentOrder('${escHtmlJs(id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded-[12px] text-[11px] font-medium hover:bg-red-100">Reject</button>`
+        : `<span class="text-[10px] text-slate-400">Awaiting review</span>`;
+    } else if (st === 'paid') {
+      actions = recorded
+        ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700"><span class="material-symbols-outlined text-sm">receipt_long</span>Receipt #${escHtml(recorded)}</span>`
+        : `<span class="text-[10px] text-slate-400">Recorded</span>`;
+    } else if (st === 'failed') {
+      actions = `<span class="text-[10px] text-red-500" title="${escHtml(o.failureReason || '')}">${escHtml(o.failureReason || 'Rejected')}</span>`;
+    } else {
+      actions = `<span class="text-[10px] text-slate-400">—</span>`;
+    }
+    return `
+    <tr class="hover:bg-slate-50 align-top">
+      <td class="py-3 px-4 font-mono text-[10px] font-semibold text-indigo-600">${escHtml(id)}</td>
+      <td class="py-3 px-4">
+        <div class="font-medium text-slate-800">${escHtml(o.studentName || '—')}</div>
+        <div class="text-[10px] text-slate-400">Student: <span class="font-mono">${escHtml(o.studentId || '—')}</span></div>
+        <div class="text-[10px] text-slate-400">Member: <span class="font-mono">${escHtml(o.userId || '—')}</span></div>
+      </td>
+      <td class="py-3 px-4"><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(o.branchId || 'HQ')}</span></td>
+      <td class="py-3 px-4"><div class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</div><div class="text-[10px] text-slate-400">${escHtml(o.paymentMethod || '')}</div></td>
+      <td class="py-3 px-4">${fmtAmount(o)}</td>
+      <td class="py-3 px-4">
+        ${ref ? `<div class="font-mono text-[11px] text-slate-700">${escHtml(ref)}</div>` : `<div class="text-[10px] text-slate-400 italic">No UTR submitted</div>`}
+        ${customerUpi ? `<div class="text-[10px] text-slate-500">Payer UPI: <span class="font-mono">${escHtml(customerUpi)}</span></div>` : ''}
+      </td>
+      <td class="py-3 px-4 text-[10px] text-slate-500 whitespace-nowrap">${escHtml(submitted)}</td>
+      <td class="py-3 px-4">${getPaymentOrderStatusBadge(st)}</td>
+      <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">${actions}</td>
+    </tr>`;
+  }).join('');
+}
+
+window.approvePaymentOrder = async function (orderId) {
+  const order = (appState.paymentOrders || []).find(o => String(o.id) === String(orderId));
+  if (!order) { showToast('Payment order not found.'); return; }
+  const amount = Number(order.finalPaid ?? order.orderAmount ?? 0);
+  const result = await showCustomPrompt({
+    title: 'Approve Payment & Record Fee',
+    message: `Confirm receipt of ₹${amount.toLocaleString('en-IN')} from ${order.studentName || 'student'} (${order.studentId || '—'}) via ${order.provider === 'upi' ? 'UPI' : 'Bank Transfer'}. Approving records the fee receipt and clears dues.`,
+    confirmText: 'Approve & Record Fee',
+    fields: [
+      { name: 'transactionRef', label: 'Transaction Reference / UTR', type: 'text', value: order.transactionRef || '', required: true, placeholder: 'e.g. 402912345678' },
+      { name: 'reason', label: 'Verification Note (optional)', type: 'textarea', value: '', placeholder: 'Internal note for audit trail' }
+    ]
+  });
+  if (!result) return;
+  const ref = String(result.transactionRef || '').trim();
+  if (!ref) { showToast('Transaction reference / UTR is required.'); return; }
+  try {
+    const res = await apiFetch('/api/admin/payment-orders/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, action: 'approve', transactionRef: ref, reason: String(result.reason || '').trim() })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showLightbox({ title: data.alreadyRecorded ? 'Already Verified' : 'Payment Approved', message: data.message || 'Payment verified and recorded.', type: 'success' });
+      await loadAdminPaymentOrders();
+      try { await loadDatabase(); } catch (e) {}
+    } else {
+      showLightbox({ title: 'Approval Failed', message: data.error || 'Could not approve this payment order.', type: 'error' });
+    }
+  } catch (e) {
+    showLightbox({ title: 'Network Error', message: 'Could not reach the server. Please try again.', type: 'error' });
+  }
+};
+
+window.rejectPaymentOrder = async function (orderId) {
+  const order = (appState.paymentOrders || []).find(o => String(o.id) === String(orderId));
+  if (!order) { showToast('Payment order not found.'); return; }
+  const amount = Number(order.finalPaid ?? order.orderAmount ?? 0);
+  const result = await showCustomPrompt({
+    title: 'Reject Payment Order',
+    message: `Reject ₹${amount.toLocaleString('en-IN')} payment submitted by ${order.studentName || 'student'} (${order.studentId || '—'})? The member will be able to submit a new payment reference.`,
+    confirmText: 'Reject Payment',
+    fields: [
+      { name: 'reason', label: 'Rejection Reason', type: 'textarea', value: '', placeholder: 'e.g. UTR not found in bank statement' }
+    ]
+  });
+  if (!result) return;
+  try {
+    const res = await apiFetch('/api/admin/payment-orders/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, action: 'reject', reason: String(result.reason || '').trim() })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast(data.message || 'Payment order rejected.');
+      await loadAdminPaymentOrders();
+    } else {
+      showLightbox({ title: 'Rejection Failed', message: data.error || 'Could not reject this payment order.', type: 'error' });
+    }
+  } catch (e) {
+    showLightbox({ title: 'Network Error', message: 'Could not reach the server. Please try again.', type: 'error' });
+  }
+};
+
 async function loadTenantBankDetails() {
   try {
     const res = await apiFetch(`/api/tenant/bank-details?institutionId=${encodeURIComponent(appState.activeInstitutionId || 'inst_default')}`);
@@ -9409,7 +9613,11 @@ function setupSupportAndMemberPortalHandlers() {
           e.target.reset();
           appState.memberUpiOrder = null;
           renderMemberPayModePanels();
-          showLightbox({ title: 'Payment Recorded', message: data.message || 'UPI fee payment recorded.', type: 'success' });
+          if (String(data.status || '') === 'pending') {
+            showLightbox({ title: 'Payment Submitted — Awaiting Verification', message: data.message || 'Your UPI payment reference has been submitted and is awaiting verification by the administration.', type: 'info' });
+          } else {
+            showLightbox({ title: 'Payment Recorded', message: data.message || 'UPI fee payment recorded.', type: 'success' });
+          }
           await loadMemberPortal();
         } else {
           showLightbox({ title: 'Payment Error', message: data.error || 'UPI payment submission failed.', type: 'error' });
@@ -9463,7 +9671,11 @@ function setupSupportAndMemberPortalHandlers() {
       e.target.reset();
       appState.memberUpiOrder = null;
       renderMemberPayModePanels();
-      showLightbox({ title: 'Payment Recorded', message: data.message || 'Fee payment recorded.', type: 'success' });
+      if (String(data.status || '') === 'pending') {
+        showLightbox({ title: 'Payment Submitted — Awaiting Verification', message: data.message || 'Your bank transfer reference has been submitted and is awaiting verification by the administration.', type: 'info' });
+      } else {
+        showLightbox({ title: 'Payment Recorded', message: data.message || 'Fee payment recorded.', type: 'success' });
+      }
       await loadMemberPortal();
     } else {
       showLightbox({ title: 'Payment Error', message: data.error || 'Payment submission failed.', type: 'error' });

@@ -106,6 +106,17 @@ function handlePublicRoutes($path, $method) {
         ]);
     }
 
+    // Resolve optional public tenant parameter (institution id or code) to a scoped institution id.
+    $resolvePublicInstId = static function ($params, ?PDO $conn): ?string {
+        $raw = trim((string)($params['institution'] ?? ($params['tenant'] ?? ($params['institutionSlug'] ?? ($params['institutionId'] ?? '')))));
+        if ($raw === '') return 'inst_default';
+        if (strlen($raw) > 80 || !$conn) return null;
+        $st = $conn->prepare("SELECT id FROM institutions WHERE id = ? OR LOWER(code) = LOWER(?) LIMIT 1");
+        $st->execute([$raw, $raw]);
+        $row = $st->fetch();
+        return $row ? (string)$row['id'] : null;
+    };
+
     // 3. Public Form & Portal Config (supports dynamic ?slug=... and active branches)
     if ($path === '/public/form-config' && $method === 'GET') {
         $slug = trim($_GET['slug'] ?? '');
@@ -162,7 +173,7 @@ function handlePublicRoutes($path, $method) {
             'beltExamReason' => $gate['reason'],
             'newAdmissionEnabled' => $admissionGate['enabled'],
             'newAdmissionReason' => $admissionGate['reason'],
-            'form' => $form ? [
+            'form' => ($formError === null && $form) ? [
                 'id' => $form['id'],
                 'slug' => $form['slug'],
                 'title' => $form['title'],
@@ -184,6 +195,10 @@ function handlePublicRoutes($path, $method) {
         }
         $id = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
         if ($id === '' || strlen($id) > 64 || !$db) {
+            jsonError('Verification record not found.', 404);
+        }
+        $instId = $resolvePublicInstId($_GET, $db);
+        if ($instId === null) {
             jsonError('Verification record not found.', 404);
         }
         $pubBrand = getPublicBrandingPayload($db ?: null);
@@ -230,8 +245,8 @@ function handlePublicRoutes($path, $method) {
             ];
         };
         $branchCols = "b.name AS branchName, b.phone AS branchPhone, b.email AS branchEmail, b.address AS branchAddress, b.city AS branchCity, b.state AS branchState, b.logoUrl AS branchLogo";
-        $stmt = $db->prepare("SELECT s.id, s.institutionId, s.studentId, s.name, s.belt, s.branchId, s.accountStatus, s.joinDate, s.matHours, s.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM students s LEFT JOIN institutions i ON i.id = s.institutionId LEFT JOIN branches b ON (b.code = s.branchId OR b.id = s.branchId) AND b.institutionId = s.institutionId WHERE LOWER(s.studentId) = LOWER(?) AND s.accountStatus != 'retired' LIMIT 1");
-        $stmt->execute([$id]);
+        $stmt = $db->prepare("SELECT s.id, s.institutionId, s.studentId, s.name, s.belt, s.branchId, s.accountStatus, s.joinDate, s.matHours, s.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM students s LEFT JOIN institutions i ON i.id = s.institutionId LEFT JOIN branches b ON (b.code = s.branchId OR b.id = s.branchId) AND b.institutionId = s.institutionId WHERE LOWER(s.studentId) = LOWER(?) AND s.institutionId = ? AND s.accountStatus != 'retired' LIMIT 1");
+        $stmt->execute([$id, $instId]);
         $student = $stmt->fetch();
         if ($student) {
             $avatar = $safeMedia($student['avatar'] ?? '');
@@ -275,8 +290,8 @@ function handlePublicRoutes($path, $method) {
         }
 
         // Also support Staff / Employee verification by Staff ID (excluding Root/Super Admin accounts)
-        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin', 'admin', 'tenant_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
-        $uStmt->execute([$id]);
+        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.institutionId = ? AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin', 'admin', 'tenant_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
+        $uStmt->execute([$id, $instId]);
         $staff = $uStmt->fetch();
         if ($staff) {
             $avatar = $safeMedia($staff['avatar'] ?? '');
@@ -323,7 +338,11 @@ function handlePublicRoutes($path, $method) {
         if (!checkRateLimit('public_cand:' . getClientIp(), 60, 300)) {
             jsonError('Too many lookup requests. Please try again later.', 429);
         }
-        $gate = getBeltExamGateStatus($db);
+        $instId = $resolvePublicInstId($_GET, $db);
+        if ($instId === null) {
+            jsonError('Student candidate record not found.', 404);
+        }
+        $gate = getBeltExamGateStatus($db, $instId);
         if (!$gate['enabled']) {
             jsonError($gate['reason'] ?: 'Belt Examination Portal is disabled.', 403);
         }
@@ -332,8 +351,8 @@ function handlePublicRoutes($path, $method) {
             jsonError('Please enter a valid Student ID.', 400);
         }
         // Exact Student ID match only — never expose directory search by name/phone.
-        $stmt = $db->prepare("SELECT studentId, name, belt, branchId, joinDate, matHours, avatar, accountStatus FROM students WHERE LOWER(studentId) = LOWER(?) AND accountStatus = 'active' LIMIT 1");
-        $stmt->execute([$rawQuery]);
+        $stmt = $db->prepare("SELECT studentId, name, belt, branchId, joinDate, matHours, avatar, accountStatus FROM students WHERE LOWER(studentId) = LOWER(?) AND institutionId = ? AND accountStatus = 'active' LIMIT 1");
+        $stmt->execute([$rawQuery, $instId]);
         $student = $stmt->fetch();
         if ($student) {
             $avatar = $student['avatar'] ?: '';
@@ -601,30 +620,31 @@ function handlePublicRoutes($path, $method) {
         if (!checkRateLimit('public_exam:' . getClientIp(), 20, 300)) {
             jsonError('Too many submissions. Please wait a few minutes.', 429);
         }
-        $gate = getBeltExamGateStatus($db);
+        if (!$db) {
+            jsonError('Database unavailable.', 503);
+        }
+        $body = getJsonBody();
+        $instId = $resolvePublicInstId(array_merge($_GET, is_array($body) ? $body : []), $db);
+        if ($instId === null) {
+            jsonError('Student record not found for Student ID provided.', 404);
+        }
+        $gate = getBeltExamGateStatus($db, $instId);
         if (!$gate['enabled']) {
             jsonError($gate['reason'] ?: 'Belt Examination Portal is disabled.', 403);
         }
-        $body = getJsonBody();
         if (!verifyCaptcha($body['captchaToken'] ?? '', $body['captchaAnswer'] ?? '')) {
             jsonError('Security CAPTCHA verification failed.');
-        }
-        if (!$db) {
-            jsonError('Database unavailable.', 503);
         }
 
         $studentId = oxyfitSafeText($body['studentId'] ?? '', 64);
         if ($studentId === '') {
             jsonError('Student ID is required.', 400);
         }
-        $stmt = $db->prepare("SELECT * FROM students WHERE LOWER(studentId) = LOWER(?) AND accountStatus = 'active' LIMIT 1");
-        $stmt->execute([$studentId]);
+        $stmt = $db->prepare("SELECT * FROM students WHERE LOWER(studentId) = LOWER(?) AND institutionId = ? AND accountStatus = 'active' LIMIT 1");
+        $stmt->execute([$studentId, $instId]);
         $student = $stmt->fetch();
         if (!$student) {
             jsonError('Student record not found for Student ID provided.', 404);
-        }
-        if (in_array(($student['accountStatus'] ?? 'active'), ['inactive', 'retired'], true)) {
-            jsonError('This student account is inactive and cannot apply for belt examination.', 403);
         }
 
         $allowedBelts = ['White Belt', 'Yellow Belt', 'Orange Belt', 'Green Belt', 'Blue Belt', 'Purple Belt', 'Brown Belt 3rd Kyu', 'Brown Belt 2nd Kyu', 'Brown Belt 1st Kyu', 'Black Belt 1st Dan', 'Black Belt 2nd Dan'];
@@ -642,10 +662,25 @@ function handlePublicRoutes($path, $method) {
         $formId = null;
         if (!empty($body['formId'])) {
             $candFormId = oxyfitSafeText($body['formId'], 64);
-            $chkForm = $db->prepare("SELECT id FROM application_forms WHERE id = ? AND institutionId = ? AND status = 'active' LIMIT 1");
+            $chkForm = $db->prepare("SELECT * FROM application_forms WHERE id = ? AND institutionId = ? LIMIT 1");
             $chkForm->execute([$candFormId, $student['institutionId'] ?? 'inst_default']);
             $validForm = $chkForm->fetch();
-            if ($validForm) $formId = $validForm['id'];
+            if (!$validForm || ($validForm['status'] ?? '') !== 'active') {
+                jsonError('Application form link is inactive or invalid.', 403);
+            }
+            if (!empty($validForm['expiresAt']) && strtotime($validForm['expiresAt']) < time()) {
+                jsonError('This application link has expired.', 403);
+            }
+            if ((int)$validForm['maxSubmissions'] > 0 && (int)$validForm['submissionCount'] >= (int)$validForm['maxSubmissions']) {
+                jsonError('Maximum submissions reached for this form link.', 403);
+            }
+            if (($validForm['accessMode'] ?? 'public') === 'token') {
+                $tok = trim((string)($body['accessToken'] ?? ''));
+                if ($tok === '' || !hash_equals((string)$validForm['accessToken'], $tok)) {
+                    jsonError('A valid access token is required to submit this application form.', 403);
+                }
+            }
+            $formId = $validForm['id'];
         }
 
         $dupStmt = $db->prepare("SELECT id FROM belt_exams WHERE studentId = ? AND targetBelt = ? AND status = 'pending'");
@@ -657,24 +692,44 @@ function handlePublicRoutes($path, $method) {
         $examAppId = generateBeltExamId($student['branchId'] ?? 'HQ', $student['institutionId'] ?? 'inst_default');
         $now = date('c');
 
-        $db->prepare("INSERT INTO belt_exams (id, institutionId, formId, examAppId, studentId, candidateName, dojoBranch, joinDate, matHours, currentBelt, targetBelt, instructorRec, notes, status, submittedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)")
-           ->execute([
-               $examAppId,
-               $student['institutionId'] ?? 'inst_default',
-               $formId,
-               $examAppId,
-               $student['studentId'],
-               $student['name'],
-               $student['branchId'] ?? 'HQ',
-               $student['joinDate'] ?? '',
-               (int)($student['matHours'] ?? 0),
-               $student['belt'] ?? 'White Belt',
-               $targetBelt,
-               $instructorRec,
-               $notes,
-               $now,
-               $now
-           ]);
+        try {
+            dbRunInTransaction(function (PDO $tx) use ($formId, $examAppId, $student, $targetBelt, $instructorRec, $notes, $now) {
+                if ($formId) {
+                    // Atomic quota enforcement: only increment while under the max limit.
+                    $inc = $tx->prepare("UPDATE application_forms SET submissionCount = submissionCount + 1 WHERE id = ? AND (COALESCE(maxSubmissions, 0) = 0 OR submissionCount < maxSubmissions)");
+                    $inc->execute([$formId]);
+                    if ($inc->rowCount() < 1) {
+                        throw new DomainException('MAX_SUBMISSIONS');
+                    }
+                }
+                $tx->prepare("INSERT INTO belt_exams (id, institutionId, formId, examAppId, studentId, candidateName, dojoBranch, joinDate, matHours, currentBelt, targetBelt, instructorRec, notes, status, submittedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)")
+                   ->execute([
+                       $examAppId,
+                       $student['institutionId'] ?? 'inst_default',
+                       $formId,
+                       $examAppId,
+                       $student['studentId'],
+                       $student['name'],
+                       $student['branchId'] ?? 'HQ',
+                       $student['joinDate'] ?? '',
+                       (int)($student['matHours'] ?? 0),
+                       $student['belt'] ?? 'White Belt',
+                       $targetBelt,
+                       $instructorRec,
+                       $notes,
+                       $now,
+                       $now
+                   ]);
+            });
+        } catch (DomainException $de) {
+            if ($de->getMessage() === 'MAX_SUBMISSIONS') {
+                jsonError('Maximum submissions reached for this form link.', 403);
+            }
+            throw $de;
+        } catch (Throwable $txe) {
+            error_log('[Public Belt Exam] ' . $txe->getMessage());
+            jsonError('Unable to submit application right now. Please try again.', 500);
+        }
 
         logActivity('Belt Exam Application', "Belt exam application submitted for {$student['name']} ({$targetBelt}).", 'system', 'Public Portal', '', $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? 'HQ');
         logAudit('exams', 'belt_exam_submitted', 'belt_exam', $examAppId, "Belt exam #{$examAppId} submitted for {$student['studentId']}.", ['targetBelt' => $targetBelt], null, $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? 'HQ');
@@ -859,8 +914,17 @@ function handlePublicRoutes($path, $method) {
             $db->prepare("UPDATE password_resets SET usedAt = ? WHERE userId = ? AND usedAt IS NULL")->execute([$now, $target['id']]);
         } catch (Throwable $pe) {}
         try {
-            $db->prepare("DELETE FROM sessions WHERE userJson LIKE ?")->execute(['%"id":"' . $target['id'] . '"%']);
-        } catch (Throwable $se) {}
+            $sessRows = $db->query("SELECT token, userJson FROM sessions")->fetchAll();
+            $delSess = $db->prepare("DELETE FROM sessions WHERE token = ?");
+            foreach ($sessRows as $sessRow) {
+                $uJson = json_decode((string)($sessRow['userJson'] ?? ''), true);
+                if (is_array($uJson) && isset($uJson['id']) && (string)$uJson['id'] === (string)$target['id']) {
+                    $delSess->execute([$sessRow['token']]);
+                }
+            }
+        } catch (Throwable $se) {
+            error_log('[PasswordReset] session revocation failed: ' . $se->getMessage());
+        }
 
         logAudit('auth', 'password_reset_completed', 'user', $target['id'], "User @{$target['username']} completed password reset via emailed link.", [], null, $target['institutionId'] ?? 'inst_default', $target['branchId'] ?? null);
         jsonResponse(['success' => true, 'message' => 'Password updated successfully. You can now sign in.']);
@@ -957,7 +1021,12 @@ function handlePublicRoutes($path, $method) {
                 $txnId = is_array($payEntity) ? (string)($payEntity['id'] ?? '') : '';
                 if (in_array($event, ['payment.captured', 'order.paid'], true)) {
                     $action = 'complete';
-                    $verified = ['transactionId' => $txnId !== '' ? $txnId : $providerOrderId, 'raw' => $dec];
+                    $verified = [
+                        'transactionId' => $txnId !== '' ? $txnId : $providerOrderId,
+                        'amountMinor' => is_array($payEntity) ? (int)($payEntity['amount'] ?? 0) : 0,
+                        'currency' => is_array($payEntity) ? (string)($payEntity['currency'] ?? 'INR') : '',
+                        'raw' => $dec
+                    ];
                 } elseif (in_array($event, ['payment.failed', 'order.payment.failed'], true)) {
                     $action = 'fail';
                     $reason = (string)($payEntity['error_description'] ?? $payEntity['error_code'] ?? 'Razorpay reported a failed payment.');
@@ -977,7 +1046,7 @@ function handlePublicRoutes($path, $method) {
                     $action = 'complete';
                     $verified = [
                         'transactionId' => (string)($obj['payment_intent'] ?? $providerOrderId),
-                        'amount' => (int)($obj['amount_total'] ?? 0),
+                        'amountMinor' => (int)($obj['amount_total'] ?? 0),
                         'currency' => (string)($obj['currency'] ?? 'inr'),
                         'raw' => $dec
                     ];
@@ -1040,7 +1109,8 @@ function handlePublicRoutes($path, $method) {
                 }
             }
         } catch (Throwable $e) {
-            jsonError($e->getMessage(), 400);
+            error_log('[PaymentWebhook] verification failed: ' . $e->getMessage());
+            jsonError('Invalid webhook payload or signature.', 400);
         }
 
         $order = oxyfitPublicFindGatewayOrder($db, $provider, $providerOrderId, $localOrderId);
@@ -1112,8 +1182,17 @@ function handlePublicRoutes($path, $method) {
                 if (($api['status'] ?? '') === 'pending') {
                     oxyfitPublicReturnRespond(false, 'Payment is being confirmed by Razorpay. This page will refresh shortly.', (string)$order['id'], 200, 'pending');
                 }
+                if (!empty($api['orderId']) && (string)$api['orderId'] !== $rzpOrderId) {
+                    oxyfitPublicReturnRespond(false, 'Razorpay payment does not belong to this order.', (string)$order['id'], 400, 'failed');
+                }
                 if (!empty($api['transactionId'])) {
                     $verified['transactionId'] = $api['transactionId'];
+                }
+                if (isset($api['amountMinor']) && (int)$api['amountMinor'] > 0) {
+                    $verified['amountMinor'] = (int)$api['amountMinor'];
+                }
+                if (!empty($api['currency'])) {
+                    $verified['currency'] = (string)$api['currency'];
                 }
             } catch (Throwable $e) {
                 // Signature already verified against the merchant secret; proceed on signature proof.
@@ -1122,7 +1201,8 @@ function handlePublicRoutes($path, $method) {
             try {
                 oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'razorpay_return');
             } catch (Throwable $e) {
-                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                error_log('[PaymentReturn] receipt recording failed: ' . $e->getMessage());
+                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording is still pending. Please contact support if this persists.', (string)$order['id'], 500, 'pending');
             }
             oxyfitPublicReturnRespond(true, 'Your Razorpay payment has been verified and recorded.', (string)$order['id']);
         }
@@ -1148,7 +1228,8 @@ function handlePublicRoutes($path, $method) {
                 try {
                     oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'stripe_return');
                 } catch (Throwable $e) {
-                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                    error_log('[PaymentReturn] receipt recording failed: ' . $e->getMessage());
+                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording is still pending. Please contact support if this persists.', (string)$order['id'], 500, 'pending');
                 }
                 oxyfitPublicReturnRespond(true, 'Your Stripe payment has been verified and recorded.', (string)$order['id']);
             }
@@ -1180,7 +1261,8 @@ function handlePublicRoutes($path, $method) {
                 try {
                     oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'cashfree_return');
                 } catch (Throwable $e) {
-                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                    error_log('[PaymentReturn] receipt recording failed: ' . $e->getMessage());
+                    oxyfitPublicReturnRespond(false, 'Payment received but receipt recording is still pending. Please contact support if this persists.', (string)$order['id'], 500, 'pending');
                 }
                 oxyfitPublicReturnRespond(true, 'Your Cashfree payment has been verified and recorded.', (string)$order['id']);
             }
@@ -1259,7 +1341,8 @@ function handlePublicRoutes($path, $method) {
             try {
                 oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'billdesk_return');
             } catch (Throwable $e) {
-                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording failed: ' . $e->getMessage(), (string)$order['id'], 500, 'pending');
+                error_log('[PaymentReturn] receipt recording failed: ' . $e->getMessage());
+                oxyfitPublicReturnRespond(false, 'Payment received but receipt recording is still pending. Please contact support if this persists.', (string)$order['id'], 500, 'pending');
             }
             oxyfitPublicReturnRespond(true, 'Your BillDesk payment has been verified and recorded.', (string)$order['id']);
         }

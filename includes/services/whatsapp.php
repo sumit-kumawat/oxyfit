@@ -52,20 +52,25 @@ function normalizeWhatsAppPhone($phone) {
 }
 
 function getWhatsAppConfig(PDO $db, $institutionId = 'inst_default', $branchId = null) {
+    $row = null;
     if ($branchId && $branchId !== 'all') {
         $stmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE institutionId = ? AND branchId = ? LIMIT 1");
         $stmt->execute([$institutionId, $branchId]);
         $row = $stmt->fetch();
-        if ($row) return $row;
     }
-    $stmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE institutionId = ? AND (branchId IS NULL OR branchId = '') ORDER BY updatedAt DESC LIMIT 1");
-    $stmt->execute([$institutionId]);
-    $row = $stmt->fetch();
-    if ($row) return $row;
-
-    $stmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE institutionId = ? ORDER BY updatedAt DESC LIMIT 1");
-    $stmt->execute([$institutionId]);
-    return $stmt->fetch() ?: null;
+    if (!$row) {
+        $stmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE institutionId = ? AND (branchId IS NULL OR branchId = '') ORDER BY updatedAt DESC LIMIT 1");
+        $stmt->execute([$institutionId]);
+        $row = $stmt->fetch();
+    }
+    if (!$row) {
+        $stmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE institutionId = ? ORDER BY updatedAt DESC LIMIT 1");
+        $stmt->execute([$institutionId]);
+        $row = $stmt->fetch();
+    }
+    if (!$row) return null;
+    $row['apiToken'] = whatsappDecryptToken($row['apiToken'] ?? '');
+    return $row;
 }
 
 function isLocalWhatsAppBridgeUrl($url) {
@@ -96,6 +101,29 @@ function getWhatsAppBridgeNotRunningHint($baseUrl) {
         . "See whatsapp-bridge/README.md (OpenWA-compatible gateway reference: https://github.com/rmyndharis/OpenWA).";
 }
 
+function whatsappDecryptToken($value) {
+    $value = (string)$value;
+    return $value === '' ? '' : oxyfitDecryptSecret($value);
+}
+
+function whatsappCurlSslOptions($url) {
+    $scheme = strtolower((string)(parse_url((string)$url, PHP_URL_SCHEME) ?? ''));
+    return $scheme === 'https'
+        ? [CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2]
+        : [];
+}
+
+function normalizeBridgeOrigin($url) {
+    if (!is_string($url) || $url === '' || !filter_var($url, FILTER_VALIDATE_URL)) return null;
+    $p = parse_url($url);
+    if (!is_array($p) || empty($p['host'])) return null;
+    $scheme = strtolower((string)($p['scheme'] ?? ''));
+    if (!in_array($scheme, ['http', 'https'], true)) return null;
+    $host = strtolower(trim((string)$p['host'], '[]'));
+    $port = isset($p['port']) ? (int)$p['port'] : ($scheme === 'https' ? 443 : 80);
+    return "{$scheme}://{$host}:{$port}";
+}
+
 function resolveWhatsAppBridgeBaseUrl(array $cfg) {
     $envUrl = rtrim(trim((string)(getenv('WA_BRIDGE_URL') ?: '')), '/');
     if ($envUrl !== '' && !filter_var($envUrl, FILTER_VALIDATE_URL)) {
@@ -107,8 +135,14 @@ function resolveWhatsAppBridgeBaseUrl(array $cfg) {
         if (isValidWhatsAppBridgeUrl($configured)) {
             return $configured;
         }
-        if ($envUrl !== '' && strpos($configured, $envUrl) === 0) {
-            return $configured;
+        // Only allow a non-public configured URL when it exactly matches the operator-set env origin
+        // (e.g. a docker-internal host); a mere string prefix must never bypass validation.
+        if ($envUrl !== '') {
+            $cfgOrigin = normalizeBridgeOrigin($configured);
+            $envOrigin = normalizeBridgeOrigin($envUrl);
+            if ($cfgOrigin !== null && $envOrigin !== null && $cfgOrigin === $envOrigin) {
+                return $configured;
+            }
         }
     }
     if ($envUrl !== '') {
@@ -125,37 +159,78 @@ function resolveWhatsAppBridgeBaseUrl(array $cfg) {
         } else {
             $scheme = $envScheme === 'https' ? 'https' : 'http';
             $port = $envPort !== '' ? $envPort : ($scheme === 'https' ? '443' : '3001');
-            $host = strpos($envHost, ':') !== false && strpos($envHost, '[') === false ? "[{$envHost}]" : $envHost;
-            $candidate = "{$scheme}://{$host}:{$port}";
-            if (filter_var($candidate, FILTER_VALIDATE_URL)) return $candidate;
+            if (!ctype_digit((string)$port) || (int)$port < 1 || (int)$port > 65535) {
+                $port = $scheme === 'https' ? '443' : '3001';
+            }
+            if (!preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/', $envHost) && !filter_var($envHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+                $envHost = '';
+            }
+            if ($envHost !== '') {
+                $host = strpos($envHost, ':') !== false && strpos($envHost, '[') === false ? "[{$envHost}]" : $envHost;
+                $candidate = "{$scheme}://{$host}:{$port}";
+                if (filter_var($candidate, FILTER_VALIDATE_URL)) return $candidate;
+            }
         }
     }
     return 'http://127.0.0.1:3001';
 }
 
 function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
-    $instId = $cfg['institutionId'] ?? 'inst_default';
-    $branchId = !empty($cfg['branchId']) ? $cfg['branchId'] : null;
-    $id = !empty($cfg['id']) ? $cfg['id'] : ($branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}");
+    $instId = trim((string)($cfg['institutionId'] ?? ''));
+    if ($instId === '') $instId = 'inst_default';
+    $branchId = !empty($cfg['branchId']) ? (string)$cfg['branchId'] : null;
+    $id = !empty($cfg['id']) ? (string)$cfg['id'] : ($branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}");
     $now = date('c');
 
-    $existingStmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE id = ? LIMIT 1");
-    $existingStmt->execute([$id]);
+    // Resolve the existing row only within the caller's tenant; never let a caller-supplied id adopt another tenant's row.
+    $existingStmt = $db->prepare("SELECT * FROM whatsapp_configs WHERE id = ? AND institutionId = ? LIMIT 1");
+    $existingStmt->execute([$id, $instId]);
     $existing = $existingStmt->fetch() ?: [];
+    if (!$existing) {
+        $ownerStmt = $db->prepare("SELECT institutionId FROM whatsapp_configs WHERE id = ? LIMIT 1");
+        $ownerStmt->execute([$id]);
+        $ownerRow = $ownerStmt->fetch();
+        if ($ownerRow && (string)$ownerRow['institutionId'] !== $instId) {
+            $id = $branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}";
+            $existingStmt->execute([$id, $instId]);
+            $existing = $existingStmt->fetch() ?: [];
+            if (!$existing) {
+                $ownerStmt->execute([$id]);
+                $ownerRow = $ownerStmt->fetch();
+                if ($ownerRow && (string)$ownerRow['institutionId'] !== $instId) {
+                    throw new RuntimeException('Unable to resolve WhatsApp configuration ownership.');
+                }
+            }
+        }
+    }
 
-    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-    $sql = $driver === 'mysql'
-        ? "REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        : "INSERT OR REPLACE INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    // Whitelist mutable fields so callers cannot overwrite ownership/credential columns inadvertently.
+    $allowedUpdates = ['provider', 'phoneNumberId', 'businessAccountId', 'apiToken', 'webhookVerifyToken', 'apiBaseUrl', 'senderName', 'senderPhone', 'messageSignature', 'consentRequired', 'notificationPrefsJson', 'qrPairingData', 'connectionStatus', 'connectedDevice', 'connectedAccount', 'connectedPhone', 'lastCheckedAt', 'status'];
+    $updates = array_intersect_key($updates, array_flip($allowedUpdates));
+    $allowedProviders = ['meta_cloud_api', 'approved_bsp', 'whatsapp_web_experimental'];
+    $providerOut = $updates['provider'] ?? ($existing['provider'] ?? 'whatsapp_web_experimental');
+    if (!in_array($providerOut, $allowedProviders, true)) $providerOut = 'whatsapp_web_experimental';
 
-    $db->prepare($sql)->execute([
-        $id,
+    $tokenIn = $updates['apiToken'] ?? null;
+    if ($tokenIn === '••••••••') $tokenIn = null;
+    if ($tokenIn !== null && $tokenIn !== '') {
+        $tokenStored = oxyfitEncryptSecret((string)$tokenIn);
+    } else {
+        // Preserve existing stored token (already encrypted if it was saved encrypted);
+        // fall back to the caller-supplied plaintext only for legacy rows.
+        $tokenStored = (string)($existing['apiToken'] ?? '');
+        if ($tokenStored === '') {
+            $tokenStored = oxyfitEncryptSecret((string)($cfg['apiToken'] ?? ''));
+        }
+    }
+
+    $values = [
         $instId,
         $branchId,
-        $updates['provider'] ?? 'whatsapp_web_experimental',
+        $providerOut,
         $existing['phoneNumberId'] ?? ($cfg['phoneNumberId'] ?? ''),
         $existing['businessAccountId'] ?? ($cfg['businessAccountId'] ?? ''),
-        $existing['apiToken'] ?? ($cfg['apiToken'] ?? ''),
+        $tokenStored,
         $existing['webhookVerifyToken'] ?? ($cfg['webhookVerifyToken'] ?? ''),
         $updates['apiBaseUrl'] ?? ($existing['apiBaseUrl'] ?? ($cfg['apiBaseUrl'] ?? '')),
         $updates['senderName'] ?? ($existing['senderName'] ?? ($cfg['senderName'] ?? '')),
@@ -171,7 +246,18 @@ function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
         $now,
         $updates['status'] ?? ($existing['status'] ?? 'inactive'),
         $now
-    ]);
+    ];
+
+    if ($existing) {
+        $sql = "UPDATE whatsapp_configs SET institutionId = ?, branchId = ?, provider = ?, phoneNumberId = ?, businessAccountId = ?, apiToken = ?, webhookVerifyToken = ?, apiBaseUrl = ?, senderName = ?, senderPhone = ?, messageSignature = ?, consentRequired = ?, notificationPrefsJson = ?, qrPairingData = ?, connectionStatus = ?, connectedDevice = ?, connectedAccount = ?, connectedPhone = ?, lastCheckedAt = ?, status = ?, updatedAt = ? WHERE id = ? AND institutionId = ?";
+        $values[] = $id;
+        $values[] = $instId;
+        $db->prepare($sql)->execute($values);
+    } else {
+        $sql = "INSERT INTO whatsapp_configs (id, institutionId, branchId, provider, phoneNumberId, businessAccountId, apiToken, webhookVerifyToken, apiBaseUrl, senderName, senderPhone, messageSignature, consentRequired, notificationPrefsJson, qrPairingData, connectionStatus, connectedDevice, connectedAccount, connectedPhone, lastCheckedAt, status, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        array_unshift($values, $id);
+        $db->prepare($sql)->execute($values);
+    }
     return $id;
 }
 
@@ -195,11 +281,11 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
         $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
     }
     $ch = curl_init($baseUrl . '/qr?institutionId=' . urlencode($instId));
-    curl_setopt_array($ch, [
+    curl_setopt_array($ch, array_merge([
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 12,
         CURLOPT_HTTPHEADER => $headers
-    ]);
+    ], whatsappCurlSslOptions($baseUrl)));
     $resp = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curlErr = curl_error($ch);
@@ -269,23 +355,24 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
     if (($row['provider'] ?? '') === 'whatsapp_web_experimental' && function_exists('curl_init')) {
         $bridgeUrl = resolveWhatsAppBridgeBaseUrl($row);
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
-        if (!empty($row['apiToken'])) {
-            $headers[] = "Authorization: Bearer {$row['apiToken']}";
+        $bridgeToken = whatsappDecryptToken($row['apiToken'] ?? '');
+        if ($bridgeToken !== '') {
+            $headers[] = "Authorization: Bearer {$bridgeToken}";
         }
         $ch = curl_init($bridgeUrl . '/logout');
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 4,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POSTFIELDS => json_encode(['institutionId' => $institutionId])
-        ]);
+        ], whatsappCurlSslOptions($bridgeUrl)));
         @curl_exec($ch);
     }
 
     $now = date('c');
-    $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'disconnected', status = 'inactive', qrPairingData = '', connectedDevice = '', connectedAccount = '', connectedPhone = '', lastCheckedAt = ?, updatedAt = ? WHERE id = ?")
-       ->execute([$now, $now, $targetId]);
+    $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'disconnected', status = 'inactive', qrPairingData = '', connectedDevice = '', connectedAccount = '', connectedPhone = '', lastCheckedAt = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+       ->execute([$now, $now, $targetId, $institutionId]);
 
     return ['success' => true, 'status' => 'disconnected', 'message' => 'WhatsApp account disconnected.'];
 }
@@ -293,6 +380,24 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
 function testWhatsAppProviderConnection(PDO $db, array $cfg) {
     $provider = $cfg['provider'] ?? 'meta_cloud_api';
     $now = date('c');
+
+    // Scope every status write to the owning tenant (and branch, when the config row is branch-specific).
+    $updateStatus = static function (string $connectionStatus, ?bool $activate = null) use ($db, $cfg, $now) {
+        if (empty($cfg['id'])) return;
+        $instId = trim((string)($cfg['institutionId'] ?? ''));
+        if ($instId === '') return;
+        $branchId = !empty($cfg['branchId']) ? (string)$cfg['branchId'] : null;
+        $sql = "UPDATE whatsapp_configs SET connectionStatus = ?, lastCheckedAt = ?" . ($activate === true ? ", status = 'active'" : ($activate === false ? ", status = 'inactive'" : ''));
+        $params = [$connectionStatus, $now];
+        $sql .= " WHERE id = ? AND institutionId = ?";
+        $params[] = (string)$cfg['id'];
+        $params[] = $instId;
+        if ($branchId !== null) {
+            $sql .= " AND branchId = ?";
+            $params[] = $branchId;
+        }
+        $db->prepare($sql)->execute($params);
+    };
 
     if ($provider === 'meta_cloud_api') {
         $phoneNumberId = trim((string)($cfg['phoneNumberId'] ?? ''));
@@ -304,29 +409,24 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
             return ['success' => false, 'status' => 'error', 'error' => 'PHP cURL extension is required.'];
         }
 
-        $url = "https://graph.facebook.com/v19.0/{$phoneNumberId}?fields=display_phone_number,verified_name,quality_rating";
+        $url = 'https://graph.facebook.com/v19.0/' . rawurlencode($phoneNumberId) . '?fields=display_phone_number,verified_name,quality_rating';
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 10,
             CURLOPT_HTTPHEADER => ["Authorization: Bearer {$apiToken}"]
-        ]);
+        ], whatsappCurlSslOptions($url)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
 
         if ($curlErr) {
-            if (!empty($cfg['id'])) {
-                $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'disconnected', lastCheckedAt = ? WHERE id = ?")->execute([$now, $cfg['id']]);
-            }
+            $updateStatus('disconnected');
             return ['success' => false, 'status' => 'disconnected', 'error' => "Connection error: {$curlErr}"];
         }
         $decoded = json_decode((string)$resp, true);
         if ($httpCode >= 200 && $httpCode < 300 && !empty($decoded['id'])) {
-            if (!empty($cfg['id'])) {
-                $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'connected', lastCheckedAt = ?, status = 'active' WHERE id = ?")
-                   ->execute([$now, $cfg['id']]);
-            }
+            $updateStatus('connected', true);
             return [
                 'success' => true,
                 'status' => 'connected',
@@ -335,6 +435,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
                 'message' => 'Official WhatsApp Cloud API connected and verified.'
             ];
         }
+        $updateStatus('disconnected');
         $apiErr = $decoded['error']['message'] ?? "HTTP {$httpCode}";
         return ['success' => false, 'status' => 'disconnected', 'error' => "WhatsApp API verification failed: {$apiErr}"];
     }
@@ -345,7 +446,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         $ch = curl_init($baseUrl . '/status?institutionId=' . urlencode($instId));
         $headers = ["X-Institution-Id: {$instId}"];
         if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_HTTPHEADER => $headers]);
+        curl_setopt_array($ch, array_merge([CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_HTTPHEADER => $headers], whatsappCurlSslOptions($baseUrl)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
@@ -391,13 +492,45 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         return ['success' => false, 'status' => 'disconnected', 'error' => 'Provider API Base URL and API Token are required.'];
     }
     if (!isSafeExternalHttpUrl($baseUrl, true)) {
+        $updateStatus('disconnected', false);
         return ['success' => false, 'status' => 'disconnected', 'error' => 'Approved BSP API Base URL must use public HTTPS (private/local IPs blocked).'];
     }
-    if (!empty($cfg['id'])) {
-        $db->prepare("UPDATE whatsapp_configs SET connectionStatus = 'connected', status = 'active', lastCheckedAt = ? WHERE id = ?")
-           ->execute([$now, $cfg['id']]);
+    if (!function_exists('curl_init')) {
+        return ['success' => false, 'status' => 'error', 'error' => 'PHP cURL extension is required.'];
     }
-    return ['success' => true, 'status' => 'connected', 'message' => 'Approved BSP gateway credentials validated.'];
+
+    // Real authenticated health check: only mark connected when the BSP answers 2xx to an authenticated request.
+    $ch = curl_init($baseUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 8,
+        CURLOPT_HTTPHEADER => [
+            "Authorization: Bearer {$apiToken}",
+            'Accept: application/json'
+        ],
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2
+    ]);
+    $resp = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+
+    if ($curlErr !== '') {
+        $updateStatus('disconnected', false);
+        return ['success' => false, 'status' => 'disconnected', 'error' => "Connection error: {$curlErr}"];
+    }
+    if ($httpCode >= 200 && $httpCode < 300) {
+        $updateStatus('connected', true);
+        return ['success' => true, 'status' => 'connected', 'message' => 'Approved BSP gateway authenticated successfully.'];
+    }
+    $updateStatus('disconnected', false);
+    $decoded = json_decode((string)$resp, true);
+    $apiErr = is_array($decoded) ? (string)($decoded['error']['message'] ?? $decoded['message'] ?? '') : '';
+    return [
+        'success' => false,
+        'status' => 'disconnected',
+        'error' => 'Approved BSP gateway verification failed (' . ($apiErr !== '' ? $apiErr : "HTTP {$httpCode}") . ').'
+    ];
 }
 
 function dispatchWhatsAppMessage(PDO $db, array $opts) {
@@ -448,7 +581,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
     if ($provider === 'meta_cloud_api') {
         $phoneNumberId = trim((string)($cfg['phoneNumberId'] ?? ''));
         $apiToken = trim((string)($cfg['apiToken'] ?? ''));
-        $endpoint = "https://graph.facebook.com/v19.0/{$phoneNumberId}/messages";
+        $endpoint = 'https://graph.facebook.com/v19.0/' . rawurlencode($phoneNumberId) . '/messages';
         $payload = [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
@@ -469,7 +602,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
         }
 
         $ch = curl_init($endpoint);
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
@@ -478,7 +611,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
                 'Content-Type: application/json'
             ],
             CURLOPT_POSTFIELDS => json_encode($payload)
-        ]);
+        ], whatsappCurlSslOptions($endpoint)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
@@ -499,13 +632,13 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
         if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
         $ch = curl_init($baseUrl . '/send');
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POSTFIELDS => json_encode(['institutionId' => $institutionId, 'to' => $recipientPhone, 'message' => $messageText])
-        ]);
+        ], whatsappCurlSslOptions($baseUrl)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
@@ -531,7 +664,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
             $errMsg = 'Blocked unsafe or non-HTTPS BSP gateway URL.';
         } else {
         $ch = curl_init($baseUrl);
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, array_merge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
@@ -546,7 +679,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
                 'message' => $messageText,
                 'sender' => $cfg['senderPhone'] ?? ''
             ])
-        ]);
+        ], whatsappCurlSslOptions($baseUrl)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);

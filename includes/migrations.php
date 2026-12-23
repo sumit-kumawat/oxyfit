@@ -67,8 +67,8 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pay_orders_provider_txn ON payment_orders (provider, providerTransactionId)",
             "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, assignedRole TEXT, escalationLevel INTEGER DEFAULT 0, escalatedBy TEXT, escalatedAt TEXT, resolvedBy TEXT, resolvedAt TEXT, screenshot TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS support_ticket_events (id TEXT PRIMARY KEY, ticketId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', action TEXT NOT NULL, fromLevel INTEGER DEFAULT 0, toLevel INTEGER DEFAULT 0, actorId TEXT, actorName TEXT, actorRole TEXT, note TEXT, createdAt TEXT NOT NULL)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, branchId, studentId, date)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, branchId, staffId, date)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, studentId, date)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, staffId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_branch ON user_branches (userId, branchId)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_branch_inst_code ON branches (institutionId, code)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_tmpl_inst_code ON email_templates (institutionId, code)",
@@ -77,7 +77,11 @@ function runDatabaseMigrations(PDO $pdo) {
         ];
 
         foreach ($sqliteTables as $ddl) {
-            $pdo->exec($ddl);
+            try {
+                $pdo->exec($ddl);
+            } catch (Throwable $e) {
+                error_log('[Migration SQLite Warning] ' . $e->getMessage() . ' | DDL: ' . substr($ddl, 0, 120));
+            }
         }
     }
 
@@ -208,6 +212,7 @@ function runDatabaseMigrations(PDO $pdo) {
 
         ['notifications', 'isRead', 'TINYINT(1) DEFAULT 0'],
         ['notifications', 'readAt', 'VARCHAR(100) NULL'],
+        ['notifications', 'emailHtml', 'TEXT NULL'],
 
         ['sessions', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
         ['sessions', 'activeBranchId', 'VARCHAR(50) NULL'],
@@ -233,12 +238,99 @@ function runDatabaseMigrations(PDO $pdo) {
                 $pdo->exec("ALTER TABLE {$table} ADD COLUMN {$col} {$colDef}");
                 $existingColsCache[$table][] = strtolower($col);
             } catch (Throwable $e) {
-                // Ignore if already exists
+                // "duplicate column" is expected on concurrent requests; surface anything else.
+                if (!preg_match('/duplicate column|already exists/i', $e->getMessage())) {
+                    error_log("[Migration Column {$table}.{$col}] " . $e->getMessage());
+                }
             }
         }
     }
 
+    oxyfitMigrateAttendanceUniqueIndexes($pdo, $driver);
+
     seedDefaultSystemData($pdo);
+}
+
+/**
+ * Normalise attendance uniqueness to (institutionId, <person>, date).
+ * Earlier builds keyed the unique index on branchId too, which allowed the same
+ * student/staff member to be marked twice on one day after a branch transfer.
+ * De-duplicates legacy rows (keeping the most recently updated) before rebuilding
+ * the index, so the migration is safe on existing databases.
+ */
+function oxyfitMigrateAttendanceUniqueIndexes(PDO $pdo, $driver) {
+    $specs = [
+        ['table' => 'attendance', 'column' => 'studentId', 'index' => 'uniq_att_student_date'],
+        ['table' => 'staff_attendance', 'column' => 'staffId', 'index' => 'uniq_staff_att_date'],
+    ];
+
+    foreach ($specs as $spec) {
+        $table = $spec['table'];
+        $col = $spec['column'];
+        $indexName = $spec['index'];
+
+        // 1. De-duplicate any legacy rows sharing (institutionId, <col>, date).
+        try {
+            $dupGroups = $pdo->query(
+                "SELECT institutionId, `{$col}` AS personId, date, COUNT(*) AS c
+                 FROM `{$table}`
+                 GROUP BY institutionId, `{$col}`, date
+                 HAVING COUNT(*) > 1"
+            )->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($dupGroups as $g) {
+                $sel = $pdo->prepare(
+                    "SELECT id FROM `{$table}`
+                     WHERE institutionId = ? AND `{$col}` = ? AND date = ?
+                     ORDER BY COALESCE(updatedAt, createdAt, '') DESC, id DESC"
+                );
+                $sel->execute([$g['institutionId'], $g['personId'], $g['date']]);
+                $ids = $sel->fetchAll(PDO::FETCH_COLUMN);
+                if (count($ids) < 2) continue;
+                array_shift($ids); // keep the most recently updated row
+                $del = $pdo->prepare("DELETE FROM `{$table}` WHERE id = ?");
+                foreach ($ids as $dupId) {
+                    $del->execute([$dupId]);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("[Migration Dedup {$table}] " . $e->getMessage());
+        }
+
+        // 2. Rebuild the unique index if it still includes branchId / is missing.
+        try {
+            $needsRebuild = true;
+            if ($driver === 'sqlite') {
+                $idxList = $pdo->query("PRAGMA index_list(`{$table}`)")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($idxList as $idx) {
+                    if (($idx['name'] ?? '') === $indexName && !empty($idx['unique'])) {
+                        $info = $pdo->query("PRAGMA index_info(`{$indexName}`)")->fetchAll(PDO::FETCH_ASSOC);
+                        $cols = array_map(static fn($r) => (string)$r['name'], $info);
+                        $needsRebuild = ($cols !== ['institutionId', $col, 'date']);
+                    }
+                }
+                if ($needsRebuild) {
+                    $pdo->exec("DROP INDEX IF EXISTS `{$indexName}`");
+                    $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS `{$indexName}` ON `{$table}` (institutionId, `{$col}`, date)");
+                }
+            } else {
+                $idxRows = $pdo->query("SHOW INDEX FROM `{$table}` WHERE Key_name = " . $pdo->quote($indexName))->fetchAll(PDO::FETCH_ASSOC);
+                if (!empty($idxRows)) {
+                    usort($idxRows, static fn($a, $b) => ((int)$a['Seq_in_index']) <=> ((int)$b['Seq_in_index']));
+                    $cols = array_map(static fn($r) => (string)$r['Column_name'], $idxRows);
+                    $needsRebuild = ($cols !== ['institutionId', $col, 'date']);
+                }
+                if ($needsRebuild) {
+                    if (!empty($idxRows)) {
+                        $pdo->exec("ALTER TABLE `{$table}` DROP INDEX `{$indexName}`");
+                    }
+                    $pdo->exec("ALTER TABLE `{$table}` ADD UNIQUE KEY `{$indexName}` (institutionId, `{$col}`, date)");
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("[Migration Index {$table}] " . $e->getMessage());
+        }
+    }
 }
 
 function inspectSchemaAgainstCodebase(PDO $pdo) {
@@ -375,17 +467,33 @@ function seedDefaultSystemData(PDO $pdo) {
     // 2b. Ensure single Root Core Admin ('root') & single Reserved Default Admin ('admin') cleanly without hardcoded passwords
     ensureReservedAccounts($pdo);
 
-    // Normalize legacy role keys onto the canonical 8-role model and purge retired roles globally
+    // Normalize only known legacy role keys onto the canonical 8-role model.
+    // Unknown roles are never silently rewritten or deleted (that would destroy
+    // custom data); they are logged and left untouched for manual review.
     try {
-        $pdo->exec("UPDATE users SET role = 'root' WHERE LOWER(role) = 'super_admin'");
-        $pdo->exec("UPDATE users SET role = 'admin' WHERE LOWER(role) = 'tenant_admin'");
-        $pdo->exec("UPDATE users SET role = 'global_manager' WHERE LOWER(role) = 'manager'");
-        $pdo->exec("UPDATE users SET role = 'branch_manager' WHERE LOWER(role) = 'branch_admin'");
-        $pdo->exec("UPDATE users SET role = 'instructor' WHERE LOWER(role) IN ('staff', 'instructur')");
-        $pdo->exec("UPDATE users SET role = 'member' WHERE LOWER(role) IN ('student', 'candidate')");
-        $pdo->exec("UPDATE users SET role = 'viewer' WHERE LOWER(role) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')");
-        $pdo->exec("DELETE FROM rbac_policies WHERE LOWER(role) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')");
-    } catch (Throwable $e) {}
+        $legacyUserRoleMap = [
+            'super_admin' => 'root',
+            'tenant_admin' => 'admin',
+            'manager' => 'global_manager',
+            'branch_admin' => 'branch_manager',
+            'staff' => 'instructor',
+            'instructur' => 'instructor',
+            'student' => 'member',
+            'candidate' => 'member',
+        ];
+        $updUserRole = $pdo->prepare("UPDATE users SET role = ? WHERE LOWER(TRIM(role)) = ?");
+        foreach ($legacyUserRoleMap as $legacy => $canonical) {
+            $updUserRole->execute([$canonical, $legacy]);
+        }
+        $unknownRoles = $pdo->query(
+            "SELECT DISTINCT role FROM users WHERE LOWER(TRIM(COALESCE(role, ''))) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($unknownRoles)) {
+            error_log('[Migration Role Warning] Unrecognised user role keys preserved for review: ' . implode(', ', array_map('strval', $unknownRoles)));
+        }
+    } catch (Throwable $e) {
+        error_log('[Migration Role Error] ' . $e->getMessage());
+    }
 
     // 3. Ensure default HQ branch exists with serialCode B001 & default ordering
     $branchCount = (int)$pdo->query("SELECT COUNT(*) FROM branches")->fetchColumn();
@@ -525,7 +633,9 @@ function seedDefaultSystemData(PDO $pdo) {
             'idcards' => ['view'],
             'applications' => ['view'],
             'exams' => ['view'],
-            'reports' => ['view']
+            'reports' => ['view'],
+            // Self-service bug reports / support requests are available to every signed-in role.
+            'support' => ['view', 'create']
         ],
         'member' => [
             'membership' => ['view'],
@@ -563,7 +673,7 @@ function seedDefaultSystemData(PDO $pdo) {
             'branch_manager' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'financials', 'expenses', 'staff', 'admissions', 'belt_exams', 'schedules', 'support', 'reports'],
             'receptionist' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'financials', 'schedules', 'support'],
             'instructor' => ['dashboard', 'directory', 'attendance', 'kiosk', 'idcards', 'admissions', 'belt_exams', 'schedules', 'support'],
-            'viewer' => ['dashboard', 'directory', 'attendance', 'idcards', 'belt_exams', 'schedules']
+            'viewer' => ['dashboard', 'directory', 'attendance', 'idcards', 'belt_exams', 'schedules', 'support']
         ]),
         'rbac_granular_matrix' => json_encode($defaultGranularMatrix)
     ];
@@ -610,7 +720,8 @@ function seedDefaultSystemData(PDO $pdo) {
         ]);
     }
 
-    // 6b. Migrate legacy RBAC role rows/config keys to the canonical 8-role model
+    // 6b. Migrate legacy RBAC role rows/config keys to the canonical 8-role model.
+    // Non-destructive: only known legacy keys are renamed, unknown keys/rows are preserved.
     try {
         $legacyRoleMap = [
             'super_admin' => 'root',
@@ -622,35 +733,35 @@ function seedDefaultSystemData(PDO $pdo) {
             'student' => 'member',
             'candidate' => 'member'
         ];
-        $rows = $pdo->query("SELECT id, institutionId, role, permissionsJson, updatedBy, updatedAt FROM rbac_policies")->fetchAll(PDO::FETCH_ASSOC);
-        $seen = [];
+        $rows = $pdo->query("SELECT id, institutionId, role, permissionsJson FROM rbac_policies")->fetchAll(PDO::FETCH_ASSOC);
+        $existsStmt = $pdo->prepare("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = ? AND role = ?");
+        $renameStmt = $pdo->prepare("UPDATE rbac_policies SET role = ? WHERE id = ?");
         foreach ($rows as $row) {
             $rawRole = strtolower(trim((string)($row['role'] ?? '')));
-            if (isset($legacyRoleMap[$rawRole])) {
-                $mapped = $legacyRoleMap[$rawRole];
+            if (!isset($legacyRoleMap[$rawRole])) continue;
+            $mapped = $legacyRoleMap[$rawRole];
+            if ($mapped === 'root') {
+                // Root permissions are implicit; drop the retired legacy row only.
                 $pdo->prepare("DELETE FROM rbac_policies WHERE id = ?")->execute([$row['id']]);
-                if ($mapped === 'root') continue;
-                $key = $row['institutionId'] . '|' . $mapped;
-                if (isset($seen[$key])) continue;
-                $exists = $pdo->prepare("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = ? AND role = ?");
-                $exists->execute([$row['institutionId'], $mapped]);
-                if ((int)$exists->fetchColumn() === 0) {
-                    $newId = $row['institutionId'] === 'global' ? "rbac_global_{$mapped}" : $row['id'];
-                    $pdo->prepare("INSERT INTO rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
-                        ->execute([$newId, $row['institutionId'], $mapped, $row['permissionsJson'], $row['updatedBy'], $row['updatedAt']]);
-                }
-                $seen[$key] = true;
+                continue;
+            }
+            $existsStmt->execute([$row['institutionId'], $mapped]);
+            if ((int)$existsStmt->fetchColumn() === 0) {
+                // Rename in place so the row id and customised permissions are retained.
+                $renameStmt->execute([$mapped, $row['id']]);
+            } else {
+                error_log("[Migration RBAC] Legacy role row '{$rawRole}' kept because canonical '{$mapped}' already exists for institution '{$row['institutionId']}'");
             }
         }
-        // Rewrite config JSON blobs keyed by legacy role names (top-level role keys only)
+        // Rename legacy top-level role keys in config JSON blobs additively:
+        // canonical/unknown keys are preserved, legacy keys are copied to their canonical name.
         $renameRoleKeys = static function ($data, $map) {
             if (!is_array($data)) return $data;
-            $canonical = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
             $out = [];
             foreach ($data as $k => $v) {
                 $rawKey = strtolower(trim((string)$k));
                 $nk = $map[$rawKey] ?? $rawKey;
-                if (!in_array($nk, $canonical, true)) continue;
+                if (isset($out[$nk])) continue; // existing canonical entry wins
                 $out[$nk] = $v;
             }
             return $out;
@@ -664,7 +775,7 @@ function seedDefaultSystemData(PDO $pdo) {
             if (!is_array($decoded)) continue;
             $cleaned = $renameRoleKeys($decoded, $legacyRoleMap);
             if ($cfgKey === 'rbac_granular_matrix') {
-                // Guarantee every canonical non-root role exists in the matrix
+                // Guarantee every canonical non-root role exists in the matrix (additive only)
                 foreach ($defaultGranularMatrix as $rName => $rPerms) {
                     if ($rName === 'root') continue;
                     if (!isset($cleaned[$rName])) $cleaned[$rName] = $rPerms;
@@ -672,7 +783,9 @@ function seedDefaultSystemData(PDO $pdo) {
             }
             $pdo->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")->execute([json_encode($cleaned), $cfgKey]);
         }
-    } catch (Throwable $e) {}
+    } catch (Throwable $e) {
+        error_log('[Migration RBAC Error] ' . $e->getMessage());
+    }
 
     // 7. Seed & synchronize global rbac_policies rows from baseline matrix
     $rbacCount = (int)$pdo->query("SELECT COUNT(*) FROM rbac_policies WHERE institutionId = 'global'")->fetchColumn();
@@ -693,6 +806,49 @@ function seedDefaultSystemData(PDO $pdo) {
                 $insRole->execute(["rbac_global_{$roleName}", $roleName, json_encode($rolePerms), $now]);
             }
         }
+    }
+
+    // 7c. Additive RBAC upgrade: ensure existing Viewer role rows/config can file & view support
+    // tickets (the sidebar bug-report wizard is shown to every signed-in role). Existing
+    // customised support permissions are never overwritten - only a missing `support` entry is added.
+    try {
+        $viewerSupport = ['view', 'create'];
+        $roleRows = $pdo->query("SELECT id, role, permissionsJson FROM rbac_policies")->fetchAll(PDO::FETCH_ASSOC);
+        $updPolicy = $pdo->prepare("UPDATE rbac_policies SET permissionsJson = ?, updatedBy = 'system', updatedAt = ? WHERE id = ?");
+        foreach ($roleRows as $row) {
+            $roleKey = strtolower(trim((string)($row['role'] ?? '')));
+            if ($roleKey !== 'viewer') continue;
+            $perms = json_decode((string)($row['permissionsJson'] ?? ''), true);
+            if (!is_array($perms)) $perms = [];
+            if (isset($perms['support']) && is_array($perms['support'])) continue;
+            $perms['support'] = $viewerSupport;
+            $updPolicy->execute([json_encode($perms), $now, $row['id']]);
+        }
+        foreach (['rbac_granular_matrix', 'rbac_policies'] as $cfgKey) {
+            $sel = $pdo->prepare("SELECT `value` FROM config WHERE `key` = ?");
+            $sel->execute([$cfgKey]);
+            $rawVal = $sel->fetchColumn();
+            if ($rawVal === false || $rawVal === null || $rawVal === '') continue;
+            $decoded = json_decode((string)$rawVal, true);
+            if (!is_array($decoded) || !isset($decoded['viewer'])) continue;
+            $viewerVal = $decoded['viewer'];
+            $changed = false;
+            if ($cfgKey === 'rbac_granular_matrix') {
+                if (is_array($viewerVal) && !isset($viewerVal['support'])) {
+                    $viewerVal['support'] = $viewerSupport;
+                    $changed = true;
+                }
+            } elseif (is_array($viewerVal) && !in_array('support', $viewerVal, true)) {
+                $viewerVal[] = 'support';
+                $changed = true;
+            }
+            if ($changed) {
+                $decoded['viewer'] = $viewerVal;
+                $pdo->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")->execute([json_encode($decoded), $cfgKey]);
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[Migration RBAC 7c Error] ' . $e->getMessage());
     }
 
     // 7b. Seed default Training Schedule slots

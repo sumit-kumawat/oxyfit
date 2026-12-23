@@ -85,9 +85,9 @@ function runScheduledWorkflows(PDO $db) {
         $trigger = $wf['triggerEvent'];
         $offsetDays = max(0, (int)($wf['offsetDays'] ?? 0));
 
-        // 1. Overdue Tuition Fee Reminder
+        // 1. Overdue Tuition Fee Reminder / Due-Date Reminder
         if ($trigger === 'fee_overdue' || $trigger === 'fee_on_due') {
-            $sql = "SELECT id, studentId, name, parentName, phone, email, branchId, dueAmount, monthlyFee FROM students WHERE institutionId = ? AND accountStatus = 'active' AND dueAmount > 0";
+            $sql = "SELECT id, studentId, name, parentName, phone, email, branchId, dueAmount, monthlyFee, joinDate FROM students WHERE institutionId = ? AND accountStatus = 'active' AND dueAmount > 0";
             $params = [$instId];
             if ($branchScope !== 'all') {
                 $sql .= " AND branchId = ?";
@@ -96,6 +96,20 @@ function runScheduledWorkflows(PDO $db) {
             $stmt = $db->prepare($sql);
             $stmt->execute($params);
             foreach ($stmt->fetchAll() as $st) {
+                // Due date is derived from the admission/join date plus the workflow's offset.
+                $joinDate = (string)($st['joinDate'] ?? '');
+                if ($trigger === 'fee_on_due') {
+                    // Remind exactly on the due date only (joinDate + offsetDays == today).
+                    if (!oxyfitIsValidYmdDate($joinDate)) continue;
+                    $dueTs = strtotime($joinDate . ' +' . $offsetDays . ' days');
+                    if ($dueTs === false || date('Y-m-d', $dueTs) !== $today) continue;
+                } else {
+                    // Overdue: remind only once the due date has passed (joinDate + offsetDays < today).
+                    if (oxyfitIsValidYmdDate($joinDate)) {
+                        $dueTs = strtotime($joinDate . ' +' . $offsetDays . ' days');
+                        if ($dueTs !== false && date('Y-m-d', $dueTs) >= $today) continue;
+                    }
+                }
                 $res = triggerWorkflowEvent($db, $trigger, [
                     'institutionId' => $instId,
                     'branchId' => $st['branchId'] ?? 'HQ',
@@ -157,8 +171,9 @@ function runScheduledWorkflows(PDO $db) {
             foreach ($bStmt->fetchAll() as $br) {
                 $pCnt = (int)$db->query("SELECT COUNT(*) FROM attendance WHERE institutionId = " . $db->quote($instId) . " AND branchId = " . $db->quote($br['code']) . " AND date = " . $db->quote($today) . " AND status = 'present'")->fetchColumn();
                 $aCnt = (int)$db->query("SELECT COUNT(*) FROM attendance WHERE institutionId = " . $db->quote($instId) . " AND branchId = " . $db->quote($br['code']) . " AND date = " . $db->quote($today) . " AND status = 'absent'")->fetchColumn();
-                $admStmt = $db->prepare("SELECT name, phone, email FROM users WHERE institutionId = ? AND role IN ('admin', 'global_manager', 'branch_manager') AND status = 'active' LIMIT 1");
-                $admStmt->execute([$instId]);
+                // Prefer branch manager(s) of this branch, then tenant admins.
+                $admStmt = $db->prepare("SELECT name, phone, email FROM users WHERE institutionId = ? AND role IN ('branch_manager', 'admin', 'global_manager') AND status = 'active' AND (branchId = ? OR role IN ('admin', 'global_manager') OR branchId IS NULL OR branchId = '' OR branchId = 'all') ORDER BY CASE WHEN branchId = ? THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END LIMIT 1");
+                $admStmt->execute([$instId, $br['code'], $br['code']]);
                 $admUser = $admStmt->fetch();
                 if ($admUser) {
                     $res = triggerWorkflowEvent($db, $trigger, [

@@ -58,7 +58,8 @@ if ($path === '/admission.html' || $path === '/admission') {
 if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
     $isAuthorizedCron = (php_sapi_name() === 'cli');
     if (!$isAuthorizedCron) {
-        $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ($_GET['secret'] ?? '')));
+        // Secrets are accepted only via the X-Cron-Secret header (never query string).
+        $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ''));
         $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
         $dbSecret = '';
         if ($dbTmp = getDB()) {

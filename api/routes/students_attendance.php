@@ -2,6 +2,28 @@
 // Student, Candidate, Application Console, Exam & Attendance Routes
 
 require_once __DIR__ . '/../../includes/services/workflows.php';
+require_once __DIR__ . '/../../includes/services/smtp.php';
+require_once __DIR__ . '/../../includes/services/queue.php';
+require_once __DIR__ . '/../../includes/services/ledger.php';
+
+/**
+ * Parse a numeric non-negative amount from a request body.
+ * Returns null when the value is missing/empty, or false when invalid.
+ */
+function oxyfitParseOptionalAmount($raw, float $default = 0.0) {
+    if ($raw === null || $raw === '') return $default;
+    if (!is_numeric($raw)) return false;
+    $val = (float)$raw;
+    if (!is_finite($val) || $val < 0) return false;
+    return $val;
+}
+
+/**
+ * Escape output for safe HTML email interpolation.
+ */
+function oxyfitSaEsc($value) {
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+}
 
 function handleStudentsAttendanceRoutes($path, $method) {
     $db = getDB();
@@ -54,80 +76,175 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $user = requirePermission('students', $action);
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
-        $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
-        assertBranchAccess($user, $branchId, $instId);
-
         $now = date('c');
+
         if ($method === 'POST') {
-            $firstName = trim($body['firstName'] ?? '');
-            $middleName = trim($body['middleName'] ?? '');
-            $lastName = trim($body['lastName'] ?? '');
-            $name = trim($body['name'] ?? implode(' ', array_filter([$firstName, $middleName, $lastName])));
+            $branchId = trim((string)($body['branchId'] ?? '')) ?: ($user['branchId'] ?? 'HQ');
+            assertBranchAccess($user, $branchId, $instId);
+
+            $firstName = trim((string)($body['firstName'] ?? ''));
+            $middleName = trim((string)($body['middleName'] ?? ''));
+            $lastName = trim((string)($body['lastName'] ?? ''));
+            $name = trim((string)($body['name'] ?? implode(' ', array_filter([$firstName, $middleName, $lastName]))));
             if ($name === '') jsonError('Student name is required.');
 
-            $studentId = trim($body['studentId'] ?? '') ?: generateStudentId($instId, $branchId);
-            $id = (string)($body['id'] ?? generateUuid('std'));
-            $monthlyFee = (float)($body['monthlyFee'] ?? 2500);
+            $customStudentId = trim((string)($body['studentId'] ?? ''));
+            if ($customStudentId !== '') {
+                $idChk = $db->prepare("SELECT 1 FROM students WHERE studentId = ? LIMIT 1");
+                $idChk->execute([$customStudentId]);
+                if ($idChk->fetchColumn()) jsonError('Student ID already exists.', 409);
+                $studentId = $customStudentId;
+            } else {
+                $studentId = generateStudentId($instId, $branchId);
+            }
+            $id = generateUuid('std');
+
+            $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? null, 2500.0);
+            if ($monthlyFee === false) jsonError('Monthly fee must be a valid non-negative number.');
+
             $admissionDate = oxyfitResolveAdmissionDate($body, true);
             if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).');
 
+            $dob = trim((string)($body['dob'] ?? ''));
+            if ($dob !== '' && !oxyfitIsValidYmdDate($dob)) jsonError('Date of birth must be a valid date (YYYY-MM-DD).');
+
             $emailCheck = validateEmailValue($body['email'] ?? $body['contactEmail'] ?? '', false);
             if (!$emailCheck['valid']) jsonError($emailCheck['error']);
-            if (!empty($body['govIdNumber'])) {
-                $gChk = validateGovIdNumber($body['govIdType'] ?? 'Aadhaar Card', $body['govIdNumber']);
+
+            $govIdType = trim((string)($body['govIdType'] ?? '')) ?: 'Aadhaar Card';
+            $govIdNumber = '';
+            if (trim((string)($body['govIdNumber'] ?? '')) !== '') {
+                $gChk = validateGovIdNumber($govIdType, $body['govIdNumber']);
                 if (!$gChk['valid']) jsonError($gChk['error']);
+                $govIdNumber = $gChk['normalized'];
             }
+
+            $initialFee = oxyfitParseOptionalAmount($body['initialFeePaid'] ?? null, 0.0);
+            if ($initialFee === false) jsonError('Initial fee paid must be a valid non-negative number.');
+            $origAmount = array_key_exists('origAmount', $body)
+                ? oxyfitParseOptionalAmount($body['origAmount'], $initialFee)
+                : $initialFee;
+            if ($origAmount === false) jsonError('Original amount must be a valid non-negative number.');
+            $discount = oxyfitParseOptionalAmount($body['discount'] ?? null, 0.0);
+            if ($discount === false) jsonError('Discount must be a valid non-negative number.');
+
+            $documentsRaw = $body['documentsJson'] ?? ($body['documents'] ?? null);
+            if (is_array($documentsRaw)) {
+                $documentsJson = json_encode($documentsRaw, JSON_UNESCAPED_UNICODE) ?: '[]';
+            } elseif (is_string($documentsRaw) && trim($documentsRaw) !== '') {
+                $documentsJson = trim($documentsRaw);
+            } else {
+                $documentsJson = '[]';
+            }
+
             $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
+            $phone = trim((string)($body['phone'] ?? $body['contactPhone'] ?? ''));
+            $parentName = trim((string)($body['parentName'] ?? '')) ?: $name;
+            $emergName = trim((string)($body['emergName'] ?? ''));
+            $emergPhone = trim((string)($body['emergPhone'] ?? ''));
+            $emergRelation = trim((string)($body['emergRelation'] ?? '')) ?: 'Parent / Guardian';
+            $gender = trim((string)($body['gender'] ?? '')) ?: 'Male';
+            $bloodGroup = trim((string)($body['bloodGroup'] ?? ''));
+            $belt = trim((string)($body['belt'] ?? '')) ?: 'White Belt';
+            $address = trim((string)($body['address'] ?? ''));
+            $city = trim((string)($body['city'] ?? '')) ?: 'Jaipur';
+            $state = trim((string)($body['state'] ?? '')) ?: 'Rajasthan';
+            $pincode = trim((string)($body['pincode'] ?? ''));
+            $medicalNotes = trim((string)($body['medicalNotes'] ?? ''));
+            $notes = trim((string)($body['notes'] ?? ''));
+            $membershipPlan = trim((string)($body['membershipPlan'] ?? '')) ?: 'Monthly';
+            $paymentMethod = trim((string)($body['paymentMethod'] ?? '')) ?: 'Registration Enrolment';
 
-            dbRunInTransaction(function (PDO $tx) use ($id, $instId, $studentId, $name, $firstName, $middleName, $lastName, $body, $branchId, $monthlyFee, $admissionDate, $now, $user, $emailCheck, $avatarVal) {
-                $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, bloodGroup, belt, parentName, phone, email, emergName, emergPhone, emergRelation, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, medicalNotes, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0, ?, 'present', ?, ?, ?, ?)")
-                   ->execute([
-                       $id, $instId, $studentId, $name, $firstName, $middleName, $lastName,
-                       $body['gender'] ?? 'Male', $body['dob'] ?? '', $body['bloodGroup'] ?? '',
-                       $body['belt'] ?? 'White Belt', $body['parentName'] ?? $name,
-                       trim($body['phone'] ?? $body['contactPhone'] ?? ''),
-                       $emailCheck['email'],
-                       trim($body['emergName'] ?? ''), trim($body['emergPhone'] ?? ''),
-                       $body['emergRelation'] ?? 'Parent / Guardian',
-                       trim($body['address'] ?? ''), trim($body['city'] ?? 'Jaipur'),
-                       trim($body['state'] ?? 'Rajasthan'), trim($body['pincode'] ?? ''),
-                       $avatarVal, $branchId, $admissionDate,
-                       $monthlyFee, $now, $now, $body['medicalNotes'] ?? '', $body['membershipPlan'] ?? 'Monthly'
-                   ]);
+            try {
+                dbRunInTransaction(function (PDO $tx) use ($id, $instId, $studentId, $name, $firstName, $middleName, $lastName, $gender, $dob, $bloodGroup, $belt, $parentName, $phone, $emailCheck, $emergName, $emergPhone, $emergRelation, $address, $city, $state, $pincode, $avatarVal, $branchId, $admissionDate, $monthlyFee, $now, $medicalNotes, $membershipPlan, $govIdType, $govIdNumber, $documentsJson, $notes, $initialFee, $origAmount, $discount, $paymentMethod, $user) {
+                    $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, bloodGroup, belt, parentName, phone, email, emergName, emergPhone, emergRelation, address, city, state, pincode, govIdType, govIdNumber, avatar, documentsJson, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, medicalNotes, notes, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, 0, ?, 'present', ?, ?, ?, ?, ?)")
+                       ->execute([
+                           $id, $instId, $studentId, $name, $firstName, $middleName, $lastName,
+                           $gender, $dob, $bloodGroup, $belt, $parentName, $phone, $emailCheck['email'],
+                           $emergName, $emergPhone, $emergRelation, $address, $city, $state, $pincode,
+                           $govIdType, $govIdNumber, $avatarVal, $documentsJson,
+                           $branchId, $admissionDate, $monthlyFee, $now, $now,
+                           $medicalNotes, $notes, $membershipPlan
+                       ]);
 
-                if (!empty($body['initialFeePaid']) && (float)$body['initialFeePaid'] > 0) {
-                    recordFeePaymentTransaction([
-                        'institutionId' => $instId,
-                        'branchId' => $branchId,
-                        'studentId' => $studentId,
-                        'studentName' => $name,
-                        'feeType' => 'admission',
-                        'category' => 'Admission & Enrolment Fee',
-                        'origAmount' => (float)($body['origAmount'] ?? $body['initialFeePaid']),
-                        'discount' => (float)($body['discount'] ?? 0),
-                        'finalPaid' => (float)$body['initialFeePaid'],
-                        'paymentMethod' => $body['paymentMethod'] ?? 'Registration Enrolment'
-                    ], $user);
+                    if ($initialFee > 0) {
+                        recordFeePaymentTransaction([
+                            'institutionId' => $instId,
+                            'branchId' => $branchId,
+                            'studentId' => $studentId,
+                            'studentName' => $name,
+                            'feeType' => 'admission',
+                            'category' => 'Admission & Enrolment Fee',
+                            'origAmount' => $origAmount,
+                            'discount' => $discount,
+                            'finalPaid' => $initialFee,
+                            'paymentMethod' => $paymentMethod
+                        ], $user);
+                    }
+                });
+            } catch (Throwable $e) {
+                if ($e instanceof PDOException) {
+                    if (preg_match('/UNIQUE|Duplicate entry|students\.studentId/i', $e->getMessage())) {
+                        jsonError('Student ID already exists.', 409);
+                    }
+                    throw $e;
                 }
-            });
+                $code = (int)$e->getCode();
+                $msg = $e->getMessage();
+                if ($code === 409 || $code === 404) jsonError($msg, $code);
+                if (stripos($msg, 'Duplicate financial transaction') !== false || stripos($msg, 'Duplicate or invalid financial transaction') !== false) {
+                    jsonError($msg, 409);
+                }
+                jsonError($msg, 400);
+            }
 
             logAudit('students', 'student_created', 'student', $studentId, "Registered student {$name} ({$studentId}) on branch {$branchId}.", [], $user, $instId, $branchId);
             jsonResponse(['success' => true, 'id' => $id, 'studentId' => $studentId, 'joinDate' => $admissionDate, 'message' => "Student {$name} registered with ID {$studentId}."]);
         } else {
-            $id = trim($body['id'] ?? $body['studentId'] ?? '');
+            $id = trim((string)($body['id'] ?? $body['studentId'] ?? ''));
+            if ($id === '') jsonError('Student ID is required.');
             $stmt = $db->prepare("SELECT * FROM students WHERE (id = ? OR studentId = ?) AND institutionId = ?");
             $stmt->execute([$id, $id, $instId]);
             $existing = $stmt->fetch();
             if (!$existing) jsonError('Student not found.', 404);
             assertBranchAccess($user, $existing['branchId'], $existing['institutionId']);
 
+            $newBranchId = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
+                ? trim((string)$body['branchId'])
+                : ($existing['branchId'] ?? ($user['branchId'] ?? 'HQ'));
+            assertBranchAccess($user, $newBranchId, $instId);
+
             $emailCheck = validateEmailValue($body['email'] ?? $body['contactEmail'] ?? $existing['email'], false);
             if (!$emailCheck['valid']) jsonError($emailCheck['error']);
-            if (!empty($body['govIdNumber'])) {
-                $gChk = validateGovIdNumber($body['govIdType'] ?? $existing['govIdType'] ?? 'Aadhaar Card', $body['govIdNumber']);
-                if (!$gChk['valid']) jsonError($gChk['error']);
+
+            $govIdType = trim((string)($body['govIdType'] ?? $existing['govIdType'] ?? '')) ?: 'Aadhaar Card';
+            $govIdNumber = (string)($existing['govIdNumber'] ?? '');
+            if (array_key_exists('govIdNumber', $body)) {
+                if (trim((string)$body['govIdNumber']) !== '') {
+                    $gChk = validateGovIdNumber($govIdType, $body['govIdNumber']);
+                    if (!$gChk['valid']) jsonError($gChk['error']);
+                    $govIdNumber = $gChk['normalized'];
+                } else {
+                    $govIdNumber = '';
+                }
             }
+
+            $dob = array_key_exists('dob', $body) ? trim((string)$body['dob']) : (string)($existing['dob'] ?? '');
+            if ($dob !== '' && !oxyfitIsValidYmdDate($dob)) jsonError('Date of birth must be a valid date (YYYY-MM-DD).');
+
+            $monthlyFee = (float)($existing['monthlyFee'] ?? 2500);
+            if (array_key_exists('monthlyFee', $body) && $body['monthlyFee'] !== '' && $body['monthlyFee'] !== null) {
+                $parsedFee = oxyfitParseOptionalAmount($body['monthlyFee'], (float)$existing['monthlyFee']);
+                if ($parsedFee === false) jsonError('Monthly fee must be a valid non-negative number.');
+                $monthlyFee = $parsedFee;
+            }
+
+            $accountStatus = (string)($existing['accountStatus'] ?? 'active');
+            if (isset($body['accountStatus']) && in_array($body['accountStatus'], ['active', 'inactive'], true)) {
+                $accountStatus = $body['accountStatus'];
+            }
+
             $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? $existing['avatar'] ?? '')) ?: $defaultAvatar;
             $admissionDate = array_key_exists('admissionDate', $body) || array_key_exists('joinDate', $body)
@@ -135,31 +252,72 @@ function handleStudentsAttendanceRoutes($path, $method) {
                 : (oxyfitIsValidYmdDate($existing['joinDate'] ?? '') ? $existing['joinDate'] : date('Y-m-d'));
             if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).');
 
-            $db->prepare("UPDATE students SET name = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, address = ?, city = ?, state = ?, pincode = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, joinDate = ?, updatedAt = ? WHERE id = ?")
+            // Name handling: explicit firstName/lastName win; a combined name is split sensibly.
+            $firstName = array_key_exists('firstName', $body) ? trim((string)$body['firstName']) : (string)($existing['firstName'] ?? '');
+            $middleName = array_key_exists('middleName', $body) ? trim((string)$body['middleName']) : (string)($existing['middleName'] ?? '');
+            $lastName = array_key_exists('lastName', $body) ? trim((string)$body['lastName']) : (string)($existing['lastName'] ?? '');
+            $name = array_key_exists('name', $body) ? trim((string)$body['name']) : (string)($existing['name'] ?? '');
+            if ($name === '' && array_key_exists('firstName', $body)) {
+                $name = trim(implode(' ', array_filter([$firstName, $middleName, $lastName])));
+            }
+            if (array_key_exists('name', $body) && !array_key_exists('firstName', $body) && !array_key_exists('lastName', $body)) {
+                if ($name === '') jsonError('Student name is required.');
+                $parts = preg_split('/\s+/', $name) ?: [];
+                $firstName = $parts[0] ?? '';
+                if (count($parts) > 1) {
+                    $lastName = $parts[count($parts) - 1];
+                    $middleName = count($parts) > 2 ? implode(' ', array_slice($parts, 1, -1)) : '';
+                }
+            }
+            if ($name === '') $name = (string)($existing['name'] ?? '');
+
+            $documentsJson = (string)($existing['documentsJson'] ?? '[]');
+            if (array_key_exists('documentsJson', $body) || array_key_exists('documents', $body)) {
+                $documentsRaw = $body['documentsJson'] ?? ($body['documents'] ?? null);
+                if (is_array($documentsRaw)) {
+                    $documentsJson = json_encode($documentsRaw, JSON_UNESCAPED_UNICODE) ?: '[]';
+                } elseif (is_string($documentsRaw) && trim($documentsRaw) !== '') {
+                    $documentsJson = trim($documentsRaw);
+                } else {
+                    $documentsJson = '[]';
+                }
+            }
+
+            $db->prepare("UPDATE students SET name = ?, firstName = ?, middleName = ?, lastName = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, emergRelation = ?, address = ?, city = ?, state = ?, pincode = ?, govIdType = ?, govIdNumber = ?, documentsJson = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, medicalNotes = ?, membershipPlan = ?, joinDate = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
                ->execute([
-                   trim($body['name'] ?? $existing['name']),
-                   $body['gender'] ?? $existing['gender'],
-                   $body['dob'] ?? $existing['dob'],
-                   $body['belt'] ?? $existing['belt'],
-                   trim($body['phone'] ?? $body['contactPhone'] ?? $existing['phone']),
+                   $name,
+                   $firstName,
+                   $middleName,
+                   $lastName,
+                   trim((string)($body['gender'] ?? $existing['gender'] ?? '')) ?: ($existing['gender'] ?? 'Male'),
+                   $dob,
+                   trim((string)($body['belt'] ?? $existing['belt'] ?? '')) ?: ($existing['belt'] ?? 'White Belt'),
+                   trim((string)($body['phone'] ?? $body['contactPhone'] ?? $existing['phone'] ?? '')),
                    $emailCheck['email'],
-                   trim($body['emergName'] ?? $existing['emergName']),
-                   trim($body['emergPhone'] ?? $existing['emergPhone']),
-                   trim($body['address'] ?? $existing['address']),
-                   trim($body['city'] ?? $existing['city']),
-                   trim($body['state'] ?? $existing['state']),
-                   trim($body['pincode'] ?? $existing['pincode']),
-                   isset($body['monthlyFee']) ? (float)$body['monthlyFee'] : (float)$existing['monthlyFee'],
-                   $body['accountStatus'] ?? $existing['accountStatus'],
-                   $branchId,
+                   trim((string)($body['emergName'] ?? $existing['emergName'] ?? '')),
+                   trim((string)($body['emergPhone'] ?? $existing['emergPhone'] ?? '')),
+                   trim((string)($body['emergRelation'] ?? $existing['emergRelation'] ?? '')) ?: 'Parent / Guardian',
+                   trim((string)($body['address'] ?? $existing['address'] ?? '')),
+                   trim((string)($body['city'] ?? $existing['city'] ?? '')),
+                   trim((string)($body['state'] ?? $existing['state'] ?? '')),
+                   trim((string)($body['pincode'] ?? $existing['pincode'] ?? '')),
+                   $govIdType,
+                   $govIdNumber,
+                   $documentsJson,
+                   $monthlyFee,
+                   $accountStatus,
+                   $newBranchId,
                    $avatarVal,
-                   $body['notes'] ?? $existing['notes'],
+                   trim((string)($body['notes'] ?? $existing['notes'] ?? '')),
+                   trim((string)($body['medicalNotes'] ?? $existing['medicalNotes'] ?? '')),
+                   trim((string)($body['membershipPlan'] ?? $existing['membershipPlan'] ?? '')) ?: 'Monthly',
                    $admissionDate,
                    $now,
-                   $existing['id']
+                   $existing['id'],
+                   $existing['institutionId']
                ]);
 
-            logAudit('students', 'student_updated', 'student', $existing['studentId'], "Updated student {$existing['name']}.", [], $user, $instId, $branchId);
+            logAudit('students', 'student_updated', 'student', $existing['studentId'], "Updated student {$name}.", [], $user, $existing['institutionId'], $newBranchId);
             jsonResponse(['success' => true, 'message' => 'Student profile updated successfully.']);
         }
     }
@@ -180,7 +338,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/students/bulk-branch' && $method === 'POST') {
         $user = requirePermission('students', 'edit');
         $body = getJsonBody();
-        $targetBranch = trim($body['branchId'] ?? '');
+        $targetBranch = trim((string)($body['branchId'] ?? ''));
         $ids = $body['studentIds'] ?? [];
         if ($targetBranch === '' || empty($ids) || !is_array($ids)) {
             jsonError('Target branch and student IDs are required.');
@@ -188,14 +346,36 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $instId = $user['institutionId'] ?? 'inst_default';
         assertBranchAccess($user, $targetBranch, $instId);
 
-        $updated = 0;
-        $stmt = $db->prepare("UPDATE students SET branchId = ?, updatedAt = ? WHERE (id = ? OR studentId = ?) AND institutionId = ?");
-        $now = date('c');
+        // Resolve each student and enforce access against their CURRENT branch before moving.
+        $lookup = $db->prepare("SELECT id, studentId, branchId FROM students WHERE (id = ? OR studentId = ?) AND institutionId = ?");
+        $toMove = [];
         foreach ($ids as $sid) {
-            $stmt->execute([$targetBranch, $now, $sid, $sid, $instId]);
-            $updated += $stmt->rowCount();
+            $sid = trim((string)$sid);
+            if ($sid === '') continue;
+            $lookup->execute([$sid, $sid, $instId]);
+            $row = $lookup->fetch();
+            if (!$row) continue;
+            assertBranchAccess($user, $row['branchId'], $instId);
+            $toMove[$row['id']] = $row['studentId'];
         }
-        logAudit('students', 'bulk_branch_change', 'student', implode(',', array_slice($ids, 0, 10)), "Moved {$updated} students to branch {$targetBranch}.", [], $user, $instId, $targetBranch);
+
+        $updated = 0;
+        $now = date('c');
+        if (!empty($toMove)) {
+            try {
+                dbRunInTransaction(function (PDO $tx) use ($toMove, $targetBranch, $now, $instId, &$updated) {
+                    $upd = $tx->prepare("UPDATE students SET branchId = ?, updatedAt = ? WHERE id = ? AND institutionId = ?");
+                    foreach (array_keys($toMove) as $rowId) {
+                        $upd->execute([$targetBranch, $now, $rowId, $instId]);
+                        $updated += $upd->rowCount();
+                    }
+                });
+            } catch (Throwable $e) {
+                error_log('Bulk branch move failed: ' . $e->getMessage());
+                jsonError('Could not move students. Please try again.', 500);
+            }
+        }
+        logAudit('students', 'bulk_branch_change', 'student', implode(',', array_slice(array_values($toMove), 0, 10)), "Moved {$updated} students to branch {$targetBranch}.", [], $user, $instId, $targetBranch);
         jsonResponse(['success' => true, 'updated' => $updated, 'message' => "Moved {$updated} students to branch {$targetBranch}."]);
     }
 
@@ -228,16 +408,38 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/students/idcard-email' && $method === 'POST') {
         $user = requirePermission('idcards', 'view');
         $body = getJsonBody();
-        $email = trim($body['targetEmail'] ?? $body['email'] ?? '');
-        $name = trim($body['targetName'] ?? $body['name'] ?? 'Athlete');
-        $studentId = trim($body['studentId'] ?? '');
-        $belt = trim($body['belt'] ?? 'White Belt');
         $instId = $user['institutionId'] ?? 'inst_default';
-        $branchId = ($user['activeBranchId'] ?? 'all') === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId'];
+        $studentKey = trim((string)($body['studentId'] ?? ''));
+        if ($studentKey === '') jsonError('Student ID is required.');
+
+        $sStmt = $db->prepare("SELECT * FROM students WHERE (studentId = ? OR id = ?) AND institutionId = ? LIMIT 1");
+        $sStmt->execute([$studentKey, $studentKey, $instId]);
+        $student = $sStmt->fetch();
+        if (!$student) jsonError('Student not found.', 404);
+        assertBranchAccess($user, $student['branchId'], $instId);
+
+        $studentId = (string)$student['studentId'];
+        $name = trim((string)($student['name'] ?? '')) ?: 'Athlete';
+        $belt = trim((string)($student['belt'] ?? '')) ?: 'White Belt';
+        $branchId = (string)($student['branchId'] ?: ($user['branchId'] ?? 'HQ'));
+
+        $recipientRaw = trim((string)($body['targetEmail'] ?? $body['email'] ?? ''));
+        if ($recipientRaw !== '') {
+            $emailChk = validateEmailValue($recipientRaw, false);
+            if (!$emailChk['valid']) jsonError($emailChk['error']);
+            $email = $emailChk['email'];
+        } else {
+            $emailChk = validateEmailValue($student['email'] ?? '', false);
+            if (!$emailChk['valid'] || $emailChk['email'] === '') {
+                jsonError('A valid recipient email address is required.');
+            }
+            $email = $emailChk['email'];
+        }
+
         $brand = getSiteBrandingConfig($db, $instId, false);
         $brandTitle = trim((string)($brand['idCardTitle'] ?? '')) ?: trim((string)($brand['appTitle'] ?? '')) ?: 'OxyFit';
         $siteUrl = rtrim((string)($brand['siteUrl'] ?? ''), '/');
-        $verifyUrl = $siteUrl !== '' && $studentId !== '' ? $siteUrl . '/verify?id=' . rawurlencode($studentId) : '';
+        $verifyUrl = $siteUrl !== '' ? $siteUrl . '/verify?id=' . rawurlencode($studentId) : '';
         $esc = static function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
 
         // Resolve branch-level contact details (falls back to ID card / core contacts).
@@ -330,19 +532,25 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/admissions/approve' && $method === 'POST') {
         $user = requirePermission('applications', 'approve');
         $body = getJsonBody();
-        $admissionId = trim($body['admissionId'] ?? '');
+        $admissionId = trim((string)($body['admissionId'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
+        if ($admissionId === '') jsonError('Admission ID is required.');
 
         $stmt = $db->prepare("SELECT * FROM pending_admissions WHERE (id = ? OR applicationId = ?) AND institutionId = ?");
         $stmt->execute([$admissionId, $admissionId, $instId]);
         $admission = $stmt->fetch();
         if (!$admission) jsonError('Admission application not found.', 404);
-        if (($admission['status'] ?? '') === 'approved') jsonError('This admission application is already approved.');
         assertBranchAccess($user, $admission['branchId'], $instId);
+        if (($admission['status'] ?? '') !== 'pending') {
+            jsonError('This admission application is no longer pending.', 409);
+        }
 
-        $belt = trim($body['assignedBelt'] ?? $body['belt'] ?? $admission['belt'] ?? 'White Belt');
-        $monthlyFee = (float)($body['monthlyFee'] ?? $body['initialFee'] ?? 2500);
-        $regFee = (float)($body['regFee'] ?? 1000);
+        $belt = trim((string)($body['assignedBelt'] ?? $body['belt'] ?? $admission['belt'] ?? ''));
+        if ($belt === '') $belt = 'White Belt';
+        $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? $body['initialFee'] ?? null, 2500.0);
+        if ($monthlyFee === false) jsonError('Monthly fee must be a valid non-negative number.');
+        $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, 1000.0);
+        if ($regFee === false) jsonError('Registration fee must be a valid non-negative number.');
         $totalInitial = $monthlyFee + $regFee;
         $branchId = $admission['branchId'] ?? ($user['branchId'] ?? 'HQ');
         $admissionDate = oxyfitResolveAdmissionDate($admission['admissionDate'] ?? '', false);
@@ -351,57 +559,78 @@ function handleStudentsAttendanceRoutes($path, $method) {
         }
         if ($admissionDate === null) $admissionDate = date('Y-m-d');
 
-        $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $admissionDate, $instId, $user) {
-            $studentId = generateStudentId($instId, $branchId);
-            $newId = (string)(time() . random_int(10, 99));
-            $now = date('c');
+        try {
+            $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $admissionDate, $instId, $user) {
+                $now = date('c');
+                $studentId = generateStudentId($instId, $branchId);
+                $newId = generateUuid('std');
 
-            $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, belt, dob, gender, bloodGroup, parentName, phone, email, emergName, emergPhone, emergRelation, address, city, state, pincode, govIdType, govIdNumber, avatar, documentsJson, monthlyFee, branchId, status, accountStatus, joinDate, matHours, medicalNotes, membershipPlan, admissionRef, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', 'active', ?, 0, ?, ?, ?, ?, ?)")
-               ->execute([
-                   $newId, $instId, $studentId, $admission['name'],
-                   $admission['firstName'] ?? '', $admission['middleName'] ?? '', $admission['lastName'] ?? '',
-                   $belt, $admission['dob'] ?? '', $admission['gender'] ?? 'Male', $admission['bloodGroup'] ?? '',
-                   $admission['parentName'] ?? $admission['name'], $admission['phone'] ?? '', $admission['email'] ?? '',
-                   $admission['emergName'] ?? '', $admission['emergPhone'] ?? '', $admission['emergRelation'] ?? 'Parent / Guardian',
-                   $admission['address'] ?? '', $admission['city'] ?? 'Jaipur', $admission['state'] ?? 'Rajasthan',
-                   $admission['pincode'] ?? '', $admission['govIdType'] ?? 'Aadhaar Card', $admission['govIdNumber'] ?? '',
-                   $admission['avatar'] ?? '', $admission['documentsJson'] ?? '[]',
-                   $monthlyFee, $branchId, $admissionDate,
-                   $admission['medicalNotes'] ?? '', $admission['membershipPlan'] ?? 'Monthly',
-                   $admission['applicationId'], $now, $now
-               ]);
+                // Claim the pending application atomically so concurrent approvals cannot double-enrol.
+                $claim = $tx->prepare("UPDATE pending_admissions SET status = 'approved', approvedAt = ?, approvedBy = ?, assignedStudentId = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
+                $claim->execute([$now, $user['username'] ?? $user['name'] ?? '', $studentId, $admission['id'], $instId]);
+                if ($claim->rowCount() < 1) {
+                    throw new RuntimeException('This admission application is no longer pending.', 409);
+                }
 
-            $fin = recordFeePaymentTransaction([
-                'institutionId' => $instId,
-                'branchId' => $branchId,
-                'studentId' => $studentId,
-                'studentName' => $admission['name'],
-                'feeType' => 'admission',
-                'category' => 'Admission Enrolment',
-                'origAmount' => $totalInitial,
-                'discount' => 0,
-                'finalPaid' => $totalInitial,
-                'paymentMethod' => 'Admission Enrolment',
-                'referenceKey' => "adm:{$admission['applicationId']}"
-            ], $user);
+                $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, belt, dob, gender, bloodGroup, parentName, phone, email, emergName, emergPhone, emergRelation, address, city, state, pincode, govIdType, govIdNumber, avatar, documentsJson, monthlyFee, branchId, status, accountStatus, joinDate, matHours, medicalNotes, membershipPlan, admissionRef, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'present', 'active', ?, 0, ?, ?, ?, ?, ?)")
+                   ->execute([
+                       $newId, $instId, $studentId, $admission['name'],
+                       $admission['firstName'] ?? '', $admission['middleName'] ?? '', $admission['lastName'] ?? '',
+                       $belt, $admission['dob'] ?? '', $admission['gender'] ?? 'Male', $admission['bloodGroup'] ?? '',
+                       $admission['parentName'] ?? $admission['name'], $admission['phone'] ?? '', $admission['email'] ?? '',
+                       $admission['emergName'] ?? '', $admission['emergPhone'] ?? '', $admission['emergRelation'] ?? 'Parent / Guardian',
+                       $admission['address'] ?? '', $admission['city'] ?? 'Jaipur', $admission['state'] ?? 'Rajasthan',
+                       $admission['pincode'] ?? '', $admission['govIdType'] ?? 'Aadhaar Card', $admission['govIdNumber'] ?? '',
+                       $admission['avatar'] ?? '', $admission['documentsJson'] ?? '[]',
+                       $monthlyFee, $branchId, $admissionDate,
+                       $admission['medicalNotes'] ?? '', $admission['membershipPlan'] ?? 'Monthly',
+                       $admission['applicationId'], $now, $now
+                   ]);
 
-            $tx->prepare("UPDATE pending_admissions SET status = 'approved', approvedAt = ?, approvedBy = ?, assignedStudentId = ? WHERE id = ?")
-               ->execute([$now, $user['name'], $studentId, $admission['id']]);
-
-            return [
-                'student' => [
-                    'id' => $newId,
-                    'studentId' => $studentId,
-                    'name' => $admission['name'],
-                    'belt' => $belt,
+                $fin = recordFeePaymentTransaction([
+                    'institutionId' => $instId,
                     'branchId' => $branchId,
-                    'monthlyFee' => $monthlyFee,
-                    'joinDate' => $admissionDate,
-                    'accountStatus' => 'active'
-                ],
-                'invoiceId' => $fin['invoiceId']
-            ];
-        });
+                    'studentId' => $studentId,
+                    'studentName' => $admission['name'],
+                    'feeType' => 'admission',
+                    'category' => 'Admission Enrolment',
+                    'origAmount' => $totalInitial,
+                    'discount' => 0,
+                    'finalPaid' => $totalInitial,
+                    'paymentMethod' => 'Admission Enrolment',
+                    'referenceKey' => "adm:{$admission['applicationId']}",
+                    'notes' => "Admission approval for application {$admission['applicationId']}"
+                ], $user);
+
+                return [
+                    'student' => [
+                        'id' => $newId,
+                        'studentId' => $studentId,
+                        'name' => $admission['name'],
+                        'belt' => $belt,
+                        'branchId' => $branchId,
+                        'monthlyFee' => $monthlyFee,
+                        'joinDate' => $admissionDate,
+                        'accountStatus' => 'active'
+                    ],
+                    'invoiceId' => $fin['invoiceId']
+                ];
+            });
+        } catch (Throwable $e) {
+            if ($e instanceof PDOException) {
+                if (preg_match('/UNIQUE|Duplicate entry/i', $e->getMessage())) {
+                    jsonError('This admission application has already been processed.', 409);
+                }
+                throw $e;
+            }
+            $code = (int)$e->getCode();
+            $msg = $e->getMessage();
+            if ($code === 409 || $code === 404) jsonError($msg, $code);
+            if (stripos($msg, 'Duplicate financial transaction') !== false || stripos($msg, 'Duplicate or invalid financial transaction') !== false) {
+                jsonError($msg, 409);
+            }
+            jsonError($msg, 400);
+        }
 
         logActivity('Admission Approved', "Admission for {$admission['name']} approved by {$user['name']}. Assigned ID {$result['student']['studentId']}.", 'enrollment', $user['name'], '', $instId, $branchId, $user['id']);
         logAudit('applications', 'admission_approved', 'pending_admission', $admission['applicationId'], "Approved admission #{$admission['applicationId']} -> Student {$result['student']['studentId']}.", [], $user, $instId, $branchId);
@@ -434,37 +663,54 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/admissions/reject' && $method === 'POST') {
         $user = requirePermission('applications', 'approve');
         $body = getJsonBody();
-        $admissionId = trim($body['admissionId'] ?? '');
+        $admissionId = trim((string)($body['admissionId'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
+        if ($admissionId === '') jsonError('Admission ID is required.');
 
         $stmt = $db->prepare("SELECT * FROM pending_admissions WHERE (id = ? OR applicationId = ?) AND institutionId = ?");
         $stmt->execute([$admissionId, $admissionId, $instId]);
         $admission = $stmt->fetch();
         if (!$admission) jsonError('Admission application not found.', 404);
         assertBranchAccess($user, $admission['branchId'], $instId);
+        if (($admission['status'] ?? '') !== 'pending') {
+            jsonError('This admission application is no longer pending.', 409);
+        }
 
-        $reason = trim($body['rejectionReason'] ?? 'Details did not meet requirements.');
-        $db->prepare("UPDATE pending_admissions SET status = 'rejected', rejectedAt = ?, rejectedBy = ?, rejectionReason = ? WHERE id = ?")
-           ->execute([date('c'), $user['name'], $reason, $admission['id']]);
+        $reason = trim((string)($body['rejectionReason'] ?? '')) ?: 'Details did not meet requirements.';
+        try {
+            dbRunInTransaction(function (PDO $tx) use ($admission, $reason, $user, $instId) {
+                $upd = $tx->prepare("UPDATE pending_admissions SET status = 'rejected', rejectedAt = ?, rejectedBy = ?, rejectionReason = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
+                $upd->execute([date('c'), $user['username'] ?? $user['name'] ?? '', $reason, $admission['id'], $instId]);
+                if ($upd->rowCount() < 1) {
+                    throw new RuntimeException('This admission application is no longer pending.', 409);
+                }
+            });
+        } catch (Throwable $e) {
+            $code = (int)$e->getCode();
+            if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+            error_log('Admission rejection failed: ' . $e->getMessage());
+            jsonError('Could not reject this admission application. Please try again.', 500);
+        }
 
-        logActivity('Admission Rejected', "Admission #{$admissionId} rejected by {$user['name']}.", 'enrollment', $user['name'], '', $instId, $admission['branchId'], $user['id']);
-        logAudit('applications', 'admission_rejected', 'pending_admission', $admissionId, "Rejected admission #{$admissionId}: {$reason}", [], $user);
+        $appRef = $admission['applicationId'] ?? $admissionId;
+        logActivity('Admission Rejected', "Admission #{$appRef} rejected by {$user['name']}.", 'enrollment', $user['name'], '', $instId, $admission['branchId'] ?? 'HQ', $user['id']);
+        logAudit('applications', 'admission_rejected', 'pending_admission', $appRef, "Rejected admission #{$appRef}: {$reason}", [], $user, $instId, $admission['branchId'] ?? 'HQ');
         try {
             triggerWorkflowEvent($db, 'admission_rejected', [
                 'institutionId' => $instId,
                 'branchId' => $admission['branchId'] ?? 'HQ',
-                'entityId' => $admission['applicationId'],
+                'entityId' => $appRef,
                 'recipientName' => $admission['parentName'] ?: $admission['name'],
                 'recipientPhone' => $admission['phone'] ?? '',
                 'recipientEmail' => $admission['email'] ?? '',
                 'variables' => [
                     'studentName' => $admission['name'],
                     'parentName' => $admission['parentName'] ?: $admission['name'],
-                    'applicationNumber' => $admission['applicationId']
+                    'applicationNumber' => $appRef
                 ]
             ]);
         } catch (Throwable $we) {}
-        jsonResponse(['success' => true, 'message' => "Admission #{$admissionId} marked as rejected."]);
+        jsonResponse(['success' => true, 'message' => "Admission #{$appRef} marked as rejected."]);
     }
 
     // 3. Belt Examinations Approval / Rejection / Delete
@@ -480,24 +726,46 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/belt-exams/approve' && $method === 'POST') {
         $user = requirePermission('exams', 'approve');
         $body = getJsonBody();
-        $examId = trim($body['examId'] ?? $body['id'] ?? '');
+        $examId = trim((string)($body['examId'] ?? $body['id'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
+        if ($examId === '') jsonError('Exam application ID is required.');
 
         $stmt = $db->prepare("SELECT * FROM belt_exams WHERE (id = ? OR examAppId = ?) AND institutionId = ?");
         $stmt->execute([$examId, $examId, $instId]);
         $exam = $stmt->fetch();
         if (!$exam) jsonError('Belt exam application not found.', 404);
         assertBranchAccess($user, $exam['dojoBranch'], $instId);
+        if (($exam['status'] ?? '') !== 'pending') {
+            jsonError('This belt exam application is no longer pending.', 409);
+        }
 
-        $targetBelt = trim($body['targetBelt'] ?? $exam['targetBelt']);
+        $targetBelt = trim((string)($body['targetBelt'] ?? $exam['targetBelt'] ?? ''));
+        if ($targetBelt === '') jsonError('Target belt is required.');
         $now = date('c');
 
-        dbRunInTransaction(function (PDO $tx) use ($exam, $targetBelt, $now, $user, $instId) {
-            $tx->prepare("UPDATE belt_exams SET status = 'approved', targetBelt = ?, approvedBy = ?, approvedAt = ? WHERE id = ?")
-               ->execute([$targetBelt, $user['name'], $now, $exam['id']]);
-            $tx->prepare("UPDATE students SET belt = ?, updatedAt = ? WHERE studentId = ? AND institutionId = ?")
-               ->execute([$targetBelt, $now, $exam['studentId'], $instId]);
-        });
+        try {
+            dbRunInTransaction(function (PDO $tx) use ($exam, $targetBelt, $now, $user, $instId) {
+                $upd = $tx->prepare("UPDATE belt_exams SET status = 'approved', targetBelt = ?, approvedBy = ?, approvedAt = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
+                $upd->execute([$targetBelt, $user['username'] ?? $user['name'] ?? '', $now, $exam['id'], $instId]);
+                if ($upd->rowCount() < 1) {
+                    throw new RuntimeException('This belt exam application is no longer pending.', 409);
+                }
+                // Existence check first: a same-values UPDATE reports 0 affected rows on MySQL
+                // even when the student exists, so rowCount() must not gate the update.
+                $stuExists = $tx->prepare("SELECT id FROM students WHERE studentId = ? AND institutionId = ? LIMIT 1");
+                $stuExists->execute([$exam['studentId'], $instId]);
+                if (!$stuExists->fetchColumn()) {
+                    throw new RuntimeException('Student record not found for this exam application.', 404);
+                }
+                $tx->prepare("UPDATE students SET belt = ?, updatedAt = ? WHERE studentId = ? AND institutionId = ?")
+                    ->execute([$targetBelt, $now, $exam['studentId'], $instId]);
+            });
+        } catch (Throwable $e) {
+            $code = (int)$e->getCode();
+            if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+            error_log('Belt exam approval failed: ' . $e->getMessage());
+            jsonError('Could not approve this belt exam application. Please try again.', 500);
+        }
 
         logAudit('exams', 'belt_exam_approved', 'belt_exam', $exam['examAppId'], "Promoted {$exam['candidateName']} ({$exam['studentId']}) to {$targetBelt}.", [], $user, $instId, $exam['dojoBranch']);
         try {
@@ -527,19 +795,36 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/belt-exams/reject' && $method === 'POST') {
         $user = requirePermission('exams', 'approve');
         $body = getJsonBody();
-        $examId = trim($body['examId'] ?? $body['id'] ?? '');
+        $examId = trim((string)($body['examId'] ?? $body['id'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
+        if ($examId === '') jsonError('Exam application ID is required.');
 
         $stmt = $db->prepare("SELECT * FROM belt_exams WHERE (id = ? OR examAppId = ?) AND institutionId = ?");
         $stmt->execute([$examId, $examId, $instId]);
         $exam = $stmt->fetch();
         if (!$exam) jsonError('Belt exam application not found.', 404);
         assertBranchAccess($user, $exam['dojoBranch'], $instId);
+        if (($exam['status'] ?? '') !== 'pending') {
+            jsonError('This belt exam application is no longer pending.', 409);
+        }
 
-        $db->prepare("UPDATE belt_exams SET status = 'rejected', rejectedBy = ?, rejectedAt = ?, rejectionReason = ? WHERE id = ?")
-           ->execute([$user['name'], date('c'), $body['reason'] ?? 'Not approved', $exam['id']]);
+        $reason = trim((string)($body['reason'] ?? '')) ?: 'Not approved';
+        try {
+            dbRunInTransaction(function (PDO $tx) use ($exam, $reason, $user, $instId) {
+                $upd = $tx->prepare("UPDATE belt_exams SET status = 'rejected', rejectedBy = ?, rejectedAt = ?, rejectionReason = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
+                $upd->execute([$user['username'] ?? $user['name'] ?? '', date('c'), $reason, $exam['id'], $instId]);
+                if ($upd->rowCount() < 1) {
+                    throw new RuntimeException('This belt exam application is no longer pending.', 409);
+                }
+            });
+        } catch (Throwable $e) {
+            $code = (int)$e->getCode();
+            if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+            error_log('Belt exam rejection failed: ' . $e->getMessage());
+            jsonError('Could not reject this belt exam application. Please try again.', 500);
+        }
 
-        logAudit('exams', 'belt_exam_rejected', 'belt_exam', $exam['examAppId'], "Rejected belt exam application #{$exam['examAppId']}.", [], $user);
+        logAudit('exams', 'belt_exam_rejected', 'belt_exam', $exam['examAppId'], "Rejected belt exam application #{$exam['examAppId']}.", [], $user, $instId, $exam['dojoBranch'] ?? 'HQ');
         jsonResponse(['success' => true, 'message' => 'Belt exam application rejected.']);
     }
 
@@ -547,12 +832,14 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $user = requirePermission('exams', 'delete');
         $id = trim($_GET['id'] ?? '');
         $instId = $user['institutionId'] ?? 'inst_default';
+        if ($id === '') jsonError('Exam application ID is required.');
         $stmt = $db->prepare("SELECT * FROM belt_exams WHERE (id = ? OR examAppId = ?) AND institutionId = ?");
         $stmt->execute([$id, $id, $instId]);
         $exam = $stmt->fetch();
         if (!$exam) jsonError('Belt exam application not found.', 404);
         assertBranchAccess($user, $exam['dojoBranch'], $instId);
-        $db->prepare("DELETE FROM belt_exams WHERE id = ?")->execute([$exam['id']]);
+        $db->prepare("DELETE FROM belt_exams WHERE id = ? AND institutionId = ?")->execute([$exam['id'], $instId]);
+        logAudit('exams', 'belt_exam_deleted', 'belt_exam', $exam['examAppId'], "Deleted belt exam application #{$exam['examAppId']} ({$exam['candidateName']}).", [], $user, $instId, $exam['dojoBranch'] ?? 'HQ');
         jsonResponse(['success' => true, 'message' => 'Belt exam application deleted.']);
     }
 
@@ -570,43 +857,120 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $user = requirePermission('applications', 'configure');
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
-            assertBranchAccess($user, $branchId, $instId);
-
-            $title = trim($body['title'] ?? '');
-            if ($title === '') jsonError('Form title is required.');
-            $id = trim($body['id'] ?? '') ?: generateUuid('frm');
-            $chkFrmOwner = $db->prepare("SELECT institutionId FROM application_forms WHERE id = ? LIMIT 1");
-            $chkFrmOwner->execute([$id]);
-            $frmOwner = $chkFrmOwner->fetchColumn();
-            if ($frmOwner && $frmOwner !== $instId && !isRootUser($user)) {
-                jsonError('403 Forbidden. Cross-tenant application form modification denied.', 403);
-            }
-            $slug = trim($body['slug'] ?? '') ?: generateSlug($title);
-            $accessMode = ($body['accessMode'] ?? 'public') === 'token' ? 'token' : 'public';
-            $accessToken = $accessMode === 'token' ? (trim($body['accessToken'] ?? '') ?: bin2hex(random_bytes(8))) : null;
             $now = date('c');
+            $existing = null;
 
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO application_forms (id, institutionId, branchId, slug, title, formType, description, fieldsJson, accessMode, accessToken, expiresAt, maxSubmissions, submissionCount, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT submissionCount FROM application_forms f2 WHERE f2.id = ?), 0), ?, ?, COALESCE((SELECT createdAt FROM application_forms f3 WHERE f3.id = ?), ?), ?)"
-                : "INSERT OR REPLACE INTO application_forms (id, institutionId, branchId, slug, title, formType, description, fieldsJson, accessMode, accessToken, expiresAt, maxSubmissions, submissionCount, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT submissionCount FROM application_forms WHERE id = ?), 0), ?, ?, COALESCE((SELECT createdAt FROM application_forms WHERE id = ?), ?), ?)";
+            if ($method === 'PUT') {
+                $id = trim((string)($body['id'] ?? ''));
+                if ($id === '') jsonError('Form ID is required.');
+                $fStmt = $db->prepare("SELECT * FROM application_forms WHERE id = ? LIMIT 1");
+                $fStmt->execute([$id]);
+                $existing = $fStmt->fetch();
+                if (!$existing) jsonError('Application form not found.', 404);
+                if (!isRootUser($user) && $existing['institutionId'] !== $instId) {
+                    jsonError('403 Forbidden. Cross-tenant application form modification denied.', 403);
+                }
+                assertBranchAccess($user, $existing['branchId'], $existing['institutionId']);
+            } else {
+                $id = generateUuid('frm');
+            }
 
-            $db->prepare($sql)->execute([
-                $id, $instId, $branchId, $slug, $title,
-                $body['formType'] ?? 'custom',
-                trim($body['description'] ?? ''),
-                json_encode($body['fields'] ?? []),
-                $accessMode, $accessToken,
-                trim($body['expiresAt'] ?? '') ?: null,
-                (int)($body['maxSubmissions'] ?? 0),
-                $id,
-                $body['status'] ?? 'active',
-                $user['username'],
-                $id, $now, $now
-            ]);
+            $formInstId = ($existing && isRootUser($user)) ? ($existing['institutionId'] ?: $instId) : $instId;
+            $branchId = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
+                ? trim((string)$body['branchId'])
+                : ($existing ? ($existing['branchId'] ?: ($user['branchId'] ?? 'HQ')) : ($user['branchId'] ?? 'HQ'));
+            if ($branchId === '') $branchId = 'HQ';
+            assertBranchAccess($user, $branchId, $formInstId);
 
-            logAudit('applications', 'form_configured', 'application_form', $id, "Configured dynamic form '{$title}' (slug: {$slug}, expires: " . ($body['expiresAt'] ?? 'never') . ").", [], $user);
+            $title = array_key_exists('title', $body)
+                ? trim((string)$body['title'])
+                : trim((string)($existing['title'] ?? ''));
+            if ($title === '') jsonError('Form title is required.');
+
+            $slug = array_key_exists('slug', $body) && trim((string)$body['slug']) !== ''
+                ? trim((string)$body['slug'])
+                : ($existing ? (string)$existing['slug'] : generateSlug($title));
+            if ($existing && $slug === '') $slug = generateSlug($title);
+
+            $slugChk = $db->prepare("SELECT id FROM application_forms WHERE slug = ? AND id <> ? LIMIT 1");
+            $slugChk->execute([$slug, $id]);
+            if ($slugChk->fetchColumn()) jsonError('This form slug is already in use.', 409);
+
+            $formType = array_key_exists('formType', $body) && trim((string)$body['formType']) !== ''
+                ? trim((string)$body['formType'])
+                : ($existing ? ($existing['formType'] ?: 'admission') : 'custom');
+
+            $description = array_key_exists('description', $body)
+                ? trim((string)$body['description'])
+                : (string)($existing['description'] ?? '');
+
+            if (array_key_exists('fields', $body)) {
+                $fieldsJson = json_encode($body['fields'] ?? [], JSON_UNESCAPED_UNICODE) ?: '[]';
+            } elseif ($existing) {
+                $fieldsJson = (string)($existing['fieldsJson'] ?? '[]');
+            } else {
+                $fieldsJson = '[]';
+            }
+
+            $accessMode = array_key_exists('accessMode', $body)
+                ? (($body['accessMode'] === 'token') ? 'token' : 'public')
+                : (($existing && ($existing['accessMode'] ?? '') === 'token') ? 'token' : 'public');
+            if ($accessMode === 'token') {
+                $accessToken = trim((string)($body['accessToken'] ?? ''));
+                if ($accessToken === '') {
+                    $accessToken = ($existing && trim((string)($existing['accessToken'] ?? '')) !== '')
+                        ? (string)$existing['accessToken']
+                        : bin2hex(random_bytes(8));
+                }
+            } else {
+                $accessToken = null;
+            }
+
+            $expiresAt = null;
+            if (array_key_exists('expiresAt', $body)) {
+                $expiresRaw = trim((string)($body['expiresAt'] ?? ''));
+                if ($expiresRaw !== '') {
+                    if (strtotime($expiresRaw) === false) {
+                        jsonError('Expiry must be a valid date/time.');
+                    }
+                    $expiresAt = $expiresRaw;
+                }
+            } elseif ($existing) {
+                $expiresAt = ($existing['expiresAt'] ?? '') !== '' ? $existing['expiresAt'] : null;
+            }
+
+            $maxSubmissions = array_key_exists('maxSubmissions', $body)
+                ? max(0, (int)$body['maxSubmissions'])
+                : ($existing ? (int)($existing['maxSubmissions'] ?? 0) : 0);
+
+            $status = array_key_exists('status', $body) && in_array($body['status'], ['active', 'inactive'], true)
+                ? $body['status']
+                : ($existing ? (($existing['status'] ?? 'active') === 'inactive' ? 'inactive' : 'active') : 'active');
+
+            try {
+                if ($existing) {
+                    $db->prepare("UPDATE application_forms SET branchId = ?, slug = ?, title = ?, formType = ?, description = ?, fieldsJson = ?, accessMode = ?, accessToken = ?, expiresAt = ?, maxSubmissions = ?, status = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                       ->execute([
+                           $branchId, $slug, $title, $formType, $description, $fieldsJson,
+                           $accessMode, $accessToken, $expiresAt, $maxSubmissions, $status, $now,
+                           $id, $existing['institutionId']
+                       ]);
+                } else {
+                    $db->prepare("INSERT INTO application_forms (id, institutionId, branchId, slug, title, formType, description, fieldsJson, accessMode, accessToken, expiresAt, maxSubmissions, submissionCount, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)")
+                       ->execute([
+                           $id, $formInstId, $branchId, $slug, $title, $formType, $description, $fieldsJson,
+                           $accessMode, $accessToken, $expiresAt, $maxSubmissions, $status,
+                           $user['username'], $now, $now
+                       ]);
+                }
+            } catch (PDOException $e) {
+                if (preg_match('/UNIQUE|Duplicate entry|application_forms\.slug/i', $e->getMessage())) {
+                    jsonError('This form slug is already in use.', 409);
+                }
+                throw $e;
+            }
+
+            logAudit('applications', 'form_configured', 'application_form', $id, "Configured dynamic form '{$title}' (slug: {$slug}, expires: " . ($expiresAt ?? 'never') . ").", [], $user, $formInstId, $branchId);
             $fStmt = $db->prepare("SELECT * FROM application_forms WHERE id = ?");
             $fStmt->execute([$id]);
             jsonResponse(['success' => true, 'form' => $fStmt->fetch(), 'message' => 'Application form link saved successfully.']);
@@ -615,7 +979,17 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $user = requirePermission('applications', 'configure');
             $id = trim($_GET['id'] ?? '');
             $instId = $user['institutionId'] ?? 'inst_default';
-            $db->prepare("DELETE FROM application_forms WHERE id = ? AND institutionId = ?")->execute([$id, $instId]);
+            if ($id === '') jsonError('Form ID is required.');
+            $fStmt = $db->prepare("SELECT * FROM application_forms WHERE id = ? LIMIT 1");
+            $fStmt->execute([$id]);
+            $row = $fStmt->fetch();
+            if (!$row) jsonError('Application form not found.', 404);
+            if (!isRootUser($user) && $row['institutionId'] !== $instId) {
+                jsonError('403 Forbidden. Cross-tenant application form deletion denied.', 403);
+            }
+            assertBranchAccess($user, $row['branchId'], $row['institutionId']);
+            $db->prepare("DELETE FROM application_forms WHERE id = ? AND institutionId = ?")->execute([$id, $row['institutionId']]);
+            logAudit('applications', 'form_deleted', 'application_form', $id, "Deleted application form '{$row['title']}' (slug: {$row['slug']}).", [], $user, $row['institutionId'] ?: $instId, $row['branchId'] ?? 'HQ');
             jsonResponse(['success' => true, 'message' => 'Application form deleted.']);
         }
     }
@@ -632,12 +1006,21 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/custom-applications/status' && $method === 'POST') {
         $user = requirePermission('applications', 'approve');
         $body = getJsonBody();
-        $id = trim($body['id'] ?? '');
+        $id = trim((string)($body['id'] ?? ''));
+        if ($id === '') jsonError('Application ID is required.');
         $status = in_array($body['status'] ?? '', ['approved', 'rejected', 'pending'], true) ? $body['status'] : 'pending';
         $instId = $user['institutionId'] ?? 'inst_default';
+
+        $cStmt = $db->prepare("SELECT * FROM custom_applications WHERE id = ? AND institutionId = ? LIMIT 1");
+        $cStmt->execute([$id, $instId]);
+        $row = $cStmt->fetch();
+        if (!$row) jsonError('Application not found.', 404);
+        assertBranchAccess($user, $row['branchId'] ?? 'HQ', $instId);
+
         $db->prepare("UPDATE custom_applications SET status = ?, reviewedBy = ?, reviewedAt = ?, reviewNotes = ? WHERE id = ? AND institutionId = ?")
-           ->execute([$status, $user['username'], date('c'), $body['reviewNotes'] ?? '', $id, $instId]);
-        logAudit('applications', 'custom_app_reviewed', 'custom_application', $id, "Marked custom application {$id} as {$status}.", [], $user);
+           ->execute([$status, $user['username'], date('c'), trim((string)($body['reviewNotes'] ?? '')), $id, $instId]);
+        $appRef = $row['applicationId'] ?? $id;
+        logAudit('applications', 'custom_app_reviewed', 'custom_application', $appRef, "Marked custom application {$appRef} as {$status}.", [], $user, $instId, $row['branchId'] ?? 'HQ');
         jsonResponse(['success' => true, 'message' => "Application marked as {$status}."]);
     }
 
@@ -660,9 +1043,12 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $user = requirePermission('attendance', $isCorrection ? 'edit' : 'create');
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
-            $studentId = trim($body['studentId'] ?? '');
-            $date = trim($body['date'] ?? date('Y-m-d'));
-            $status = in_array(strtolower($body['status'] ?? 'present'), ['present', 'absent', 'excused'], true) ? strtolower($body['status']) : 'present';
+            $studentId = trim((string)($body['studentId'] ?? ''));
+            $date = trim((string)($body['date'] ?? ''));
+            if ($date === '') $date = date('Y-m-d');
+            if (!oxyfitIsValidYmdDate($date)) jsonError('Attendance date must be a valid date (YYYY-MM-DD).');
+            $statusRaw = strtolower(trim((string)($body['status'] ?? 'present')));
+            $status = in_array($statusRaw, ['present', 'absent', 'excused'], true) ? $statusRaw : 'present';
 
             if ($studentId === '') jsonError('Student ID is required.');
             $sStmt = $db->prepare("SELECT * FROM students WHERE (LOWER(studentId) = LOWER(?) OR id = ?) AND institutionId = ?");
@@ -675,24 +1061,55 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $now = date('c');
             $timeStr = date('h:i A');
 
-            $chk = $db->prepare("SELECT * FROM attendance WHERE institutionId = ? AND branchId = ? AND studentId = ? AND date = ?");
-            $chk->execute([$instId, $branchId, $student['studentId'], $date]);
+            $chk = $db->prepare("SELECT * FROM attendance WHERE institutionId = ? AND studentId = ? AND date = ? LIMIT 1");
+            $chk->execute([$instId, $student['studentId'], $date]);
             $existing = $chk->fetch();
-
             if ($existing) {
-                if (!$isCorrection && empty($body['allowUpdate'])) {
+                assertBranchAccess($user, $existing['branchId'] ?? $branchId, $instId);
+                if (!$isCorrection) {
                     jsonError("Duplicate attendance prevented: {$student['name']} is already marked {$existing['status']} on {$date}.", 409);
                 }
-                $db->prepare("UPDATE attendance SET status = ?, correctedBy = ?, correctionReason = ?, notes = ?, updatedAt = ? WHERE id = ?")
-                   ->execute([$status, $user['username'], $body['correctionReason'] ?? 'Manual correction', $body['notes'] ?? '', $now, $existing['id']]);
-                logAudit('attendance', 'attendance_corrected', 'attendance', $existing['id'], "Updated attendance for {$student['studentId']} on {$date} ({$existing['status']} -> {$status}).", [], $user, $instId, $branchId);
+            }
+
+            if ($existing) {
+                $correctionReason = trim((string)($body['correctionReason'] ?? '')) ?: 'Manual correction';
+                $notes = trim((string)($body['notes'] ?? $existing['notes'] ?? ''));
+                try {
+                    dbRunInTransaction(function (PDO $tx) use ($existing, $status, $user, $correctionReason, $notes, $now, $instId) {
+                        $upd = $tx->prepare("UPDATE attendance SET status = ?, correctedBy = ?, correctionReason = ?, notes = ?, updatedAt = ? WHERE id = ? AND institutionId = ?");
+                        $upd->execute([$status, $user['username'], $correctionReason, $notes, $now, $existing['id'], $instId]);
+                        if ($upd->rowCount() < 1) {
+                            // MySQL reports 0 affected rows for a no-op same-values update; distinguish that from a missing row.
+                            $chkRow = $tx->prepare("SELECT id FROM attendance WHERE id = ? AND institutionId = ? LIMIT 1");
+                            $chkRow->execute([$existing['id'], $instId]);
+                            if (!$chkRow->fetchColumn()) {
+                                throw new RuntimeException('Attendance record could not be updated.', 409);
+                            }
+                        }
+                    });
+                } catch (Throwable $e) {
+                    $code = (int)$e->getCode();
+                    if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+                    throw $e;
+                }
+                logAudit('attendance', 'attendance_corrected', 'attendance', $existing['id'], "Updated attendance for {$student['studentId']} on {$date} ({$existing['status']} -> {$status}).", [], $user, $instId, $existing['branchId'] ?? $branchId);
             } else {
                 $attId = generateUuid('att');
-                $db->prepare("INSERT INTO attendance (id, institutionId, date, studentId, studentName, branchId, time, status, checkInBy, checkInAt, notes, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                   ->execute([$attId, $instId, $date, $student['studentId'], $student['name'], $branchId, $timeStr, $status, $user['username'], $now, $body['notes'] ?? '', $now, $now]);
-                if ($date === date('Y-m-d')) {
-                    $db->prepare("UPDATE students SET status = ?, matHours = matHours + ?, updatedAt = ? WHERE id = ?")
-                       ->execute([$status, $status === 'present' ? 1 : 0, $now, $student['id']]);
+                $notes = trim((string)($body['notes'] ?? ''));
+                try {
+                    dbRunInTransaction(function (PDO $tx) use ($attId, $instId, $date, $student, $branchId, $timeStr, $status, $user, $now, $notes) {
+                        $tx->prepare("INSERT INTO attendance (id, institutionId, date, studentId, studentName, branchId, time, status, checkInBy, checkInAt, notes, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                           ->execute([$attId, $instId, $date, $student['studentId'], $student['name'], $branchId, $timeStr, $status, $user['username'], $now, $notes, $now, $now]);
+                        if ($date === date('Y-m-d')) {
+                            $tx->prepare("UPDATE students SET status = ?, matHours = matHours + ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                               ->execute([$status, $status === 'present' ? 1 : 0, $now, $student['id'], $instId]);
+                        }
+                    });
+                } catch (PDOException $e) {
+                    if (preg_match('/UNIQUE|Duplicate entry/i', $e->getMessage())) {
+                        jsonError('Duplicate attendance entry on same date is prevented.', 409);
+                    }
+                    throw $e;
                 }
                 logAudit('attendance', 'attendance_marked', 'attendance', $attId, "Marked {$student['studentId']} as {$status} on {$date}.", [], $user, $instId, $branchId);
                 if ($status === 'present' || $status === 'absent') {
@@ -737,9 +1154,13 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $user = requirePermission('attendance', 'create');
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
-            $staffId = trim($body['staffId'] ?? $body['userId'] ?? '');
-            $date = trim($body['date'] ?? date('Y-m-d'));
-            $status = in_array(strtolower($body['status'] ?? 'present'), ['present', 'absent', 'half_day', 'leave'], true) ? strtolower($body['status']) : 'present';
+            $staffId = trim((string)($body['staffId'] ?? $body['userId'] ?? ''));
+            if ($staffId === '') jsonError('Staff ID is required.');
+            $date = trim((string)($body['date'] ?? ''));
+            if ($date === '') $date = date('Y-m-d');
+            if (!oxyfitIsValidYmdDate($date)) jsonError('Staff attendance date must be a valid date (YYYY-MM-DD).');
+            $statusRaw = strtolower(trim((string)($body['status'] ?? 'present')));
+            $status = in_array($statusRaw, ['present', 'absent', 'half_day', 'leave'], true) ? $statusRaw : 'present';
 
             $uStmt = $db->prepare("SELECT * FROM users WHERE (staffId = ? OR id = ? OR LOWER(username) = LOWER(?)) AND institutionId = ?");
             $uStmt->execute([$staffId, $staffId, $staffId, $instId]);
@@ -755,19 +1176,46 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
             $now = date('c');
             $timeStr = date('h:i A');
-            $resolvedStaffId = $staff['staffId'] ?: $staff['id'];
+            $resolvedStaffId = ($staff['staffId'] ?? '') ?: $staff['id'];
+            $hasCheckOut = !empty($body['checkOut']);
+            $notes = trim((string)($body['notes'] ?? ''));
 
-            $chk = $db->prepare("SELECT id FROM staff_attendance WHERE institutionId = ? AND branchId = ? AND staffId = ? AND date = ?");
-            $chk->execute([$instId, $branchId, $resolvedStaffId, $date]);
-            $exId = $chk->fetchColumn();
+            $chk = $db->prepare("SELECT id, branchId, checkOutAt FROM staff_attendance WHERE institutionId = ? AND staffId = ? AND date = ? LIMIT 1");
+            $chk->execute([$instId, $resolvedStaffId, $date]);
+            $existing = $chk->fetch();
+            if ($existing) {
+                assertBranchAccess($user, $existing['branchId'] ?? $branchId, $instId);
+            }
 
-            if ($exId) {
-                $db->prepare("UPDATE staff_attendance SET status = ?, checkOutAt = ?, notes = ?, updatedAt = ? WHERE id = ?")
-                   ->execute([$status, $body['checkOut'] ? $now : null, $body['notes'] ?? '', $now, $exId]);
-            } else {
-                $id = generateUuid('sa');
-                $db->prepare("INSERT INTO staff_attendance (id, institutionId, branchId, staffId, userId, staffName, date, time, checkInAt, status, notes, markedBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-                   ->execute([$id, $instId, $branchId, $resolvedStaffId, $staff['id'], $staff['name'], $date, $timeStr, $now, $status, $body['notes'] ?? '', $user['username'], $now, $now]);
+            try {
+                dbRunInTransaction(function (PDO $tx) use ($existing, $status, $hasCheckOut, $now, $notes, $instId, $resolvedStaffId, $branchId, $staff, $date, $timeStr, $user) {
+                    if ($existing) {
+                        $checkOutAt = $hasCheckOut ? $now : ($existing['checkOutAt'] ?? null);
+                        $upd = $tx->prepare("UPDATE staff_attendance SET status = ?, checkOutAt = ?, notes = ?, updatedAt = ? WHERE id = ? AND institutionId = ?");
+                        $upd->execute([$status, $checkOutAt, $notes, $now, $existing['id'], $instId]);
+                        if ($upd->rowCount() < 1) {
+                            // MySQL reports 0 affected rows for a no-op same-values update; distinguish that from a missing row.
+                            $chkRow = $tx->prepare("SELECT id FROM staff_attendance WHERE id = ? AND institutionId = ? LIMIT 1");
+                            $chkRow->execute([$existing['id'], $instId]);
+                            if (!$chkRow->fetchColumn()) {
+                                throw new RuntimeException('Staff attendance could not be updated.', 409);
+                            }
+                        }
+                    } else {
+                        $id = generateUuid('sa');
+                        $tx->prepare("INSERT INTO staff_attendance (id, institutionId, branchId, staffId, userId, staffName, date, time, checkInAt, status, notes, markedBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                           ->execute([$id, $instId, $branchId, $resolvedStaffId, $staff['id'], $staff['name'], $date, $timeStr, $now, $status, $notes, $user['username'], $now, $now]);
+                    }
+                });
+            } catch (PDOException $e) {
+                if (preg_match('/UNIQUE|Duplicate entry/i', $e->getMessage())) {
+                    jsonError('Duplicate staff attendance entry on same date is prevented.', 409);
+                }
+                throw $e;
+            } catch (Throwable $e) {
+                $code = (int)$e->getCode();
+                if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+                throw $e;
             }
 
             logAudit('attendance', 'staff_attendance_marked', 'staff_attendance', $resolvedStaffId, "Marked staff {$staff['name']} as {$status} on {$date}.", [], $user, $instId, $branchId);
@@ -779,42 +1227,88 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/attendance/notify' && $method === 'POST') {
         $user = requirePermission('attendance', 'create');
         $body = getJsonBody();
-        $email = trim($body['studentEmail'] ?? '');
-        $name = trim($body['studentName'] ?? 'Athlete');
-        $status = strtoupper(trim($body['status'] ?? 'PRESENT'));
-        $date = trim($body['date'] ?? date('Y-m-d'));
-        $time = trim($body['time'] ?? date('h:i A'));
         $instId = $user['institutionId'] ?? 'inst_default';
-        $branchId = $user['activeBranchId'] === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId'];
+        $activeBranch = $user['activeBranchId'] ?? 'all';
+        $fallbackBranch = $activeBranch === 'all' ? ($user['branchId'] ?? 'HQ') : $activeBranch;
 
-        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            enqueueJob($db, 'email', [
-                'institutionId' => $instId,
-                'branchId' => $branchId,
-                'category' => $status === 'PRESENT' ? 'attendance_present' : 'attendance_absent',
-                'targetEmail' => $email,
-                'targetName' => $name,
-                'subject' => "Attendance Update ({$status}) - {$name}",
-                'contentHtml' => "<p><strong>{$name}</strong> was marked <strong>{$status}</strong> on {$date} at {$time}.</p>",
-                'triggeredBy' => $user['username']
-            ], $instId, $branchId);
+        $studentKey = trim((string)($body['studentId'] ?? ''));
+        $name = '';
+        $branchId = $fallbackBranch;
+        $email = '';
+
+        if ($studentKey !== '') {
+            $sStmt = $db->prepare("SELECT * FROM students WHERE (LOWER(studentId) = LOWER(?) OR id = ?) AND institutionId = ? LIMIT 1");
+            $sStmt->execute([$studentKey, $studentKey, $instId]);
+            $student = $sStmt->fetch();
+            if (!$student) jsonError('Student not found.', 404);
+            $branchId = $student['branchId'] ?? $fallbackBranch;
+            assertBranchAccess($user, $branchId, $instId);
+            $name = trim((string)($student['name'] ?? '')) ?: 'Athlete';
+
+            $recipientRaw = trim((string)($body['studentEmail'] ?? $body['email'] ?? $body['targetEmail'] ?? ''));
+            if ($recipientRaw !== '') {
+                $emailChk = validateEmailValue($recipientRaw, false);
+                if (!$emailChk['valid']) jsonError($emailChk['error']);
+                $email = $emailChk['email'];
+            } else {
+                $emailChk = validateEmailValue($student['email'] ?? '', false);
+                $email = $emailChk['valid'] ? $emailChk['email'] : '';
+            }
+        } else {
+            $recipientRaw = trim((string)($body['studentEmail'] ?? $body['email'] ?? $body['targetEmail'] ?? ''));
+            if ($recipientRaw === '') jsonError('A valid recipient email address is required.');
+            $emailChk = validateEmailValue($recipientRaw, false);
+            if (!$emailChk['valid'] || $emailChk['email'] === '') jsonError('A valid recipient email address is required.');
+            $email = $emailChk['email'];
+            $name = trim((string)($body['studentName'] ?? '')) ?: 'Athlete';
         }
+
+        if ($email === '') jsonError('A valid recipient email address is required.');
+
+        $status = strtoupper(trim((string)($body['status'] ?? 'PRESENT')));
+        if (!in_array($status, ['PRESENT', 'ABSENT', 'EXCUSED'], true)) $status = 'PRESENT';
+        $date = trim((string)($body['date'] ?? ''));
+        if ($date === '') $date = date('Y-m-d');
+        if (!oxyfitIsValidYmdDate($date)) jsonError('Attendance date must be a valid date (YYYY-MM-DD).');
+        $time = trim((string)($body['time'] ?? '')) ?: date('h:i A');
+
+        $eName = oxyfitSaEsc($name);
+        $eStatus = oxyfitSaEsc($status);
+        $eDate = oxyfitSaEsc($date);
+        $eTime = oxyfitSaEsc($time);
+
+        enqueueJob($db, 'email', [
+            'institutionId' => $instId,
+            'branchId' => $branchId,
+            'category' => $status === 'PRESENT' ? 'attendance_present' : 'attendance_absent',
+            'targetEmail' => $email,
+            'targetName' => $name,
+            'subject' => "Attendance Update ({$eStatus}) - {$eName}",
+            'contentHtml' => "<p><strong>{$eName}</strong> was marked <strong>{$eStatus}</strong> on {$eDate} at {$eTime}.</p>",
+            'triggeredBy' => $user['username']
+        ], $instId, $branchId);
         jsonResponse(['success' => true, 'message' => 'Attendance check-in notification queued.']);
     }
 
     if ($path === '/attendance/holiday' && $method === 'POST') {
         $user = requirePermission('attendance', 'manage');
         $body = getJsonBody();
-        $holidayName = trim($body['holidayName'] ?? 'Academy Holiday');
-        $date = trim($body['date'] ?? date('Y-m-d'));
-        $notes = trim($body['notes'] ?? 'Regular training resumes on the next working day.');
+        $holidayName = trim((string)($body['holidayName'] ?? '')) ?: 'Academy Holiday';
+        $date = trim((string)($body['date'] ?? ''));
+        if ($date === '') $date = date('Y-m-d');
+        if (!oxyfitIsValidYmdDate($date)) jsonError('Holiday date must be a valid date (YYYY-MM-DD).');
+        $notes = trim((string)($body['notes'] ?? '')) ?: 'Regular training resumes on the next working day.';
         $instId = $user['institutionId'] ?? 'inst_default';
+        $activeBranch = $user['activeBranchId'] ?? 'all';
 
         $params = [];
-        $where = buildScopeWhere($user, '', $params, $user['activeBranchId'] ?? 'all');
+        $where = buildScopeWhere($user, '', $params, $activeBranch);
         $stmt = $db->prepare("SELECT name, email, branchId FROM students WHERE {$where} AND accountStatus = 'active'");
         $stmt->execute($params);
         $queued = 0;
+        $eHoliday = oxyfitSaEsc($holidayName);
+        $eDate = oxyfitSaEsc($date);
+        $eNotes = oxyfitSaEsc($notes);
         foreach ($stmt->fetchAll() as $st) {
             if (!empty($st['email']) && filter_var($st['email'], FILTER_VALIDATE_EMAIL)) {
                 enqueueJob($db, 'email', [
@@ -823,15 +1317,15 @@ function handleStudentsAttendanceRoutes($path, $method) {
                     'category' => 'holiday',
                     'targetEmail' => $st['email'],
                     'targetName' => $st['name'],
-                    'subject' => "Holiday Notice: {$holidayName} ({$date})",
-                    'contentHtml' => "<p>Please note that the academy will remain closed on <strong>{$date}</strong> for <strong>{$holidayName}</strong>.</p><p>{$notes}</p>",
+                    'subject' => "Holiday Notice: {$eHoliday} ({$eDate})",
+                    'contentHtml' => "<p>Please note that the academy will remain closed on <strong>{$eDate}</strong> for <strong>{$eHoliday}</strong>.</p><p>{$eNotes}</p>",
                     'triggeredBy' => $user['username']
                 ], $instId, $st['branchId']);
                 $queued++;
             }
         }
 
-        logActivity('Holiday Notice Dispatched', "Holiday notice for {$holidayName} on {$date} queued for {$queued} athletes.", 'system', $user['name'], '', $instId, $user['branchId'], $user['id']);
+        logActivity('Holiday Notice Dispatched', "Holiday notice for {$holidayName} on {$date} queued for {$queued} athletes.", 'system', $user['name'], '', $instId, $user['branchId'] ?? 'HQ', $user['id']);
         jsonResponse(['success' => true, 'queued' => $queued, 'message' => "Holiday notices queued for {$queued} active athletes."]);
     }
 

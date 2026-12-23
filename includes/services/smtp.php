@@ -52,13 +52,54 @@ function smtpReadResponse($sock) {
     return $data;
 }
 
-function smtpSendCommand($sock, $cmd, $expectedCodePrefix) {
+function smtpSendCommand($sock, $cmd, $expectedCodePrefix, $label = null) {
     fwrite($sock, $cmd . "\r\n");
     $resp = smtpReadResponse($sock);
     if (substr(trim($resp), 0, strlen((string)$expectedCodePrefix)) !== (string)$expectedCodePrefix) {
-        throw new Exception("SMTP error after '{$cmd}': " . trim($resp));
+        // Never echo raw AUTH payloads (base64 credentials) in exception messages.
+        $safeLabel = $label !== null ? $label : strtok($cmd, ' ');
+        throw new Exception("SMTP error after '{$safeLabel}': " . trim($resp));
     }
     return $resp;
+}
+
+function smtpValidateTargetHost($host, $port, $enc) {
+    if ($host === '' || strlen($host) > 253) {
+        throw new Exception('Invalid SMTP hostname.');
+    }
+    if (!preg_match('/^[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?$/', $host)) {
+        throw new Exception('Invalid SMTP hostname.');
+    }
+    if ($port < 1 || $port > 65535) {
+        throw new Exception('Invalid SMTP port.');
+    }
+    if (!in_array($enc, ['tls', 'ssl', 'starttls', 'none', ''], true)) {
+        throw new Exception('Invalid SMTP encryption mode.');
+    }
+    // SSRF guard: resolve and reject loopback/private/link-local/metadata targets.
+    $ips = [];
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        $ips[] = $host;
+    } else {
+        $v4 = @gethostbyname($host);
+        if (filter_var($v4, FILTER_VALIDATE_IP)) $ips[] = $v4;
+        if (function_exists('dns_get_record')) {
+            $aaaa = @dns_get_record($host, DNS_AAAA);
+            if (is_array($aaaa)) {
+                foreach ($aaaa as $rec) {
+                    if (!empty($rec['ipv6']) && filter_var($rec['ipv6'], FILTER_VALIDATE_IP)) $ips[] = $rec['ipv6'];
+                }
+            }
+        }
+    }
+    if (empty($ips)) {
+        throw new Exception('Unable to resolve SMTP host.');
+    }
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            throw new Exception('SMTP host must resolve to a public internet address.');
+        }
+    }
 }
 
 function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBody) {
@@ -77,9 +118,7 @@ function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBod
     if (preg_match('/[\r\n<>]/', $fromEmail) || preg_match('/[\r\n<>]/', (string)$toEmail) || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL) || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
         throw new Exception('Invalid sender or recipient email address.');
     }
-    if (preg_match('/[\r\n]/', $host)) {
-        throw new Exception('Invalid SMTP hostname.');
-    }
+    smtpValidateTargetHost($host, $port, $enc);
 
     $remote = ($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $allowSelfSigned = !empty($profile['allowSelfSigned']);
@@ -117,9 +156,9 @@ function sendViaSmtpSocket(array $profile, $toEmail, $toName, $subject, $htmlBod
         }
 
         if ($username !== '' && $password !== '') {
-            smtpSendCommand($sock, 'AUTH LOGIN', '334');
-            smtpSendCommand($sock, base64_encode($username), '334');
-            smtpSendCommand($sock, base64_encode($password), '235');
+            smtpSendCommand($sock, 'AUTH LOGIN', '334', 'AUTH LOGIN');
+            smtpSendCommand($sock, base64_encode($username), '334', 'AUTH username');
+            smtpSendCommand($sock, base64_encode($password), '235', 'AUTH password');
         }
 
         smtpSendCommand($sock, "MAIL FROM:<{$fromEmail}>", '250');

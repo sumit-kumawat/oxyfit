@@ -33,6 +33,9 @@ function billdeskSignJws(array $payload, string $clientId, string $hmacKey) {
 }
 
 function billdeskVerifyJws(string $token, string $hmacKey) {
+    if (trim($hmacKey) === '') {
+        throw new Exception('BillDesk HMAC key not configured; refusing to verify unsigned JWS.');
+    }
     $parts = explode('.', $token);
     if (count($parts) !== 3) {
         throw new Exception('Invalid JWS token format.');
@@ -405,7 +408,8 @@ function razorpayVerifyPayment(string $paymentId, array $config): array {
         'status' => $mapped,
         'transactionId' => $res['id'] ?? $paymentId,
         'orderId' => $res['order_id'] ?? '',
-        'amount' => (int)($res['amount'] ?? 0),
+        'amount' => round(((int)($res['amount'] ?? 0)) / 100, 2),
+        'amountMinor' => (int)($res['amount'] ?? 0),
         'currency' => $res['currency'] ?? 'INR',
         'raw' => $res
     ];
@@ -429,7 +433,8 @@ function razorpayVerifyOrderPayments(string $orderId, array $config): array {
         'status' => $mapped,
         'transactionId' => $latest['id'] ?? '',
         'orderId' => $latest['order_id'] ?? $orderId,
-        'amount' => (int)($latest['amount'] ?? 0),
+        'amount' => round(((int)($latest['amount'] ?? 0)) / 100, 2),
+        'amountMinor' => (int)($latest['amount'] ?? 0),
         'currency' => $latest['currency'] ?? 'INR',
         'raw' => $latest
     ];
@@ -444,7 +449,7 @@ function stripeCreateCheckoutSession(array $opts, array $config): array {
     if ($secretKey === '') {
         throw new Exception('Stripe secret key not configured.');
     }
-    $amount = (int)round((float)($opts['amount'] ?? 0), 2) * 100;
+    $amount = (int)round(((float)($opts['amount'] ?? 0)) * 100);
     $post = [];
     $post[] = 'success_url=' . rawurlencode(trim((string)($opts['successUrl'] ?? '')) . '?session_id={CHECKOUT_SESSION_ID}');
     $post[] = 'cancel_url=' . rawurlencode(trim((string)($opts['cancelUrl'] ?? '')));
@@ -505,24 +510,28 @@ function stripeVerifyWebhookSignature(string $rawBody, string $signatureHeader, 
         throw new Exception('Missing Stripe signature or webhook secret.');
     }
     $t = null;
-    $v1 = null;
+    $v1List = [];
     foreach (explode(',', $signatureHeader) as $part) {
         $part = trim($part);
         if (strpos($part, 't=') === 0) {
             $t = substr($part, 2);
         } elseif (strpos($part, 'v1=') === 0) {
-            $v1 = substr($part, 3);
+            $v1List[] = substr($part, 3);
         }
     }
-    if ($t === null || $v1 === null) {
+    if ($t === null || empty($v1List) || !ctype_digit((string)$t)) {
         throw new Exception('Invalid Stripe signature header.');
     }
     $expected = hash_hmac('sha256', "$t.$rawBody", $webhookSecret);
-    if (!hash_equals($expected, $v1)) {
+    $matched = false;
+    foreach ($v1List as $candidate) {
+        if (hash_equals($expected, $candidate)) { $matched = true; break; }
+    }
+    if (!$matched) {
         throw new Exception('Stripe webhook signature verification failed.');
     }
     $tolerance = 300;
-    if ((time() - (int)$t) > $tolerance) {
+    if (abs(time() - (int)$t) > $tolerance) {
         throw new Exception('Stripe webhook timestamp outside tolerance.');
     }
     return ['verified' => true];
@@ -554,7 +563,8 @@ function stripeRetrieveSession(string $sessionId, array $config): array {
     return [
         'status' => $mapped,
         'transactionId' => $dec['payment_intent'] ?? '',
-        'amount' => (int)($dec['amount_total'] ?? 0),
+        'amount' => round(((int)($dec['amount_total'] ?? 0)) / 100, 2),
+        'amountMinor' => (int)($dec['amount_total'] ?? 0),
         'currency' => $dec['currency'] ?? 'inr',
         'raw' => $dec
     ];
@@ -642,6 +652,14 @@ function cashfreeCreateOrder(array $opts, array $config): array {
 
 function cashfreeVerifyWebhookSignature(string $rawBody, string $signature, string $timestamp, string $webhookSecret): bool {
     if ($signature === '' || $timestamp === '' || $webhookSecret === '') {
+        return false;
+    }
+    // Cashfree sends x-webhook-timestamp as Unix epoch seconds.
+    if (!ctype_digit((string)$timestamp)) {
+        return false;
+    }
+    $tolerance = 300;
+    if (abs(time() - (int)$timestamp) > $tolerance) {
         return false;
     }
     $calc = base64_encode(hash_hmac('sha256', $timestamp . $rawBody, $webhookSecret, true));
@@ -780,64 +798,127 @@ function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?arr
             'status' => 'paid'
         ];
     }
+    if (!in_array(($order['status'] ?? 'pending'), ['pending'], true)) {
+        throw new RuntimeException('Payment order is no longer pending (status: ' . ($order['status'] ?? 'unknown') . ').');
+    }
+
+    // Verify gateway-confirmed amount & currency against the stored order when supplied.
+    $expectedPaid = (float)($order['finalPaid'] ?? 0);
+    if ($expectedPaid <= 0) { $expectedPaid = (float)($order['orderAmount'] ?? 0); }
+    // Gateways report amounts either in major units (rupees) or minor units (paise/cents).
+    // Prefer amountMinor when supplied and normalize to major units before comparing.
+    $verifiedMinor = $verified['amountMinor'] ?? null;
+    if ($verifiedMinor !== null && $verifiedMinor !== '' && (float)$verifiedMinor > 0) {
+        $verifiedAmount = ((float)$verifiedMinor) / 100;
+    } else {
+        $verifiedAmount = $verified['amount'] ?? null;
+    }
+    if ($verifiedAmount !== null && $verifiedAmount !== '' && (float)$verifiedAmount > 0 && $expectedPaid > 0) {
+        if (abs((float)$verifiedAmount - $expectedPaid) > 0.01) {
+            throw new RuntimeException('Gateway-confirmed amount does not match the payment order.');
+        }
+    }
+    $expectedCurrency = strtoupper((string)($order['currency'] ?? 'INR'));
+    $verifiedCurrency = strtoupper((string)($verified['currency'] ?? ''));
+    if ($verifiedCurrency !== '' && $verifiedCurrency !== $expectedCurrency) {
+        throw new RuntimeException('Gateway-confirmed currency does not match the payment order.');
+    }
+
     $instId = $order['institutionId'] ?? 'inst_default';
     $branchId = $order['branchId'] ?? 'HQ';
     $studentId = $order['studentId'] ?? '';
     $studentName = $order['studentName'] ?? '';
     $txnId = $verified['transactionId'] ?? ($order['providerOrderId'] ?? '');
+    if ($txnId === '' || $txnId === null) {
+        $txnId = (string)$order['id'];
+    }
     $referenceKey = "pg:{$instId}:{$order['provider']}:{$txnId}";
     $invoiceId = $order['invoiceId'] ?? null;
     if ($invoiceId === null || $invoiceId === '') {
         $invoiceId = generateInvoiceNo($studentId, $branchId, $instId);
     }
     $paymentMethod = ucfirst($order['provider']) . ' Gateway';
-    $res = recordFeePaymentTransaction([
-        'institutionId' => $instId,
-        'branchId' => $branchId,
-        'studentId' => $studentId,
-        'studentName' => $studentName,
-        'feeType' => 'tuition',
-        'category' => 'Online Gateway Payment (' . ucfirst($order['provider']) . ')',
-        'origAmount' => $order['orderAmount'],
-        'discount' => $order['discount'],
-        'finalPaid' => $order['finalPaid'],
-        'paymentMethod' => $paymentMethod,
-        'transactionRef' => $referenceKey,
-        'date' => date('Y-m-d'),
-        'invoiceId' => $invoiceId,
-        'referenceKey' => $referenceKey,
-        'notes' => 'Verified via ' . ucfirst($order['provider']) . ' payment gateway (order ' . $order['id'] . ').',
-        'status' => 'Paid',
-        'createdBy' => $actor['username'] ?? 'system'
-    ], $actor);
-    $db->prepare("UPDATE payment_orders SET status = 'paid', verifiedAt = :va, recordedInvoiceId = :ri, updatedAt = :ua WHERE id = :oid")
-        ->execute([
+
+    $startedTx = false;
+    if (!$db->inTransaction()) {
+        $db->beginTransaction();
+        $startedTx = true;
+    }
+    try {
+        // Atomically claim the order first so concurrent callbacks cannot double-record.
+        $claim = $db->prepare("UPDATE payment_orders SET status = 'paid', verifiedAt = :va, updatedAt = :ua WHERE id = :oid AND status = 'pending'");
+        $claim->execute([
             ':va' => date('c'),
-            ':ri' => $res['invoiceId'] ?? $invoiceId,
             ':ua' => date('c'),
             ':oid' => $order['id']
         ]);
-    logAudit('financials', 'payment_recorded', 'financials', $res['invoiceId'] ?? $invoiceId,
-        "Online payment verified via {$order['provider']} for order {$order['id']}.", [], $actor, $instId);
-    return [
-        'alreadyRecorded' => false,
-        'orderId' => $order['id'],
-        'invoiceId' => $res['invoiceId'] ?? $invoiceId,
-        'status' => 'paid'
-    ];
+        if ($claim->rowCount() === 0) {
+            $fresh = oxyfitGetPaymentOrder($db, (string)$order['id']);
+            if ($startedTx && $db->inTransaction()) { $db->commit(); }
+            if (($fresh['status'] ?? '') === 'paid') {
+                return [
+                    'alreadyRecorded' => true,
+                    'orderId' => $order['id'],
+                    'invoiceId' => $fresh['recordedInvoiceId'] ?? $fresh['invoiceId'] ?? '',
+                    'status' => 'paid'
+                ];
+            }
+            throw new RuntimeException('Payment order is no longer pending (status: ' . ($fresh['status'] ?? 'unknown') . ').');
+        }
+        $res = recordFeePaymentTransaction([
+            'institutionId' => $instId,
+            'branchId' => $branchId,
+            'studentId' => $studentId,
+            'studentName' => $studentName,
+            'feeType' => 'tuition',
+            'category' => 'Online Gateway Payment (' . ucfirst($order['provider']) . ')',
+            'origAmount' => $order['orderAmount'],
+            'discount' => $order['discount'],
+            'finalPaid' => $order['finalPaid'],
+            'paymentMethod' => $paymentMethod,
+            'transactionRef' => $referenceKey,
+            'date' => date('Y-m-d'),
+            'invoiceId' => $invoiceId,
+            'referenceKey' => $referenceKey,
+            'notes' => 'Verified via ' . ucfirst($order['provider']) . ' payment gateway (order ' . $order['id'] . ').',
+            'status' => 'Paid',
+            'createdBy' => $actor['username'] ?? 'system'
+        ], $actor);
+        $db->prepare("UPDATE payment_orders SET recordedInvoiceId = :ri, providerTransactionId = :pt, updatedAt = :ua WHERE id = :oid")
+            ->execute([
+                ':ri' => $res['invoiceId'] ?? $invoiceId,
+                ':pt' => ($verified['transactionId'] ?? $order['providerTransactionId'] ?? null),
+                ':ua' => date('c'),
+                ':oid' => $order['id']
+            ]);
+        logAudit('financials', 'payment_recorded', 'financials', $res['invoiceId'] ?? $invoiceId,
+            "Online payment verified via {$order['provider']} for order {$order['id']}.", [], $actor, $instId);
+        if ($startedTx && $db->inTransaction()) { $db->commit(); }
+        return [
+            'alreadyRecorded' => false,
+            'orderId' => $order['id'],
+            'invoiceId' => $res['invoiceId'] ?? $invoiceId,
+            'status' => 'paid'
+        ];
+    } catch (Throwable $e) {
+        if ($startedTx && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
 }
 
-function oxyfitFailPaymentOrder(PDO $db, array $order, string $reason = ''): array {
+function oxyfitFailPaymentOrder(PDO $db, array $order, string $reason = '', string $finalStatus = 'failed'): array {
     if (in_array(($order['status'] ?? ''), ['paid', 'failed', 'expired'], true)) {
         return ['orderId' => $order['id'], 'status' => $order['status']];
     }
-    $db->prepare("UPDATE payment_orders SET status = 'failed', failureReason = :fr, updatedAt = :ua WHERE id = :oid")
+    $finalStatus = $finalStatus === 'expired' ? 'expired' : 'failed';
+    $db->prepare("UPDATE payment_orders SET status = :st, failureReason = :fr, updatedAt = :ua WHERE id = :oid AND status = 'pending'")
         ->execute([
+            ':st' => $finalStatus,
             ':fr' => $reason,
             ':ua' => date('c'),
             ':oid' => $order['id']
         ]);
-    return ['orderId' => $order['id'], 'status' => 'failed'];
+    return ['orderId' => $order['id'], 'status' => $finalStatus];
 }
 
 function oxyfitExpirePaymentOrder(PDO $db, string $orderId): array {
@@ -845,5 +926,5 @@ function oxyfitExpirePaymentOrder(PDO $db, string $orderId): array {
     if (!$order) {
         return ['orderId' => $orderId, 'status' => 'not_found'];
     }
-    return oxyfitFailPaymentOrder($db, $order, 'expired');
+    return oxyfitFailPaymentOrder($db, $order, 'Payment order expired.', 'expired');
 }

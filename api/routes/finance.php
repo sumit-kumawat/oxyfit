@@ -23,14 +23,40 @@ function handleFinanceRoutes($path, $method) {
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
             $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
+            $studentId = trim((string)($body['studentId'] ?? ''));
+
+            $date = trim((string)($body['date'] ?? ''));
+            if ($date === '') $date = date('Y-m-d');
+            if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($date)) {
+                jsonError('Invalid transaction date. Expected YYYY-MM-DD.', 400);
+            }
+            $dueDate = trim((string)($body['dueDate'] ?? ''));
+            if ($dueDate === '') $dueDate = $date;
+            if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($dueDate)) {
+                jsonError('Invalid due date. Expected YYYY-MM-DD.', 400);
+            }
+            $status = trim((string)($body['status'] ?? 'Paid'));
+            if ($status === '') $status = 'Paid';
+
             assertBranchAccess($user, $branchId, $instId);
+
+            // If a real student record exists, enforce branch access against the student's own branch.
+            $studentLookup = null;
+            if ($studentId !== '') {
+                $sLookup = $db->prepare("SELECT * FROM students WHERE (studentId = ? OR id = ?) AND institutionId = ? LIMIT 1");
+                $sLookup->execute([$studentId, $studentId, $instId]);
+                $studentLookup = $sLookup->fetch();
+                if ($studentLookup) {
+                    assertBranchAccess($user, $studentLookup['branchId'] ?? $branchId, $instId);
+                }
+            }
 
             try {
                 $res = recordFeePaymentTransaction([
                     'institutionId' => $instId,
                     'branchId' => $branchId,
-                    'studentId' => $body['studentId'] ?? '',
-                    'studentName' => $body['studentName'] ?? 'Student',
+                    'studentId' => $studentId,
+                    'studentName' => $body['studentName'] ?? ($studentLookup['name'] ?? 'Student'),
                     'feeType' => $body['feeType'] ?? 'tuition',
                     'category' => $body['category'] ?? 'Tuition Fee',
                     'origAmount' => $body['origAmount'] ?? $body['amount'] ?? 0,
@@ -39,15 +65,15 @@ function handleFinanceRoutes($path, $method) {
                     'paymentMethod' => $body['paymentMethod'] ?? 'Cash',
                     'transactionRef' => $body['transactionRef'] ?? '',
                     'notes' => $body['notes'] ?? '',
-                    'date' => $body['date'] ?? date('Y-m-d'),
-                    'dueDate' => $body['dueDate'] ?? date('Y-m-d'),
-                    'status' => $body['status'] ?? 'Paid'
+                    'date' => $date,
+                    'dueDate' => $dueDate,
+                    'status' => $status
                 ], $user);
 
                 // Fire fee_paid notification + workflow (WhatsApp mandatory + Email if valid)
                 try {
                     $sStmt = $db->prepare("SELECT name, parentName, phone, email, dueAmount FROM students WHERE studentId = ? AND institutionId = ?");
-                    $sStmt->execute([$body['studentId'] ?? '', $instId]);
+                    $sStmt->execute([$studentId, $instId]);
                     $stRow = $sStmt->fetch();
                     if ($stRow) {
                         triggerWorkflowEvent($db, 'fee_paid', [
@@ -79,21 +105,56 @@ function handleFinanceRoutes($path, $method) {
     if ($path === '/email-receipt' && $method === 'POST') {
         $user = requirePermission('financials', 'view');
         $body = getJsonBody();
-        $email = trim($body['studentEmail'] ?? $body['targetEmail'] ?? '');
-        $name = trim($body['studentName'] ?? $body['targetName'] ?? 'Athlete');
-        $inv = $body['invoiceObj'] ?? [];
-        $invId = $body['invoiceId'] ?? ($inv['id'] ?? 'INV');
-        $amount = (float)($inv['finalPaid'] ?? $inv['amount'] ?? 0);
+        $instId = $user['institutionId'] ?? 'inst_default';
+
+        $invInput = $body['invoiceObj'] ?? [];
+        $invoiceKey = trim((string)($body['invoiceId'] ?? ($invInput['invoiceId'] ?? ($invInput['id'] ?? ''))));
+        if ($invoiceKey === '') {
+            jsonError('Invoice ID is required.', 400);
+        }
+
+        $invStmt = $db->prepare("SELECT * FROM financials WHERE institutionId = ? AND (invoiceId = ? OR id = ?) LIMIT 1");
+        $invStmt->execute([$instId, $invoiceKey, $invoiceKey]);
+        $invRow = $invStmt->fetch();
+        if (!$invRow) {
+            jsonError('Receipt/invoice not found.', 404);
+        }
+        assertBranchAccess($user, $invRow['branchId'] ?? ($user['branchId'] ?? 'HQ'), $instId);
+
+        $studentRow = null;
+        $invStudentId = trim((string)($invRow['studentId'] ?? ''));
+        if ($invStudentId !== '') {
+            $stStmt = $db->prepare("SELECT id, studentId, name, email, branchId FROM students WHERE institutionId = ? AND (studentId = ? OR id = ?) LIMIT 1");
+            $stStmt->execute([$instId, $invStudentId, $invStudentId]);
+            $studentRow = $stStmt->fetch();
+        }
+
+        $email = trim((string)($studentRow['email'] ?? ''));
+        if ($email === '') {
+            jsonError('No student email address is on file for this receipt.', 400);
+        }
+        $name = trim((string)($invRow['studentName'] ?? '')) ?: trim((string)($studentRow['name'] ?? 'Athlete'));
+        $invId = trim((string)($invRow['invoiceId'] ?? '')) ?: (string)$invRow['id'];
+        $amount = (float)($invRow['finalPaid'] ?? $invRow['amount'] ?? 0);
+        $method = trim((string)($invRow['paymentMethod'] ?? '')) ?: 'Online';
+        $payDate = trim((string)($invRow['date'] ?? ''));
+
+        $contentHtml = "<p>Payment received for Invoice <strong>#" . htmlspecialchars($invId, ENT_QUOTES, 'UTF-8') . "</strong>.</p>"
+            . "<p><strong>Student:</strong> " . htmlspecialchars($name, ENT_QUOTES, 'UTF-8')
+            . "<br/><strong>Amount Paid:</strong> ₹" . number_format($amount, 2)
+            . "<br/><strong>Method:</strong> " . htmlspecialchars($method, ENT_QUOTES, 'UTF-8')
+            . ($payDate !== '' ? "<br/><strong>Date:</strong> " . htmlspecialchars($payDate, ENT_QUOTES, 'UTF-8') : '')
+            . "</p>";
 
         $res = dispatchAutomatedEmail([
-            'institutionId' => $user['institutionId'] ?? 'inst_default',
-            'branchId' => $inv['branchId'] ?? ($user['branchId'] ?? 'HQ'),
+            'institutionId' => $instId,
+            'branchId' => $invRow['branchId'] ?? ($user['branchId'] ?? 'HQ'),
             'category' => 'receipt',
             'targetEmail' => $email,
             'targetName' => $name,
-            'subject' => "Official Payment Receipt #" . htmlspecialchars((string)$invId, ENT_QUOTES, 'UTF-8') . " - OxyFit",
+            'subject' => "Official Payment Receipt #" . htmlspecialchars($invId, ENT_QUOTES, 'UTF-8') . " - OxyFit",
             'subtitle' => 'Tuition Fee Payment Confirmation',
-            'contentHtml' => "<p>Payment received for Invoice <strong>#" . htmlspecialchars((string)$invId, ENT_QUOTES, 'UTF-8') . "</strong>.</p><p><strong>Amount Paid:</strong> ₹" . number_format($amount, 2) . "<br/><strong>Method:</strong> " . htmlspecialchars($inv['paymentMethod'] ?? 'Online', ENT_QUOTES, 'UTF-8') . "</p>",
+            'contentHtml' => $contentHtml,
             'triggeredBy' => $user['username']
         ]);
         jsonResponse($res, !empty($res['success']) ? 200 : 400);
@@ -115,31 +176,66 @@ function handleFinanceRoutes($path, $method) {
             $name = trim($body['name'] ?? '');
             if ($name === '') jsonError('Vendor name is required.');
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
-            assertBranchAccess($user, $branchId, $instId);
+            $providedId = trim((string)($body['id'] ?? ''));
+            if ($providedId !== '' && !preg_match('/^[A-Za-z0-9_.-]{1,80}$/', $providedId)) {
+                jsonError('Invalid vendor ID format.', 400);
+            }
 
-            $id = trim($body['id'] ?? '') ?: generateUuid('vnd');
-            $chkOwner = $db->prepare("SELECT institutionId FROM vendors WHERE id = ? LIMIT 1");
-            $chkOwner->execute([$id]);
-            $ownerInst = $chkOwner->fetchColumn();
-            if ($ownerInst && $ownerInst !== $instId && !isRootUser($user)) {
+            $existing = null;
+            if ($providedId !== '') {
+                $chk = $db->prepare("SELECT * FROM vendors WHERE id = ? LIMIT 1");
+                $chk->execute([$providedId]);
+                $existing = $chk->fetch() ?: null;
+            }
+            if ($existing && ($existing['institutionId'] ?? '') !== $instId && !isRootUser($user)) {
                 jsonError('403 Forbidden. Cross-tenant vendor modification denied.', 403);
             }
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO vendors (id, institutionId, branchId, name, category, phone, email, gstNumber, address, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO vendors (id, institutionId, branchId, name, category, phone, email, gstNumber, address, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            $db->prepare($sql)->execute([
-                $id, $instId, $branchId, $name,
-                trim($body['category'] ?? 'General'),
-                trim($body['phone'] ?? ''),
-                trim($body['email'] ?? ''),
-                trim($body['gstNumber'] ?? ''),
-                trim($body['address'] ?? ''),
-                $body['status'] ?? 'active',
-                $body['createdAt'] ?? date('c')
-            ]);
-            logAudit('expenses', 'vendor_saved', 'vendor', $id, "Saved vendor '{$name}'.", [], $user);
+
+            if ($method === 'PUT' && !$existing) {
+                jsonError('Vendor not found.', 404);
+            }
+
+            if ($existing) {
+                $targetInstId = $existing['institutionId'];
+                assertBranchAccess($user, $existing['branchId'] ?? '', $targetInstId);
+                $branchId = trim((string)($body['branchId'] ?? '')) ?: ($existing['branchId'] ?? 'HQ');
+                assertBranchAccess($user, $branchId, $targetInstId);
+                $db->prepare("UPDATE vendors SET branchId = ?, name = ?, category = ?, phone = ?, email = ?, gstNumber = ?, address = ?, status = ? WHERE id = ? AND institutionId = ?")
+                   ->execute([
+                       $branchId,
+                       $name,
+                       trim($body['category'] ?? ($existing['category'] ?? 'General')),
+                       trim($body['phone'] ?? ($existing['phone'] ?? '')),
+                       trim($body['email'] ?? ($existing['email'] ?? '')),
+                       trim($body['gstNumber'] ?? ($existing['gstNumber'] ?? '')),
+                       trim($body['address'] ?? ($existing['address'] ?? '')),
+                       trim((string)($body['status'] ?? ($existing['status'] ?? 'active'))) ?: 'active',
+                       $existing['id'],
+                       $targetInstId
+                   ]);
+                $id = $existing['id'];
+                logAudit('expenses', 'vendor_saved', 'vendor', $id, "Updated vendor '{$name}'.", [], $user, $targetInstId, $branchId);
+            } else {
+                $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
+                assertBranchAccess($user, $branchId, $instId);
+                $id = $providedId !== '' ? $providedId : generateUuid('vnd');
+                $db->prepare("INSERT INTO vendors (id, institutionId, branchId, name, category, phone, email, gstNumber, address, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                   ->execute([
+                       $id,
+                       $instId,
+                       $branchId,
+                       $name,
+                       trim($body['category'] ?? 'General'),
+                       trim($body['phone'] ?? ''),
+                       trim($body['email'] ?? ''),
+                       trim($body['gstNumber'] ?? ''),
+                       trim($body['address'] ?? ''),
+                       trim((string)($body['status'] ?? 'active')) ?: 'active',
+                       date('c')
+                   ]);
+                logAudit('expenses', 'vendor_saved', 'vendor', $id, "Saved vendor '{$name}'.", [], $user, $instId, $branchId);
+            }
+
             $params = [];
             $where = buildScopeWhere($user, '', $params, 'all');
             $vStmt = $db->prepare("SELECT * FROM vendors WHERE {$where} ORDER BY name ASC");
@@ -149,8 +245,15 @@ function handleFinanceRoutes($path, $method) {
         if ($method === 'DELETE') {
             $user = requirePermission('expenses', 'delete');
             $id = trim($_GET['id'] ?? '');
+            if ($id === '') jsonError('Vendor ID is required.', 400);
             $instId = $user['institutionId'] ?? 'inst_default';
+            $vStmt = $db->prepare("SELECT * FROM vendors WHERE id = ? AND institutionId = ? LIMIT 1");
+            $vStmt->execute([$id, $instId]);
+            $vendor = $vStmt->fetch();
+            if (!$vendor) jsonError('Vendor not found.', 404);
+            assertBranchAccess($user, $vendor['branchId'] ?? '', $instId);
             $db->prepare("DELETE FROM vendors WHERE id = ? AND institutionId = ?")->execute([$id, $instId]);
+            logAudit('expenses', 'vendor_deleted', 'vendor', $id, "Deleted vendor '{$vendor['name']}'.", [], $user, $instId, $vendor['branchId'] ?? null);
             jsonResponse(['success' => true, 'message' => 'Vendor deleted.']);
         }
     }
@@ -172,20 +275,41 @@ function handleFinanceRoutes($path, $method) {
             $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
             assertBranchAccess($user, $branchId, $instId);
 
+            $date = trim((string)($body['date'] ?? ''));
+            if ($date === '') $date = date('Y-m-d');
+            if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($date)) {
+                jsonError('Invalid expense date. Expected YYYY-MM-DD.', 400);
+            }
+
             // Only approvers can mark directly approved if approval workflow is used, default approved for admin/manager
             $canApprove = hasPermission($user, 'expenses', 'approve');
-            $approvalStatus = $canApprove ? ($body['approvalStatus'] ?? 'approved') : 'pending';
+            $requestedApproval = strtolower(trim((string)($body['approvalStatus'] ?? 'approved')));
+            if ($canApprove) {
+                $approvalStatus = in_array($requestedApproval, ['approved', 'pending'], true) ? $requestedApproval : 'approved';
+            } else {
+                $approvalStatus = 'pending';
+            }
+
+            $vendorId = trim((string)($body['vendorId'] ?? ''));
+            $vendorName = trim((string)($body['vendor'] ?? ''));
+            if ($vendorId !== '') {
+                $vStmt = $db->prepare("SELECT * FROM vendors WHERE id = ? AND institutionId = ? LIMIT 1");
+                $vStmt->execute([$vendorId, $instId]);
+                $vendorRow = $vStmt->fetch();
+                if (!$vendorRow) jsonError('Vendor not found.', 400);
+                assertBranchAccess($user, $vendorRow['branchId'] ?? '', $instId);
+                if ($vendorName === '') $vendorName = (string)$vendorRow['name'];
+            }
+            if ($vendorName === '') $vendorName = 'Vendor';
 
             try {
                 recordExpenseTransaction([
-                    'id' => $body['id'] ?? null,
-                    'expenseId' => $body['expenseId'] ?? null,
                     'institutionId' => $instId,
                     'branchId' => $branchId,
-                    'date' => $body['date'] ?? date('Y-m-d'),
+                    'date' => $date,
                     'category' => $body['category'] ?? 'Equipment',
-                    'vendorId' => $body['vendorId'] ?? null,
-                    'vendor' => $body['vendor'] ?? 'Vendor',
+                    'vendorId' => $vendorId !== '' ? $vendorId : null,
+                    'vendor' => $vendorName,
                     'description' => $body['description'] ?? '',
                     'amount' => $body['amount'] ?? 0,
                     'receiptData' => $body['receiptData'] ?? null,
@@ -205,14 +329,28 @@ function handleFinanceRoutes($path, $method) {
         if ($method === 'DELETE') {
             $user = requirePermission('expenses', 'delete');
             $id = trim($_GET['id'] ?? '');
+            if ($id === '') jsonError('Expense ID is required.', 400);
             $instId = $user['institutionId'] ?? 'inst_default';
-            $stmt = $db->prepare("SELECT * FROM expenses WHERE id = ? AND institutionId = ?");
+            $stmt = $db->prepare("SELECT * FROM expenses WHERE id = ? AND institutionId = ? LIMIT 1");
             $stmt->execute([$id, $instId]);
             $exp = $stmt->fetch();
             if (!$exp) jsonError('Expense not found.', 404);
             assertBranchAccess($user, $exp['branchId'], $instId);
-            $db->prepare("DELETE FROM expenses WHERE id = ?")->execute([$id]);
-            logAudit('expenses', 'expense_deleted', 'expense', $id, "Deleted expense {$id}.", [], $user);
+
+            $removedEntries = [];
+            dbRunInTransaction(function (PDO $tx) use ($exp, $id, $instId, &$removedEntries) {
+                $lStmt = $tx->prepare("SELECT id, entryNo FROM financial_ledger WHERE institutionId = ? AND referenceKey = ?");
+                $lStmt->execute([$instId, "exp:{$exp['id']}"]);
+                $removedEntries = $lStmt->fetchAll();
+                // Remove the linked expense ledger entry so books stay consistent with the deleted expense.
+                $tx->prepare("DELETE FROM financial_ledger WHERE institutionId = ? AND referenceKey = ?")
+                   ->execute([$instId, "exp:{$exp['id']}"]);
+                $tx->prepare("DELETE FROM expenses WHERE id = ? AND institutionId = ?")->execute([$id, $instId]);
+            });
+            logAudit('expenses', 'expense_deleted', 'expense', $id, "Deleted expense {$exp['expenseId']}.", [
+                'expenseId' => $exp['expenseId'],
+                'removedLedgerEntries' => array_column($removedEntries, 'entryNo')
+            ], $user, $instId, $exp['branchId']);
             jsonResponse(['success' => true, 'message' => 'Expense deleted.']);
         }
     }
@@ -224,35 +362,63 @@ function handleFinanceRoutes($path, $method) {
         $decision = ($body['decision'] ?? 'approved') === 'rejected' ? 'rejected' : 'approved';
         $instId = $user['institutionId'] ?? 'inst_default';
 
-        $stmt = $db->prepare("SELECT * FROM expenses WHERE id = ? AND institutionId = ?");
+        $stmt = $db->prepare("SELECT * FROM expenses WHERE id = ? AND institutionId = ? LIMIT 1");
         $stmt->execute([$id, $instId]);
         $exp = $stmt->fetch();
         if (!$exp) jsonError('Expense not found.', 404);
         assertBranchAccess($user, $exp['branchId'], $instId);
+        if (($exp['approvalStatus'] ?? '') !== 'pending') {
+            jsonError('Expense has already been processed.', 409);
+        }
 
-        dbRunInTransaction(function (PDO $tx) use ($exp, $decision, $user) {
-            $now = date('c');
-            $newStatus = $decision === 'approved' ? 'paid' : 'rejected';
-            $tx->prepare("UPDATE expenses SET approvalStatus = ?, approvedBy = ?, approvedAt = ?, status = ? WHERE id = ?")
-               ->execute([$decision, $user['username'], $now, $newStatus, $exp['id']]);
-            if ($decision === 'approved') {
-                postLedgerEntry($tx, [
-                    'institutionId' => $exp['institutionId'],
-                    'branchId' => $exp['branchId'],
-                    'txnDate' => $exp['date'] ?: date('Y-m-d'),
-                    'entryType' => 'debit',
-                    'category' => $exp['category'] ?: 'Expense',
-                    'sourceType' => 'expense',
-                    'sourceId' => $exp['expenseId'],
-                    'referenceKey' => "exp:{$exp['id']}",
-                    'description' => ($exp['category'] ?? 'Expense') . ' - ' . ($exp['description'] ?? $exp['vendor'] ?? ''),
-                    'partyName' => $exp['vendor'] ?? 'Vendor',
-                    'amount' => (float)$exp['amount'],
-                    'createdBy' => $user['username']
-                ]);
+        try {
+            dbRunInTransaction(function (PDO $tx) use ($id, $instId, $decision, $user) {
+                $fStmt = $tx->prepare("SELECT * FROM expenses WHERE id = ? AND institutionId = ? LIMIT 1");
+                $fStmt->execute([$id, $instId]);
+                $fresh = $fStmt->fetch();
+                if (!$fresh) throw new RuntimeException('Expense not found.', 404);
+                if (($fresh['approvalStatus'] ?? '') !== 'pending') {
+                    throw new RuntimeException('Expense has already been processed.', 409);
+                }
+                $now = date('c');
+                $newStatus = $decision === 'approved' ? 'paid' : 'rejected';
+                $upd = $tx->prepare("UPDATE expenses SET approvalStatus = ?, approvedBy = ?, approvedAt = ?, status = ? WHERE id = ? AND institutionId = ? AND approvalStatus = 'pending'");
+                $upd->execute([$decision, $user['username'], $now, $newStatus, $id, $instId]);
+                if ($upd->rowCount() === 0) {
+                    throw new RuntimeException('Expense has already been processed.', 409);
+                }
+                if ($decision === 'approved' && (float)$fresh['amount'] > 0) {
+                    $ledgerDate = trim((string)($fresh['date'] ?? ''));
+                    if ($ledgerDate === '' || (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($ledgerDate))) {
+                        $ledgerDate = date('Y-m-d');
+                    }
+                    postLedgerEntry($tx, [
+                        'institutionId' => $fresh['institutionId'],
+                        'branchId' => $fresh['branchId'],
+                        'txnDate' => $ledgerDate,
+                        'entryType' => 'debit',
+                        'category' => $fresh['category'] ?: 'Expense',
+                        'sourceType' => 'expense',
+                        'sourceId' => $fresh['expenseId'],
+                        'referenceKey' => "exp:{$fresh['id']}",
+                        'description' => ($fresh['category'] ?? 'Expense') . ' - ' . ($fresh['description'] ?? $fresh['vendor'] ?? ''),
+                        'partyName' => $fresh['vendor'] ?? 'Vendor',
+                        'amount' => (float)$fresh['amount'],
+                        'createdBy' => $user['username']
+                    ]);
+                }
+            });
+        } catch (Throwable $e) {
+            $code = (int)$e->getCode();
+            if ($code === 409 || stripos($e->getMessage(), 'already been processed') !== false) {
+                jsonError('Expense has already been processed.', 409);
             }
-        });
-        logAudit('expenses', "expense_{$decision}", 'expense', $id, "Marked expense {$exp['expenseId']} as {$decision}.", [], $user);
+            if ($code === 404) {
+                jsonError('Expense not found.', 404);
+            }
+            jsonError($e->getMessage(), 400);
+        }
+        logAudit('expenses', "expense_{$decision}", 'expense', $id, "Marked expense {$exp['expenseId']} as {$decision}.", [], $user, $instId, $exp['branchId']);
         jsonResponse(['success' => true, 'message' => "Expense marked as {$decision}."]);
     }
 
@@ -266,23 +432,34 @@ function handleFinanceRoutes($path, $method) {
             $params[] = $_GET['type'];
         }
         if (!empty($_GET['from'])) {
+            $from = trim((string)$_GET['from']);
+            if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($from)) {
+                jsonError('Invalid from date. Expected YYYY-MM-DD.', 400);
+            }
             $where .= " AND txnDate >= ?";
-            $params[] = $_GET['from'];
+            $params[] = $from;
         }
         if (!empty($_GET['to'])) {
+            $to = trim((string)$_GET['to']);
+            if (function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($to)) {
+                jsonError('Invalid to date. Expected YYYY-MM-DD.', 400);
+            }
             $where .= " AND txnDate <= ?";
-            $params[] = $_GET['to'];
+            $params[] = $to;
         }
 
         $stmt = $db->prepare("SELECT * FROM financial_ledger WHERE {$where} ORDER BY txnDate DESC, createdAt DESC LIMIT 2000");
         $stmt->execute($params);
         $entries = $stmt->fetchAll();
 
+        // Aggregate summary over the entire filtered dataset, not just the returned page.
+        $sumStmt = $db->prepare("SELECT entryType, COALESCE(SUM(amount), 0) AS total FROM financial_ledger WHERE {$where} GROUP BY entryType");
+        $sumStmt->execute($params);
         $totalCredits = 0.0;
         $totalDebits = 0.0;
-        foreach ($entries as $e) {
-            if ($e['entryType'] === 'credit') $totalCredits += (float)$e['amount'];
-            else $totalDebits += (float)$e['amount'];
+        foreach ($sumStmt->fetchAll() as $bucket) {
+            if (($bucket['entryType'] ?? '') === 'credit') $totalCredits += (float)$bucket['total'];
+            else $totalDebits += (float)$bucket['total'];
         }
 
         jsonResponse([
@@ -307,13 +484,18 @@ function handleFinanceRoutes($path, $method) {
         $lStmt->execute($params);
         $entries = $lStmt->fetchAll();
 
+        $sumStmt = $db->prepare("SELECT entryType, COALESCE(SUM(amount), 0) AS total FROM financial_ledger WHERE {$where} GROUP BY entryType");
+        $sumStmt->execute($params);
         $credits = 0.0;
         $debits = 0.0;
+        foreach ($sumStmt->fetchAll() as $bucket) {
+            if (($bucket['entryType'] ?? '') === 'credit') $credits += (float)$bucket['total'];
+            else $debits += (float)$bucket['total'];
+        }
+
         $pdfRows = [];
         foreach ($entries as $e) {
             $amt = (float)$e['amount'];
-            if ($e['entryType'] === 'credit') $credits += $amt;
-            else $debits += $amt;
             $pdfRows[] = [
                 $e['txnDate'],
                 $e['entryNo'],
@@ -351,23 +533,24 @@ function handleFinanceRoutes($path, $method) {
         $format = strtolower(trim($_GET['format'] ?? 'csv'));
         $branch = trim($_GET['branch'] ?? 'all');
 
+        // Align each export dataset with the granular RBAC matrix actions.
         $permMap = [
-            'students' => 'students',
-            'staff' => 'users',
-            'attendance' => 'attendance',
-            'staff_attendance' => 'attendance',
-            'admissions' => 'applications',
-            'belt_exams' => 'exams',
-            'financials' => 'financials',
-            'expenses' => 'expenses',
-            'ledger' => 'ledger',
-            'branches' => 'branches',
-            'audit_logs' => 'audit_logs'
+            'students' => ['students', 'export'],
+            'staff' => ['users', 'view'],
+            'attendance' => ['attendance', 'export'],
+            'staff_attendance' => ['attendance', 'export'],
+            'admissions' => ['applications', 'export'],
+            'belt_exams' => ['exams', 'export'],
+            'financials' => ['financials', 'export'],
+            'expenses' => ['expenses', 'export'],
+            'ledger' => ['ledger', 'export'],
+            'branches' => ['branches', 'view'],
+            'audit_logs' => ['audit_logs', 'view']
         ];
         if (!isset($permMap[$dataset])) {
             jsonError('Unknown export dataset.');
         }
-        $user = requirePermission($permMap[$dataset], 'export');
+        $user = requirePermission($permMap[$dataset][0], $permMap[$dataset][1]);
         $params = [];
         $headers = [];
         $rows = [];
@@ -437,7 +620,30 @@ function handleFinanceRoutes($path, $method) {
                 $rows = array_map('array_values', $stmt->fetchAll());
                 break;
             case 'branches':
-                $where = buildScopeWhere($user, '', $params, 'all', 'id', 'institutionId');
+                // Branch codes are what getScopedBranchIds() returns; match against both code and id.
+                $params = [];
+                $instId = $user['institutionId'] ?? 'inst_default';
+                $clauses = ['institutionId = ?'];
+                $params[] = $instId;
+                $allowed = getScopedBranchIds($user);
+                if ($branch !== '' && $branch !== 'all') {
+                    if ($allowed !== null && !in_array($branch, $allowed, true)) {
+                        jsonError("403 Forbidden. Access denied for branch '{$branch}'.", 403);
+                    }
+                    $clauses[] = "(code = ? OR id = ?)";
+                    $params[] = $branch;
+                    $params[] = $branch;
+                } elseif ($allowed !== null) {
+                    if (empty($allowed)) {
+                        $clauses[] = '1 = 0';
+                    } else {
+                        $ph = implode(',', array_fill(0, count($allowed), '?'));
+                        $clauses[] = "(code IN ({$ph}) OR id IN ({$ph}))";
+                        foreach ($allowed as $b) $params[] = $b;
+                        foreach ($allowed as $b) $params[] = $b;
+                    }
+                }
+                $where = implode(' AND ', $clauses);
                 $stmt = $db->prepare("SELECT id, code, name, city, state, phone, email, status FROM branches WHERE {$where} ORDER BY name ASC");
                 $stmt->execute($params);
                 $headers = ['ID', 'Code', 'Branch Name', 'City', 'State', 'Phone', 'Email', 'Status'];

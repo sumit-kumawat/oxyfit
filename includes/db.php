@@ -127,10 +127,14 @@ function dbRunInTransaction(callable $fn) {
 
 function renderDatabaseErrorPage() {
     http_response_code(503);
+    $errMsg = getDbLastError() ?: 'Unable to connect to configured database.';
+    error_log('[DB Error] ' . $errMsg);
+    $debug = (defined('APP_DEBUG') && APP_DEBUG)
+        || in_array(strtolower((string)getenv('OXYFIT_DEBUG')), ['1', 'true', 'yes', 'on'], true);
     $dbHost = defined('DB_HOST') ? DB_HOST : 'Not Configured';
     $dbName = defined('DB_NAME') ? DB_NAME : 'Not Configured';
     $dbDriver = defined('DB_DRIVER') ? DB_DRIVER : 'auto';
-    $errMsg = getDbLastError() ?: 'Unable to connect to configured database.';
+    $showSetupLink = $debug;
     ?>
     <!DOCTYPE html>
     <html lang="en" class="h-full bg-slate-50">
@@ -172,6 +176,7 @@ function renderDatabaseErrorPage() {
           </p>
         </div>
 
+        <?php if ($debug): ?>
         <div class="bg-slate-50 p-4 rounded-[12px] border border-slate-200 text-left space-y-2 text-xs font-mono">
           <div class="flex justify-between border-b border-slate-200 pb-1.5">
             <span class="text-slate-500 font-sans font-bold">Driver Mode:</span>
@@ -187,16 +192,23 @@ function renderDatabaseErrorPage() {
           </div>
           <div class="text-red-600 font-bold break-words pt-1"><?= htmlspecialchars($errMsg) ?></div>
         </div>
+        <?php else: ?>
+        <div class="bg-slate-50 p-4 rounded-[12px] border border-slate-200 text-left text-xs text-slate-600 font-medium">
+          Please try again in a moment. If the problem persists, contact your system administrator.
+        </div>
+        <?php endif; ?>
 
         <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
           <button onclick="location.reload()" class="w-full sm:w-auto px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
             <span class="material-symbols-outlined text-sm">refresh</span>
             <span>Retry Connection</span>
           </button>
+          <?php if ($showSetupLink): ?>
           <a href="setup.php?force=1" class="w-full sm:w-auto px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
             <span class="material-symbols-outlined text-sm">settings_suggest</span>
             <span>Setup Wizard</span>
           </a>
+          <?php endif; ?>
         </div>
       </main>
 
