@@ -1415,7 +1415,10 @@ function applyRolePermissions() {
     if (opsNav) opsNav.style.display = 'none';
     adminSec?.classList.remove('hidden');
     if (adminSec) adminSec.style.display = 'block';
-    document.querySelectorAll('.root-only-nav').forEach(el => el.classList.toggle('hidden', !isRoot));
+    document.querySelectorAll('.root-only-nav').forEach(el => {
+      if (el.classList.contains('admin-tab-area')) return;
+      el.classList.toggle('hidden', !isRoot);
+    });
     mobOpsNav?.classList.add('hidden');
     if (mobOpsNav) mobOpsNav.style.display = 'none';
     mobAdminNav?.classList.remove('hidden');
@@ -2206,12 +2209,10 @@ function switchTab(tabId, pushHistory = true) {
     if (el.id === `view-${tabId}`) {
       el.classList.remove('hidden');
       el.classList.add('active');
-      el.style.display = 'block';
       found = true;
     } else {
       el.classList.add('hidden');
       el.classList.remove('active');
-      el.style.display = 'none';
     }
   });
   if (!found) {
@@ -2225,14 +2226,17 @@ function switchTab(tabId, pushHistory = true) {
       fbId = document.getElementById(`view-${firstTab}`) ? `view-${firstTab}` : 'view-dashboard';
     }
     const fb = document.getElementById(fbId);
-    if (fb) { fb.classList.remove('hidden'); fb.classList.add('active'); fb.style.display = 'block'; }
+    if (fb) { fb.classList.remove('hidden'); fb.classList.add('active'); }
   }
 
   if (tabId === 'admin-settings') {
     const fallbackSec = isSuperAdminRole(appState.userRole) ? 'branding' : 'rbac';
     const sec = appState.activeAdminSec || fallbackSec;
+    appState.activeAdminSec = sec;
     document.querySelectorAll('.admin-tab-area').forEach(el => el.classList.add('hidden'));
     document.getElementById(`admin-sec-${sec}`)?.classList.remove('hidden');
+  } else {
+    document.querySelectorAll('.admin-tab-area').forEach(el => el.classList.add('hidden'));
   }
 
   updateSidebarNavHighlight(tabId, appState.activeAdminSec, appState.activeMemberSec);
@@ -5670,13 +5674,16 @@ window.openStaffProfileModal = function (staffId) {
   document.getElementById('sp-salary-table-body').innerHTML = hist.length === 0 ? `<tr><td colspan="6" class="py-4 text-center text-slate-400">No salary disbursements.</td></tr>` :
     hist.map(s => `<tr><td class="py-2 px-4 font-mono font-bold">${escHtml(s.invoiceId || s.id)}</td><td class="py-2 px-4">${escHtml(s.month)}</td><td class="py-2 px-4 font-mono font-bold text-emerald-700">₹${Number(s.paidAmount || 0).toLocaleString('en-IN')}</td><td class="py-2 px-4">${escHtml(s.paymentMethod)}</td><td class="py-2 px-4 font-mono">${escHtml(s.paymentDate)}</td><td class="py-2 px-4 text-right"><span class="status-badge status-paid">PAID</span></td></tr>`).join('');
 
+  const activateSpTab = (target) => {
+    document.querySelectorAll('#staff-profile-modal .sp-tab-btn').forEach(b => {
+      b.className = b.getAttribute('data-sp-tab') === target ? 'sp-tab-btn px-4 py-3 border-b-2 border-blue-600 text-blue-600 font-bold' : 'sp-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 font-bold';
+    });
+    document.querySelectorAll('#staff-profile-modal .sp-tab-content').forEach(c => c.classList.toggle('hidden', c.id !== `sp-tab-content-${target}`));
+  };
   document.querySelectorAll('#staff-profile-modal .sp-tab-btn').forEach(btn => {
-    btn.onclick = () => {
-      const target = btn.getAttribute('data-sp-tab');
-      document.querySelectorAll('#staff-profile-modal .sp-tab-btn').forEach(b => b.className = b === btn ? 'sp-tab-btn px-4 py-3 border-b-2 border-blue-600 text-blue-600 font-bold' : 'sp-tab-btn px-4 py-3 border-b-2 border-transparent text-slate-600 font-bold');
-      document.querySelectorAll('#staff-profile-modal .sp-tab-content').forEach(c => c.classList.toggle('hidden', c.id !== `sp-tab-content-${target}`));
-    };
+    btn.onclick = () => activateSpTab(btn.getAttribute('data-sp-tab'));
   });
+  activateSpTab('overview');
   document.getElementById('close-sp-modal').onclick = () => closeSpecificModal('staff-profile-modal');
   pushModalStack('staff-profile-modal');
 };

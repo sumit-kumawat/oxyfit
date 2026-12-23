@@ -535,8 +535,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 0: ADMIN OVERVIEW & TENANT CARDS    -->
       <!-- ========================================== -->
-      <div id="view-admin-dashboard" class="tab-content space-y-5">
-        </div>
+      <div id="view-admin-dashboard" class="tab-content hidden space-y-5">
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
           <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
             <div class="flex items-center justify-between gap-2">
@@ -618,7 +617,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 1: OPERATIONAL DASHBOARD VIEW       -->
       <!-- ========================================== -->
       <div id="view-dashboard" class="tab-content hidden space-y-5">
-        </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <button data-perm="financials:create" class="open-record-payment-modal action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">payments</span>
@@ -711,8 +709,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 2: STUDENT ATTENDANCE TRACKER       -->
       <!-- ========================================== -->
-      <div id="view-attendance" class="tab-content space-y-5">
-        </div>
+      <div id="view-attendance" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <button id="mark-all-present-btn" data-perm="attendance:create" class="action-btn-write px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl transition flex items-center gap-1">
             <span class="material-symbols-outlined text-sm">done_all</span>
@@ -783,8 +780,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 2.5: STAFF ATTENDANCE MANAGEMENT    -->
       <!-- ========================================== -->
-      <div id="view-staff-attendance" class="tab-content space-y-5">
-        </div>
+      <div id="view-staff-attendance" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <input type="date" id="staff-attendance-date" onchange="renderStaffAttendance()" class="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold" />
           <button type="button" onclick="exportDataset('staff_attendance', 'csv')" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
@@ -815,8 +811,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 3: SCAN FOR ATTENDANCE VIEW         -->
       <!-- ========================================== -->
-      <div id="view-kiosk" class="tab-content space-y-5">
-        </div>
+      <div id="view-kiosk" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end">
           <button id="toggle-camera-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">videocam</span>
@@ -863,8 +858,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 4: TRAINING SCHEDULE & TIMINGS      -->
       <!-- ========================================== -->
-      <div id="view-schedule" class="tab-content space-y-5">
-        </div>
+      <div id="view-schedule" class="tab-content hidden space-y-5">
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 flex-wrap flex-1">
             <div class="relative flex-1 min-w-[180px] max-w-xs">
@@ -905,8 +899,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 5: STUDENT DIRECTORY VIEW          -->
       <!-- ========================================== -->
-      <div id="view-directory" class="tab-content space-y-5">
-        </div>
+      <div id="view-directory" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <input type="file" id="students-csv-file-input" accept=".csv" class="hidden" />
           <button id="btn-import-students-csv" data-perm="students:create" type="button" class="action-btn-write px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
@@ -1005,8 +998,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 6: ID CARDS (TABULAR FORMAT)        -->
       <!-- ========================================== -->
-      <div id="view-idcards" class="tab-content space-y-5">
-        </div>
+      <div id="view-idcards" class="tab-content hidden space-y-5">
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="relative flex-1 max-w-xs w-full">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
@@ -1046,8 +1038,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
       <!-- ========================================== -->
-      <div id="view-financials" class="tab-content space-y-5">
-        </div>
+      <div id="view-financials" class="tab-content hidden space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2.5">
             <div class="h-11 px-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2">
@@ -1226,8 +1217,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 7.6: MULTIPLE BRANCH MANAGEMENT     -->
       <!-- ========================================== -->
-      <div id="view-branches" class="tab-content space-y-5">
-        </div>
+      <div id="view-branches" class="tab-content hidden space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
           <div class="text-xs text-slate-600 flex items-center gap-2">
             <span class="material-symbols-outlined text-slate-400 text-base">drag_indicator</span>
@@ -1245,8 +1235,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 8: STAFF DIRECTORY (TABULAR FORMAT) -->
       <!-- ========================================== -->
-      <div id="view-manager-users" class="tab-content space-y-5">
-        </div>
+      <div id="view-manager-users" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end">
           <button data-perm="users:create" onclick="openAddStaffModal()" type="button" class="action-btn-write px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5 shrink-0">
             <span class="material-symbols-outlined text-sm shrink-0">person_add</span>
@@ -1309,8 +1298,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE: APPLICATION CONSOLE (3 TABS)       -->
       <!-- ========================================== -->
-      <div id="view-belt-exam" class="tab-content space-y-5">
-        </div>
+      <div id="view-belt-exam" class="tab-content hidden space-y-5">
         <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
           <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">how_to_reg</span>
@@ -1526,8 +1514,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 8.5: SUPPORT TICKETS (OPS PORTAL)   -->
       <!-- ========================================== -->
-      <div id="view-support" class="tab-content space-y-5">
-        </div>
+      <div id="view-support" class="tab-content hidden space-y-5">
         <div class="flex items-center justify-end gap-2">
           <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
             <option value="all">All Tickets</option>
@@ -1561,11 +1548,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 8.6: MEMBER / CANDIDATE PORTAL      -->
       <!-- ========================================== -->
-      <div id="view-member-portal" class="tab-content space-y-5">
-        </div>
+      <div id="view-member-portal" class="tab-content hidden space-y-5">
 
         <!-- Member Section 1: My Profile (Default Landing) -->
-        <div id="member-sec-profile" class="member-sec-panel space-y-5">
+        <div id="member-sec-profile" class="member-sec-panel hidden space-y-5">
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
             <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1788,8 +1774,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- ========================================== -->
       <!-- MODULE 9: SYSTEM ADMINISTRATION PANEL      -->
       <!-- ========================================== -->
-      <div id="view-admin-settings" class="tab-content space-y-5">
-        </div>
+      <div id="view-admin-settings" class="tab-content hidden space-y-5">
         <div class="space-y-5">
           <!-- Area 0.5: Root-Only Multi-Branch Management (Single Organization) -->
           <div id="admin-sec-branches" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
@@ -2991,7 +2976,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
 
           <!-- Area 8: ROOT DANGER ZONE (3-STEP DEEP CLEAN WIPE WIZARD) -->
-          <div id="admin-sec-danger" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-red-200 shadow-sm space-y-5">
+          <div id="admin-sec-danger" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-red-200 shadow-sm space-y-5">
             <div class="border-b border-red-100 pb-3 flex items-center justify-between">
               <div>
                 <h3 class="font-semibold text-base text-red-700 flex items-center gap-2">
@@ -3591,7 +3576,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       </div>
 
       <div class="p-6 overflow-y-auto flex-1 h-[530px] space-y-6 text-xs text-slate-700">
-        <div id="sd-tab-profile" class="sd-tab-content space-y-4">
+        <div id="sd-tab-profile" class="sd-tab-content hidden space-y-4">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
               <span class="text-[10px] font-bold text-slate-400 uppercase">Personal Information</span>
@@ -4230,7 +4215,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       </div>
 
       <div class="p-6 overflow-y-auto flex-1 text-xs space-y-6">
-        <div id="sp-tab-content-overview" class="sp-tab-content space-y-6">
+        <div id="sp-tab-content-overview" class="sp-tab-content hidden space-y-6">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
               <span class="text-[10px] font-bold text-slate-400 uppercase block">Employment Details</span>

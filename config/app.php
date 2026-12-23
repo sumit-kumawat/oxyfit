@@ -10,7 +10,8 @@ define('APP_VERSION', $appVersion ?: '1.0.0');
 // System Build Token for version checks
 $appJsFile = __DIR__ . '/../app.js';
 $indexFile = __DIR__ . '/../index.php';
-$buildHashInput = (file_exists($appJsFile) ? filesize($appJsFile) : 0) . (file_exists($indexFile) ? filesize($indexFile) : 0) . (file_exists($versionFile) ? filesize($versionFile) : 0);
+$stylesFile = __DIR__ . '/../styles.css';
+$buildHashInput = (file_exists($appJsFile) ? filesize($appJsFile) : 0) . (file_exists($indexFile) ? filesize($indexFile) : 0) . (file_exists($stylesFile) ? filesize($stylesFile) : 0) . (file_exists($versionFile) ? filesize($versionFile) : 0);
 define('SERVER_BUILD_ID', 'BUILD_' . substr(md5('OXYFIT_MANAGER_V2_' . $buildHashInput . '_' . APP_VERSION), 0, 12));
 
 // Check whether an IP matches an allowlist entry (plain IP or CIDR).
