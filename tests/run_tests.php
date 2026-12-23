@@ -1796,6 +1796,137 @@ assertTrue(
     'globalOverview finance breakdown matches admission-date driven student statuses'
 );
 
+// G. Branch selection (id !== code) for multi-branch users adding students
+$legacyDb = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$legacyDb->exec('PRAGMA busy_timeout = 5000');
+$legacyBranchId = 'BR_LEGACY_' . $uSuffix;
+$legacyBranchCode = 'LEG' . strtoupper(substr($uSuffix, 0, 3));
+$rLegacyExtraBr = httpReq('POST', '/api/branches', ['name' => 'Legacy Extra ' . $uSuffix, 'code' => 'LEGX' . strtoupper(substr($uSuffix, 0, 3)), 'city' => 'Pune', 'institutionId' => 'inst_default'], $rootToken);
+$legacyExtraCode = (string)($rLegacyExtraBr['json']['branch']['code'] ?? ('LEGX' . strtoupper(substr($uSuffix, 0, 3))));
+$legacyDb->prepare("INSERT INTO branches (id, institutionId, name, code, city, status, isDefault, sortOrder, createdAt, updatedAt) VALUES (?, 'inst_default', ?, ?, 'Jaipur', 'active', 0, 50, ?, ?)")
+    ->execute([$legacyBranchId, 'Legacy Branch ' . $uSuffix, $legacyBranchCode, date('c'), date('c')]);
+$rLegacyStaff = httpReq('POST', '/api/staff', [
+    'name' => 'Legacy Multi Manager',
+    'username' => 'legacy_multi_' . $uSuffix,
+    'email' => 'legacy_multi_' . $uSuffix . '@oxyfit.test',
+    'password' => 'Legacy@123',
+    'role' => 'branch_manager',
+    'branchId' => $legacyBranchId,
+    'branchIds' => [$legacyBranchId, $legacyExtraCode]
+], $adminToken);
+$legacyTok = httpReq('POST', '/api/login', ['username' => 'legacy_multi_' . $uSuffix, 'password' => 'Legacy@123'])['json']['token'] ?? '';
+$rLegacyDb = httpReq('GET', '/api/db', null, $legacyTok);
+$legacyDbBranchIds = array_merge(array_column($rLegacyDb['json']['branches'] ?? [], 'code'), array_column($rLegacyDb['json']['branches'] ?? [], 'id'));
+$rLegacyDbBranchesList = httpReq('GET', '/api/branches', null, $legacyTok);
+$rLegacyStudentByCode = httpReq('POST', '/api/students', [
+    'branchId' => $legacyBranchCode,
+    'firstName' => 'Legacy',
+    'lastName' => 'Learner' . $uSuffix,
+    'phone' => '9876512345',
+    'monthlyFee' => 2000
+], $legacyTok);
+$rLegacyStudentById = httpReq('POST', '/api/students', [
+    'branchId' => $legacyBranchId,
+    'firstName' => 'LegacyId',
+    'lastName' => 'Learner' . $uSuffix,
+    'phone' => '9876512346',
+    'monthlyFee' => 2000
+], $legacyTok);
+$rLegacyOtherBranch = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ',
+    'firstName' => 'NotAllowed',
+    'lastName' => 'Learner' . $uSuffix
+], $legacyTok);
+$legacyStoredStmt = $legacyDb->prepare("SELECT branchId FROM students WHERE studentId = ?");
+$legacyStoredStmt->execute([(string)($rLegacyStudentByCode['json']['studentId'] ?? '')]);
+$legacyStoredBranch = (string)$legacyStoredStmt->fetchColumn();
+$legacyStoredStmt->closeCursor();
+assertTrue(
+    $rLegacyStaff['code'] === 200 && $legacyTok !== '' &&
+    $rLegacyDb['code'] === 200 && in_array($legacyBranchCode, $legacyDbBranchIds, true) &&
+    $rLegacyDbBranchesList['code'] === 200 &&
+    $rLegacyStudentByCode['code'] === 200 && !empty($rLegacyStudentByCode['json']['studentId']) &&
+    $legacyStoredBranch === $legacyBranchCode &&
+    $rLegacyStudentById['code'] === 200 && !empty($rLegacyStudentById['json']['studentId']) &&
+    $rLegacyOtherBranch['code'] === 403,
+    'Multi-branch user can select and create students in permitted branches even when branch id !== code (code and id payloads both accepted, stored canonically)'
+);
+
+// H. Google first-time sign-in automated member sign-up (one-time marker flow)
+$googleDb = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$googleDb->exec('PRAGMA busy_timeout = 5000');
+$mkSignupMarker = function (string $email, string $name, bool $verified = true, int $ttl = 600) use ($googleDb) {
+    $code = bin2hex(random_bytes(24));
+    $googleDb->prepare("INSERT OR REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, 'inst_default', 'HQ', ?, '127.0.0.1', 'google-oauth', ?, ?)")
+        ->execute(['gsu_' . $code, json_encode(['gx_signup' => ['email' => $email, 'name' => $name, 'picture' => '', 'sub' => 'sub_' . $code, 'email_verified' => $verified]]), date('c', time() + $ttl), date('c')]);
+    return $code;
+};
+$newGoogleEmail = 'new.goog.' . $uSuffix . '@gmail.test';
+$signupCode1 = $mkSignupMarker($newGoogleEmail, 'New Google Member');
+$rGoogleSignup = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCode1]);
+$rGoogleSignupReuse = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCode1]);
+$rGoogleSignupBad = httpReq('POST', '/api/auth/google/signup', ['code' => 'not-a-valid-code']);
+$signupCodeUnverified = $mkSignupMarker('unverified.' . $uSuffix . '@gmail.test', 'Unverified', false);
+$rGoogleSignupUnverified = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCodeUnverified]);
+$signupCodeExpired = $mkSignupMarker('expired.' . $uSuffix . '@gmail.test', 'Expired', true, -30);
+$rGoogleSignupExpired = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCodeExpired]);
+$newGoogleUserId = (string)($rGoogleSignup['json']['user']['id'] ?? '');
+$newGoogleStmt = $googleDb->prepare("SELECT id, role, email, status, branchId, branchIdsJson FROM users WHERE id = ?");
+$newGoogleStmt->execute([$newGoogleUserId]);
+$newGoogleRow = $newGoogleStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$newGoogleStmt->closeCursor();
+$newGoogleUbStmt = $googleDb->prepare("SELECT branchId FROM user_branches WHERE userId = ?");
+$newGoogleUbStmt->execute([$newGoogleUserId]);
+$newGoogleUbBranches = array_column($newGoogleUbStmt->fetchAll(PDO::FETCH_ASSOC), 'branchId');
+$newGoogleUbStmt->closeCursor();
+$markerGoneStmt = $googleDb->prepare("SELECT COUNT(*) FROM sessions WHERE token = ?");
+$markerGoneStmt->execute(['gsu_' . $signupCode1]);
+$markerGone = ((int)$markerGoneStmt->fetchColumn()) === 0;
+$markerGoneStmt->closeCursor();
+$rGoogleSignupDb = httpReq('GET', '/api/db', null, (string)($rGoogleSignup['json']['token'] ?? ''));
+// Existing account: signup marker for an email that already exists should return that account, not create a duplicate
+$existingGoogleEmailRow = $googleDb->query("SELECT email FROM users WHERE role = 'admin' AND email <> '' LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+$existingGoogleEmail = strtolower((string)($existingGoogleEmailRow['email'] ?? ''));
+$existingGoogleRoleRow = $googleDb->prepare("SELECT role FROM users WHERE LOWER(email) = ? LIMIT 1");
+$existingGoogleRoleRow->execute([$existingGoogleEmail]);
+$existingGoogleRole = (string)$existingGoogleRoleRow->fetchColumn();
+$existingGoogleRoleRow->closeCursor();
+$signupCodeExisting = $mkSignupMarker($existingGoogleEmail, 'Existing User');
+$rGoogleSignupExisting = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCodeExisting]);
+$dupUserStmt = $googleDb->prepare("SELECT COUNT(*) FROM users WHERE LOWER(email) = ?");
+$dupUserStmt->execute([$existingGoogleEmail]);
+$dupUserCount = (int)$dupUserStmt->fetchColumn();
+$dupUserStmt->closeCursor();
+assertTrue(
+    $rGoogleSignup['code'] === 200 &&
+    ($rGoogleSignup['json']['success'] ?? false) === true &&
+    ($rGoogleSignup['json']['autoSignedUp'] ?? false) === true &&
+    !empty($rGoogleSignup['json']['token']) &&
+    ($rGoogleSignup['json']['user']['role'] ?? '') === 'member' &&
+    ($newGoogleRow['role'] ?? '') === 'member' &&
+    strtolower((string)($newGoogleRow['email'] ?? '')) === $newGoogleEmail &&
+    ($newGoogleRow['status'] ?? '') === 'active' &&
+    !empty($newGoogleRow['branchId']) &&
+    in_array($newGoogleRow['branchId'], json_decode((string)($newGoogleRow['branchIdsJson'] ?? '[]'), true) ?: [], true) &&
+    in_array($newGoogleRow['branchId'], $newGoogleUbBranches, true) &&
+    $markerGone &&
+    $rGoogleSignupReuse['code'] === 400 &&
+    $rGoogleSignupBad['code'] === 400 &&
+    $rGoogleSignupUnverified['code'] === 403 &&
+    $rGoogleSignupExpired['code'] === 400 &&
+    $rGoogleSignupDb['code'] === 200 &&
+    ($rGoogleSignupDb['json']['currentUser']['role'] ?? '') === 'member',
+    'Google first-time sign-in creates an active member account on the default branch with a working session; marker is one-time, validated and expired markers are rejected'
+);
+assertTrue(
+    $rGoogleSignupExisting['code'] === 200 &&
+    ($rGoogleSignupExisting['json']['autoSignedUp'] ?? true) === false &&
+    ($rGoogleSignupExisting['json']['user']['email'] ?? '') === $existingGoogleEmail &&
+    ($rGoogleSignupExisting['json']['user']['role'] ?? '') === $existingGoogleRole && $existingGoogleRole !== '' &&
+    $dupUserCount === 1,
+    'Google sign-up confirmation for an already-linked email signs into the existing account without creating a duplicate'
+);
+
 // F. Dynamic versioning: file read per request, auth gates, live bump + restore
 $verFileAbs = __DIR__ . '/../version.txt';
 $notesFileAbs = __DIR__ . '/../config/release_notes.json';

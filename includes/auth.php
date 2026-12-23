@@ -145,6 +145,81 @@ function visibleActivityWhere($user, $alias = '') {
     return " AND COALESCE({$p}isPrivateRoot, 0) = 0 AND LOWER(COALESCE({$p}user, '')) != 'root'";
 }
 
+/**
+ * Resolve a branch identifier (either branch `id` or `code`) to all known
+ * identifiers for that branch within an institution. Legacy imports can create
+ * rows where `id !== code`, while the UI historically mixed both forms.
+ */
+function oxyfitExpandBranchIdentifiers(PDO $db, $institutionId, array $identifiers) {
+    $out = [];
+    $clean = [];
+    foreach ($identifiers as $v) {
+        $v = trim((string)$v);
+        if ($v === '' || $v === '*' || $v === 'all') continue;
+        if (!in_array($v, $clean, true)) $clean[] = $v;
+    }
+    if (empty($clean)) return $out;
+    try {
+        $ph = implode(',', array_fill(0, count($clean), '?'));
+        $stmt = $db->prepare("SELECT id, code FROM branches WHERE institutionId = ? AND (id IN ({$ph}) OR code IN ({$ph}))");
+        $stmt->execute(array_merge([(string)$institutionId], $clean, $clean));
+        foreach ($stmt->fetchAll() as $b) {
+            foreach ([$b['code'] ?? '', $b['id'] ?? ''] as $alias) {
+                $alias = trim((string)$alias);
+                if ($alias !== '' && !in_array($alias, $out, true)) $out[] = $alias;
+            }
+        }
+    } catch (Throwable $e) {}
+    return $out;
+}
+
+/**
+ * Canonical branch identifier used for storage/filtering: prefer `code`,
+ * falling back to `id`, then to the original input if no branch row exists.
+ */
+function oxyfitCanonicalBranchCode(PDO $db, $institutionId, $identifier) {
+    $identifier = trim((string)$identifier);
+    if ($identifier === '' || $identifier === 'all' || $identifier === '*') return $identifier;
+    try {
+        $stmt = $db->prepare("SELECT id, code FROM branches WHERE institutionId = ? AND (id = ? OR code = ?) ORDER BY CASE WHEN code = ? THEN 0 ELSE 1 END LIMIT 1");
+        $stmt->execute([(string)$institutionId, $identifier, $identifier, $identifier]);
+        $row = $stmt->fetch();
+        if ($row) {
+            $code = trim((string)($row['code'] ?? ''));
+            if ($code !== '') return $code;
+            $id = trim((string)($row['id'] ?? ''));
+            if ($id !== '') return $id;
+        }
+    } catch (Throwable $e) {}
+    return $identifier;
+}
+
+/**
+ * All identifiers (id + code forms) a user is permitted to access.
+ */
+function oxyfitBranchAliasesForUser(PDO $db, array $user) {
+    $instId = (string)($user['institutionId'] ?? 'inst_default');
+    $raw = $user['branchIds'] ?? [$user['branchId'] ?? 'HQ'];
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [$raw];
+    }
+    if (!is_array($raw)) $raw = [];
+    if (in_array('*', $raw, true)) return ['*'];
+    $raw = array_values(array_unique(array_filter(array_map(static fn($v) => trim((string)$v), $raw), static fn($v) => $v !== '')));
+    if (empty($raw)) $raw = ['HQ'];
+
+    static $cache = [];
+    $key = $instId . '|' . implode(',', $raw);
+    if (isset($cache[$key])) return $cache[$key];
+
+    $expanded = $raw;
+    foreach (oxyfitExpandBranchIdentifiers($db, $instId, $raw) as $v) {
+        if (!in_array($v, $expanded, true)) $expanded[] = $v;
+    }
+    return $cache[$key] = $expanded;
+}
+
 function getUserBranchIds(PDO $db, array $userRow) {
     $role = normalizeRoleKey($userRow['role'] ?? 'receptionist');
     $instId = $userRow['institutionId'] ?? 'inst_default';
@@ -188,7 +263,15 @@ function getUserBranchIds(PDO $db, array $userRow) {
             }
         }
     } catch (Throwable $e) {}
-    return empty($branches) ? ['HQ'] : $branches;
+    if (empty($branches)) return ['HQ'];
+
+    // Normalise legacy identifiers (branch ids) to canonical branch codes.
+    $canonical = [];
+    foreach ($branches as $b) {
+        $c = oxyfitCanonicalBranchCode($db, $instId, $b);
+        if ($c !== '' && !in_array($c, $canonical, true)) $canonical[] = $c;
+    }
+    return empty($canonical) ? $branches : $canonical;
 }
 
 function getGlobalRbacMatrix(PDO $db) {
@@ -312,16 +395,21 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         $instId = $activeInstitutionId;
     }
 
-    $resolvedBranch = $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ');
+    $resolvedBranch = $db
+        ? oxyfitCanonicalBranchCode($db, $instId, $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ'))
+        : ($userRow['branchId'] ?? ($branchIds[0] ?? 'HQ'));
     if ($activeBranchId) {
+        $activeCanonical = ($activeBranchId === 'all' || $activeBranchId === '*')
+            ? $activeBranchId
+            : ($db ? oxyfitCanonicalBranchCode($db, $instId, $activeBranchId) : $activeBranchId);
         if ($activeBranchId === 'all') {
             // 'all' means "all branches permitted to this user"; only admin/global_manager
             // (or users explicitly granted '*') may hold the sentinel.
             if (isRootUser($role) || isTenantAdmin($role) || $role === 'global_manager' || in_array('*', $branchIds, true)) {
                 $resolvedBranch = 'all';
             }
-        } elseif (isRootUser($role) || isTenantAdmin($role) || in_array($activeBranchId, $branchIds, true) || in_array('*', $branchIds, true)) {
-            $resolvedBranch = $activeBranchId;
+        } elseif (isRootUser($role) || isTenantAdmin($role) || in_array($activeCanonical, $branchIds, true) || in_array($activeBranchId, $branchIds, true) || in_array('*', $branchIds, true)) {
+            $resolvedBranch = $activeCanonical;
         }
     }
 
@@ -358,7 +446,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         'phone' => $userRow['phone'] ?? '',
         'role' => $role,
         'roleLabel' => roleDisplayLabel($role),
-        'branchId' => $userRow['branchId'] ?? 'HQ',
+        'branchId' => $db ? oxyfitCanonicalBranchCode($db, (string)($userRow['institutionId'] ?? 'inst_default'), $userRow['branchId'] ?? 'HQ') : ($userRow['branchId'] ?? 'HQ'),
         'branchIds' => $branchIds,
         'activeBranchId' => $resolvedBranch,
         'designation' => $userRow['designation'] ?? '',
@@ -499,19 +587,26 @@ function getCurrentUser() {
         if (!$isPrivileged) {
             $headerInst = null;
             $allowedBranches = array_map('strval', getUserBranchIds($db, $liveUser));
-            $liveBranch = (string)($liveUser['branchId'] ?? '');
+            $liveBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, (string)($liveUser['branchId'] ?? ''));
+            $liveBranchAliases = oxyfitExpandBranchIdentifiers($db, $liveInstitution, [$liveBranch]);
+            $userBranchAliases = oxyfitBranchAliasesForUser($db, ['institutionId' => $liveInstitution, 'branchId' => $liveUser['branchId'] ?? '', 'branchIds' => $allowedBranches]);
             // Only branch-wide roles (admin/global_manager) may use the 'all' sentinel.
             $canUseAllBranches = in_array($liveRole, ['admin', 'global_manager'], true) || in_array('*', $allowedBranches, true);
-            $isBranchAllowed = function ($branch) use ($allowedBranches, $liveBranch, $canUseAllBranches) {
+            $isBranchAllowed = function ($branch) use ($allowedBranches, $liveBranch, $liveBranchAliases, $userBranchAliases, $canUseAllBranches) {
                 if ($branch === 'all') return $canUseAllBranches;
-                return $branch === $liveBranch || in_array($branch, $allowedBranches, true);
+                if ($branch === $liveBranch || in_array($branch, $liveBranchAliases, true)) return true;
+                return in_array($branch, $allowedBranches, true) || in_array($branch, $userBranchAliases, true);
             };
             // Revalidate stored session branch and any header branch against live permissions
-            if ($sessionBranch !== '' && !$isBranchAllowed($sessionBranch)) {
+            if ($sessionBranch !== '' && $sessionBranch !== 'all' && !$isBranchAllowed($sessionBranch)) {
                 $sessionBranch = $liveBranch !== '' ? $liveBranch : 'HQ';
+            } elseif ($sessionBranch !== '' && $sessionBranch !== 'all') {
+                $sessionBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, $sessionBranch);
             }
-            if ($headerBranch !== null && !$isBranchAllowed($headerBranch)) {
+            if ($headerBranch !== null && $headerBranch !== 'all' && !$isBranchAllowed($headerBranch)) {
                 $headerBranch = null;
+            } elseif ($headerBranch !== null && $headerBranch !== 'all') {
+                $headerBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, $headerBranch);
             }
             $sessionInst = $liveInstitution;
         } else {
@@ -531,6 +626,9 @@ function getCurrentUser() {
         }
 
         $activeBranch = $headerBranch ?: ($sessionBranch !== '' ? $sessionBranch : ((string)($liveUser['branchId'] ?? '') ?: 'HQ'));
+        if ($activeBranch !== 'all' && $activeBranch !== '*') {
+            $activeBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, $activeBranch);
+        }
         $activeInst = $headerInst ?: ($sessionInst !== '' ? $sessionInst : $liveInstitution);
         if (!$isPrivileged && $activeInst !== $liveInstitution) {
             $activeInst = $liveInstitution;
@@ -745,10 +843,25 @@ function getScopedBranchIds(array $user, ?PDO $db = null) {
         return null; // Unrestricted across branches within active institution
     }
     $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? 'HQ'];
+    if (is_string($branchIds)) {
+        $decoded = json_decode($branchIds, true);
+        $branchIds = is_array($decoded) ? $decoded : [$branchIds];
+    }
+    if (!is_array($branchIds)) $branchIds = [];
+    $branchIds = array_values(array_unique(array_filter(array_map(static fn($v) => trim((string)$v), $branchIds), static fn($v) => $v !== '')));
     if ($role === 'global_manager' && in_array('*', $branchIds, true)) {
         return null;
     }
-    return array_values(array_unique(array_filter($branchIds)));
+    $branchIds = array_values(array_filter($branchIds, static fn($v) => $v !== 'all'));
+    if ($db === null && function_exists('getDB')) {
+        try { $db = getDB(); } catch (Throwable $e) { $db = null; }
+    }
+    if (!$db || empty($branchIds)) {
+        return $branchIds;
+    }
+    $instId = (string)($user['institutionId'] ?? 'inst_default');
+    $expanded = oxyfitBranchAliasesForUser($db, ['institutionId' => $instId, 'branchIds' => $branchIds]);
+    return $expanded;
 }
 
 /**
@@ -762,8 +875,24 @@ function getBranchAccessError(array $user, $targetBranchId, $targetInstitutionId
         return '403 Forbidden. Cross-institution data access denied.';
     }
     $allowed = getScopedBranchIds($user);
-    if ($allowed !== null && $targetBranchId !== null && $targetBranchId !== '' && !in_array($targetBranchId, $allowed, true)) {
-        return "403 Forbidden. Access denied for branch '{$targetBranchId}'.";
+    if ($allowed !== null && $targetBranchId !== null && $targetBranchId !== '') {
+        $targetStr = trim((string)$targetBranchId);
+        if ($targetStr === 'all') {
+            return "403 Forbidden. Access denied for branch '{$targetBranchId}'.";
+        }
+        if (!in_array($targetStr, $allowed, true)) {
+            // Accept the id/code counterpart of a permitted branch.
+            $db = function_exists('getDB') ? getDB() : null;
+            $instId = (string)(($targetInstitutionId ?? $user['institutionId']) ?? 'inst_default');
+            $aliases = $db ? oxyfitExpandBranchIdentifiers($db, $instId, [$targetStr]) : [];
+            $alien = false;
+            foreach ($aliases as $a) {
+                if (in_array($a, $allowed, true)) { $alien = true; break; }
+            }
+            if (!$alien) {
+                return "403 Forbidden. Access denied for branch '{$targetBranchId}'.";
+            }
+        }
     }
     return null;
 }
@@ -784,19 +913,42 @@ function buildScopeWhere(array $user, $alias, array &$params, $requestedBranch =
         $params[] = $user['institutionId'] ?? 'inst_default';
     }
 
-    $allowed = getScopedBranchIds($user);
+    $db = function_exists('getDB') ? getDB() : null;
+    $allowed = getScopedBranchIds($user, $db);
     if ($branchCol) {
+        $instId = (string)($user['institutionId'] ?? 'inst_default');
         if ($requestedBranch && $requestedBranch !== 'all') {
-            if ($allowed !== null && !in_array($requestedBranch, $allowed, true)) {
-                jsonError("403 Forbidden. Access denied for branch '{$requestedBranch}'.", 403);
+            $reqAliases = $db ? oxyfitExpandBranchIdentifiers($db, $instId, [$requestedBranch]) : [];
+            if ($allowed !== null) {
+                $permitted = in_array((string)$requestedBranch, $allowed, true);
+                foreach ($reqAliases as $a) {
+                    if (in_array($a, $allowed, true)) { $permitted = true; break; }
+                }
+                if (!$permitted) {
+                    jsonError("403 Forbidden. Access denied for branch '{$requestedBranch}'.", 403);
+                }
             }
-            $clauses[] = "{$prefix}{$branchCol} = ?";
-            $params[] = $requestedBranch;
+            $matchVals = array_values(array_unique(array_merge([(string)$requestedBranch], $reqAliases)));
+            if (count($matchVals) === 1) {
+                $clauses[] = "{$prefix}{$branchCol} = ?";
+                $params[] = $matchVals[0];
+            } else {
+                $orParts = [];
+                foreach ($matchVals as $mv) {
+                    $orParts[] = "{$prefix}{$branchCol} = ?";
+                    $params[] = $mv;
+                }
+                $clauses[] = '(' . implode(' OR ', $orParts) . ')';
+            }
         } elseif ($allowed !== null) {
-            $placeholders = implode(',', array_fill(0, count($allowed), '?'));
-            $clauses[] = "{$prefix}{$branchCol} IN ({$placeholders})";
-            foreach ($allowed as $b) {
-                $params[] = $b;
+            if (empty($allowed)) {
+                $clauses[] = '1 = 0';
+            } else {
+                $placeholders = implode(',', array_fill(0, count($allowed), '?'));
+                $clauses[] = "{$prefix}{$branchCol} IN ({$placeholders})";
+                foreach ($allowed as $b) {
+                    $params[] = $b;
+                }
             }
         }
     }

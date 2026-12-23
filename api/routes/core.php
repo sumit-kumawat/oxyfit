@@ -112,6 +112,8 @@ function handleCoreRoutes($path, $method) {
         }
         if ($targetBranch !== 'all') {
             assertBranchAccess($user, $targetBranch, $targetInst);
+            // Store the canonical branch code so all id/code variants map to one context.
+            $targetBranch = oxyfitCanonicalBranchCode($db, $targetInst, $targetBranch);
         }
         // 'all' is allowed for every role: queries are clamped to permitted branches.
 
@@ -1425,12 +1427,13 @@ function handleCoreRoutes($path, $method) {
         }
 
         $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? 'HQ')));
-        $branchId = $rawBranchId !== '' ? $rawBranchId : 'HQ';
+        $branchId = $rawBranchId !== '' ? oxyfitCanonicalBranchCode($db, $instId, $rawBranchId) : 'HQ';
         $rawBranchIds = (!empty($body['branchIds']) && is_array($body['branchIds'])) ? $body['branchIds'] : [$branchId];
         $branchIds = [];
         foreach ($rawBranchIds as $bid) {
             $bid = trim((string)$bid);
             if ($bid === '') continue;
+            if ($bid !== 'all' && $bid !== '*') $bid = oxyfitCanonicalBranchCode($db, $instId, $bid);
             if (!in_array($bid, $branchIds, true)) $branchIds[] = $bid;
         }
         if (empty($branchIds)) $branchIds = [$branchId];
@@ -1612,6 +1615,9 @@ function handleCoreRoutes($path, $method) {
         $branchId = ($hasBranchInput && isset($body['branchId']) && trim((string)$body['branchId']) !== '')
             ? trim((string)$body['branchId'])
             : $target['branchId'];
+        if ($branchId !== 'all' && $branchId !== '*' && $branchId !== '') {
+            $branchId = oxyfitCanonicalBranchCode($db, $targetInstId, $branchId);
+        }
         if (!empty($body['branchIds']) && is_array($body['branchIds'])) {
             $rawBranchIds = $body['branchIds'];
         } elseif ($hasBranchInput && array_key_exists('branchId', $body)) {
@@ -1623,6 +1629,7 @@ function handleCoreRoutes($path, $method) {
         foreach ($rawBranchIds as $bid) {
             $bid = trim((string)$bid);
             if ($bid === '') continue;
+            if ($bid !== 'all' && $bid !== '*') $bid = oxyfitCanonicalBranchCode($db, $targetInstId, $bid);
             if (!in_array($bid, $branchIds, true)) $branchIds[] = $bid;
         }
         if (empty($branchIds)) $branchIds = [$branchId];

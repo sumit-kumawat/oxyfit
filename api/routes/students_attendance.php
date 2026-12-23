@@ -79,7 +79,9 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $now = date('c');
 
         if ($method === 'POST') {
-            $branchId = trim((string)($body['branchId'] ?? '')) ?: ($user['branchId'] ?? 'HQ');
+            $branchInput = trim((string)($body['branchId'] ?? '')) ?: ($user['branchId'] ?? 'HQ');
+            // Accept either branch id or code from the UI and store the canonical code.
+            $branchId = oxyfitCanonicalBranchCode($db, $instId, $branchInput);
             assertBranchAccess($user, $branchId, $instId);
 
             $firstName = trim((string)($body['firstName'] ?? ''));
@@ -210,9 +212,10 @@ function handleStudentsAttendanceRoutes($path, $method) {
             if (!$existing) jsonError('Student not found.', 404);
             assertBranchAccess($user, $existing['branchId'], $existing['institutionId']);
 
-            $newBranchId = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
+            $newBranchRaw = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
                 ? trim((string)$body['branchId'])
                 : ($existing['branchId'] ?? ($user['branchId'] ?? 'HQ'));
+            $newBranchId = oxyfitCanonicalBranchCode($db, $instId, $newBranchRaw);
             assertBranchAccess($user, $newBranchId, $instId);
 
             $emailCheck = validateEmailValue($body['email'] ?? $body['contactEmail'] ?? $existing['email'], false);
@@ -338,12 +341,13 @@ function handleStudentsAttendanceRoutes($path, $method) {
     if ($path === '/students/bulk-branch' && $method === 'POST') {
         $user = requirePermission('students', 'edit');
         $body = getJsonBody();
-        $targetBranch = trim((string)($body['branchId'] ?? ''));
+        $targetBranchRaw = trim((string)($body['branchId'] ?? ''));
         $ids = $body['studentIds'] ?? [];
-        if ($targetBranch === '' || empty($ids) || !is_array($ids)) {
+        if ($targetBranchRaw === '' || empty($ids) || !is_array($ids)) {
             jsonError('Target branch and student IDs are required.');
         }
         $instId = $user['institutionId'] ?? 'inst_default';
+        $targetBranch = oxyfitCanonicalBranchCode($db, $instId, $targetBranchRaw);
         assertBranchAccess($user, $targetBranch, $instId);
 
         // Resolve each student and enforce access against their CURRENT branch before moving.
@@ -552,7 +556,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, 1000.0);
         if ($regFee === false) jsonError('Registration fee must be a valid non-negative number.');
         $totalInitial = $monthlyFee + $regFee;
-        $branchId = $admission['branchId'] ?? ($user['branchId'] ?? 'HQ');
+        $branchId = oxyfitCanonicalBranchCode($db, $instId, $admission['branchId'] ?? ($user['branchId'] ?? 'HQ'));
         $admissionDate = oxyfitResolveAdmissionDate($admission['admissionDate'] ?? '', false);
         if (array_key_exists('admissionDate', $body) || array_key_exists('joinDate', $body)) {
             $admissionDate = oxyfitResolveAdmissionDate($body, false);

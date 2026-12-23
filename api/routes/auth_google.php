@@ -310,7 +310,40 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         $stmt = $db->prepare("SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1");
         $stmt->execute([$email]);
         $userRow = $stmt->fetch();
-        if (!$userRow) $fail('No account is linked to this Google email. Ask your administrator to add your email first.');
+        if (!$userRow) {
+            // No linked account yet: hand a short-lived, one-time signup marker to the
+            // front-end so it can prompt the user to sign up and continue. The marker
+            // carries only Google-verified claims; the account is not created until
+            // the user explicitly confirms via POST /auth/google/signup.
+            $signupCode = bin2hex(random_bytes(24));
+            $signupClaims = [
+                'email' => $email,
+                'name' => oxyfitSafeText((string)($claims['name'] ?? ''), 120),
+                'picture' => sanitizeConfigUrl((string)($claims['picture'] ?? ''), false),
+                'sub' => oxyfitSafeText((string)($claims['sub'] ?? ''), 120),
+                'email_verified' => true,
+            ];
+            try {
+                $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+                    ? "REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                    : "INSERT OR REPLACE INTO sessions (token, institutionId, activeBranchId, userJson, ipAddress, userAgent, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                $db->prepare($sql)->execute([
+                    'gsu_' . $signupCode,
+                    'inst_default',
+                    'HQ',
+                    json_encode(['gx_signup' => $signupClaims]),
+                    $ip,
+                    'google-oauth',
+                    date('c', time() + 600),
+                    date('c'),
+                ]);
+            } catch (Throwable $e) {
+                error_log('[Google OAuth] signup marker write failed: ' . $e->getMessage());
+                $fail('Sign-in failed. Please try again.');
+            }
+            header('Location: ' . $redirect . '?google_signup=' . rawurlencode($signupCode));
+            exit;
+        }
         if (in_array(strtolower((string)($userRow['status'] ?? 'active')), ['disabled', 'retired'], true)) {
             $fail('Your account is not active. Please contact your administrator.');
         }
@@ -436,6 +469,161 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             'success' => true,
             'token' => $token,
             'user' => $finalDto,
+        ]);
+        return;
+    }
+
+    if ($path === '/auth/google/signup' && $method === 'POST') {
+        $db = getDB();
+        if (!$db) jsonError('Database connection unavailable.', 503);
+
+        $ip = getClientIp();
+        if (isRateLimitExceeded("google_su:{$ip}", 10, 300)) {
+            jsonError('Too many sign-up attempts. Please wait and try again.', 429);
+        }
+
+        $body = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($body)) $body = $_POST;
+        $signupCode = trim((string)($body['code'] ?? ''));
+        if ($signupCode === '' || !preg_match('/^[a-f0-9]{48}$/', $signupCode)) {
+            jsonError('Invalid or expired Google sign-up request. Please sign in again.', 400);
+        }
+
+        // One-time marker: consume it atomically inside the same transaction as the
+        // account creation so a code can never be replayed or race two accounts.
+        // Errors are thrown (not jsonError'd) so the transaction rolls back cleanly.
+        $markerKey = 'gsu_' . $signupCode;
+        $created = null;
+        $signupFail = static function (string $msg, int $status) {
+            throw new RuntimeException('GSU_FAIL:' . $status . ':' . $msg);
+        };
+        try {
+            $created = dbRunInTransaction(function (PDO $tx) use ($markerKey, $signupFail) {
+                $sel = $tx->prepare("SELECT userJson FROM sessions WHERE token = ? AND expiresAt > ?");
+                $sel->execute([$markerKey, date('c', time() - 5)]);
+                $row = $sel->fetch();
+                if (!$row) {
+                    $signupFail('Invalid or expired Google sign-up request. Please sign in again.', 400);
+                }
+                $del = $tx->prepare("DELETE FROM sessions WHERE token = ? AND expiresAt > ?");
+                $del->execute([$markerKey, date('c', time() - 5)]);
+                if ($del->rowCount() === 0) {
+                    $signupFail('Invalid or expired Google sign-up request. Please sign in again.', 400);
+                }
+
+                $markerData = json_decode((string)$row['userJson'], true);
+                $signup = is_array($markerData) ? ($markerData['gx_signup'] ?? null) : null;
+                if (!is_array($signup)) {
+                    $signupFail('Invalid or expired Google sign-up request. Please sign in again.', 400);
+                }
+                $email = strtolower(trim((string)($signup['email'] ?? '')));
+                if (($signup['email_verified'] ?? false) !== true || $email === '' || strlen($email) > 160 || strpos($email, '@') === false) {
+                    $signupFail('Your Google email is not verified. Please try with a verified account.', 403);
+                }
+
+                // Re-check for an account created between the callback and confirmation.
+                $existingStmt = $tx->prepare("SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1");
+                $existingStmt->execute([$email]);
+                $existing = $existingStmt->fetch();
+                if ($existing) {
+                    if (in_array(strtolower((string)($existing['status'] ?? 'active')), ['disabled', 'retired'], true)) {
+                        $signupFail('Your account is not active. Please contact your administrator.', 403);
+                    }
+                    return ['userRow' => $existing, 'autoSignedUp' => false];
+                }
+
+                $instId = 'inst_default';
+                $branchId = 'HQ';
+                try {
+                    $bSel = $tx->prepare("SELECT code, id FROM branches WHERE institutionId = ? ORDER BY isDefault DESC, COALESCE(sortOrder, 999) ASC, CASE WHEN UPPER(code) = 'HQ' THEN 0 ELSE 1 END ASC, name ASC LIMIT 1");
+                    $bSel->execute([$instId]);
+                    $bRow = $bSel->fetch();
+                    if ($bRow && (string)($bRow['code'] ?? '') !== '') {
+                        $branchId = (string)$bRow['code'];
+                    } elseif ($bRow && (string)($bRow['id'] ?? '') !== '') {
+                        $branchId = (string)$bRow['id'];
+                    }
+                } catch (Throwable $e) {}
+
+                $name = oxyfitSafeText((string)($signup['name'] ?? ''), 120);
+                if ($name === '') {
+                    $local = explode('@', $email)[0] ?? 'member';
+                    $name = oxyfitSafeText(ucwords(str_replace(['.', '_', '-'], ' ', $local)), 120) ?: 'Member';
+                }
+                $username = generateUniqueUsername($tx, $name);
+                $staffId = generateStaffId($branchId, $instId);
+                $newId = generateUuid('usr');
+                $now = date('c');
+                $avatar = sanitizeConfigUrl((string)($signup['picture'] ?? ''), false) ?: 'assets/user.jpg';
+                $legacyPermsJson = json_encode(['membership', 'idcards', 'payments', 'support']);
+                $randomPass = password_hash(bin2hex(random_bytes(32)), PASSWORD_BCRYPT, ['cost' => 12]);
+
+                $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)")
+                   ->execute([
+                       $newId, $instId, $username, $randomPass, $name, $email, '',
+                       'member', $branchId, json_encode([$branchId]),
+                       'Member', 'Membership', date('Y-m-d'), $avatar,
+                       $now, $now, $legacyPermsJson, null, 0, $staffId, null
+                   ]);
+
+                $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)")
+                   ->execute([generateUuid('ub'), $newId, $instId, $branchId, $now]);
+
+                $rowStmt = $tx->prepare("SELECT * FROM users WHERE id = ?");
+                $rowStmt->execute([$newId]);
+                $newRow = $rowStmt->fetch();
+                if (!$newRow) {
+                    $signupFail('Unable to create your account right now. Please try again.', 500);
+                }
+                return ['userRow' => $newRow, 'autoSignedUp' => true];
+            });
+        } catch (Throwable $e) {
+            if (strpos($e->getMessage(), 'GSU_FAIL:') === 0) {
+                $parts = explode(':', $e->getMessage(), 3);
+                jsonError((string)($parts[2] ?? 'Unable to create your account right now. Please try again.'), (int)($parts[1] ?? 400));
+            }
+            error_log('[Google OAuth] signup failed: ' . $e->getMessage());
+            jsonError('Unable to create your account right now. Please try again.', 500);
+        }
+
+        if (!is_array($created) || empty($created['userRow'])) {
+            jsonError('Unable to create your account right now. Please try again.', 500);
+        }
+        $userRow = $created['userRow'];
+        $autoSignedUp = !empty($created['autoSignedUp']);
+        $instId = (string)($userRow['institutionId'] ?? 'inst_default');
+        $branchId = (string)($userRow['branchId'] ?? 'HQ');
+
+        $dto = sanitizeUserDto($userRow, $db, 'all', $instId);
+        $dto['linkedStudentId'] = $userRow['linkedStudentId'] ?? null;
+        $token = 'gx_' . bin2hex(random_bytes(24));
+        saveTokenInDb($token, $dto, $instId, $dto['activeBranchId'] ?? $branchId);
+        $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), (string)$userRow['id']]);
+
+        $_SESSION['user'] = $dto;
+        $_SESSION['token'] = $token;
+        @setcookie('oxyfit_session', $token, [
+            'expires' => time() + (15 * 60),
+            'path' => '/',
+            'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+
+        if ($autoSignedUp) {
+            logActivity('Google Sign-Up', "New member account {$dto['username']} created via Google.", 'auth', $dto['username'], 'google_auto_signup', $instId, $dto['activeBranchId'] ?? $branchId, $dto['id'], null);
+            logAudit('auth', 'google_auto_signup', 'user', (string)$dto['id'], "Auto-created member account {$dto['username']} via Google sign-up.", ['role' => $dto['role'], 'email' => $dto['email']], $dto, $instId, $dto['activeBranchId'] ?? $branchId);
+        } else {
+            logActivity('Google Sign-In', 'User signed in via Google OAuth.', 'auth', 'google-oauth', 'google_login', $instId, $dto['activeBranchId'] ?? $branchId, (string)$dto['id'], null);
+            logAudit('auth', 'google_signup_existing', 'user', (string)$dto['id'], "User {$dto['username']} signed in via Google sign-up flow.", ['role' => $dto['role']], $dto, $instId, $dto['activeBranchId'] ?? $branchId);
+        }
+
+        jsonResponse([
+            'success' => true,
+            'token' => $token,
+            'user' => $dto,
+            'autoSignedUp' => $autoSignedUp,
+            'message' => $autoSignedUp ? 'Welcome! Your member account has been created.' : 'Welcome back!',
         ]);
         return;
     }

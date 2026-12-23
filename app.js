@@ -494,6 +494,17 @@ function getFirstAllowedTabForRole(role) {
 // ==========================================
 // CONTEXT SWITCHER (INSTITUTION & BRANCH)
 // ==========================================
+function getPermittedBranches() {
+  const branches = appState.branches || [];
+  const role = normalizeRoleKey(appState.userRole);
+  const canSeeAll = isTenantAdminRole(appState.userRole) || role === 'global_manager';
+  if (canSeeAll) return branches;
+  const rawBranches = appState.currentUser?.branchIds || [appState.currentUser?.branchId || 'HQ'];
+  const userBranches = (Array.isArray(rawBranches) ? rawBranches : [rawBranches]).map(v => String(v).trim()).filter(Boolean);
+  if (userBranches.includes('*')) return branches;
+  return branches.filter(b => userBranches.includes(String(b.id)) || userBranches.includes(String(b.code || b.id)));
+}
+
 function populateContextSwitchers() {
   const branchSel = document.getElementById('header-branch-switcher');
   const isRoot = isSuperAdminRole(appState.userRole);
@@ -502,11 +513,7 @@ function populateContextSwitchers() {
   if (branchSel) {
     branchSel.classList.toggle('hidden', isRoot || isMember);
     if (!isRoot && !isMember) {
-      const canSeeAll = isTenantAdminRole(appState.userRole) || normalizeRoleKey(appState.userRole) === 'global_manager';
-      const userBranches = appState.currentUser?.branchIds || [appState.currentUser?.branchId || 'HQ'];
-      const visibleBranches = canSeeAll
-        ? appState.branches
-        : appState.branches.filter(b => userBranches.includes(b.id) || userBranches.includes(b.code));
+      const visibleBranches = getPermittedBranches();
 
       // Active Scope defaults to "All" for every role; backend clamps to permitted branches.
       let html = `<option value="all" ${appState.activeBranchId === 'all' ? 'selected' : ''}>All Permitted Branches</option>`;
@@ -518,15 +525,14 @@ function populateContextSwitchers() {
     }
   }
 
-  // Also populate module branch filter dropdowns dynamically
-  const branchOptsHtml = `<option value="all">All Branches</option>` + (appState.branches || []).map(b => {
+  // Also populate module branch filter dropdowns dynamically (permitted branches only)
+  const permittedBranches = getPermittedBranches();
+  const branchOptionsFromList = (list) => list.map(b => {
     const code = b.code || b.id;
     return `<option value="${escHtml(code)}">${escHtml(b.name)} (${escHtml(code)})</option>`;
   }).join('');
-  const branchRequiredHtml = `<option value="">-- Choose Dojo Branch --</option>` + (appState.branches || []).map(b => {
-    const code = b.code || b.id;
-    return `<option value="${escHtml(code)}">${escHtml(b.name)} (${escHtml(code)})</option>`;
-  }).join('');
+  const branchOptsHtml = `<option value="all">All Branches</option>` + branchOptionsFromList(permittedBranches);
+  const branchRequiredHtml = `<option value="">-- Choose Dojo Branch --</option>` + branchOptionsFromList(permittedBranches);
 
   ['dir-branch-filter', 'attendance-branch-filter', 'idcards-branch-filter', 'expense-branch-filter', 'staff-branch-filter', 'schedule-branch-filter', 'wa-bulk-branch'].forEach(id => {
     const el = document.getElementById(id);
@@ -550,8 +556,10 @@ function populateContextSwitchers() {
       const cur = el.value;
       if (id === 'wf-branch' || id === 'sched-branch') {
         el.innerHTML = branchOptsHtml;
+      } else if (id === 'new-student-branch') {
+        el.innerHTML = branchRequiredHtml;
       } else {
-        el.innerHTML = id === 'new-student-branch' ? branchRequiredHtml : (appState.branches || []).map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)} (${escHtml(b.code || b.id)})</option>`).join('');
+        el.innerHTML = branchOptionsFromList(permittedBranches);
       }
       if (cur && Array.from(el.options).some(o => o.value === cur)) el.value = cur;
     }
@@ -1267,10 +1275,77 @@ function setupGoogleAuthHandlers() {
     const params = new URLSearchParams(window.location.search || '');
     const googleErr = params.get('google_error');
     const googleCode = params.get('google_code');
+    const googleSignup = params.get('google_signup');
 
     if (googleErr) {
       showLoginError(decodeURIComponent(googleErr));
       showLoginScreen();
+    }
+
+    if (googleSignup) {
+      const hasStoredSession = !!(localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token'));
+      const stripGoogleParams = () => {
+        const clean = new URLSearchParams(window.location.search);
+        clean.delete('google_code');
+        clean.delete('google_error');
+        clean.delete('google_signup');
+        const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+        window.history.replaceState(null, '', cleanUrl);
+      };
+      if (hasStoredSession || appState.isAuthenticated) {
+        stripGoogleParams();
+      } else {
+        showLoginScreen();
+        (async () => {
+          const proceed = await showCustomConfirm({
+            title: 'Sign Up to Continue',
+            message: 'No account is linked to this Google email. Would you like to create a Member (end user) account and continue?',
+            confirmText: 'Sign Up & Continue',
+            cancelText: 'Cancel',
+            type: 'confirm'
+          });
+          if (!proceed) {
+            stripGoogleParams();
+            return;
+          }
+          let ok = false;
+          let msg = '';
+          let suData = null;
+          try {
+            const res = await fetch(getApiUrl('/api/auth/google/signup'), {
+              method: 'POST',
+              headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+              credentials: 'same-origin',
+              body: JSON.stringify({ code: googleSignup })
+            });
+            suData = await res.json().catch(() => null);
+            if (res.ok && suData && suData.success && suData.token && suData.user) {
+              ok = true;
+            } else {
+              msg = (suData && suData.error) || 'Unable to create your account. Please try again.';
+            }
+          } catch (e) {
+            msg = 'Network error creating your account.';
+          }
+          if (ok) {
+            stripGoogleParams();
+            applyAuthenticatedSession(suData.user, suData.token, true);
+            await loadDatabase();
+            await renderAllViews();
+            if (typeof window.showCustomAlert === 'function') {
+              window.showCustomAlert({
+                title: suData.autoSignedUp === false ? 'Signed In' : 'Welcome to OxyFit',
+                message: suData.message || 'Your Member account is ready.',
+                type: 'success'
+              });
+            }
+          } else {
+            stripGoogleParams();
+            showLoginScreen();
+            showLoginError(msg);
+          }
+        })();
+      }
     }
 
     if (googleCode) {
@@ -1285,6 +1360,7 @@ function setupGoogleAuthHandlers() {
         const clean = new URLSearchParams(window.location.search);
         clean.delete('google_code');
         clean.delete('google_error');
+        clean.delete('google_signup');
         const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
         window.history.replaceState(null, '', cleanUrl);
       } else {
@@ -1292,6 +1368,7 @@ function setupGoogleAuthHandlers() {
       const code = clean.get('google_code') || googleCode;
       clean.delete('google_code');
       clean.delete('google_error');
+      clean.delete('google_signup');
       const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
 
       (async () => {
@@ -3348,8 +3425,17 @@ window.openEditStudentModal = function (idStr) {
   document.getElementById('edit-student-avatar').value = student.avatar || '';
   const brSel = document.getElementById('edit-student-branch');
   if (brSel) {
-    brSel.innerHTML = (appState.branches || []).map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)} (${escHtml(b.code || b.id)})</option>`).join('') || '<option value="HQ">HQ</option>';
-    brSel.value = student.branchId || 'HQ';
+    const permitted = getPermittedBranches();
+    const list = permitted.length ? permitted : (appState.branches || []);
+    brSel.innerHTML = list.map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)} (${escHtml(b.code || b.id)})</option>`).join('') || '<option value="HQ">HQ</option>';
+    const targetBranch = student.branchId || 'HQ';
+    const matchedOpt = Array.from(brSel.options).find(o => o.value === String(targetBranch));
+    if (matchedOpt) {
+      brSel.value = matchedOpt.value;
+    } else {
+      const rec = findBranchRecord(targetBranch) || list.find(b => String(b.id) === String(targetBranch) || String(b.code || '') === String(targetBranch));
+      if (rec) brSel.value = rec.code || rec.id;
+    }
   }
   pushModalStack('edit-student-modal');
 };
@@ -7271,8 +7357,27 @@ function setupPhotoUploader() {
   });
 }
 
+function refreshNewStudentBranchOptions() {
+  const sel = document.getElementById('new-student-branch');
+  if (!sel) return;
+  const permitted = getPermittedBranches();
+  const list = permitted.length ? permitted : (appState.branches || []);
+  sel.innerHTML = `<option value="">-- Choose Dojo Branch --</option>` + list.map(b => {
+    const code = b.code || b.id;
+    return `<option value="${escHtml(code)}">${escHtml(b.name)} (${escHtml(code)})</option>`;
+  }).join('');
+  // Pre-select the active branch when a specific permitted branch is active.
+  const active = String(appState.activeBranchId || '');
+  if (active && active !== 'all' && Array.from(sel.options).some(o => o.value === active)) {
+    sel.value = active;
+  }
+}
+
 function setupFormsAndCalculators() {
-  document.querySelectorAll('.open-add-student-modal').forEach(b => b.addEventListener('click', () => pushModalStack('add-student-modal')));
+  document.querySelectorAll('.open-add-student-modal').forEach(b => b.addEventListener('click', () => {
+    refreshNewStudentBranchOptions();
+    pushModalStack('add-student-modal');
+  }));
   document.getElementById('close-add-student-modal')?.addEventListener('click', () => closeSpecificModal('add-student-modal'));
   document.querySelectorAll('.open-record-payment-modal').forEach(b => b.addEventListener('click', () => { populatePaymentStudentDropdown(); pushModalStack('record-payment-modal'); }));
   document.getElementById('close-record-payment-modal')?.addEventListener('click', () => closeSpecificModal('record-payment-modal'));
