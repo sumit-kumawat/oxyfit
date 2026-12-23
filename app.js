@@ -352,11 +352,31 @@ async function syncLoginBeltExamLinkVisibility() {
     const res = await fetch(getApiUrl('/api/public/form-config'));
     if (!res.ok) return;
     const data = await res.json();
-    const enabled = Boolean(data.beltExamEnabled);
-    document.getElementById('login-belt-exam-link')?.classList.toggle('hidden', !enabled);
-    document.getElementById('login-belt-exam-sep')?.classList.toggle('hidden', !enabled);
+    const beltEnabled = Boolean(data.beltExamEnabled);
+    const admissionEnabled = data.newAdmissionEnabled !== undefined ? Boolean(data.newAdmissionEnabled) : true;
+    const beltEl = document.getElementById('login-belt-exam-link');
+    const admissionEl = document.getElementById('login-new-admission-link');
+    const sepEl = document.getElementById('login-belt-exam-sep');
+    const wrapEl = document.getElementById('login-public-links');
+    beltEl?.classList.toggle('hidden', !beltEnabled);
+    admissionEl?.classList.toggle('hidden', !admissionEnabled);
+    // Separator only when both portal links are visible.
+    sepEl?.classList.toggle('hidden', !(beltEnabled && admissionEnabled));
+    wrapEl?.classList.toggle('hidden', !(beltEnabled || admissionEnabled));
   } catch (e) {}
 }
+
+// Keeps the Full Logo / Icon Only pair mutually exclusive and exclusive with each other (one must stay on).
+window.syncLogoDisplayMode = function (area, checkbox) {
+  const fullId = `cfg-${area}-logo-full`;
+  const iconId = `cfg-${area}-logo-icon-only`;
+  const full = document.getElementById(fullId);
+  const icon = document.getElementById(iconId);
+  if (!full || !icon) return;
+  if (checkbox === full && full.checked) icon.checked = false;
+  if (checkbox === icon && icon.checked) full.checked = false;
+  if (!full.checked && !icon.checked) full.checked = true;
+};
 
 function canUserAccessModule(module, action = 'view') {
   const role = String(appState.userRole || 'viewer').toLowerCase();
@@ -487,7 +507,8 @@ function populateContextSwitchers() {
         ? appState.branches
         : appState.branches.filter(b => userBranches.includes(b.id) || userBranches.includes(b.code));
 
-      let html = canSeeAll ? `<option value="all" ${appState.activeBranchId === 'all' ? 'selected' : ''}>All Permitted Branches</option>` : '';
+      // Active Scope defaults to "All" for every role; backend clamps to permitted branches.
+      let html = `<option value="all" ${appState.activeBranchId === 'all' ? 'selected' : ''}>All Permitted Branches</option>`;
       html += visibleBranches.map(b => {
         const code = b.code || b.id;
         return `<option value="${escHtml(code)}" ${appState.activeBranchId === code ? 'selected' : ''}>${escHtml(b.name)} (${escHtml(code)})</option>`;
@@ -735,8 +756,10 @@ function setupBrowserHistoryNavigation() {
     if (parts[0] === 'member-portal' && parts[1]) appState.activeMemberSec = parts[1];
   }
   window.addEventListener('popstate', (event) => {
+    const h0 = (window.location.hash || '').replace(/^#/, '');
+    const hasRouteChange = !!(event.state && event.state.tab) || (!!h0 && h0 !== 'login');
     const visibleModal = getVisibleModal();
-    if (visibleModal) closeSpecificModal(visibleModal);
+    if (visibleModal && hasRouteChange) closeSpecificModal(visibleModal);
     if (event.state && event.state.tab) {
       if (event.state.tab === 'admin-settings') {
         const fallbackSec = isSuperAdminRole(appState.userRole) ? 'branding' : 'rbac';
@@ -964,11 +987,7 @@ function applyAuthenticatedSession(user, token, pushHistory) {
   appState.currentUser = user;
   appState.userRole = normalizeRoleKey(user.role) || 'viewer';
   appState.activeInstitutionId = user.institutionId || 'inst_default';
-  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
-    appState.activeBranchId = 'all';
-  } else {
-    appState.activeBranchId = user.activeBranchId || user.branchId || 'all';
-  }
+  appState.activeBranchId = 'all';
   appState.isAuthenticated = true;
 
   localStorage.setItem('oxyfit_token', token);
@@ -1333,7 +1352,7 @@ function updateHeaderUserInfo() {
   if (!user) return;
   const rawRole = normalizeRoleKey(user.role || appState.userRole || 'viewer') || 'viewer';
   const displayRole = roleDisplayLabel(rawRole);
-  const badgeClassRole = isSuperAdminRole(rawRole) ? 'root' : (isMemberPortalRole(rawRole) ? 'member' : rawRole);
+  const badgeClassRole = isSuperAdminRole(rawRole) ? 'root' : (isMemberPortalRole(rawRole) ? 'member' : normalizeRoleKey(rawRole));
   const hName = document.getElementById('header-user-display');
   if (hName) { hName.textContent = user.username || user.name; hName.title = `${user.name || user.username || ''} — ${displayRole}`; }
   const rBadge = document.getElementById('header-role-badge');
@@ -1540,7 +1559,7 @@ function openUserProfileModal() {
   document.getElementById('prof-display-name').textContent = user.name || user.username;
   document.getElementById('prof-display-username').textContent = `@${user.username}`;
   const rb = document.getElementById('prof-role-badge');
-  const badgeCls = isSuperAdminRole(user.role) ? 'root' : (isMemberPortalRole(user.role) ? 'member' : user.role);
+  const badgeCls = isSuperAdminRole(user.role) ? 'root' : (isMemberPortalRole(user.role) ? 'member' : normalizeRoleKey(user.role));
   if (rb) { rb.textContent = String(user.role || '').toUpperCase(); rb.className = `role-badge role-${badgeCls}`; }
   document.getElementById('prof-input-name').value = user.name || '';
   document.getElementById('prof-input-email').value = user.email || '';
@@ -1814,19 +1833,28 @@ function updateDynamicBrandingUI() {
   const sidebarShowLogo = brandBool('sidebarShowLogo', true);
   const sidebarShowTitle = brandBool('sidebarShowTitle', true);
   const sidebarShowSubtitle = brandBool('sidebarShowSubtitle', true);
-  const sidebarLogo = cfg.sidebarLogoUrl || logo;
+  const sidebarLogoIconOnly = brandBool('sidebarLogoIconOnly', false);
+  const sidebarLogo = cfg.sidebarLogoUrl || (sidebarLogoIconOnly ? appIcon : logo);
   const sidebarTitle = cfg.sidebarTitle || title;
   const sidebarSubtitle = cfg.sidebarSubtitle || footerText;
   const loginShowLogo = brandBool('loginShowLogo', true);
   const loginShowTitle = brandBool('loginShowTitle', true);
+  const loginShowSubtitle = brandBool('loginShowSubtitle', true);
   const loginShowVersion = brandBool('loginShowVersion', true);
-  const loginLogo = cfg.loginLogoUrl || appIcon;
+  const loginLogoIconOnly = brandBool('loginLogoIconOnly', false);
+  const loginLogo = cfg.loginLogoUrl || (loginLogoIconOnly ? appIcon : logo);
   const loginTitle = cfg.loginTitle || title;
   const loginSubtitle = cfg.loginSubtitle || subtitle;
   const mobileShowLogo = brandBool('mobileShowLogo', true);
   const mobileShowTitle = brandBool('mobileShowTitle', true);
-  const mobileLogo = cfg.mobileLogoUrl || appIcon;
+  const mobileLogoIconOnly = brandBool('mobileLogoIconOnly', false);
+  const mobileLogo = cfg.mobileLogoUrl || (mobileLogoIconOnly ? appIcon : logo);
   const mobileTitle = cfg.mobileTitle || title;
+  const idCardShowLogo = brandBool('idCardShowLogo', true);
+  const idCardShowTitle = brandBool('idCardShowTitle', true);
+  const idCardLogoIconOnly = brandBool('idCardLogoIconOnly', false);
+  const idCardLogo = cfg.idCardLogoUrl || (idCardLogoIconOnly ? appIcon : logo);
+  const idCardTitle = cfg.idCardTitle || title;
   const toggleEl = (el, show, showCls, hideCls) => {
     if (!el) return;
     el.classList.toggle(hideCls, !show);
@@ -1860,7 +1888,7 @@ function updateDynamicBrandingUI() {
   const loginSubEl = document.getElementById('login-subtitle');
   if (loginSubEl) {
     loginSubEl.textContent = loginSubtitle;
-    toggleEl(loginSubEl, loginShowTitle && loginSubtitle !== '', null, 'hidden');
+    toggleEl(loginSubEl, loginShowSubtitle && loginSubtitle !== '', null, 'hidden');
   }
   const loginVersionLine = document.getElementById('login-app-version-line');
   if (loginVersionLine) {
@@ -1939,19 +1967,30 @@ function updateDynamicBrandingUI() {
     setChkDef('cfg-sidebar-show-logo', 'sidebarShowLogo', true);
     setChkDef('cfg-sidebar-show-title', 'sidebarShowTitle', true);
     setChkDef('cfg-sidebar-show-subtitle', 'sidebarShowSubtitle', true);
+    setChkDef('cfg-sidebar-logo-icon-only', 'sidebarLogoIconOnly', false);
+    setChk('cfg-sidebar-logo-full', !brandBool('sidebarLogoIconOnly', false));
     setV('cfg-sidebar-logo-url', cfg.sidebarLogoUrl || '');
     setV('cfg-sidebar-title', cfg.sidebarTitle || '');
     setV('cfg-sidebar-subtitle', cfg.sidebarSubtitle || '');
     setChkDef('cfg-login-show-logo', 'loginShowLogo', true);
     setChkDef('cfg-login-show-title', 'loginShowTitle', true);
+    setChkDef('cfg-login-show-subtitle', 'loginShowSubtitle', true);
     setChkDef('cfg-login-show-version', 'loginShowVersion', true);
+    setChkDef('cfg-login-logo-icon-only', 'loginLogoIconOnly', false);
+    setChk('cfg-login-logo-full', !brandBool('loginLogoIconOnly', false));
     setV('cfg-login-logo-url', cfg.loginLogoUrl || '');
     setV('cfg-login-title', cfg.loginTitle || '');
     setV('cfg-login-subtitle', cfg.loginSubtitle || '');
     setChkDef('cfg-mobile-show-logo', 'mobileShowLogo', true);
     setChkDef('cfg-mobile-show-title', 'mobileShowTitle', true);
+    setChkDef('cfg-mobile-logo-icon-only', 'mobileLogoIconOnly', false);
+    setChk('cfg-mobile-logo-full', !brandBool('mobileLogoIconOnly', false));
     setV('cfg-mobile-logo-url', cfg.mobileLogoUrl || '');
     setV('cfg-mobile-title', cfg.mobileTitle || '');
+    setChkDef('cfg-idcard-show-logo', 'idCardShowLogo', true);
+    setChkDef('cfg-idcard-show-title', 'idCardShowTitle', true);
+    setChkDef('cfg-idcard-logo-icon-only', 'idCardLogoIconOnly', false);
+    setChk('cfg-idcard-logo-full', !brandBool('idCardLogoIconOnly', false));
     setChkDef('cfg-idcard-show-branch', 'idCardShowBranch', true);
     setChkDef('cfg-idcard-show-contact', 'idCardShowContact', true);
     setChkDef('cfg-idcard-show-qr', 'idCardShowQr', true);
@@ -2026,6 +2065,21 @@ function updateDynamicBrandingUI() {
     beBadge.textContent = beEnabled ? 'Active' : 'Inactive';
     beBadge.className = `px-3 py-1 font-bold text-xs rounded-xl border ${beEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`;
   }
+
+  // Sync Application Console: New Admission Portal toggle & status badge
+  const admEnabled = String(cfg.newAdmissionEnabled ?? 'true') !== 'false' && String(cfg.new_admission_active ?? '1') !== '0';
+  const admChk = document.getElementById('cfg-new-admission-enabled');
+  if (admChk && admChk.dataset.pending !== '1') {
+    admChk.checked = admEnabled;
+    admChk.dataset.confirmed = admEnabled ? '1' : '0';
+  }
+  const admBadge = document.getElementById('new-admission-active-status-badge');
+  if (admBadge) {
+    admBadge.textContent = admEnabled ? 'Active' : 'Inactive';
+    admBadge.className = `px-3 py-1 font-bold text-xs rounded-xl border ${admEnabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`;
+  }
+  const pubAdmLink = document.getElementById('public-admission-open-link');
+  if (pubAdmLink) pubAdmLink.classList.toggle('opacity-50', !admEnabled);
 }
 
 // ==========================================
@@ -2214,29 +2268,6 @@ function switchAdminSection(secName, pushHistory = true) {
   document.querySelectorAll('.admin-tab-area').forEach(el => el.classList.add('hidden'));
   document.getElementById(`admin-sec-${secName}`)?.classList.remove('hidden');
 
-  const titles = {
-    branches: 'Multi-Branch Management',
-    branding: 'Branding & Application Configuration',
-    oidc: 'OIDC / Google Sign-In',
-    'ecosystem-id': 'Ecosystem ID Variables',
-    rbac: 'RBAC Policy Management',
-    users: 'User Management',
-    payments: 'Payment Gateway (Global)',
-    bank: 'Institution Bank & UPI Details',
-    support: 'Support Tickets',
-    smtp: 'Email & SMTP Configuration',
-    whatsapp: 'WhatsApp Configuration',
-    templates: 'Dynamic Message Templates',
-    notifications: 'Centralised Notification Management',
-    workflows: 'Workflow Automation & Scheduled Follow-Ups',
-    emails: 'Email Delivery Logs',
-    versions: 'Centralised Version & Releases',
-    exports: 'Centralised Data Export Center',
-    logs: 'System & Audit Logs',
-    danger: 'Root Danger Zone (Factory Wipe)'
-  };
-  const titleEl = document.getElementById('admin-section-title');
-  if (titleEl) titleEl.textContent = titles[secName] || 'Configuration';
   updateSidebarNavHighlight('admin-settings', secName);
 
   if (secName === 'branding') {
@@ -3318,12 +3349,18 @@ function getInstitutionBranding(institutionId, branchId) {
   const inst = (appState.institutions || []).find(i => i.id === institutionId);
   const br = findBranchRecord(branchId);
   const coreTitle = cfg.appTitle || 'OxyFit Manager';
+  const appIcon = cfg.appIcon || cfg.faviconUrl || cfg.logoUrl || DEFAULT_INSTITUTE_LOGO;
+  const idCardLogoIconOnly = b('idCardLogoIconOnly', false);
+  const logoUrl = appIcon;
   const addressParts = br ? [br.address, br.city, br.state].map(v => String(v || '').trim()).filter(Boolean) : [];
   // Deduplicate consecutive identical parts (e.g. city repeated in address)
   const address = addressParts.filter((v, i) => i === 0 || v.toLowerCase() !== addressParts[i - 1].toLowerCase()).join(', ');
   return {
     name: cfg.idCardTitle || (inst && inst.name) || cfg.receiptHeader || cfg.appSubtitle || coreTitle,
-    logo: cfg.idCardLogoUrl || (br && br.logoUrl) || (inst && inst.logoUrl) || cfg.logoUrl || DEFAULT_INSTITUTE_LOGO,
+    logo: cfg.idCardLogoUrl || (idCardLogoIconOnly ? logoUrl : ((br && br.logoUrl) || (inst && inst.logoUrl) || cfg.logoUrl || DEFAULT_INSTITUTE_LOGO)),
+    showLogo: b('idCardShowLogo', true),
+    showTitle: b('idCardShowTitle', true),
+    logoIconOnly: idCardLogoIconOnly,
     accentColor: (br && /^#[0-9a-fA-F]{6}$/.test(String(br.accentColor || '')) ? br.accentColor : '') || (/^#[0-9a-fA-F]{6}$/.test(String(cfg.primaryColor || '')) ? cfg.primaryColor : '#d90429'),
     branchName: br && br.name ? br.name : '',
     branchCode: br ? (br.code || br.id) : (branchId || 'HQ'),
@@ -3361,9 +3398,9 @@ function buildDigitalIdCardHtml({ recordId, cardType, code, name, avatar, badgeH
     <div class="oxyfit-idcard-light no-glass p-5 bg-white w-full max-w-md flex flex-col justify-between space-y-4" style="background:#ffffff;">
       <div class="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <img src="${escHtml(inst.logo)}" class="w-10 h-10 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>
+          ${inst.showLogo ? `<img src="${escHtml(inst.logo)}" class="w-10 h-10 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>` : ''}
           <div class="min-w-0">
-            <div class="text-xs font-bold uppercase text-slate-900 truncate">${escHtml(inst.name)}</div>
+            ${inst.showTitle ? `<div class="text-xs font-bold uppercase text-slate-900 truncate">${escHtml(inst.name)}</div>` : ''}
             <div class="text-[10px] text-slate-500 font-medium">${escHtml(typeLabel)}</div>
           </div>
         </div>
@@ -3418,7 +3455,7 @@ function collectIdCardEntries() {
     });
   }
   if (typeFilter === 'all' || typeFilter === 'staff') {
-    (appState.users || []).filter(u => !isSuperAdminRole(u.role) && u.status !== 'retired').forEach(u => {
+    (appState.users || []).filter(u => !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && u.status !== 'retired').forEach(u => {
       const code = u.staffId || u.username;
       if (br !== 'all' && (u.branchId || 'HQ') !== br && (u.branchId || '') !== 'all') return;
       if (q && !(u.name || '').toLowerCase().includes(q) && !(code || '').toLowerCase().includes(q)) return;
@@ -3537,8 +3574,8 @@ window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
   mount.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:460px;padding:24px;background:#fff;border:2px solid #cbd5e1;border-radius:10px;font-family:sans-serif;box-sizing:border-box;';
   mount.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;border-bottom:2px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
-      <img src="${escHtml(inst.logo)}" style="width:44px;height:44px;object-fit:contain;border-radius:5px;border:1px solid #e2e8f0;background:#fff;"/>
-      <div style="min-width:0;"><strong style="font-size:13px;text-transform:uppercase;color:#0f172a;display:block;overflow-wrap:anywhere;">${escHtml(inst.name)}</strong><div style="font-size:11px;color:${accent};">${cardType === 'staff' ? 'Authorized Staff ID' : 'Official Athlete Pass'}${inst.showBranch ? ` • ${escHtml(getBranchLabel(branch))}` : ''}</div></div>
+      ${inst.showLogo ? `<img src="${escHtml(inst.logo)}" style="width:44px;height:44px;object-fit:contain;border-radius:5px;border:1px solid #e2e8f0;background:#fff;"/>` : ''}
+      <div style="min-width:0;">${inst.showTitle ? `<strong style="font-size:13px;text-transform:uppercase;color:#0f172a;display:block;overflow-wrap:anywhere;">${escHtml(inst.name)}</strong>` : ''}<div style="font-size:11px;color:${accent};">${cardType === 'staff' ? 'Authorized Staff ID' : 'Official Athlete Pass'}${inst.showBranch ? ` • ${escHtml(getBranchLabel(branch))}` : ''}</div></div>
     </div>
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px;">
       <img src="${escHtml(person.avatar || DEFAULT_AVATAR)}" style="width:76px;height:76px;object-fit:cover;border-radius:6px;border:2px solid ${accent};"/>
@@ -4719,6 +4756,7 @@ function setupBeltExamAndCustomFormsHandlers() {
         appState.config.beltExamLimit = limit;
         appState.config.beltExamExpiry = expiry;
         updateDynamicBrandingUI();
+        syncLoginBeltExamLinkVisibility();
         showToast('Belt Exam configuration saved.');
       } else {
         showLightbox({ title: 'Save Failed', message: data.error || 'Belt Exam configuration could not be saved.', type: 'error' });
@@ -4807,6 +4845,54 @@ window.toggleBeltExamActivation = async function (enabled) {
   } catch (err) {
     if (chk) chk.checked = previous;
     showLightbox({ title: 'Belt Exam Update Failed', message: 'Network error — Belt Exam Portal access was not changed.', type: 'error' });
+  } finally {
+    if (chk) {
+      chk.dataset.pending = '0';
+      chk.disabled = false;
+    }
+  }
+};
+
+window.toggleNewAdmissionActivation = async function (enabled) {
+  const chk = document.getElementById('cfg-new-admission-enabled');
+  if (chk && chk.dataset.pending === '1') {
+    chk.checked = chk.dataset.confirmed === '1';
+    return;
+  }
+  const previous = chk ? chk.dataset.confirmed === '1' : !enabled;
+  if (chk) chk.dataset.pending = '1';
+  try {
+    const ok = await showCustomConfirm({
+      title: enabled ? 'Enable New Admission' : 'Disable New Admission',
+      message: enabled ? 'Show the New Admission option on the login form and accept public applications on /admission?' : 'Hide the New Admission option from the login form and block public submissions on /admission?',
+      confirmText: enabled ? 'Enable' : 'Disable',
+      type: enabled ? 'info' : 'warning'
+    });
+    if (!ok) {
+      if (chk) chk.checked = previous;
+      return;
+    }
+    if (chk) chk.disabled = true;
+    const res = await apiFetch('/api/admin/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newAdmissionEnabled: enabled ? 'true' : 'false', new_admission_active: enabled ? '1' : '0' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success !== false) {
+      appState.config.newAdmissionEnabled = enabled ? 'true' : 'false';
+      appState.config.new_admission_active = enabled ? '1' : '0';
+      if (chk) chk.dataset.confirmed = enabled ? '1' : '0';
+      updateDynamicBrandingUI();
+      syncLoginBeltExamLinkVisibility();
+      showToast(`New Admission ${enabled ? 'enabled' : 'disabled'}.`);
+    } else {
+      if (chk) chk.checked = previous;
+      showLightbox({ title: 'New Admission Update Failed', message: data.error || 'Could not update New Admission settings.', type: 'error' });
+    }
+  } catch (err) {
+    if (chk) chk.checked = previous;
+    showLightbox({ title: 'New Admission Update Failed', message: 'Network error — New Admission settings were not changed.', type: 'error' });
   } finally {
     if (chk) {
       chk.dataset.pending = '0';
@@ -5542,7 +5628,13 @@ window.openStaffProfileModal = function (staffId) {
   window.currentStaffProfileId = staff.id;
   document.getElementById('sp-header-photo').src = staff.avatar || DEFAULT_AVATAR;
   document.getElementById('sp-header-name').textContent = staff.name;
-  document.getElementById('sp-header-role').textContent = roleDisplayLabel(staff.role);
+  const spRoleEl = document.getElementById('sp-header-role');
+  if (spRoleEl) {
+    const spRoleKey = normalizeRoleKey(staff.role) || 'viewer';
+    const spBadgeRole = isSuperAdminRole(spRoleKey) ? 'root' : (isMemberPortalRole(spRoleKey) ? 'member' : spRoleKey);
+    spRoleEl.textContent = roleDisplayLabel(staff.role);
+    spRoleEl.className = `role-badge role-${spBadgeRole}`;
+  }
   document.getElementById('sp-header-id').textContent = staff.staffId || staff.username;
   document.getElementById('sp-overview-designation').textContent = staff.designation || 'Staff';
   document.getElementById('sp-overview-department').textContent = staff.department || 'Operations';
@@ -7413,22 +7505,29 @@ function setupAdminSettingsForms() {
       cfg.sidebarShowLogo = chk('cfg-sidebar-show-logo');
       cfg.sidebarShowTitle = chk('cfg-sidebar-show-title');
       cfg.sidebarShowSubtitle = chk('cfg-sidebar-show-subtitle');
+      cfg.sidebarLogoIconOnly = chk('cfg-sidebar-logo-icon-only');
       cfg.sidebarLogoUrl = v('cfg-sidebar-logo-url');
       cfg.sidebarTitle = v('cfg-sidebar-title');
       cfg.sidebarSubtitle = v('cfg-sidebar-subtitle');
       cfg.loginShowLogo = chk('cfg-login-show-logo');
       cfg.loginShowTitle = chk('cfg-login-show-title');
+      cfg.loginShowSubtitle = chk('cfg-login-show-subtitle');
       cfg.loginShowVersion = chk('cfg-login-show-version');
+      cfg.loginLogoIconOnly = chk('cfg-login-logo-icon-only');
       cfg.loginLogoUrl = v('cfg-login-logo-url');
       cfg.loginTitle = v('cfg-login-title');
       cfg.loginSubtitle = v('cfg-login-subtitle');
       cfg.mobileShowLogo = chk('cfg-mobile-show-logo');
       cfg.mobileShowTitle = chk('cfg-mobile-show-title');
+      cfg.mobileLogoIconOnly = chk('cfg-mobile-logo-icon-only');
       cfg.mobileLogoUrl = v('cfg-mobile-logo-url');
       cfg.mobileTitle = v('cfg-mobile-title');
+      cfg.idCardShowLogo = chk('cfg-idcard-show-logo');
+      cfg.idCardShowTitle = chk('cfg-idcard-show-title');
       cfg.idCardShowBranch = chk('cfg-idcard-show-branch');
       cfg.idCardShowContact = chk('cfg-idcard-show-contact');
       cfg.idCardShowQr = chk('cfg-idcard-show-qr');
+      cfg.idCardLogoIconOnly = chk('cfg-idcard-logo-icon-only');
       cfg.idCardLogoUrl = v('cfg-idcard-logo-url');
       cfg.idCardTitle = v('cfg-idcard-title');
       cfg.idCardContactPhone = v('cfg-idcard-contact-phone');
@@ -7442,6 +7541,7 @@ function setupAdminSettingsForms() {
         Object.assign(appState.config, cfg);
         form.dataset.dirty = '0';
         updateDynamicBrandingUI();
+        syncLoginBeltExamLinkVisibility();
         showToast('Branding configuration saved.');
       } else {
         showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save configuration (HTTP ${res.status}).`, type: 'error' });

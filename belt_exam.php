@@ -18,6 +18,8 @@ if (!checkDBConnection()) {
 
 $beltExamGate = getBeltExamGateStatus(getDB());
 $beltExamEnabled = !empty($beltExamGate['enabled']);
+$newAdmissionGate = getNewAdmissionGateStatus(getDB());
+$newAdmissionEnabled = !empty($newAdmissionGate['enabled']);
 if (!$beltExamEnabled) {
     http_response_code(403);
 }
@@ -72,7 +74,7 @@ if (!$beltExamEnabled) {
       </a>
 
       <div class="flex items-center gap-2">
-        <a href="/admission" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5">
+        <a href="/admission" class="<?= $newAdmissionEnabled ? '' : 'hidden ' ?>px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5">
           <span class="material-symbols-outlined text-sm">person_add</span>
           <span class="hidden sm:inline">New Admission</span>
         </a>

@@ -10,10 +10,14 @@ if (!file_exists($lockFile) || !file_exists($configFile)) {
 }
 
 require_once __DIR__ . '/includes/db.php';
+require_once __DIR__ . '/includes/functions.php';
 if (!checkDBConnection()) {
     renderDatabaseErrorPage();
     exit;
 }
+$admissionGate = getNewAdmissionGateStatus(getDB());
+$admissionHasCustomForm = trim((string)($_GET['slug'] ?? '')) !== '';
+$admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomForm;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -105,8 +109,8 @@ if (!checkDBConnection()) {
       <div class="relative z-10 space-y-2 max-w-2xl">
         <div
           class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/30 border border-red-500/40 text-red-300 text-xs font-bold uppercase tracking-wider">
-          <span class="w-2 h-2 rounded-full bg-red-400 animate-ping"></span>
-          <span>New Admissions Open</span>
+          <span class="w-2 h-2 rounded-full <?= $admissionGateOpen ? 'bg-red-400 animate-ping' : 'bg-slate-400' ?>"></span>
+          <span><?= $admissionGateOpen ? 'New Admissions Open' : 'New Admissions Closed' ?></span>
         </div>
         <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Join <span data-pb-name>OxyFit</span></h2>
         <p class="text-slate-300 text-xs sm:text-sm leading-relaxed">
@@ -118,15 +122,15 @@ if (!checkDBConnection()) {
     </div>
 
     <!-- FORM EXPIRED / DISABLED NOTICE -->
-    <div id="admission-unavailable-card" class="hidden bg-white rounded-3xl border border-amber-200 shadow-sm p-8 text-center space-y-3">
+    <div id="admission-unavailable-card" class="<?= $admissionGateOpen ? 'hidden' : '' ?> bg-white rounded-3xl border border-amber-200 shadow-sm p-8 text-center space-y-3">
       <span class="material-symbols-outlined text-4xl text-amber-600">event_busy</span>
       <h3 class="text-xl font-extrabold text-slate-900">Application Link Unavailable</h3>
-      <p id="admission-unavailable-reason" class="text-xs text-slate-600"></p>
+      <p id="admission-unavailable-reason" class="text-xs text-slate-600"><?= htmlspecialchars((string)($admissionGate['reason'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
       <a href="/" class="inline-block px-5 py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Return to Portal</a>
     </div>
 
     <!-- ADMISSION FORM CONTAINER -->
-    <div id="admission-form-card" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+    <div id="admission-form-card" class="<?= $admissionGateOpen ? '' : 'hidden' ?> bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
 
       <!-- WIZARD STEP PROGRESS TRACKER -->
       <div class="space-y-4">
@@ -689,6 +693,12 @@ if (!checkDBConnection()) {
         if (dynamicFormToken) qs.set('token', dynamicFormToken);
         const res = await fetch('/api/public/form-config' + (qs.toString() ? '?' + qs.toString() : ''));
         const data = await res.json();
+        if (data.newAdmissionEnabled === false && !data.form) {
+          document.getElementById('admission-unavailable-reason').textContent = data.newAdmissionReason || 'New admissions are currently closed.';
+          document.getElementById('admission-unavailable-card').classList.remove('hidden');
+          document.getElementById('admission-form-card').classList.add('hidden');
+          return;
+        }
         if (data.formError) {
           document.getElementById('admission-unavailable-reason').textContent = data.formError;
           document.getElementById('admission-unavailable-card').classList.remove('hidden');

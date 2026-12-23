@@ -757,6 +757,35 @@ function getBeltExamGateStatus(?PDO $db, $institutionId = null) {
     return ['enabled' => true, 'reason' => null];
 }
 
+// Centralised New Admission Portal Visibility & Access Gate
+// Defaults to ENABLED when the configuration keys have never been set so the
+// public New Admission link and /admission portal work out of the box.
+function getNewAdmissionGateStatus(?PDO $db, $institutionId = null) {
+    if (!$db) {
+        return ['enabled' => false, 'reason' => 'Database connection unavailable.'];
+    }
+    $cfg = [];
+    try {
+        foreach ($db->query("SELECT `key`, `value` FROM config")->fetchAll() as $r) {
+            $cfg[$r['key']] = $r['value'];
+        }
+    } catch (Throwable $e) {}
+
+    $falsey = static function ($v) {
+        if ($v === false || $v === 0 || $v === '0') return true;
+        $s = strtolower(trim((string)$v));
+        return in_array($s, ['0', 'false', 'off', 'no'], true);
+    };
+
+    $explicitOff = (array_key_exists('newAdmissionEnabled', $cfg) && $falsey($cfg['newAdmissionEnabled']))
+        || (array_key_exists('new_admission_active', $cfg) && $falsey($cfg['new_admission_active']));
+    if ($explicitOff) {
+        return ['enabled' => false, 'reason' => 'New admissions are currently disabled by administration.'];
+    }
+
+    return ['enabled' => true, 'reason' => null];
+}
+
 /**
  * Increment MAJOR.MINOR.PATCH using strict 0-9 counter rollover per segment
  * (e.g. 1.4.6 -> 1.4.7, 1.4.9 -> 1.5.0, 1.9.9 -> 2.0.0).
@@ -1279,22 +1308,29 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $sidebarTitle = $overrideText('sidebarTitle', 120) ?: $title;
     $sidebarSubtitle = $overrideText('sidebarSubtitle', 120) ?: $footerText;
 
+    $sidebarLogoIconOnly = $bool('sidebarLogoIconOnly', false);
     $loginShowLogo = $bool('loginShowLogo', true);
     $loginShowTitle = $bool('loginShowTitle', true);
+    $loginShowSubtitle = $bool('loginShowSubtitle', true);
     $loginShowVersion = $bool('loginShowVersion', true);
-    $loginLogoUrl = $overrideUrl('loginLogoUrl') ?: $appIcon;
+    $loginLogoIconOnly = $bool('loginLogoIconOnly', false);
+    $loginLogoUrl = $overrideUrl('loginLogoUrl') ?: ($loginLogoIconOnly ? $appIcon : $logo);
     $loginTitle = $overrideText('loginTitle', 120) ?: $title;
     $loginSubtitle = $overrideText('loginSubtitle', 120) ?: $subtitle;
 
     $mobileShowLogo = $bool('mobileShowLogo', true);
     $mobileShowTitle = $bool('mobileShowTitle', true);
-    $mobileLogoUrl = $overrideUrl('mobileLogoUrl') ?: $appIcon;
+    $mobileLogoIconOnly = $bool('mobileLogoIconOnly', false);
+    $mobileLogoUrl = $overrideUrl('mobileLogoUrl') ?: ($mobileLogoIconOnly ? $appIcon : $logo);
     $mobileTitle = $overrideText('mobileTitle', 120) ?: $title;
 
+    $idCardShowLogo = $bool('idCardShowLogo', true);
+    $idCardShowTitle = $bool('idCardShowTitle', true);
     $idCardShowBranch = $bool('idCardShowBranch', true);
     $idCardShowContact = $bool('idCardShowContact', true);
     $idCardShowQr = $bool('idCardShowQr', true);
-    $idCardLogoUrl = $overrideUrl('idCardLogoUrl') ?: $logo;
+    $idCardLogoIconOnly = $bool('idCardLogoIconOnly', false);
+    $idCardLogoUrl = $overrideUrl('idCardLogoUrl') ?: ($idCardLogoIconOnly ? $appIcon : $logo);
     $idCardTitle = $overrideText('idCardTitle', 120) ?: $title;
     $idCardFooterNote = $overrideText('idCardFooterNote', 200) ?: 'Scan QR to verify authenticity';
     $idCardContactPhone = $overrideText('idCardContactPhone', 40) ?: $contactPhone;
@@ -1330,22 +1366,29 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'sidebarShowLogo' => $sidebarShowLogo,
         'sidebarShowTitle' => $sidebarShowTitle,
         'sidebarShowSubtitle' => $sidebarShowSubtitle,
+        'sidebarLogoIconOnly' => $sidebarLogoIconOnly,
         'sidebarLogoUrl' => $sidebarLogoUrl,
         'sidebarTitle' => $sidebarTitle,
         'sidebarSubtitle' => $sidebarSubtitle,
         'loginShowLogo' => $loginShowLogo,
         'loginShowTitle' => $loginShowTitle,
+        'loginShowSubtitle' => $loginShowSubtitle,
         'loginShowVersion' => $loginShowVersion,
+        'loginLogoIconOnly' => $loginLogoIconOnly,
         'loginLogoUrl' => $loginLogoUrl,
         'loginTitle' => $loginTitle,
         'loginSubtitle' => $loginSubtitle,
         'mobileShowLogo' => $mobileShowLogo,
         'mobileShowTitle' => $mobileShowTitle,
+        'mobileLogoIconOnly' => $mobileLogoIconOnly,
         'mobileLogoUrl' => $mobileLogoUrl,
         'mobileTitle' => $mobileTitle,
+        'idCardShowLogo' => $idCardShowLogo,
+        'idCardShowTitle' => $idCardShowTitle,
         'idCardShowBranch' => $idCardShowBranch,
         'idCardShowContact' => $idCardShowContact,
         'idCardShowQr' => $idCardShowQr,
+        'idCardLogoIconOnly' => $idCardLogoIconOnly,
         'idCardLogoUrl' => $idCardLogoUrl,
         'idCardTitle' => $idCardTitle,
         'idCardFooterNote' => $idCardFooterNote,
@@ -1389,19 +1432,32 @@ function getPublicBrandingPayload(?PDO $db = null) {
         'legalContent' => $b['legalContent'],
         'contactPhone' => $b['contactPhone'],
         'contactEmail' => $b['contactEmail'],
+        'sidebarShowLogo' => $b['sidebarShowLogo'],
+        'sidebarShowTitle' => $b['sidebarShowTitle'],
+        'sidebarShowSubtitle' => $b['sidebarShowSubtitle'],
+        'sidebarLogoIconOnly' => $b['sidebarLogoIconOnly'],
+        'sidebarLogoUrl' => $b['sidebarLogoUrl'],
+        'sidebarTitle' => $b['sidebarTitle'],
+        'sidebarSubtitle' => $b['sidebarSubtitle'],
         'loginShowLogo' => $b['loginShowLogo'],
         'loginShowTitle' => $b['loginShowTitle'],
+        'loginShowSubtitle' => $b['loginShowSubtitle'],
         'loginShowVersion' => $b['loginShowVersion'],
+        'loginLogoIconOnly' => $b['loginLogoIconOnly'],
         'loginLogoUrl' => $b['loginLogoUrl'],
         'loginTitle' => $b['loginTitle'],
         'loginSubtitle' => $b['loginSubtitle'],
         'mobileShowLogo' => $b['mobileShowLogo'],
         'mobileShowTitle' => $b['mobileShowTitle'],
+        'mobileLogoIconOnly' => $b['mobileLogoIconOnly'],
         'mobileLogoUrl' => $b['mobileLogoUrl'],
         'mobileTitle' => $b['mobileTitle'],
+        'idCardShowLogo' => $b['idCardShowLogo'],
+        'idCardShowTitle' => $b['idCardShowTitle'],
         'idCardShowBranch' => $b['idCardShowBranch'],
         'idCardShowContact' => $b['idCardShowContact'],
         'idCardShowQr' => $b['idCardShowQr'],
+        'idCardLogoIconOnly' => $b['idCardLogoIconOnly'],
         'idCardLogoUrl' => $b['idCardLogoUrl'],
         'idCardTitle' => $b['idCardTitle'],
         'idCardFooterNote' => $b['idCardFooterNote'],
@@ -1444,9 +1500,11 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
 
     $boolKeys = [
         'sidebarShowLogo', 'sidebarShowTitle', 'sidebarShowSubtitle',
-        'loginShowLogo', 'loginShowTitle', 'loginShowVersion',
+        'loginShowLogo', 'loginShowTitle', 'loginShowSubtitle', 'loginShowVersion',
         'mobileShowLogo', 'mobileShowTitle',
-        'idCardShowBranch', 'idCardShowContact', 'idCardShowQr'
+        'idCardShowLogo', 'idCardShowTitle', 'idCardShowBranch', 'idCardShowContact', 'idCardShowQr',
+        // Full logo vs icon-only display mode (mutually exclusive per area; 'true' = icon-only)
+        'sidebarLogoIconOnly', 'loginLogoIconOnly', 'mobileLogoIconOnly', 'idCardLogoIconOnly'
     ];
     foreach ($boolKeys as $key) {
         if (!array_key_exists($key, $input)) continue;
@@ -1552,6 +1610,13 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
         }
     }
 
+    if (array_key_exists('newAdmissionEnabled', $input)) {
+        $updates['newAdmissionEnabled'] = filter_var($input['newAdmissionEnabled'], FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+        $updates['new_admission_active'] = filter_var($input['newAdmissionEnabled'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';
+    }
+    if (array_key_exists('new_admission_active', $input)) {
+        $updates['new_admission_active'] = filter_var($input['new_admission_active'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';
+    }
     if (array_key_exists('beltExamEnabled', $input)) {
         $updates['beltExamEnabled'] = filter_var($input['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
         $updates['belt_exam_active'] = filter_var($input['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0';

@@ -16,6 +16,9 @@ if (!checkDBConnection()) {
     exit;
 }
 $initialBeltExamGate = getBeltExamGateStatus(getDB());
+$initialNewAdmissionGate = getNewAdmissionGateStatus(getDB());
+$showBeltExamLoginLink = !empty($initialBeltExamGate['enabled']);
+$showNewAdmissionLoginLink = !empty($initialNewAdmissionGate['enabled']);
 // Server-side root branding: title, subtitle, logo, favicon, icons, colors,
 // footer/support/privacy/terms links, login background, legal copy, Google OAuth.
 $brand = getSiteBrandingConfig(getDB(), 'inst_default', false);
@@ -83,7 +86,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <h1 id="login-title-wrap" class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2<?= $brand['loginShowTitle'] ? '' : ' hidden' ?>">
           <span id="login-app-title"><?= $esc($brand['loginTitle']) ?></span>
         </h1>
-        <p id="login-subtitle" class="text-xs text-slate-500 font-medium<?= ($brand['loginSubtitle'] !== '' && $brand['loginShowTitle']) ? '' : ' hidden' ?>"><?= $esc($brand['loginSubtitle']) ?></p>
+        <p id="login-subtitle" class="text-xs text-slate-500 font-medium<?= ($brand['loginSubtitle'] !== '' && $brand['loginShowSubtitle']) ? '' : ' hidden' ?>"><?= $esc($brand['loginSubtitle']) ?></p>
         <span class="px-3.5 py-1 rounded-full text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 shadow-sm<?= $brand['loginShowVersion'] ? '' : ' hidden' ?>" id="login-app-version-line">v<?= htmlspecialchars(APP_VERSION) ?></span>
       </div>
 
@@ -140,9 +143,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         </div>
 <?php endif; ?>
 
-        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center">
-          <span id="login-belt-exam-sep" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-slate-300">|</span>
-          <a id="login-belt-exam-link" href="/belt-exam" class="<?= !empty($initialBeltExamGate['enabled']) ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+        <div id="login-public-links" class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center<?= ($showBeltExamLoginLink || $showNewAdmissionLoginLink) ? '' : ' hidden' ?>">
+          <a id="login-new-admission-link" href="/admission" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+            <span class="material-symbols-outlined text-sm">person_add</span>
+            <span>New Admission</span>
+          </a>
+          <span id="login-belt-exam-sep" class="<?= ($showBeltExamLoginLink && $showNewAdmissionLoginLink) ? '' : 'hidden' ?> text-slate-300">|</span>
+          <a id="login-belt-exam-link" href="/belt-exam" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
@@ -402,7 +409,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         </div>
 
-        <a href="#" id="sidebar-report-bug-btn" onclick="openBugReportWizard()" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group">
+        <a href="javascript:void(0)" id="sidebar-report-bug-btn" onclick="event.preventDefault(); openBugReportWizard(); return false;" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group">
           <span class="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-400 group-hover:text-indigo-600 transition-colors">
             <span class="material-symbols-outlined text-sm">bug_report</span>
             Report a Bug
@@ -525,11 +532,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 0: ADMIN OVERVIEW & TENANT CARDS    -->
       <!-- ========================================== -->
       <div id="view-admin-dashboard" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Admin Dashboard</h2>
-            <p class="page-subtitle">Organisation-wide overview of branches, users, admissions and activity.</p>
-          </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
           <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
@@ -612,11 +614,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 1: OPERATIONAL DASHBOARD VIEW       -->
       <!-- ========================================== -->
       <div id="view-dashboard" class="tab-content hidden space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Operations Dashboard</h2>
-            <p class="page-subtitle">Daily snapshot of students, attendance and fee collection.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <button data-perm="financials:create" class="open-record-payment-modal action-btn-write px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
@@ -711,11 +708,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 2: STUDENT ATTENDANCE TRACKER       -->
       <!-- ========================================== -->
       <div id="view-attendance" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Student Attendance</h2>
-            <p class="page-subtitle">Mark daily attendance, review history and share holiday notices.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <button id="mark-all-present-btn" data-perm="attendance:create" class="action-btn-write px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl transition flex items-center gap-1">
@@ -788,11 +780,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 2.5: STAFF ATTENDANCE MANAGEMENT    -->
       <!-- ========================================== -->
       <div id="view-staff-attendance" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Staff Attendance</h2>
-            <p class="page-subtitle">Track instructor and staff attendance by date.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <input type="date" id="staff-attendance-date" onchange="renderStaffAttendance()" class="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold" />
@@ -825,11 +812,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 3: SCAN FOR ATTENDANCE VIEW         -->
       <!-- ========================================== -->
       <div id="view-kiosk" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">QR Attendance Kiosk</h2>
-            <p class="page-subtitle">Scan student or staff QR passes to log attendance instantly.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end">
           <button id="toggle-camera-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-2">
@@ -878,11 +860,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 4: TRAINING SCHEDULE & TIMINGS      -->
       <!-- ========================================== -->
       <div id="view-schedule" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Training Schedule &amp; Timings</h2>
-            <p class="page-subtitle">Plan sessions, assign instructors and publish branch timings.</p>
-          </div>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 flex-wrap flex-1">
@@ -925,11 +902,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 5: STUDENT DIRECTORY VIEW          -->
       <!-- ========================================== -->
       <div id="view-directory" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Student Directory</h2>
-            <p class="page-subtitle">Search, manage and enrol members across your permitted branches.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
           <input type="file" id="students-csv-file-input" accept=".csv" class="hidden" />
@@ -1030,11 +1002,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 6: ID CARDS (TABULAR FORMAT)        -->
       <!-- ========================================== -->
       <div id="view-idcards" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">ID Cards</h2>
-            <p class="page-subtitle">Preview, download and email digital student and staff ID cards.</p>
-          </div>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="relative flex-1 max-w-xs w-full">
@@ -1076,11 +1043,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
       <!-- ========================================== -->
       <div id="view-financials" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Finance, Ledger &amp; Expenses</h2>
-            <p class="page-subtitle">Invoices, payments, expenses and vendor records in one place.</p>
-          </div>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2.5">
@@ -1261,11 +1223,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 7.6: MULTIPLE BRANCH MANAGEMENT     -->
       <!-- ========================================== -->
       <div id="view-branches" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Branch Management</h2>
-            <p class="page-subtitle">Create, reorder and manage academy branch locations.</p>
-          </div>
         </div>
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
           <div class="text-xs text-slate-600 flex items-center gap-2">
@@ -1285,11 +1242,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8: STAFF DIRECTORY (TABULAR FORMAT) -->
       <!-- ========================================== -->
       <div id="view-manager-users" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Staff Directory</h2>
-            <p class="page-subtitle">View staff accounts and responsibilities for your scope.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end">
           <button data-perm="users:create" onclick="openAddStaffModal()" type="button" class="action-btn-write px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5 shrink-0">
@@ -1354,11 +1306,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE: APPLICATION CONSOLE (3 TABS)       -->
       <!-- ========================================== -->
       <div id="view-belt-exam" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Applications Console</h2>
-            <p class="page-subtitle">Review admission applications, belt exam forms and custom submissions.</p>
-          </div>
         </div>
         <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
           <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
@@ -1379,6 +1326,26 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         <!-- TAB 1: NEW ADMISSION APPLICATIONS -->
         <div id="app-console-sec-admissions" class="space-y-6">
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4" data-perm="applications:manage">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600">tune</span>
+                <h3 class="font-extrabold text-sm text-slate-900 uppercase tracking-wider">New Admission Portal Access</h3>
+              </div>
+              <span id="new-admission-active-status-badge" class="px-3 py-1 bg-emerald-50 text-emerald-700 font-bold text-xs rounded-full border border-emerald-200">Active</span>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-4">
+              <label for="cfg-new-admission-enabled" class="cursor-pointer min-w-0">
+                <h4 class="font-semibold text-xs text-slate-900">Enable New Admission</h4>
+                <p class="text-[11px] text-slate-500">Controls login link visibility, the public /admission form and submission intake</p>
+              </label>
+              <label for="cfg-new-admission-enabled" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
+                <input type="checkbox" id="cfg-new-admission-enabled" onchange="toggleNewAdmissionActivation(this.checked)" class="oxy-check" />
+                <span class="text-[11px] font-semibold text-slate-700">Enabled</span>
+              </label>
+            </div>
+          </div>
+
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2 text-slate-900">
@@ -1556,11 +1523,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8.5: SUPPORT TICKETS (OPS PORTAL)   -->
       <!-- ========================================== -->
       <div id="view-support" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Support Tickets</h2>
-            <p class="page-subtitle">Raise and track support cases for your branch or organisation.</p>
-          </div>
         </div>
         <div class="flex items-center justify-end gap-2">
           <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
@@ -1596,11 +1558,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8.6: MEMBER / CANDIDATE PORTAL      -->
       <!-- ========================================== -->
       <div id="view-member-portal" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title">Member Portal</h2>
-            <p class="page-subtitle">Manage your membership details, fees, attendance and support requests.</p>
-          </div>
         </div>
 
         <!-- Member Section 1: My Profile (Default Landing) -->
@@ -1828,11 +1785,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 9: SYSTEM ADMINISTRATION PANEL      -->
       <!-- ========================================== -->
       <div id="view-admin-settings" class="tab-content space-y-5">
-        <div class="page-header">
-          <div class="min-w-0">
-            <h2 class="page-title" id="admin-section-title">Administration</h2>
-            <p class="page-subtitle">Platform configuration, access policies and operational controls.</p>
-          </div>
         </div>
         <div class="space-y-5">
           <!-- Area 0.5: Root-Only Multi-Branch Management (Single Organization) -->
@@ -1977,6 +1929,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-title" class="oxy-check" /> Show Title</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-subtitle" class="oxy-check" /> Show Subtitle</label>
                   </div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Full Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Icon Only</label>
+                  </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Sidebar Logo URL Override</label>
                     <input type="text" id="cfg-sidebar-logo-url" class="w-full" placeholder="inherit core logo" />
@@ -1996,8 +1952,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Login Page</div>
                   <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-logo" class="oxy-check" /> Show Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-title" class="oxy-check" /> Show Title &amp; Subtitle</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-title" class="oxy-check" /> Show Title</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-subtitle" class="oxy-check" /> Show Subtitle</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-version" class="oxy-check" /> Show Version</label>
+                  </div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Full Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Icon Only</label>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Login Logo URL Override</label>
@@ -2020,6 +1981,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-logo" class="oxy-check" /> Show Logo</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-title" class="oxy-check" /> Show Title</label>
                   </div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Full Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Icon Only</label>
+                  </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Mobile Logo URL Override</label>
                     <input type="text" id="cfg-mobile-logo-url" class="w-full" placeholder="inherit app icon" />
@@ -2034,9 +1999,15 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                   <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">ID Cards (Digital ID &amp; PNG Download)</div>
                   <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-logo" class="oxy-check" /> Show Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-title" class="oxy-check" /> Show Title</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-branch" class="oxy-check" /> Show Branch</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-contact" class="oxy-check" /> Show Contact</label>
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-qr" class="oxy-check" /> Show QR Code</label>
+                  </div>
+                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Full Logo</label>
+                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Icon Only</label>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">ID Card Logo URL Override</label>
@@ -4185,7 +4156,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div>
             <div class="flex items-center gap-2">
               <h3 class="font-extrabold text-lg text-slate-900" id="sp-header-name">Staff Name</h3>
-              <span id="sp-header-role" class="bg-blue-600 text-white text-[10px] font-bold py-0.5 px-2 rounded-full uppercase">Role</span>
+              <span id="sp-header-role" class="role-badge role-global_manager">ROLE</span>
             </div>
             <div class="text-xs text-slate-600 font-mono flex items-center gap-2 mt-0.5">
               <span>Staff ID: <strong class="text-blue-600" id="sp-header-id">OxyFitSTF202601</strong></span>

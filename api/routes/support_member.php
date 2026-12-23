@@ -107,11 +107,12 @@ function handleSupportAndMemberRoutes($path, $method) {
             $user = requireAuth();
             if (!$db) jsonError('Database unavailable.', 503);
             $isMember = isMemberPortalRole($user['role'] ?? '');
-            if (!$isMember && !isRootUser($user) && !isTenantAdmin($user['role']) && !hasPermission($user, 'support', 'create')) {
+            $body = getJsonBody();
+            $isSelfBugReportReq = !empty($body['selfReport']) || stripos(trim((string)($body['category'] ?? '')), 'bug report') === 0;
+            if (!$isMember && !$isSelfBugReportReq && !isRootUser($user) && !isTenantAdmin($user['role']) && !hasPermission($user, 'support', 'create')) {
                 jsonError('403 Forbidden. Permission required to submit support ticket.', 403);
             }
 
-            $body = getJsonBody();
             $subject = trim((string)($body['subject'] ?? ''));
             $description = trim((string)($body['description'] ?? ''));
             $category = trim((string)($body['category'] ?? 'General Query')) ?: 'General Query';

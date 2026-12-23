@@ -107,9 +107,8 @@ function handleCoreRoutes($path, $method) {
         }
         if ($targetBranch !== 'all') {
             assertBranchAccess($user, $targetBranch, $targetInst);
-        } elseif (!isSuperAdminRole($user['role']) && !isTenantAdmin($user['role']) && normalizeRoleKey($user['role']) !== 'global_manager') {
-            jsonError('403 Forbidden. Only administrators and managers can view all branches.', 403);
         }
+        // 'all' is allowed for every role: queries are clamped to permitted branches.
 
         $token = $user['sessionToken'] ?? getRequestBearerToken();
         if ($token) {
@@ -1785,16 +1784,26 @@ function handleCoreRoutes($path, $method) {
         $replacePrefix = $driver === 'mysql' ? 'REPLACE INTO' : 'INSERT OR REPLACE INTO';
 
         if (!$isRoot) {
-            // Non-root admin or manager may update Belt Exam portal configuration ONLY
-            $allowedTenantCfgKeys = ['beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry'];
+            // Non-root admin or manager may update portal availability configuration ONLY
+            $allowedBeltKeys = ['beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry'];
+            $allowedAdmissionKeys = ['newAdmissionEnabled', 'new_admission_active'];
+            $allowedTenantCfgKeys = array_merge($allowedBeltKeys, $allowedAdmissionKeys);
             foreach (array_keys($body) as $k) {
                 if (!in_array($k, $allowedTenantCfgKeys, true)) {
                     jsonError('403 Forbidden. Core platform configuration is restricted to Root Administrator.', 403);
                 }
             }
-            $canToggleBeltExam = isTenantAdmin($user['role']) || normalizeRoleKey($user['role']) === 'global_manager' || hasPermission($user, 'settings', 'configure') || hasPermission($user, 'exams', 'manage');
-            if (!$canToggleBeltExam) {
+            $roleKey = normalizeRoleKey($user['role']);
+            $isTenantAdminRole = isTenantAdmin($user['role']);
+            $canToggleBeltExam = $isTenantAdminRole || $roleKey === 'global_manager' || hasPermission($user, 'settings', 'configure') || hasPermission($user, 'exams', 'manage');
+            $canToggleNewAdmission = $isTenantAdminRole || $roleKey === 'global_manager' || hasPermission($user, 'applications', 'manage') || hasPermission($user, 'applications', 'configure') || hasPermission($user, 'settings', 'configure');
+            $hasBeltKeys = count(array_intersect(array_keys($body), $allowedBeltKeys)) > 0;
+            $hasAdmissionKeys = count(array_intersect(array_keys($body), $allowedAdmissionKeys)) > 0;
+            if ($hasBeltKeys && !$canToggleBeltExam) {
                 jsonError('403 Forbidden. Administration or manager role required to configure Belt Exam Portal.', 403);
+            }
+            if ($hasAdmissionKeys && !$canToggleNewAdmission) {
+                jsonError('403 Forbidden. Administration or manager role required to configure New Admission Portal.', 403);
             }
             $sanTenant = oxyfitSanitizeConfigUpdates($body, oxyfitLoadConfigMap($db), false);
             if (!empty($sanTenant['errors'])) {
@@ -1808,14 +1817,18 @@ function handleCoreRoutes($path, $method) {
             }
             if ($instId === 'inst_default') {
                 $cStmt = $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)");
-                foreach (['beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry'] as $bk) {
+                foreach ($allowedTenantCfgKeys as $bk) {
                     if (array_key_exists($bk, $sanTenant['updates'])) {
                         $cStmt->execute([$bk, (string)$sanTenant['updates'][$bk]]);
                     }
                 }
             }
-            logAudit('settings', 'tenant_config_updated', 'institution', $instId, 'Updated Belt Exam Portal configuration.', array_keys($body), $user);
-            jsonResponse(['success' => true, 'message' => 'Belt Exam configuration updated successfully.']);
+            $portalLabels = [];
+            if ($hasBeltKeys) $portalLabels[] = 'Belt Exam';
+            if ($hasAdmissionKeys) $portalLabels[] = 'New Admission';
+            $portalLabel = implode(' & ', $portalLabels) ?: 'Portal';
+            logAudit('settings', 'tenant_config_updated', 'institution', $instId, "Updated {$portalLabel} Portal configuration.", array_keys($body), $user);
+            jsonResponse(['success' => true, 'message' => "{$portalLabel} configuration updated successfully."]);
         }
 
         // Root global configuration — strict whitelist + validation (no arbitrary keys/secrets)
@@ -1824,15 +1837,16 @@ function handleCoreRoutes($path, $method) {
             'footerText', 'footerLink', 'supportUrl', 'privacyUrl', 'termsUrl', 'legalContent',
             'loginBackgroundUrl', 'receiptHeader', 'receiptFooter', 'whatsappSignature',
             'contactPhone', 'contactEmail',
-            'sidebarShowLogo', 'sidebarShowTitle', 'sidebarShowSubtitle',
+            'sidebarShowLogo', 'sidebarShowTitle', 'sidebarShowSubtitle', 'sidebarLogoIconOnly',
             'sidebarLogoUrl', 'sidebarTitle', 'sidebarSubtitle',
-            'loginShowLogo', 'loginShowTitle', 'loginShowVersion',
+            'loginShowLogo', 'loginShowTitle', 'loginShowSubtitle', 'loginShowVersion', 'loginLogoIconOnly',
             'loginLogoUrl', 'loginTitle', 'loginSubtitle',
-            'mobileShowLogo', 'mobileShowTitle', 'mobileLogoUrl', 'mobileTitle',
-            'idCardShowBranch', 'idCardShowContact', 'idCardShowQr',
+            'mobileShowLogo', 'mobileShowTitle', 'mobileLogoIconOnly', 'mobileLogoUrl', 'mobileTitle',
+            'idCardShowLogo', 'idCardShowTitle', 'idCardShowBranch', 'idCardShowContact', 'idCardShowQr', 'idCardLogoIconOnly',
             'idCardLogoUrl', 'idCardTitle', 'idCardFooterNote',
             'idCardContactPhone', 'idCardContactEmail',
             'beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry',
+            'newAdmissionEnabled', 'new_admission_active',
             'googleOAuthEnabled', 'googleClientId', 'googleClientSecret', 'googleClientSecretClear',
             'smtp'
         ];

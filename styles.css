@@ -686,7 +686,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .role-root, .role-super_admin { background-color: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
 .role-admin { background-color: #fef3c7; color: #92400e; border-color: #fcd34d; }
 .role-tenant_admin { background-color: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
-.role-manager { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+.role-manager, .role-global_manager { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
 .role-branch_manager { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
 .role-receptionist, .role-staff { background-color: #d1fae5; color: #065f46; border-color: #6ee7b7; }
 .role-member, .role-student, .role-candidate { background-color: #cffafe; color: #155e75; border-color: #67e8f9; }
@@ -895,28 +895,3 @@ tr[data-selected="true"] * {
   white-space: pre-line;
 }
 
-/* Unified page header used across every role and view */
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-.page-title {
-  font-size: 1.125rem;
-  line-height: 1.4;
-  font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.01em;
-  margin: 0;
-}
-.page-subtitle {
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: #64748b;
-  margin: 0.15rem 0 0;
-}
-@media (max-width: 639px) {
-  .page-title { font-size: 1rem; }
-}

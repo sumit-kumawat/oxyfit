@@ -386,9 +386,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             jsonError('This account is not active. Please contact your administrator.', 403);
         }
 
-        $initialBranch = (isRootUser($liveUser) || isTenantAdmin((string)($liveUser['role'] ?? '')))
-            ? 'all'
-            : ((string)($row['activeBranchId'] ?? '') !== '' ? (string)$row['activeBranchId'] : (string)($liveUser['branchId'] ?? 'HQ'));
+        $initialBranch = 'all';
         $finalDto = sanitizeUserDto($liveUser, $db, $initialBranch, (string)($row['institutionId'] ?? 'inst_default'));
         $finalDto['linkedStudentId'] = $liveUser['linkedStudentId'] ?? null;
 

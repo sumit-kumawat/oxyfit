@@ -148,6 +148,7 @@ function handlePublicRoutes($path, $method) {
         }
 
         $gate = getBeltExamGateStatus($db, $instId);
+        $admissionGate = getNewAdmissionGateStatus($db, $instId);
         $branding = getPublicBrandingPayload($db ?: null);
 
         jsonResponse([
@@ -159,6 +160,8 @@ function handlePublicRoutes($path, $method) {
             'branches' => $branches,
             'beltExamEnabled' => $gate['enabled'],
             'beltExamReason' => $gate['reason'],
+            'newAdmissionEnabled' => $admissionGate['enabled'],
+            'newAdmissionReason' => $admissionGate['reason'],
             'form' => $form ? [
                 'id' => $form['id'],
                 'slug' => $form['slug'],
@@ -204,6 +207,8 @@ function handlePublicRoutes($path, $method) {
         $brandEmail = $safeContact($pubBrand['idCardContactEmail'] ?? '', 160) ?: $safeContact($pubBrand['contactEmail'] ?? '', 160);
         $brandFooterNote = $safeContact($pubBrand['idCardFooterNote'] ?? '', 200);
         $brandShow = [
+            'idCardShowLogo' => ($pubBrand['idCardShowLogo'] ?? true) !== false,
+            'idCardShowTitle' => ($pubBrand['idCardShowTitle'] ?? true) !== false,
             'idCardShowBranch' => ($pubBrand['idCardShowBranch'] ?? true) !== false,
             'idCardShowContact' => ($pubBrand['idCardShowContact'] ?? true) !== false,
             'idCardShowQr' => ($pubBrand['idCardShowQr'] ?? true) !== false,
@@ -255,6 +260,8 @@ function handlePublicRoutes($path, $method) {
                 'contactPhone' => $brandPhone,
                 'contactEmail' => $brandEmail,
                 'idCardFooterNote' => $brandFooterNote,
+                'idCardShowLogo' => $brandShow['idCardShowLogo'],
+                'idCardShowTitle' => $brandShow['idCardShowTitle'],
                 'idCardShowBranch' => $brandShow['idCardShowBranch'],
                 'idCardShowContact' => $brandShow['idCardShowContact'],
                 'idCardShowQr' => $brandShow['idCardShowQr'],
@@ -268,7 +275,7 @@ function handlePublicRoutes($path, $method) {
         }
 
         // Also support Staff / Employee verification by Staff ID (excluding Root/Super Admin accounts)
-        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
+        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin', 'admin', 'tenant_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
         $uStmt->execute([$id]);
         $staff = $uStmt->fetch();
         if ($staff) {
@@ -297,6 +304,8 @@ function handlePublicRoutes($path, $method) {
                 'contactPhone' => $brandPhone,
                 'contactEmail' => $brandEmail,
                 'idCardFooterNote' => $brandFooterNote,
+                'idCardShowLogo' => $brandShow['idCardShowLogo'],
+                'idCardShowTitle' => $brandShow['idCardShowTitle'],
                 'idCardShowBranch' => $brandShow['idCardShowBranch'],
                 'idCardShowContact' => $brandShow['idCardShowContact'],
                 'idCardShowQr' => $brandShow['idCardShowQr'],
@@ -362,6 +371,15 @@ function handlePublicRoutes($path, $method) {
         }
         if (!$db) {
             jsonError('Database unavailable.', 503);
+        }
+
+        // Default public New Admission portal honours the central availability gate.
+        // Custom application forms (formSlug) have their own independent lifecycle.
+        if (empty($body['formSlug'])) {
+            $admissionGate = getNewAdmissionGateStatus($db, 'inst_default');
+            if (!$admissionGate['enabled']) {
+                jsonError($admissionGate['reason'] ?: 'New admissions are currently disabled by administration.', 403);
+            }
         }
 
         $firstName = oxyfitSafeText($body['firstName'] ?? '', 80);

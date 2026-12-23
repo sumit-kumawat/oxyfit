@@ -288,7 +288,9 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
 
     $resolvedBranch = $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ');
     if ($activeBranchId) {
-        if ($activeBranchId === 'all' && (isRootUser($role) || isTenantAdmin($role) || $role === 'global_manager')) {
+        if ($activeBranchId === 'all') {
+            // 'all' means "all branches permitted to this user"; backend queries
+            // remain clamped to the user's permitted branchIds via buildScopeWhere().
             $resolvedBranch = 'all';
         } elseif (isRootUser($role) || isTenantAdmin($role) || in_array($activeBranchId, $branchIds, true) || in_array('*', $branchIds, true)) {
             $resolvedBranch = $activeBranchId;
@@ -405,9 +407,8 @@ function getCurrentUser() {
                     $headerBranch = null;
                 }
             }
-            if ($headerBranch === 'all' && !in_array($liveRole, ['admin', 'global_manager'], true)) {
-                $headerBranch = null;
-            }
+            // 'all' is always clamped server-side to the user's permitted branches
+            // (getScopedBranchIds/buildScopeWhere), so every role can default to it.
         }
 
         $activeBranch = $headerBranch ?: ($sessionRow['activeBranchId'] ?? ($liveUser['branchId'] ?? 'HQ'));
@@ -510,7 +511,7 @@ function authenticateUser($username, $password) {
 
     $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), $user['id']]);
 
-    $initialBranch = (isRootUser($user) || isTenantAdmin($user['role'] ?? '')) ? 'all' : ($user['branchId'] ?? 'HQ');
+    $initialBranch = 'all';
     $dto = sanitizeUserDto($user, $db, $initialBranch, $user['institutionId'] ?? 'inst_default');
     $dto['linkedStudentId'] = $user['linkedStudentId'] ?? null;
     $token = bin2hex(random_bytes(24));

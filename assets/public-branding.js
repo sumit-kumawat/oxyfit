@@ -32,7 +32,8 @@
     try {
       const res = await fetch('/api/public/branding', { credentials: 'same-origin' });
       if (!res.ok) return;
-      b = (await res.json()) || {};
+      const payload = (await res.json()) || {};
+      b = payload.branding || payload;
     } catch (e) {
       return; // Branding is progressive enhancement; the page still works offline.
     }
