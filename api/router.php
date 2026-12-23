@@ -173,6 +173,36 @@ if (!$isPaymentCallbackPath && !verifyCsrfRequest()) {
     jsonError('CSRF validation failed. Refresh the page and try again.', 403);
 }
 
+// Never allow browsers or proxies to cache API responses (they may contain session-scoped data).
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
+
+// Global server-side authentication gate (defense in depth over per-route requireAuth()).
+// Every API path not explicitly public requires a live, non-expired session; unauthenticated
+// callers get a hard 401 before any route handler or data source is touched.
+$publicExactPaths = [
+    '/version', '/public/version',
+    '/public/captcha', '/public/branding', '/public/form-config',
+    '/public/admissions', '/admissions',
+    '/public/belt-exam', '/belt-exam',
+    '/public/applications/submit',
+    '/auth/reset-password', '/auth/request-reset',
+    '/public/contact', '/public/enquiry',
+    '/login', '/logout', '/verify-session',
+    '/auth/google/start', '/auth/google/callback', '/auth/google/exchange', '/auth/google/signup',
+];
+$publicPrefixes = ['/public/verify-athlete', '/public/candidate-details'];
+$isPublicApiPath = in_array($path, $publicExactPaths, true) || $isPaymentCallbackPath;
+if (!$isPublicApiPath) {
+    foreach ($publicPrefixes as $prefix) {
+        if (strpos($path, $prefix) === 0) { $isPublicApiPath = true; break; }
+    }
+}
+if (!$isPublicApiPath && !getCurrentUser()) {
+    jsonError('Unauthorized. Session expired or invalid token.', 401);
+}
+
 // Route Dispatch Pipeline
 require_once __DIR__ . '/routes/public.php';
 require_once __DIR__ . '/routes/core.php';

@@ -817,7 +817,7 @@ function handleCommsAdminRoutes($path, $method) {
                 $db->prepare("DELETE FROM {$table}")->execute();
                 $cleared++;
             }
-            logAudit('audit_logs', 'all_logs_cleared', 'system', 'all', "Permanently purged all system logs across {$tables} (deep clean).", ['tables' => $tables], $user);
+            logAudit('audit_logs', 'all_logs_cleared', 'system', 'all', "Permanently purged all system logs across " . implode(', ', $tables) . " (deep clean).", ['tables' => $tables], $user);
             jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => 'All system logs permanently purged (activity, audit, email, WhatsApp and notification logs).']);
         } else {
             $targetInst = isRootUser($user) && $reqInst !== '' ? $reqInst : $instId;
@@ -1277,15 +1277,15 @@ function handleCommsAdminRoutes($path, $method) {
             foreach ($tables as $t) {
                 try {
                     $rows = $db->query("SELECT * FROM {$t}")->fetchAll(PDO::FETCH_ASSOC);
-                    fputcsv($out, ["=== TABLE: {$t} (" . count($rows) . " rows) ==="]);
+                    fputcsv($out, ["=== TABLE: {$t} (" . count($rows) . " rows) ==="], ',', '"', '');
                     if (!empty($rows)) {
-                        fputcsv($out, array_keys($rows[0]));
+                        fputcsv($out, array_keys($rows[0]), ',', '"', '');
                         foreach ($rows as $r) {
                             if ($t === 'users' && isset($r['password'])) $r['password'] = '[REDACTED]';
-                            fputcsv($out, array_map(fn($v) => sanitizeCsvCell($v), array_values($r)));
+                            fputcsv($out, array_map(fn($v) => sanitizeCsvCell($v), array_values($r)), ',', '"', '');
                         }
                     }
-                    fputcsv($out, []);
+                    fputcsv($out, [], ',', '"', '');
                 } catch (Throwable $e) {}
             }
             fclose($out);

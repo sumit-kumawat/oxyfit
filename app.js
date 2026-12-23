@@ -72,6 +72,10 @@ let appState = {
   gatewayOrder: null,
   paymentReturnHandled: false,
   memberUpiOrder: null,
+  memberUpiStatusTimer: null,
+  memberUpiStatusBusy: false,
+  memberDues: null,
+  memberAmountTouched: false,
   memberPaymentGateway: {},
   memberBankDetails: {},
   paymentOrders: [],
@@ -132,12 +136,111 @@ function getAuthHeaders(extra = {}) {
   return headers;
 }
 
+// ==========================================
+// SERVER-SIDE SESSION ENFORCEMENT HELPERS
+// ==========================================
+// The dashboard markup (#app-wrapper) is rendered by index.php ONLY for a live
+// server-side session. When it is absent the page is the login-only shell and no
+// authenticated view/API may be initialized.
+function hasServerDashboardShell() {
+  return !!document.getElementById('app-wrapper');
+}
+
+function isServerAuthenticatedShell() {
+  return window.OXYFIT_SERVER_AUTHENTICATED === true;
+}
+
+function clearStoredCredentials() {
+  try {
+    localStorage.removeItem('oxyfit_token');
+    localStorage.removeItem('oxyfit_user');
+    sessionStorage.removeItem('oxyfit_token');
+    sessionStorage.removeItem('oxyfit_user');
+  } catch (e) {}
+}
+
+// Drop any token/user left in browser storage from a previous session without touching the DOM.
+function revokeStaleClientSession() {
+  let token = '';
+  try {
+    token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token') || '';
+  } catch (e) {}
+  if (token) {
+    // Best-effort server-side revocation so the orphaned token cannot be replayed.
+    try {
+      fetch(getApiUrl('/api/logout'), {
+        method: 'POST',
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }),
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(() => {});
+    } catch (e) {}
+  }
+  clearStoredCredentials();
+  appState.currentUser = null;
+  appState.isAuthenticated = false;
+}
+
+let _sessionExpiryRedirecting = false;
+
+// Full document navigation back to the server: the server decides whether the
+// authenticated dashboard or the login-only shell is emitted. No client-side
+// show/hide of protected markup is used to "log out".
+function redirectToServerLogin(reason = '') {
+  if (_sessionExpiryRedirecting) return;
+  _sessionExpiryRedirecting = true;
+  try {
+    clearStoredCredentials();
+    if (reason) sessionStorage.setItem('oxyfit_last_logout_reason', reason);
+    else sessionStorage.removeItem('oxyfit_last_logout_reason');
+    sessionStorage.setItem('oxyfit_reauth_guard', '1');
+  } catch (e) {}
+  window.location.replace('/');
+}
+
+function handleSessionExpired() {
+  redirectToServerLogin('expired');
+}
+
+function storeSessionTokenForReload(user, token) {
+  try {
+    if (token) {
+      localStorage.setItem('oxyfit_token', token);
+      sessionStorage.setItem('oxyfit_token', token);
+    }
+    if (user) {
+      localStorage.setItem('oxyfit_user', JSON.stringify(user));
+      sessionStorage.setItem('oxyfit_user', JSON.stringify(user));
+    }
+    sessionStorage.removeItem('oxyfit_reauth_guard');
+  } catch (e) {}
+}
+
+// Called after a successful credential exchange. On the login-only page the dashboard
+// markup does not exist client-side, so navigate to let the server render it for the
+// freshly established session. Returns true when the in-page app shell was entered.
+function finishLoginAndEnterApp(user, token, pushHistory) {
+  if (!hasServerDashboardShell()) {
+    storeSessionTokenForReload(user, token);
+    try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
+    window.location.replace('/' + (window.location.hash && window.location.hash !== '#login' ? window.location.hash : ''));
+    return false;
+  }
+  applyAuthenticatedSession(user, token, pushHistory);
+  return true;
+}
+
 async function apiFetch(url, options = {}) {
   const opts = { ...options };
   opts.headers = getAuthHeaders(options.headers || {});
+  opts.credentials = opts.credentials || 'same-origin';
+  opts.cache = opts.cache || 'no-store';
   const res = await fetch(getApiUrl(url), opts);
-  if (res.status === 401 && appState.isAuthenticated && !url.includes('/login')) {
-    triggerLogout(false);
+  if (res.status === 401 && !url.includes('/login') && !url.includes('/logout') && !url.includes('/verify-session')) {
+    if (hasServerDashboardShell() || appState.isAuthenticated) {
+      // Expired/invalid session: force a server-side re-auth with no interactive dialog.
+      handleSessionExpired();
+    }
   }
   return res;
 }
@@ -150,8 +253,14 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
   delete fetchOpts.timeout;
 
   try {
-    const response = await fetch(getApiUrl(url), fetchOpts);
+    const response = await fetch(getApiUrl(url), { ...fetchOpts, credentials: fetchOpts.credentials || 'same-origin', cache: 'no-store' });
     clearTimeout(timeoutId);
+    if (response.status === 401 && !url.includes('/login') && !url.includes('/verify-session')) {
+      if (hasServerDashboardShell() || appState.isAuthenticated) {
+        handleSessionExpired();
+      }
+      return { data: null, error: 'Session expired. Redirecting to sign in…' };
+    }
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       throw new Error((data && data.error) || `HTTP ${response.status}`);
@@ -159,6 +268,7 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
     return { data, error: null };
   } catch (err) {
     clearTimeout(timeoutId);
+    if (_sessionExpiryRedirecting) return { data: null, error: 'Session expired.' };
     if (retries > 0 && err.name !== 'AbortError') {
       await new Promise(res => setTimeout(res, delay));
       return fetchWithRetry(url, options, retries - 1, delay * 2);
@@ -192,6 +302,9 @@ window.retryLoadAllData = async function () {
 };
 
 window.toggleMobileSidebar = function (open) {
+  // On small mobile devices the desktop sidebar is completely hidden by CSS and
+  // navigation happens through the bottom app bar + "More" sheet instead.
+  if (window.matchMedia('(max-width: 767px)').matches) return;
   const sidebar = document.getElementById('desktop-sidebar');
   const backdrop = document.getElementById('mobile-sidebar-backdrop');
   if (!sidebar || !backdrop) return;
@@ -205,9 +318,221 @@ window.toggleMobileSidebar = function (open) {
 };
 
 // ==========================================
+// RESPONSIVE NAVIGATION (MOBILE / TABLET / DESKTOP)
+// ==========================================
+const SIDEBAR_COLLAPSE_KEY = 'oxyfit_sidebar_collapsed';
+
+function applySidebarCollapsed(collapsed) {
+  const sidebar = document.getElementById('desktop-sidebar');
+  if (!sidebar) return;
+  sidebar.classList.toggle('sidebar-collapsed', !!collapsed);
+  const icon = document.getElementById('sidebar-collapse-icon');
+  if (icon) icon.textContent = collapsed ? 'chevron_right' : 'chevron_left';
+  const btn = document.getElementById('sidebar-collapse-toggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+  }
+  sidebar.querySelectorAll('.sidebar-nav-item').forEach(link => {
+    const label = link.querySelector('span.truncate')?.textContent?.trim();
+    if (label) link.title = collapsed ? label : '';
+  });
+}
+
+window.toggleSidebarCollapse = function (force) {
+  const sidebar = document.getElementById('desktop-sidebar');
+  if (!sidebar) return;
+  const next = typeof force === 'boolean' ? force : !sidebar.classList.contains('sidebar-collapsed');
+  applySidebarCollapsed(next);
+  try { localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? '1' : '0'); } catch (e) {}
+};
+
+function syncSidebarCollapseForViewport() {
+  if (typeof hasServerDashboardShell === 'function' && !hasServerDashboardShell()) return;
+  const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
+  if (isDesktop) {
+    // Desktop & large screens: sidebar always visible and open by default.
+    applySidebarCollapsed(false);
+    return;
+  }
+  let stored = false;
+  try { stored = localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1'; } catch (e) {}
+  applySidebarCollapsed(stored);
+}
+
+function refreshMobileMoreSheet() {
+  const list = document.getElementById('mobile-more-list');
+  if (!list) return;
+  const title = document.getElementById('mobile-more-title');
+  const subtitle = document.getElementById('mobile-more-subtitle');
+  const groups = [
+    { id: 'operational-sidebar-nav', title: 'Operations Menu' },
+    { id: 'member-sidebar-nav', title: 'Member Portal' },
+    { id: 'administrative-sidebar-section', title: 'Administration' }
+  ];
+  let activeGroup = null;
+  for (const g of groups) {
+    const el = document.getElementById(g.id);
+    if (!el || el.classList.contains('hidden')) continue;
+    if (window.getComputedStyle(el).display === 'none') continue;
+    activeGroup = g;
+    break;
+  }
+  list.innerHTML = '';
+  if (!activeGroup) return;
+  if (title) title.textContent = activeGroup.title;
+  if (subtitle) subtitle.textContent = 'All menu items for your role';
+
+  const rootUser = isSuperAdminRole(appState.userRole);
+  const seen = new Set();
+  const source = document.getElementById(activeGroup.id);
+  source.querySelectorAll('a[data-tab]').forEach(link => {
+    if (link.classList.contains('hidden')) return;
+    if (link.closest('#bottom-manager-users-box.hidden')) return;
+    if (link.classList.contains('root-only-nav') && !rootUser) return;
+    if (link.style.display === 'none') return;
+    const tab = link.getAttribute('data-tab');
+    const adminSec = link.getAttribute('data-admin-sec');
+    const memberSec = link.getAttribute('data-member-sec');
+    if (!tab) return;
+    if (!isTabAllowedForRole(tab, appState.userRole, adminSec)) return;
+    const key = `${tab}|${adminSec || ''}|${memberSec || ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const clone = link.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    clone.classList.add('mobile-more-item');
+    list.appendChild(clone);
+  });
+
+  // Report a Bug stays available to every non-root role (hidden for root).
+  const bugBtn = document.getElementById('sidebar-report-bug-btn');
+  if (bugBtn && !bugBtn.classList.contains('hidden') && rootUser === false) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mobile-more-danger';
+    btn.innerHTML = '<span class="material-symbols-outlined text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0">bug_report</span><span>Report a Bug</span>';
+    btn.addEventListener('click', () => {
+      window.toggleMobileMoreSheet(false);
+      if (typeof window.openBugReportWizard === 'function') window.openBugReportWizard();
+    });
+    list.appendChild(btn);
+  }
+}
+
+window.toggleMobileMoreSheet = function (open) {
+  const sheet = document.getElementById('mobile-more-sheet');
+  const backdrop = document.getElementById('mobile-more-backdrop');
+  const btn = document.getElementById('mobile-more-btn');
+  if (!sheet || !backdrop) return;
+  const shouldOpen = typeof open === 'boolean' ? open : !sheet.classList.contains('is-open');
+  if (shouldOpen) {
+    refreshMobileMoreSheet();
+    backdrop.classList.remove('hidden');
+    sheet.classList.add('is-open');
+    sheet.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('mobile-sheet-open');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  } else {
+    backdrop.classList.add('hidden');
+    sheet.classList.remove('is-open');
+    sheet.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('mobile-sheet-open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+};
+
+function setupResponsiveNavigation() {
+  syncSidebarCollapseForViewport();
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      syncSidebarCollapseForViewport();
+      if (window.matchMedia('(min-width: 768px)').matches) {
+        window.toggleMobileMoreSheet(false);
+      }
+    }, 120);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') window.toggleMobileMoreSheet(false);
+  });
+}
+
+// ==========================================
 // INITIALIZATION
 // ==========================================
+const LOGIN_SAFE_INITIALIZERS = [
+  setupAuthHandlers,
+  setupPasswordResetHandlers,
+  setupGoogleAuthHandlers,
+  setupLightboxSystem,
+  setupGlobalPopupDismissal,
+  setupLogoRefreshHandler
+];
+
+function runInitializerSafe(fn) {
+  try {
+    if (typeof fn === 'function') fn();
+  } catch (err) {
+    console.warn(`[Init Warning] ${fn.name || 'init'}:`, err);
+  }
+}
+
 async function initApp() {
+  const hasShell = hasServerDashboardShell();
+
+  // ---------------------------------------------------------------
+  // LOGIN-ONLY SHELL (server did not emit the dashboard markup)
+  // ---------------------------------------------------------------
+  if (!hasShell) {
+    // Wipe/revoke any stale client-side credentials from a previous session before
+    // attaching handlers (e.g. the Google code exchange checks for stored tokens).
+    revokeStaleClientSession();
+
+    LOGIN_SAFE_INITIALIZERS.forEach(runInitializerSafe);
+    syncLoginBeltExamLinkVisibility();
+
+    // Surface the reason if the server bounced us here after expiry/inactivity.
+    try {
+      const reason = sessionStorage.getItem('oxyfit_last_logout_reason');
+      if (reason) {
+        sessionStorage.removeItem('oxyfit_last_logout_reason');
+        const alertEl = document.getElementById('inactivity-logout-alert');
+        if (alertEl) {
+          if (reason === 'expired' && !alertEl.querySelector('[data-expiry-msg]')) {
+            const span = alertEl.querySelector('span:last-child');
+            if (span) span.textContent = 'Your session expired. Please sign in again.';
+          }
+          alertEl.classList.remove('hidden');
+        }
+      }
+      sessionStorage.removeItem('oxyfit_reauth_guard');
+    } catch (e) {}
+
+    // Self-service reset link landing: /?reset_token=... opens the reset form on the login card.
+    try {
+      const bootParams = new URLSearchParams(window.location.search || '');
+      const resetToken = bootParams.get('reset_token');
+      if (resetToken) {
+        const clean = new URLSearchParams(window.location.search);
+        clean.delete('reset_token');
+        const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+        window.history.replaceState(null, '', cleanUrl);
+        showLoginScreen();
+        window.openResetTokenPanel(resetToken);
+      }
+    } catch (e) {
+      console.warn('[Reset Token Boot]', e);
+    }
+    return;
+  }
+
+  // ---------------------------------------------------------------
+  // AUTHENTICATED SERVER-RENDERED SHELL
+  // ---------------------------------------------------------------
   const initializers = [
     setupBrowserHistoryNavigation,
     setupSyncChannel,
@@ -227,6 +552,7 @@ async function initApp() {
     setupLogoRefreshHandler,
     setupKioskScanner,
     setupPhotoUploader,
+    setupBrandingUploaders,
     setupFormsAndCalculators,
     setupAdminSettingsForms,
     setupPaymentStudentSearch,
@@ -242,38 +568,27 @@ async function initApp() {
     setupBeltExamAndCustomFormsHandlers,
     setupWhatsAppConfigHandler,
     setupTemplatesNotificationsWorkflowsHandlers,
-    setupSupportAndMemberPortalHandlers
+    setupSupportAndMemberPortalHandlers,
+    setupResponsiveNavigation
   ];
 
-  initializers.forEach(fn => {
-    try {
-      if (typeof fn === 'function') fn();
-    } catch (err) {
-      console.warn(`[Init Warning] ${fn.name || 'init'}:`, err);
-    }
-  });
-
+  initializers.forEach(runInitializerSafe);
   syncLoginBeltExamLinkVisibility();
+  setupSessionLifecycleGuards();
 
   try {
-    await checkAuth();
-    // Self-service reset link landing: /?reset_token=... opens the reset form on the login card.
+    const authed = await checkAuth();
+
+    // Strip any reset-link token on an authenticated shell (reset flow is for the login view).
     try {
       const bootParams = new URLSearchParams(window.location.search || '');
-      const resetToken = bootParams.get('reset_token');
-      if (resetToken) {
-        const clean = new URLSearchParams(window.location.search);
-        clean.delete('reset_token');
-        const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
-        window.history.replaceState(null, '', cleanUrl);
-        showLoginScreen();
-        window.openResetTokenPanel(resetToken);
-        return;
+      if (bootParams.has('reset_token')) {
+        bootParams.delete('reset_token');
+        window.history.replaceState(null, '', window.location.pathname + (bootParams.toString() ? '?' + bootParams : ''));
       }
-    } catch (e) {
-      console.warn('[Reset Token Boot]', e);
-    }
-    if (appState.isAuthenticated) {
+    } catch (e) {}
+
+    if (authed && appState.isAuthenticated) {
       await loadDatabase();
       await renderAllViews();
       if (canUserAccessModule('applications') && !isSuperAdminRole(appState.userRole)) {
@@ -282,6 +597,42 @@ async function initApp() {
     }
   } catch (err) {
     console.error('[Init Auth Error]', err);
+  }
+}
+
+// Re-check the server session when the tab regains focus, and defeat the browser
+// back/forward cache restoring a previously rendered authenticated document.
+function setupSessionLifecycleGuards() {
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!hasServerDashboardShell() || !appState.isAuthenticated || _sessionExpiryRedirecting) return;
+    verifyActiveSession();
+  });
+}
+
+let _sessionRevalidateInFlight = false;
+async function verifyActiveSession() {
+  if (_sessionRevalidateInFlight || _sessionExpiryRedirecting) return;
+  _sessionRevalidateInFlight = true;
+  try {
+    const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token') || '';
+    const headers = withCsrfHeaders({ 'Content-Type': 'application/json' });
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(getApiUrl('/api/verify-session'), {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify(token ? { token } : {})
+    });
+    if (res.status === 401) handleSessionExpired();
+  } catch (e) {
+    // Network hiccup: keep the current view; normal API calls will surface real 401s.
+  } finally {
+    _sessionRevalidateInFlight = false;
   }
 }
 
@@ -443,6 +794,12 @@ const OPS_ROLE_DEFAULT_TABS = {
 
 const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
 
+// Roles allowed to review the member approval queue (mirrors backend $approvalManagerRoles).
+function isMemberApprovalManagerRole(role) {
+  const r = normalizeRoleKey(role);
+  return ['admin', 'global_manager', 'branch_manager', 'receptionist'].includes(r);
+}
+
 function isTabAllowedForRole(tabId, role, adminSec = null) {
   const r = String(role || 'viewer').toLowerCase();
   if (isSuperAdminRole(r)) {
@@ -460,13 +817,16 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     // Admin is strictly scoped to System Administration (Operations Console & Root Core are hidden deeply)
     if (tabId === 'admin-dashboard') return true;
     if (tabId === 'admin-settings') {
-      const rootOnlySecs = ['institutions', 'branches', 'branding', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger'];
+      const rootOnlySecs = ['institutions', 'branches', 'branding', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
   }
   if (['admin-dashboard', 'admin-settings'].includes(tabId)) {
     if (tabId === 'admin-settings' && adminSec === 'rbac' && canUserAccessModule('rbac', 'manage')) {
+      return true;
+    }
+    if (tabId === 'admin-settings' && adminSec === 'approvals' && isMemberApprovalManagerRole(r)) {
       return true;
     }
     return false;
@@ -757,6 +1117,7 @@ function renderActivityLogsList() {
 // BROWSER HISTORY & GLOBAL SEARCH
 // ==========================================
 function setupBrowserHistoryNavigation() {
+  if (!hasServerDashboardShell()) return;
   const hash = (window.location.hash || '').replace(/^#/, '');
   if (hash && hash !== 'login') {
     const parts = hash.split('/');
@@ -938,6 +1299,7 @@ window.selectSearchInvoice = function (id) {
 };
 
 function setupLogoRefreshHandler() {
+  if (!hasServerDashboardShell()) return;
   document.getElementById('sidebar-logo-container')?.addEventListener('click', async () => {
     await loadDatabase();
     await renderAllViews();
@@ -948,10 +1310,17 @@ function setupLogoRefreshHandler() {
 // ==========================================
 // AUTHENTICATION & SESSION MANAGEMENT
 // ==========================================
+// Revokes the session server-side (awaited by callers that log out) and clears local state.
 function clearSessionStore() {
   const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
+  let revoke = Promise.resolve();
   if (token) {
-    fetch(getApiUrl('/api/logout'), { method: 'POST', headers: withCsrfHeaders({ 'Authorization': `Bearer ${token}` }) }).catch(() => {});
+    revoke = fetch(getApiUrl('/api/logout'), {
+      method: 'POST',
+      headers: withCsrfHeaders({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }),
+      credentials: 'same-origin',
+      keepalive: true
+    }).catch(() => {});
   }
   localStorage.clear();
   sessionStorage.clear();
@@ -963,27 +1332,70 @@ function clearSessionStore() {
   appState.attendance = [];
   appState.users = [];
   appState.activityLogs = [];
+  return revoke;
 }
 
 async function checkAuth() {
-  const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
-  if (token) {
-    try {
-      const res = await fetch(getApiUrl('/api/verify-session'), {
-        method: 'POST',
-        headers: withCsrfHeaders({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }),
-        body: JSON.stringify({ token })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.valid && data.user) {
-          applyAuthenticatedSession(data.user, token, false);
-          return true;
-        }
-      }
-    } catch (e) {}
+  const storedToken = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token') || '';
+  // The HttpOnly oxyfit_session cookie is sent automatically (credentials: same-origin);
+  // the Authorization header is added only when a token is stored client-side.
+  const headers = withCsrfHeaders({ 'Content-Type': 'application/json' });
+  if (storedToken) headers['Authorization'] = `Bearer ${storedToken}`;
+
+  let data = null;
+  try {
+    const res = await fetch(getApiUrl('/api/verify-session'), {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify(storedToken ? { token: storedToken } : {})
+    });
+    if (res.ok) data = await res.json().catch(() => null);
+  } catch (e) {
+    data = null;
   }
-  clearSessionStore();
+
+  if (data && data.valid && data.user) {
+    const serverUserId = window.OXYFIT_SERVER_USER_ID;
+    if (typeof serverUserId === 'string' && serverUserId && String(data.user.id) !== serverUserId) {
+      // Stored client token resolves to a different account than the one the server
+      // rendered the shell for. Never mix identities: drop the stale token and reload
+      // so the server decides using its own session cookie.
+      clearStoredCredentials();
+      appState.currentUser = null;
+      appState.isAuthenticated = false;
+      let guard = false;
+      try { guard = sessionStorage.getItem('oxyfit_reauth_guard') === '1'; } catch (e) {}
+      if (!guard) {
+        try { sessionStorage.setItem('oxyfit_reauth_guard', '1'); } catch (e) {}
+        window.location.replace('/');
+      } else {
+        try { sessionStorage.removeItem('oxyfit_reauth_guard'); } catch (e) {}
+        showLoginScreen();
+      }
+      return false;
+    }
+    try { sessionStorage.removeItem('oxyfit_reauth_guard'); } catch (e) {}
+    const token = data.user.sessionToken || storedToken || '';
+    applyAuthenticatedSession(data.user, token, false);
+    return true;
+  }
+
+  // Server rejected/absent session: wipe local credentials and never uncover the dashboard.
+  clearStoredCredentials();
+  appState.currentUser = null;
+  appState.isAuthenticated = false;
+  let guard = false;
+  try {
+    guard = sessionStorage.getItem('oxyfit_reauth_guard') === '1';
+    sessionStorage.setItem('oxyfit_reauth_guard', '1');
+  } catch (e) {}
+  if (hasServerDashboardShell() && !guard) {
+    window.location.replace('/');
+    return false;
+  }
+  try { sessionStorage.removeItem('oxyfit_reauth_guard'); } catch (e) {}
   showLoginScreen();
   return false;
 }
@@ -1069,11 +1481,13 @@ async function performLogin(username, password) {
       method: 'POST',
       headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'same-origin',
+      cache: 'no-store',
       body: JSON.stringify({ username: userVal, password: passVal })
     });
     const data = await res.json().catch(() => null);
     if (res.ok && data && data.success && data.token && data.user) {
-      applyAuthenticatedSession(data.user, data.token, true);
+      const entered = finishLoginAndEnterApp(data.user, data.token, true);
+      if (!entered) return true; // navigating to the server-rendered authenticated shell
       await loadDatabase();
       await renderAllViews();
       if (canUserAccessModule('applications') && !isSuperAdminRole(appState.userRole)) loadPendingAdmissions().catch(() => {});
@@ -1329,7 +1743,8 @@ function setupGoogleAuthHandlers() {
           }
           if (ok) {
             stripGoogleParams();
-            applyAuthenticatedSession(suData.user, suData.token, true);
+            const entered = finishLoginAndEnterApp(suData.user, suData.token, true);
+            if (!entered) return;
             await loadDatabase();
             await renderAllViews();
             if (typeof window.showCustomAlert === 'function') {
@@ -1380,6 +1795,7 @@ function setupGoogleAuthHandlers() {
             method: 'POST',
             headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
             credentials: 'same-origin',
+            cache: 'no-store',
             body: JSON.stringify({ code })
           });
           exData = await res.json().catch(() => null);
@@ -1392,6 +1808,12 @@ function setupGoogleAuthHandlers() {
           msg = 'Network error completing Google sign-in.';
         }
         if (ok) {
+          if (!hasServerDashboardShell()) {
+            storeSessionTokenForReload(exData.user, exData.token);
+            try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
+            window.location.replace('/');
+            return;
+          }
           window.history.replaceState(null, '', cleanUrl);
           applyAuthenticatedSession(exData.user, exData.token, true);
           await loadDatabase();
@@ -1415,12 +1837,28 @@ window.triggerLogout = async function (isInactivity = false) {
     const ok = await showCustomConfirm({ title: 'Sign Out', message: 'Are you sure you want to sign out of your account?', confirmText: 'Sign Out', type: 'warning' });
     if (!ok) return;
   }
+  if (typeof stopMemberUpiStatusPolling === 'function') stopMemberUpiStatusPolling();
   if (inactivityTimer) clearTimeout(inactivityTimer);
-  clearSessionStore();
+  document.querySelectorAll('.modal-backdrop-container').forEach(m => m.classList.add('hidden'));
+  document.getElementById('admin-profile-dropdown')?.classList.add('hidden');
+  try {
+    const revoke = clearSessionStore();
+    if (revoke && typeof revoke.then === 'function') {
+      await Promise.race([revoke, new Promise(res => setTimeout(res, 1200))]);
+    }
+  } catch (e) {}
+  if (hasServerDashboardShell()) {
+    // Full document navigation to the server-rendered login shell: the authenticated
+    // DOM is discarded and cannot be restored from history or the back/forward cache.
+    try {
+      sessionStorage.setItem('oxyfit_last_logout_reason', isInactivity ? 'inactivity' : 'logout');
+      sessionStorage.setItem('oxyfit_reauth_guard', '1');
+    } catch (e) {}
+    window.location.replace('/');
+    return;
+  }
   if (window.history && window.history.pushState) window.history.pushState(null, '', '#login');
   document.getElementById('inactivity-logout-alert')?.classList.toggle('hidden', !isInactivity);
-  document.getElementById('admin-profile-dropdown')?.classList.add('hidden');
-  document.querySelectorAll('.modal-backdrop-container').forEach(m => m.classList.add('hidden'));
   showLoginScreen();
   showToast(isInactivity ? 'Your session expired due to inactivity. Please sign in again.' : 'Signed out.');
 };
@@ -1462,6 +1900,9 @@ function applyRolePermissions() {
   // Payslips disabled for Admin and Root
   document.getElementById('sp-tab-btn-payslips')?.classList.toggle('hidden', isRoot || isTenantAdm);
   document.getElementById('sp-btn-generate-payslip')?.classList.toggle('hidden', isRoot || isTenantAdm);
+  // Root reviews bug reports in the Bug Tracker and no longer has a Report Bug option.
+  // Every other authorised role (including members) keeps the reporting wizard.
+  document.getElementById('sidebar-report-bug-btn')?.classList.toggle('hidden', isRoot);
 
   if (isMember) {
     opsNav?.classList.add('hidden');
@@ -1478,6 +1919,7 @@ function applyRolePermissions() {
     document.getElementById('header-admissions-btn')?.classList.add('hidden');
     document.getElementById('mobile-admissions-btn')?.classList.add('hidden');
     document.getElementById('usr-institution-wrapper')?.classList.add('hidden');
+    refreshMobileMoreSheet();
     return;
   }
 
@@ -1505,17 +1947,22 @@ function applyRolePermissions() {
     document.getElementById('mobile-admissions-btn')?.classList.add('hidden');
     document.getElementById('usr-institution-wrapper')?.classList.toggle('hidden', !isRoot);
   } else {
-    // Operational roles see Operations Console; System Administration hidden (except RBAC if manager explicitly granted)
+    // Operational roles see Operations Console; System Administration hidden (except RBAC / Member Approvals when permitted)
     opsNav?.classList.remove('hidden');
     if (opsNav) opsNav.style.display = 'block';
     const mgrRbac = canUserAccessModule('rbac', 'manage');
-    adminSec?.classList.toggle('hidden', !mgrRbac);
+    // NOTE: tenant "admin" role is handled by the tenant-admin branch above. Operational roles
+    // here are global_manager / branch_manager / receptionist (plus instructor / viewer).
+    const canApprovals = isMemberApprovalManagerRole(role) && role !== 'admin';
+    const showAdminSide = mgrRbac || canApprovals;
+    adminSec?.classList.toggle('hidden', !showAdminSide);
     if (adminSec) {
-      adminSec.style.display = mgrRbac ? 'block' : 'none';
-      if (mgrRbac) {
+      adminSec.style.display = showAdminSide ? 'block' : 'none';
+      if (showAdminSide) {
         adminSec.querySelectorAll('[data-tab]').forEach(el => {
           const sec = el.getAttribute('data-admin-sec');
-          el.classList.toggle('hidden', sec !== 'rbac');
+          const permitted = (sec === 'rbac' && mgrRbac) || (sec === 'approvals' && canApprovals);
+          el.classList.toggle('hidden', !permitted);
         });
       }
     }
@@ -1560,6 +2007,11 @@ function applyRolePermissions() {
     }
     el.classList.toggle('hidden', !allowed);
   });
+
+  refreshMobileMoreSheet();
+  // Keep tablet collapse tooltips in sync after permission changes.
+  const sidebar = document.getElementById('desktop-sidebar');
+  if (sidebar?.classList.contains('sidebar-collapsed')) applySidebarCollapsed(true);
 }
 
 function setupAdminProfileDropdown() {
@@ -1876,7 +2328,7 @@ async function saveDatabase() {
 }
 
 function setupSyncChannel() {
-  if (!syncChannel) return;
+  if (!syncChannel || !hasServerDashboardShell()) return;
   syncChannel.onmessage = async (event) => {
     if (event.data && event.data.type === 'OxyFit_DB_UPDATE') {
       applyLoadedData(event.data.payload);
@@ -2161,6 +2613,7 @@ function updateDynamicBrandingUI() {
   }
   const pubAdmLink = document.getElementById('public-admission-open-link');
   if (pubAdmLink) pubAdmLink.classList.toggle('opacity-50', !admEnabled);
+  if (typeof window.refreshBrandingPreviews === 'function') window.refreshBrandingPreviews();
 }
 
 // ==========================================
@@ -2168,6 +2621,7 @@ function updateDynamicBrandingUI() {
 // ==========================================
 function setupNavigation() {
   document.addEventListener('click', (e) => {
+    if (!hasServerDashboardShell()) return;
     const link = e.target.closest('[data-tab]');
     if (!link || link.getAttribute('target') === '_blank') return;
     e.preventDefault();
@@ -2184,6 +2638,7 @@ function setupNavigation() {
     // Immediate active state change BEFORE rendering to eliminate click-to-highlight delay
     updateSidebarNavHighlight(targetTab, adminSec || appState.activeAdminSec, memberSec || appState.activeMemberSec);
     toggleMobileSidebar(false);
+    window.toggleMobileMoreSheet(false);
 
     if (targetTab === 'manager-users') {
       handleManagerUserManagementClick();
@@ -2245,6 +2700,11 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
     const isTarget = lt === 'admin-settings' ? (tabId === 'admin-settings' && ls === adminSec) : (lt === tabId);
     setMobileNavState(link, isTarget, 'font-semibold');
   });
+
+  // Keep the mobile "More" sheet's active highlight in sync while open.
+  if (document.getElementById('mobile-more-sheet')?.classList.contains('is-open')) {
+    refreshMobileMoreSheet();
+  }
 }
 
 function switchTab(tabId, pushHistory = true) {
@@ -2334,11 +2794,15 @@ function switchTab(tabId, pushHistory = true) {
 window.switchMemberSection = function (secName, pushHistory = true) {
   const valid = ['profile', 'fees', 'support', 'attendance'];
   const target = valid.includes(secName) ? secName : 'profile';
+  if (target !== 'fees' && typeof stopMemberUpiStatusPolling === 'function') stopMemberUpiStatusPolling();
   appState.activeMemberSec = target;
   switchTab('member-portal', pushHistory);
   document.querySelectorAll('.member-sec-panel').forEach(p => p.classList.add('hidden'));
   document.getElementById(`member-sec-${target}`)?.classList.remove('hidden');
   updateSidebarNavHighlight('member-portal', null, target);
+  if (target === 'fees' && appState.memberUpiOrder && !appState.memberApprovalRestricted && (appState.memberUpiOrder.serverStatus || 'pending') === 'pending') {
+    if (typeof startMemberUpiStatusPolling === 'function') startMemberUpiStatusPolling(appState.memberUpiOrder.orderId);
+  }
 };
 
 function switchAdminSection(secName, pushHistory = true) {
@@ -2367,10 +2831,12 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'ecosystem-id') loadAdminIdFormatsForm();
   if (secName === 'rbac') loadRbacPolicyPage();
   if (secName === 'users') renderAdminUsersTable();
+  if (secName === 'approvals') loadMemberApprovalsSection();
   if (secName === 'payments') loadAdminPaymentGateway();
   if (secName === 'bank') loadTenantBankDetails();
   if (secName === 'orders') loadAdminPaymentOrders();
   if (secName === 'support') loadSupportTickets('admin');
+  if (secName === 'bug-tracker') loadBugTrackerSection();
   if (secName === 'smtp') loadSmtpConfigForm();
   if (secName === 'whatsapp') loadWhatsAppConfig();
   if (secName === 'templates') renderMessageTemplates();
@@ -2409,6 +2875,8 @@ async function renderAllViews() {
       if (appState.activeAdminSec === 'whatsapp') loadWhatsAppConfig();
       if (appState.activeAdminSec === 'notifications') loadNotificationsCenter();
       if (appState.activeAdminSec === 'orders') loadAdminPaymentOrders();
+      if (appState.activeAdminSec === 'approvals') loadMemberApprovalsSection();
+      if (appState.activeAdminSec === 'bug-tracker') loadBugTrackerSection();
     }
     return;
   }
@@ -2464,9 +2932,18 @@ function renderAdminDashboard() {
     setT('adm-kpi-attendance-rate', `${ov.attendanceRate || 0}%`);
     setT('adm-kpi-attendance-sub', `${ov.presentToday || 0} Present Today`);
     setT('adm-kpi-total-revenue', `₹${Number(ov.totalRevenue || 0).toLocaleString('en-IN')}`);
+    setT('adm-kpi-revenue-sub', `Today ₹${Number(ov.revenueToday || 0).toLocaleString('en-IN')} • This month ₹${Number(ov.revenueThisMonth || 0).toLocaleString('en-IN')}`);
     setT('adm-kpi-total-expenses', `₹${Number(ov.totalExpenses || 0).toLocaleString('en-IN')}`);
     setT('adm-kpi-outstanding-dues', `₹${Number(ov.outstandingDues || 0).toLocaleString('en-IN')}`);
     setT('adm-kpi-dues-sub', `${ov.dueStudents || 0} Due • ${ov.upcomingStudents || 0} Upcoming • ${ov.advanceStudents || 0} Advance`);
+    setT('adm-fin-upcoming', `₹${Number(ov.upcomingExpected || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-upcoming-sub', `${ov.upcomingStudents || 0} upcoming admission${(ov.upcomingStudents || 0) === 1 ? '' : 's'}`);
+    setT('adm-fin-advance', `₹${Number(ov.totalAdvance || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-advance-sub', `${ov.advanceStudents || 0} student${(ov.advanceStudents || 0) === 1 ? '' : 's'} in advance`);
+    setT('adm-fin-due', `₹${Number(ov.outstandingDues || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-due-sub', `${ov.dueStudents || 0} student${(ov.dueStudents || 0) === 1 ? '' : 's'} due`);
+    setT('adm-fin-paid', `₹${Number(ov.totalRevenue || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-paid-sub', `${ov.paidStudents || 0} fully paid student${(ov.paidStudents || 0) === 1 ? '' : 's'}`);
   } else {
     const students = appState.students || [];
     const users = appState.users || [];
@@ -2474,14 +2951,21 @@ function renderAdminDashboard() {
     const todayStr = getTodayDateStr();
     const presentToday = activeStudents.filter(s => getStudentAttendanceStatus(s, todayStr) === 'present').length;
     const attRate = activeStudents.length > 0 ? Math.round((presentToday / activeStudents.length) * 100) : 0;
-    const revTotal = (appState.financials || []).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+    const verifiedFin = (appState.financials || []).filter(isVerifiedPaidFinancial);
+    const revTotal = verifiedFin.reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
     const expTotal = (appState.expenses || []).reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
     const salTotal = (appState.staffSalaries || []).reduce((sum, s) => sum + (parseFloat(s.paidAmount ?? s.amount) || 0), 0);
-    let outstandingDues = 0;
+    let outstandingDues = 0, totalAdvance = 0, upcomingExpected = 0, dueStudents = 0, advanceStudents = 0, upcomingStudents = 0, paidStudents = 0;
     activeStudents.forEach(s => {
       const st = getStudentFeeStatus(s);
-      if (st.key === 'due') outstandingDues += st.dueAmount;
+      if (st.key === 'due') { outstandingDues += st.dueAmount; dueStudents++; }
+      else if (st.key === 'advance') { totalAdvance += st.advanceAmount; advanceStudents++; }
+      else if (st.key === 'upcoming') { upcomingExpected += st.expected; upcomingStudents++; }
+      else paidStudents++;
     });
+    const todayRev = verifiedFin.filter(f => String(f.date || '') === todayStr).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+    const monthPrefix = todayStr.slice(0, 7);
+    const monthRev = verifiedFin.filter(f => String(f.date || '').startsWith(monthPrefix)).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
     setT('adm-kpi-total-institutions', (appState.institutions || []).length);
     setT('adm-kpi-total-branches', (appState.allBranches || appState.branches || []).length);
     setT('adm-kpi-total-students', students.length);
@@ -2491,12 +2975,59 @@ function renderAdminDashboard() {
     setT('adm-kpi-attendance-rate', `${attRate}%`);
     setT('adm-kpi-attendance-sub', `${presentToday} Present Today`);
     setT('adm-kpi-total-revenue', `₹${revTotal.toLocaleString('en-IN')}`);
+    setT('adm-kpi-revenue-sub', `Today ₹${todayRev.toLocaleString('en-IN')} • This month ₹${monthRev.toLocaleString('en-IN')}`);
     setT('adm-kpi-total-expenses', `₹${(expTotal + salTotal).toLocaleString('en-IN')}`);
     setT('adm-kpi-outstanding-dues', `₹${outstandingDues.toLocaleString('en-IN')}`);
+    setT('adm-kpi-dues-sub', `${dueStudents} Due • ${upcomingStudents} Upcoming • ${advanceStudents} Advance`);
+    setT('adm-fin-upcoming', `₹${upcomingExpected.toLocaleString('en-IN')}`);
+    setT('adm-fin-upcoming-sub', `${upcomingStudents} upcoming admission${upcomingStudents === 1 ? '' : 's'}`);
+    setT('adm-fin-advance', `₹${totalAdvance.toLocaleString('en-IN')}`);
+    setT('adm-fin-advance-sub', `${advanceStudents} student${advanceStudents === 1 ? '' : 's'} in advance`);
+    setT('adm-fin-due', `₹${outstandingDues.toLocaleString('en-IN')}`);
+    setT('adm-fin-due-sub', `${dueStudents} student${dueStudents === 1 ? '' : 's'} due`);
+    setT('adm-fin-paid', `₹${revTotal.toLocaleString('en-IN')}`);
+    setT('adm-fin-paid-sub', `${paidStudents} fully paid student${paidStudents === 1 ? '' : 's'}`);
   }
+
+  renderAdminFinanceHistory();
 
   const isFinRestricted = !canUserAccessModule('financials', 'view');
   document.querySelectorAll('.financial-sensitive-ui').forEach(el => el.classList.toggle('hidden', isFinRestricted));
+}
+
+// A financial record is verified income only when its status is "paid" (case-insensitive).
+function isVerifiedPaidFinancial(f) {
+  return String((f && f.status) || '').trim().toLowerCase() === 'paid';
+}
+
+function renderAdminFinanceHistory() {
+  const body = document.getElementById('adm-fin-history-body');
+  if (!body) return;
+  const rows = (appState.financials || [])
+    .filter(isVerifiedPaidFinancial)
+    .slice()
+    .sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+  const cnt = document.getElementById('adm-fin-history-count');
+  if (cnt) cnt.textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'}`;
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">No verified payments recorded yet.</td></tr>';
+    return;
+  }
+  const statusColor = { paid: 'bg-emerald-50 text-emerald-700', pending: 'bg-amber-50 text-amber-700', failed: 'bg-rose-50 text-rose-700' };
+  body.innerHTML = rows.slice(0, 100).map(f => {
+    const st = String(f.status || '').trim().toLowerCase();
+    const cls = statusColor[st] || 'bg-slate-100 text-slate-600';
+    const amt = parseFloat(f.finalPaid ?? f.amount) || 0;
+    return `<tr>
+      <td class="px-3 py-2 whitespace-nowrap text-slate-600">${escHtml(String(f.date || (f.createdAt || '').slice(0, 10) || '—'))}</td>
+      <td class="px-3 py-2 text-slate-800">${escHtml(String(f.studentName || f.studentId || '—'))}</td>
+      <td class="px-3 py-2 text-slate-600">${escHtml(String(f.category || f.feeType || 'Fee'))}</td>
+      <td class="px-3 py-2 text-slate-600">${escHtml(String(f.paymentMethod || '—'))}</td>
+      <td class="px-3 py-2 text-slate-500 font-mono text-[10px]">${escHtml(String(f.transactionRef || f.invoiceId || '—'))}</td>
+      <td class="px-3 py-2 text-right font-semibold text-slate-800">₹${amt.toLocaleString('en-IN')}</td>
+      <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}">${escHtml(st ? st.charAt(0).toUpperCase() + st.slice(1) : 'Paid')}</span></td>
+    </tr>`;
+  }).join('');
 }
 window.renderAdminDashboard = renderAdminDashboard;
 
@@ -2520,7 +3051,12 @@ function renderDashboard() {
   setT('stat-belt-candidates', `${(appState.beltExams || []).filter(e => e.status === 'pending').length} Ready`);
   setT('stat-open-tickets', (appState.supportTickets || []).filter(t => !['closed', 'resolved'].includes(String(t.status || '').toLowerCase())).length);
 
-  const totalRev = (appState.financials || []).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+  const ovDash = appState.globalOverview;
+  const monthKey = todayStr.slice(0, 7);
+  const verifiedFinDash = (appState.financials || []).filter(isVerifiedPaidFinancial);
+  const totalRev = ovDash && typeof ovDash.revenueThisMonth === 'number'
+    ? ovDash.revenueThisMonth
+    : verifiedFinDash.filter(f => String(f.date || '').startsWith(monthKey)).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
   setT('stat-monthly-revenue', `₹${totalRev.toLocaleString('en-IN')}`);
 
   let totalDues = 0;
@@ -2571,7 +3107,7 @@ function getStudentFeeStatus(student) {
   const admRaw = String(student.joinDate || student.admissionDate || '').trim();
   const admissionDate = isValidYmdDate(admRaw) ? admRaw : today;
   const paid = (appState.financials || [])
-    .filter(f => String(f.studentId) === String(student.studentId))
+    .filter(f => isVerifiedPaidFinancial(f) && String(f.studentId) === String(student.studentId))
     .reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
   if (admissionDate > today) {
     return { key: 'upcoming', label: 'Upcoming', badgeClass: 'status-upcoming', dueAmount: 0, advanceAmount: 0, expected, paid, admissionDate };
@@ -4778,7 +5314,7 @@ window.selectAdmissionForReview = function (admissionId) {
     </div>
     ${a.status === 'pending' && canUserAccessModule('applications', 'approve') ? `
       <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-3 text-xs">
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="font-bold block mb-1">Confirm Belt</label><select id="adm-confirm-belt" class="w-full"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Black Belt">Black Belt</option></select></div>
           <div><label class="font-bold block mb-1">Monthly Fee (₹)</label><input type="number" id="adm-confirm-fee" value="2500" class="w-full font-mono font-bold" /></div>
         </div>
@@ -5277,6 +5813,204 @@ function renderAdminUsersTable() {
   }).join('');
 }
 window.renderAdminUsersTable = renderAdminUsersTable;
+
+// ==========================================
+// MEMBER APPROVAL WORKFLOW (Pending / Approved / Rejected with History)
+// ==========================================
+let memberApprovalsFilter = 'pending';
+appState.memberApprovals = appState.memberApprovals || [];
+
+function approvalStatusBadge(status) {
+  const st = String(status || 'pending').toLowerCase();
+  if (st === 'approved') return '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">APPROVED</span>';
+  if (st === 'rejected') return '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">REJECTED</span>';
+  return '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">PENDING</span>';
+}
+
+function updateApprovalsFilterButtons() {
+  document.querySelectorAll('#approvals-status-tabs .approvals-filter-btn').forEach(btn => {
+    const active = btn.getAttribute('data-approval-status') === memberApprovalsFilter;
+    btn.classList.toggle('bg-amber-600', active);
+    btn.classList.toggle('text-white', active);
+    btn.classList.toggle('border-amber-600', active);
+    btn.classList.toggle('bg-white', !active);
+    btn.classList.toggle('text-slate-700', !active);
+    btn.classList.toggle('border-slate-200', !active);
+  });
+}
+
+function updateApprovalsCounts(counts = {}) {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(Number(v) || 0); };
+  set('approvals-count-pending', counts.pending || 0);
+  set('approvals-count-approved', counts.approved || 0);
+  set('approvals-count-rejected', counts.rejected || 0);
+  const badge = document.getElementById('nav-admin-approvals-badge');
+  if (badge) {
+    const pendingCount = Number(counts.pending) || 0;
+    badge.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
+    badge.classList.toggle('hidden', pendingCount <= 0);
+  }
+}
+
+window.setMemberApprovalsFilter = function (status) {
+  const valid = ['pending', 'approved', 'rejected', 'all'];
+  memberApprovalsFilter = valid.includes(status) ? status : 'pending';
+  loadMemberApprovalsSection();
+};
+
+async function loadMemberApprovalsSection(status) {
+  if (typeof status === 'string' && ['pending', 'approved', 'rejected', 'all'].includes(status)) {
+    memberApprovalsFilter = status;
+  }
+  updateApprovalsFilterButtons();
+  const list = document.getElementById('admin-approvals-list');
+  if (list) list.innerHTML = '<div class="py-8 text-center text-xs text-slate-400">Loading member approvals...</div>';
+  try {
+    const res = await apiFetch(`/api/member-approvals?status=${encodeURIComponent(memberApprovalsFilter)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      const msg = data.error || data.message || 'Could not load member approvals.';
+      if (list) list.innerHTML = `<div class="rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs px-3 py-2.5">${escHtml(msg)}</div>`;
+      return;
+    }
+    const members = data.members || [];
+    appState.memberApprovals = members;
+    updateApprovalsCounts(data.counts || {});
+    if (!list) return;
+    if (members.length === 0) {
+      list.innerHTML = `<div class="py-10 text-center text-xs text-slate-400">No ${escHtml(memberApprovalsFilter === 'all' ? '' : memberApprovalsFilter)} member accounts found.</div>`;
+      return;
+    }
+    list.innerHTML = members.map(m => {
+      const st = String(m.approvalStatus || 'pending').toLowerCase();
+      const name = escHtml(m.name || m.username || 'Member');
+      const uname = escHtml(m.username || '');
+      const email = escHtml(m.email || '—');
+      const phone = escHtml(m.phone || '—');
+      const roleLabel = escHtml(m.roleLabel || 'Member');
+      const branches = Array.isArray(m.branchIds) && m.branchIds.length ? m.branchIds.filter(Boolean).join(', ') : (m.branchId || 'HQ');
+      const created = m.createdAt ? String(m.createdAt).replace('T', ' ').slice(0, 16) : '—';
+      let statusMeta = '';
+      if (st === 'approved' && (m.approvedByName || m.approvedAt)) {
+        statusMeta = `<div class="text-[11px] text-emerald-700">Approved by <strong>${escHtml(m.approvedByName || 'Manager')}</strong>${m.approvedAt ? ' on ' + escHtml(String(m.approvedAt).replace('T', ' ').slice(0, 16)) : ''}</div>`;
+      } else if (st === 'rejected') {
+        statusMeta = `<div class="text-[11px] text-red-700">Rejected${m.rejectedAt ? ' on ' + escHtml(String(m.rejectedAt).replace('T', ' ').slice(0, 16)) : ''}${m.rejectionReason ? ' — ' + escHtml(m.rejectionReason) : ''}</div>`;
+      }
+      const actions = [];
+      if (st !== 'approved') actions.push(`<button type="button" onclick="approveMemberAccount('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">check_circle</span>Approve</button>`);
+      if (st !== 'rejected') actions.push(`<button type="button" onclick="rejectMemberAccount('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">cancel</span>Reject</button>`);
+      actions.push(`<button type="button" onclick="viewMemberApprovalHistory('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-xl border border-slate-200 inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">history</span>History</button>`);
+      return `
+        <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3" data-member-id="${escHtml(m.id)}">
+          <div class="flex items-start gap-3 min-w-0">
+            <img src="${escHtml(m.avatar || DEFAULT_AVATAR)}" onerror="this.src='${escHtml(DEFAULT_AVATAR)}'" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0" alt="">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-semibold text-sm text-slate-900 truncate">${name}</span>
+                <span class="text-[10px] font-mono text-slate-500">@${uname}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600">${roleLabel}</span>
+                ${approvalStatusBadge(st)}
+              </div>
+              <div class="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">mail</span>${email}</span>
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">call</span>${phone}</span>
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">store</span>${escHtml(branches)}</span>
+                <span class="inline-flex items-center gap-1"><span class="material-symbols-outlined text-xs">schedule</span>Registered ${escHtml(created)}</span>
+              </div>
+              ${statusMeta}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">${actions.join('')}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    if (list) list.innerHTML = '<div class="rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs px-3 py-2.5">Network error while loading member approvals.</div>';
+  }
+}
+window.loadMemberApprovalsSection = loadMemberApprovalsSection;
+
+window.approveMemberAccount = async function (userId) {
+  const m = (appState.memberApprovals || []).find(x => String(x.id) === String(userId));
+  const label = m ? `${m.name || m.username} (@${m.username})` : 'this member';
+  const ok = await showCustomConfirm({
+    title: 'Approve Member',
+    message: `Approve ${label} and grant access to restricted portal features?`,
+    confirmText: 'Approve',
+    type: 'info'
+  });
+  if (!ok) return;
+  try {
+    const res = await apiFetch('/api/member-approvals/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast(data.message || 'Member approved successfully.');
+      loadMemberApprovalsSection();
+    } else {
+      showLightbox({ title: 'Approval Failed', message: data.error || data.message || 'Could not approve member.', type: 'error' });
+    }
+  } catch (e) {
+    showLightbox({ title: 'Approval Failed', message: 'Network error — member was not approved.', type: 'error' });
+  }
+};
+
+window.rejectMemberAccount = async function (userId) {
+  const m = (appState.memberApprovals || []).find(x => String(x.id) === String(userId));
+  const label = m ? `${m.name || m.username} (@${m.username})` : 'this member';
+  const result = await showCustomPrompt({
+    title: 'Reject Member Registration',
+    message: `Reject ${label}? A reason is required and will be shown in the approval history.`,
+    confirmText: 'Reject',
+    fields: [{ name: 'reason', label: 'Rejection Reason', type: 'textarea', required: true, placeholder: 'Explain why this registration is being rejected...' }]
+  });
+  if (!result || !result.reason) return;
+  try {
+    const res = await apiFetch('/api/member-approvals/reject', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, reason: result.reason })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast(data.message || 'Member registration rejected.');
+      loadMemberApprovalsSection();
+    } else {
+      showLightbox({ title: 'Rejection Failed', message: data.error || data.message || 'Could not reject member.', type: 'error' });
+    }
+  } catch (e) {
+    showLightbox({ title: 'Rejection Failed', message: 'Network error — member was not rejected.', type: 'error' });
+  }
+};
+
+window.viewMemberApprovalHistory = async function (userId) {
+  const m = (appState.memberApprovals || []).find(x => String(x.id) === String(userId));
+  const label = m ? `${m.name || m.username} (@${m.username})` : 'Member';
+  try {
+    const res = await apiFetch(`/api/member-approvals/history?userId=${encodeURIComponent(userId)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showLightbox({ title: 'Approval History', message: data.error || data.message || 'Could not load approval history.', type: 'error' });
+      return;
+    }
+    const events = data.events || [];
+    const lines = events.length === 0
+      ? 'No approval history recorded yet.'
+      : events.map(ev => {
+          const when = ev.createdAt ? String(ev.createdAt).replace('T', ' ').slice(0, 16) : '';
+          const actor = ev.actorName ? `${ev.actorName}${ev.actorRole ? ' (' + ev.actorRole + ')' : ''}` : 'System';
+          const note = ev.note ? ` — ${ev.note}` : '';
+          return `[${when}] ${ev.actionLabel || ev.action} by ${actor} (${ev.fromStatus || '—'} → ${ev.toStatus || '—'})${note}`;
+        }).join('\n');
+    showLightbox({ title: `Approval History — ${label}`, message: lines, type: 'info' });
+  } catch (e) {
+    showLightbox({ title: 'Approval History', message: 'Network error while loading approval history.', type: 'error' });
+  }
+};
+
 
 window.sendUserResetLink = async function (userId) {
   const isRoot = isSuperAdminRole(appState.userRole);
@@ -7357,6 +8091,124 @@ function setupPhotoUploader() {
   });
 }
 
+function setupBrandingUploaders() {
+  const form = document.getElementById('admin-config-form');
+  if (!form) return;
+
+  const BRANDING_FALLBACKS = {
+    'cfg-logo-url': 'assets/oxyfit-logo.png',
+    'cfg-favicon-url': '',
+    'cfg-app-icon': '',
+    'cfg-login-background-url': '',
+    'cfg-sidebar-logo-url': '',
+    'cfg-login-logo-url': '',
+    'cfg-mobile-logo-url': '',
+    'cfg-idcard-logo-url': ''
+  };
+
+  const refreshPreview = (targetId, previewId) => {
+    const input = document.getElementById(targetId);
+    const img = document.getElementById(previewId);
+    if (!img) return;
+    const cfg = appState.config || {};
+    let src = (input ? String(input.value || '').trim() : '');
+    if (!src) {
+      const coreLogo = cfg.logoUrl || DEFAULT_LOGO;
+      const appIcon = cfg.appIcon || coreLogo;
+      if (targetId === 'cfg-logo-url') src = coreLogo;
+      else if (targetId === 'cfg-favicon-url') src = cfg.faviconUrl || coreLogo;
+      else if (targetId === 'cfg-app-icon') src = appIcon;
+      else if (targetId === 'cfg-sidebar-logo-url') src = appIcon;
+      else if (targetId === 'cfg-login-logo-url') src = appIcon;
+      else if (targetId === 'cfg-mobile-logo-url') src = appIcon;
+      else if (targetId === 'cfg-idcard-logo-url') src = coreLogo;
+      else src = BRANDING_FALLBACKS[targetId] || '';
+    }
+    if (src) {
+      img.src = src;
+      img.style.visibility = 'visible';
+    } else {
+      img.removeAttribute('src');
+      img.style.visibility = 'hidden';
+    }
+  };
+
+  const refreshAllPreviews = () => {
+    form.querySelectorAll('.brand-upload-input').forEach(inp => {
+      refreshPreview(inp.dataset.brandTarget, inp.dataset.brandPreview);
+    });
+  };
+  window.refreshBrandingPreviews = refreshAllPreviews;
+  refreshAllPreviews();
+
+  form.querySelectorAll('.brand-upload-input').forEach(input => {
+    input.addEventListener('change', async (e) => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const targetId = input.dataset.brandTarget;
+      const previewId = input.dataset.brandPreview;
+      const kind = input.dataset.brandKind;
+      const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+      if (!allowed.includes(file.type)) {
+        showToast('Only PNG, JPG or WebP images are allowed.');
+        input.value = '';
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('Image is too large. Maximum size is 5MB.');
+        input.value = '';
+        return;
+      }
+      try {
+        const dataUri = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => resolve(ev.target.result);
+          reader.onerror = () => reject(new Error('Could not read file'));
+          reader.readAsDataURL(file);
+        });
+        const res = await apiFetch('/api/admin/branding/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUri, kind })
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.success) {
+          throw new Error((data && data.error) || 'Upload failed');
+        }
+        const target = document.getElementById(targetId);
+        if (target) target.value = data.url;
+        form.dataset.dirty = '1';
+        refreshPreview(targetId, previewId);
+        showToast(data.message || 'Image uploaded. Save branding settings to apply.');
+      } catch (err) {
+        showToast(err.message || 'Upload failed. Please try again.');
+      } finally {
+        input.value = '';
+      }
+    });
+  });
+
+  form.querySelectorAll('[data-brand-reset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.brandReset;
+      const previewId = btn.dataset.brandPreview;
+      const target = document.getElementById(targetId);
+      if (target) target.value = '';
+      form.dataset.dirty = '1';
+      refreshPreview(targetId, previewId);
+    });
+  });
+
+  // Refresh preview when URL is typed manually (only while the form is dirty/being edited).
+  form.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.id && form.querySelector(`.brand-upload-input[data-brand-target="${t.id}"]`)) {
+      const inp = form.querySelector(`.brand-upload-input[data-brand-target="${t.id}"]`);
+      refreshPreview(t.id, inp.dataset.brandPreview);
+    }
+  });
+}
+
 function refreshNewStudentBranchOptions() {
   const sel = document.getElementById('new-student-branch');
   if (!sel) return;
@@ -7930,6 +8782,7 @@ function resetInactivityTimer() {
   inactivityTimer = setTimeout(() => { if (appState.isAuthenticated) triggerLogout(true); }, INACTIVITY_TIMEOUT_MS);
 }
 function setupInactivityWatchdog() {
+  if (!hasServerDashboardShell()) return;
   ['mousemove', 'keydown', 'mousedown', 'touchstart', 'click'].forEach(ev => window.addEventListener(ev, resetInactivityTimer, { passive: true }));
 }
 
@@ -8338,6 +9191,10 @@ window.openReplySupportTicketModal = async function (ticketId, scope = 'ops') {
 let _bugScreenshotData = '';
 
 window.openBugReportWizard = function () {
+  if (isSuperAdminRole(appState.userRole)) {
+    showLightbox({ title: 'Bug Tracker', message: 'Bug reporting is not available from the Root interface. Review submitted bug reports in the Bug Tracker section.', type: 'info' });
+    return;
+  }
   ['bug-type', 'bug-priority', 'bug-subject', 'bug-description'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -8424,13 +9281,15 @@ window.submitBugReport = async function () {
   const payload = {
     subject,
     description,
+    bugType,
     priority,
-    category: `Bug Report: ${bugType}`,
-    selfReport: true,
+    errorInfo: getBugReportErrorInfo(),
+    pageUrl: window.location.href,
+    userAgent: navigator.userAgent || '',
     screenshot: _bugScreenshotData
   };
   try {
-    const res = await apiFetch('/api/support-tickets', {
+    const res = await apiFetch('/api/bug-reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -8439,8 +9298,6 @@ window.submitBugReport = async function () {
     if (res.ok && data.success) {
       closeSpecificModal('bug-report-wizard');
       showToast(data.message || 'Bug report submitted.');
-      loadSupportTickets('ops');
-      loadSupportTickets('admin');
     } else {
       showLightbox({ title: 'Submit Failed', message: data.error || 'Could not submit bug report.', type: 'error' });
     }
@@ -8449,6 +9306,238 @@ window.submitBugReport = async function () {
     showLightbox({ title: 'Submit Failed', message: 'Could not submit bug report. Please try again.', type: 'error' });
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Submit Bug Report'; }
+  }
+};
+
+// ==========================================
+// ROOT-ONLY BUG TRACKER
+// ==========================================
+(function initBugErrorCapture() {
+  window.__oxyfitLastErrors = [];
+  const pushErr = (entry) => {
+    try {
+      window.__oxyfitLastErrors.push(entry);
+      if (window.__oxyfitLastErrors.length > 10) window.__oxyfitLastErrors.shift();
+      window.__oxyfitLastError = entry;
+    } catch (e) {}
+  };
+  window.addEventListener('error', (ev) => {
+    if (!ev) return;
+    const msg = ev.message || (ev.error && ev.error.message) || 'Script error';
+    const loc = `${ev.filename || ''}:${ev.lineno || 0}:${ev.colno || 0}`;
+    pushErr({ type: 'error', message: msg, location: loc, at: new Date().toISOString() });
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    const reason = ev && ev.reason;
+    const msg = reason && reason.message ? reason.message : String(reason || 'Unhandled rejection');
+    pushErr({ type: 'unhandledrejection', message: msg, at: new Date().toISOString() });
+  });
+})();
+
+function getBugReportErrorInfo() {
+  const parts = [];
+  const errs = Array.isArray(window.__oxyfitLastErrors) ? window.__oxyfitLastErrors : [];
+  if (errs.length) {
+    parts.push('Recent client errors:');
+    errs.slice(-5).forEach(e => {
+      parts.push(`- [${e.type}] ${e.message}${e.location ? ' @ ' + e.location : ''} (${e.at})`);
+    });
+  }
+  try {
+    parts.push(`Viewport: ${window.innerWidth}x${window.innerHeight} | Screen: ${screen.width}x${screen.height} | DPR: ${window.devicePixelRatio || 1}`);
+  } catch (e) {}
+  parts.push(`Page: ${window.location.href}`);
+  parts.push(`User Agent: ${navigator.userAgent || ''}`);
+  parts.push(`Timestamp: ${new Date().toISOString()}`);
+  return parts.join('\n');
+}
+
+function getBugTrackerStatusBadge(status) {
+  const st = String(status || 'open').toLowerCase();
+  const map = {
+    open: 'bg-red-50 text-red-700 border-red-200',
+    in_progress: 'bg-amber-50 text-amber-700 border-amber-200',
+    resolved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    closed: 'bg-slate-100 text-slate-600 border-slate-200'
+  };
+  return `<span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${map[st] || map.open}">${escHtml(st.replace('_', ' '))}</span>`;
+}
+
+async function loadBugTrackerSection() {
+  if (!isSuperAdminRole(appState.userRole)) return;
+  const filter = document.getElementById('bug-tracker-status-filter')?.value || 'all';
+  const url = filter && filter !== 'all' ? `/api/bug-reports?status=${encodeURIComponent(filter)}` : '/api/bug-reports';
+  try {
+    const res = await apiFetch(url);
+    const data = await res.json();
+    if (res.ok && data.success) {
+      appState.bugReports = data.reports || [];
+      appState.bugReportStats = data.stats || { open: 0, in_progress: 0, resolved: 0, closed: 0, total: 0 };
+      renderBugTrackerSection();
+    } else {
+      showToast(data.error || 'Could not load bug reports.');
+    }
+  } catch (e) {
+    console.warn('Bug tracker load failed:', e);
+  }
+}
+
+function renderBugTrackerSection() {
+  const statsEl = document.getElementById('bug-tracker-stats');
+  const stats = appState.bugReportStats || {};
+  if (statsEl) {
+    const cards = [
+      { key: 'open', label: 'Open', cls: 'bg-red-50 border-red-200 text-red-700' },
+      { key: 'in_progress', label: 'In Progress', cls: 'bg-amber-50 border-amber-200 text-amber-700' },
+      { key: 'resolved', label: 'Resolved', cls: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+      { key: 'closed', label: 'Closed', cls: 'bg-slate-50 border-slate-200 text-slate-600' },
+      { key: 'total', label: 'Total', cls: 'bg-indigo-50 border-indigo-200 text-indigo-700' }
+    ];
+    statsEl.innerHTML = cards.map(c => `
+      <div class="rounded-xl border ${c.cls} px-3 py-2.5">
+        <div class="text-[10px] uppercase font-semibold tracking-wide opacity-80">${c.label}</div>
+        <div class="text-lg font-bold leading-tight">${Number(stats[c.key] || 0)}</div>
+      </div>`).join('');
+  }
+  const badge = document.getElementById('nav-admin-bug-tracker-badge');
+  if (badge) {
+    const openCnt = Number(stats.open || 0) + Number(stats.in_progress || 0);
+    badge.textContent = String(openCnt);
+    badge.classList.toggle('hidden', openCnt <= 0);
+  }
+
+  const tbody = document.getElementById('bug-tracker-table-body');
+  const emptyEl = document.getElementById('bug-tracker-empty');
+  if (!tbody) return;
+  const list = appState.bugReports || [];
+  if (emptyEl) emptyEl.classList.toggle('hidden', list.length > 0);
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400 text-xs">No bug reports found.</td></tr>`;
+    return;
+  }
+  const statuses = [['open', 'Open'], ['in_progress', 'In Progress'], ['resolved', 'Resolved'], ['closed', 'Closed']];
+  tbody.innerHTML = list.map(r => {
+    const st = String(r.status || 'open').toLowerCase();
+    const shot = String(r.screenshot || '');
+    const hasShot = shot.startsWith('data:image/') || shot.startsWith('https://') || shot.startsWith('http://');
+    const created = r.createdAt ? new Date(r.createdAt) : null;
+    const createdLabel = created && !isNaN(created) ? created.toLocaleString() : escHtml(r.createdAt || '');
+    const roleLabel = escHtml(r.reporterRole || 'unknown');
+    const prio = String(r.priority || 'normal').toLowerCase();
+    const prioCls = prio === 'urgent' ? 'bg-red-100 text-red-700 border-red-200' : prio === 'high' ? 'bg-orange-100 text-orange-700 border-orange-200' : prio === 'low' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-blue-50 text-blue-700 border-blue-200';
+    return `
+    <tr class="hover:bg-slate-50 align-top">
+      <td class="py-3 px-3">
+        <div class="font-mono text-[10px] text-slate-400">${escHtml(r.id)}</div>
+        <div class="font-semibold text-slate-900 mt-0.5">${escHtml(r.subject || '')}</div>
+        <div class="mt-1 flex flex-wrap gap-1">
+          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-indigo-50 text-indigo-700 border-indigo-200">${escHtml(r.bugType || 'Other')}</span>
+          <span class="px-1.5 py-0.5 text-[10px] rounded border ${prioCls}">${escHtml(prio)}</span>
+        </div>
+      </td>
+      <td class="py-3 px-3">
+        <div class="font-medium text-slate-800">${escHtml(r.reporterName || '—')}</div>
+        <div class="text-[10px] text-slate-500">${escHtml(r.reporterEmail || '')}</div>
+        <div class="text-[10px] text-slate-500">${escHtml(r.reporterPhone || '')}</div>
+        <div class="mt-1 flex flex-wrap gap-1">
+          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-slate-100 text-slate-700 border-slate-200 uppercase">${roleLabel}</span>
+          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-slate-50 text-slate-600 border-slate-200">${escHtml(r.branchId || 'HQ')}</span>
+        </div>
+      </td>
+      <td class="py-3 px-3 max-w-[420px]">
+        <div class="text-slate-700 whitespace-pre-wrap break-words">${escHtml(r.description || '')}</div>
+        ${r.errorInfo ? `<details class="mt-1.5"><summary class="cursor-pointer text-[11px] font-medium text-indigo-600">Error information</summary><pre class="mt-1 p-2 rounded-lg bg-slate-900 text-slate-100 text-[10px] whitespace-pre-wrap break-all max-h-48 overflow-auto">${escHtml(r.errorInfo)}</pre></details>` : ''}
+        ${r.pageUrl ? `<div class="mt-1 text-[10px] text-slate-400 break-all">Page: ${escHtml(r.pageUrl)}</div>` : ''}
+        ${r.userAgent ? `<div class="mt-0.5 text-[10px] text-slate-400 break-all">UA: ${escHtml(r.userAgent)}</div>` : ''}
+        ${hasShot ? `<button type="button" onclick="viewBugReportScreenshot('${escHtml(r.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-indigo-600 hover:underline">
+          <img src="${escHtml(shot)}" alt="Bug screenshot thumbnail" loading="lazy" class="w-10 h-10 object-cover rounded border border-slate-200 bg-slate-100" />
+          <span>View Screenshot</span></button>` : ''}
+        ${r.adminNotes ? `<div class="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1"><span class="font-semibold">Admin Notes:</span> ${escHtml(r.adminNotes)}</div>` : ''}
+        <div class="mt-1 text-[10px] text-slate-400">
+          ${r.reviewedBy ? `Reviewed by ${escHtml(r.reviewedBy)}${r.reviewedAt ? ' • ' + escHtml(new Date(r.reviewedAt).toLocaleString()) : ''}<br/>` : ''}
+          ${r.resolvedBy ? `Resolved by ${escHtml(r.resolvedBy)}${r.resolvedAt ? ' • ' + escHtml(new Date(r.resolvedAt).toLocaleString()) : ''}<br/>` : ''}
+          ${r.closedBy ? `Closed by ${escHtml(r.closedBy)}${r.closedAt ? ' • ' + escHtml(new Date(r.closedAt).toLocaleString()) : ''}` : ''}
+        </div>
+      </td>
+      <td class="py-3 px-3">
+        ${getBugTrackerStatusBadge(st)}
+        <div class="mt-1.5">
+          <select onchange="updateBugReportStatus('${escHtml(r.id)}', this.value)" class="bg-white border border-slate-300 text-[11px] rounded-lg px-2 py-1 w-full">
+            ${statuses.map(([v, l]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </div>
+      </td>
+      <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">${createdLabel}</td>
+      <td class="py-3 px-3 text-right whitespace-nowrap">
+        <button type="button" onclick="editBugReportNotes('${escHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium">Notes</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+window.viewBugReportScreenshot = function (reportId) {
+  const r = (appState.bugReports || []).find(x => String(x.id) === String(reportId));
+  const shot = r && String(r.screenshot || '');
+  if (!shot) return;
+  const img = document.getElementById('ticket-screenshot-img');
+  if (!img) return;
+  img.src = shot;
+  const titleEl = document.getElementById('ticket-screenshot-title');
+  if (titleEl) titleEl.textContent = `Bug ${r.id} — ${r.subject || ''}`;
+  pushModalStack('ticket-screenshot-modal');
+};
+
+window.updateBugReportStatus = async function (reportId, status) {
+  if (!isSuperAdminRole(appState.userRole)) {
+    showLightbox({ title: 'Access Denied', message: 'Only Root can update bug report statuses.', type: 'error' });
+    return;
+  }
+  try {
+    const res = await apiFetch('/api/bug-reports', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: reportId, status })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(data.message || 'Bug report status updated.');
+      loadBugTrackerSection();
+    } else {
+      showLightbox({ title: 'Update Failed', message: data.error || 'Could not update bug report status.', type: 'error' });
+      loadBugTrackerSection();
+    }
+  } catch (e) {
+    showLightbox({ title: 'Update Failed', message: 'Could not update bug report status.', type: 'error' });
+  }
+};
+
+window.editBugReportNotes = async function (reportId) {
+  if (!isSuperAdminRole(appState.userRole)) return;
+  const r = (appState.bugReports || []).find(x => String(x.id) === String(reportId));
+  if (!r) return;
+  const result = await showCustomPrompt({
+    title: 'Admin Notes',
+    message: `Add or update internal review notes for "${r.subject || reportId}".`,
+    confirmText: 'Save Notes',
+    fields: [{ name: 'adminNotes', label: 'Admin Notes', type: 'textarea', value: r.adminNotes || '', placeholder: 'Internal review notes...' }]
+  });
+  if (!result || typeof result !== 'object') return;
+  const notesVal = String(result.adminNotes ?? '');
+  try {
+    const res = await apiFetch('/api/bug-reports', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: reportId, status: String(r.status || 'open'), adminNotes: notesVal })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast('Admin notes saved.');
+      loadBugTrackerSection();
+    } else {
+      showLightbox({ title: 'Save Failed', message: data.error || 'Could not save notes.', type: 'error' });
+    }
+  } catch (e) {
+    showLightbox({ title: 'Save Failed', message: 'Could not save notes.', type: 'error' });
   }
 };
 
@@ -8708,6 +9797,7 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
     const k = String(p || '').toLowerCase();
     if (k === 'upi') return 'UPI';
     if (k === 'bank_transfer') return 'Bank Transfer';
+    if (k === 'netbanking') return 'Net Banking';
     if (k === 'razorpay') return 'Razorpay';
     if (k === 'stripe') return 'Stripe';
     if (k === 'cashfree') return 'Cashfree';
@@ -8773,7 +9863,7 @@ window.approvePaymentOrder = async function (orderId) {
   const amount = Number(order.finalPaid ?? order.orderAmount ?? 0);
   const result = await showCustomPrompt({
     title: 'Approve Payment & Record Fee',
-    message: `Confirm receipt of ₹${amount.toLocaleString('en-IN')} from ${order.studentName || 'student'} (${order.studentId || '—'}) via ${order.provider === 'upi' ? 'UPI' : 'Bank Transfer'}. Approving records the fee receipt and clears dues.`,
+    message: `Confirm receipt of ₹${amount.toLocaleString('en-IN')} from ${order.studentName || 'student'} (${order.studentId || '—'}) via ${order.provider === 'upi' ? 'UPI' : (order.provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer')}. Approving records the fee receipt and clears dues.`,
     confirmText: 'Approve & Record Fee',
     fields: [
       { name: 'transactionRef', label: 'Transaction Reference / UTR', type: 'text', value: order.transactionRef || '', required: true, placeholder: 'e.g. 402912345678' },
@@ -8852,6 +9942,10 @@ async function loadTenantBankDetails() {
     setV('bank-instructions', b.paymentInstructions);
     const upiChk = document.getElementById('bank-upi-enabled');
     if (upiChk) upiChk.checked = b.upiEnabled !== false && Number(b.upiEnabled) !== 0;
+    const btChk = document.getElementById('bank-transfer-enabled');
+    if (btChk) btChk.checked = b.bankTransferEnabled !== false && Number(b.bankTransferEnabled) !== 0;
+    const nbChk = document.getElementById('bank-netbanking-enabled');
+    if (nbChk) nbChk.checked = b.netBankingEnabled !== false && Number(b.netBankingEnabled) !== 0;
     if (typeof window.renderAdminUpiPreview === 'function') window.renderAdminUpiPreview();
   } catch (e) {}
 }
@@ -8931,11 +10025,82 @@ async function loadMemberPortal() {
     setText('mp-join-date', prof.joinDate || '-');
     setText('mp-fee', `₹${Number(prof.monthlyFee || 2500).toLocaleString('en-IN')}`);
 
+    // Server-computed dues / dynamic payable amount
+    const dues = data.dues || null;
+    appState.memberDues = dues;
+    renderMemberDuesSummary(dues);
     const amtInput = document.getElementById('mp-pay-amount');
-    if (amtInput && !amtInput.value) amtInput.value = prof.monthlyFee || 2500;
+    if (amtInput) {
+      if (dues && Number(dues.payable) > 0 && !appState.memberAmountTouched) {
+        amtInput.value = Number(dues.payable);
+      } else if (!amtInput.value) {
+        amtInput.value = prof.monthlyFee || 2500;
+      }
+    }
+    appState.memberPlatformBranding = {
+      name: data.platformName || appState.config?.appTitle || 'OxyFit',
+      logo: data.platformLogo || appState.config?.logoUrl || ''
+    };
 
     const verifyLink = document.getElementById('mp-verify-link');
     if (verifyLink) verifyLink.href = buildVerifyUrl(code);
+
+    // Approval status: pending / rejected members remain blocked from restricted portal features
+    const isPendingApproval = Boolean(prof.isPendingApproval || data.isPendingApproval);
+    const isRejectedApproval = Boolean(prof.isRejectedApproval || data.isRejectedApproval);
+    const approvalRestricted = isPendingApproval || isRejectedApproval;
+    const accessEl = document.getElementById('mp-portal-access-status');
+    if (accessEl) {
+      if (isPendingApproval) { accessEl.textContent = 'Pending Approval'; accessEl.className = 'text-amber-700'; }
+      else if (isRejectedApproval) { accessEl.textContent = 'Rejected'; accessEl.className = 'text-red-700'; }
+      else { accessEl.textContent = 'Active'; accessEl.className = 'text-emerald-700'; }
+    }
+    const approvalBanner = document.getElementById('member-approval-banner');
+    if (approvalBanner) {
+      if (isPendingApproval) {
+        approvalBanner.className = 'rounded-xl border p-4 text-xs bg-amber-50 border-amber-200 text-amber-800';
+        approvalBanner.innerHTML = `<div class="flex items-start gap-2"><span class="material-symbols-outlined text-base">hourglass_top</span><div><div class="font-semibold text-sm mb-0.5">Pending Approval</div><div>${escHtml(prof.approvalMessage || 'Your member account is pending approval by a manager or receptionist. Restricted portal features are locked until approval.')}</div></div></div>`;
+        approvalBanner.classList.remove('hidden');
+      } else if (isRejectedApproval) {
+        approvalBanner.className = 'rounded-xl border p-4 text-xs bg-red-50 border-red-200 text-red-800';
+        approvalBanner.innerHTML = `<div class="flex items-start gap-2"><span class="material-symbols-outlined text-base">block</span><div><div class="font-semibold text-sm mb-0.5">Registration Rejected</div><div>${escHtml(prof.approvalMessage || 'Your member registration was rejected. Please contact the administration.')}</div></div></div>`;
+        approvalBanner.classList.remove('hidden');
+      } else {
+        approvalBanner.classList.add('hidden');
+        approvalBanner.innerHTML = '';
+      }
+    }
+    // Lock restricted member actions in the UI (server also enforces this)
+    appState.memberApprovalRestricted = approvalRestricted;
+    if (approvalRestricted && typeof stopMemberUpiStatusPolling === 'function') stopMemberUpiStatusPolling();
+    const payForm = document.getElementById('member-pay-form');
+    if (payForm) {
+      payForm.querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = approvalRestricted; });
+      const payLock = document.getElementById('member-approval-pay-lock');
+      if (approvalRestricted) {
+        if (!payLock) {
+          const note = document.createElement('div');
+          note.id = 'member-approval-pay-lock';
+          note.className = 'rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-[11px] px-3 py-2';
+          note.textContent = isRejectedApproval ? 'Fee payments are disabled because your registration was rejected.' : 'Fee payments unlock once your member account is approved.';
+          payForm.parentElement?.insertBefore(note, payForm);
+        }
+      } else if (payLock) payLock.remove();
+    }
+    const supportForm = document.getElementById('member-support-form');
+    if (supportForm) {
+      supportForm.querySelectorAll('input, select, textarea, button').forEach(el => { el.disabled = approvalRestricted; });
+      const lock = document.getElementById('member-approval-support-lock');
+      if (approvalRestricted) {
+        if (!lock) {
+          const note = document.createElement('div');
+          note.id = 'member-approval-support-lock';
+          note.className = 'rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-[11px] px-3 py-2';
+          note.textContent = 'Support tickets unlock once your member account is approved.';
+          supportForm.parentElement?.insertBefore(note, supportForm);
+        }
+      } else if (lock) lock.remove();
+    }
 
     // Gateway / Bank Details panels
     const gw = data.paymentGateway || {};
@@ -8943,6 +10108,9 @@ async function loadMemberPortal() {
     appState.memberPaymentGateway = gw;
     appState.memberBankDetails = bank;
     renderMemberPayModePanels();
+    if (!approvalRestricted && appState.activeMemberSec === 'fees' && appState.memberUpiOrder && (appState.memberUpiOrder.serverStatus || 'pending') === 'pending') {
+      startMemberUpiStatusPolling(appState.memberUpiOrder.orderId);
+    }
     const gwBtn = document.getElementById('mp-btn-pay-gateway');
     const gwBadge = document.getElementById('mp-gateway-badge');
     if (gw.enabled) {
@@ -8999,7 +10167,11 @@ async function loadMemberPortal() {
       if (bankLines.length) bankHtml = `<div class="text-xs text-slate-700 space-y-0.5">${bankLines.join(' • ')}</div>`;
       if (bank.paymentInstructions) bankHtml += `<div class="text-[11px] text-slate-500 mt-1.5">${escHtml(bank.paymentInstructions)}</div>`;
       let disabledNote = '';
-      if (bank.upiId && !upiEnabled) disabledNote = '<div class="text-[11px] text-amber-700 mt-1.5">UPI payments are currently disabled — use bank transfer.</div>';
+      const nbOn = !(bank.netBankingEnabled === false || Number(bank.netBankingEnabled) === 0);
+      const btOn = !(bank.bankTransferEnabled === false || Number(bank.bankTransferEnabled) === 0);
+      if (bank.upiId && !upiEnabled) disabledNote += '<div class="text-[11px] text-amber-700 mt-1.5">UPI payments are currently disabled.</div>';
+      if (!nbOn) disabledNote += '<div class="text-[11px] text-amber-700 mt-1.5">Net Banking payments are currently disabled.</div>';
+      if (!btOn) disabledNote += '<div class="text-[11px] text-amber-700 mt-1.5">Bank transfer payments are currently disabled.</div>';
       bankBox.innerHTML = hasBankInfo
         ? `
           <div class="font-semibold text-slate-800 mb-1">Institution Bank &amp; UPI Details</div>
@@ -9049,7 +10221,9 @@ async function loadMemberPortal() {
         : sch.map(s => `<tr><td class="py-2 px-3 font-semibold text-slate-800">${escHtml(s.dayOfWeek)}</td><td class="py-2 px-3 font-mono text-slate-600">${escHtml(s.startTime)} - ${escHtml(s.endTime)}</td><td class="py-2 px-3"><div class="font-medium text-slate-900">${escHtml(s.sessionTitle)}</div>${s.instructorName ? `<div class="text-[10px] text-slate-500">${escHtml(s.instructorName)}</div>` : ''}</td></tr>`).join('');
     }
 
-    // Payment gateway return handler: ?payment=success/failed&order=...#member-portal
+    // Gateway return handler: ?payment=success/failed&order=...#member-portal
+    // NOTE: The return URL is only a trigger to ask the server for the authoritative status.
+    // It is never treated as proof of payment — the server verifies with the gateway or admin approval.
     const params = new URLSearchParams(window.location.search);
     const retPay = params.get('payment');
     const retOrder = params.get('order');
@@ -9061,6 +10235,25 @@ async function loadMemberPortal() {
       appState.paymentReturnHandled = true;
       (async () => {
         try {
+          // First read the authoritative server status (never trust the query string).
+          const stRes = await apiFetch(`/api/member/payments/status?orderId=${encodeURIComponent(retOrder)}`);
+          const st = await stRes.json();
+          if (!stRes.ok || !st.success) {
+            showLightbox({ title: 'Payment Error', message: (st && st.error) || 'Could not verify payment.', type: 'error' });
+            return;
+          }
+          if ((st.orderMode || '') !== 'gateway') {
+            // Manual (UPI / bank / netbanking) orders are only confirmed by the server (admin verification).
+            if (st.status === 'paid') {
+              showLightbox({ title: 'Payment Successful', message: st.message || 'Payment verified and recorded.', type: 'success' });
+            } else if (st.status === 'failed' || st.status === 'expired') {
+              showLightbox({ title: 'Payment Failed', message: st.failureReason || st.message || 'Payment was not completed.', type: 'error' });
+            } else {
+              showToast('Payment is pending server-side verification.');
+            }
+            return;
+          }
+          // Gateway order: ask the server to verify directly with the provider.
           const res = await apiFetch('/api/member/payments/verify', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: retOrder })
           });
@@ -9090,63 +10283,173 @@ function getMemberPayMode() {
   return document.querySelector('input[name="mp-pay-mode"]:checked')?.value || '';
 }
 
+function renderMemberDuesSummary(dues) {
+  const badge = document.getElementById('mp-dues-badge');
+  const dueEl = document.getElementById('mp-dues-due');
+  const paidEl = document.getElementById('mp-dues-paid');
+  const payEl = document.getElementById('mp-dues-payable');
+  const noteEl = document.getElementById('mp-pay-amount-note');
+  if (!badge && !dueEl && !paidEl && !payEl) return;
+  const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+  if (!dues || !dues.key) {
+    if (badge) { badge.textContent = '—'; badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold'; }
+    if (dueEl) dueEl.textContent = fmt(0);
+    if (paidEl) paidEl.textContent = fmt(0);
+    if (payEl) payEl.textContent = fmt(0);
+    return;
+  }
+  const palette = {
+    due: 'bg-red-100 text-red-700',
+    upcoming: 'bg-indigo-100 text-indigo-700',
+    advance: 'bg-emerald-100 text-emerald-700',
+    paid: 'bg-emerald-100 text-emerald-700'
+  };
+  if (badge) {
+    badge.textContent = dues.label || dues.key;
+    badge.className = `text-[10px] px-2 py-0.5 rounded-full font-semibold ${palette[dues.key] || 'bg-slate-200 text-slate-700'}`;
+  }
+  if (dueEl) dueEl.textContent = fmt(dues.key === 'due' ? dues.dueAmount : (dues.key === 'upcoming' ? dues.expected : 0));
+  if (paidEl) paidEl.textContent = fmt(dues.paid);
+  if (payEl) payEl.textContent = fmt(dues.payable);
+  if (noteEl) {
+    if (dues.key === 'due') noteEl.textContent = `Pending dues of ${fmt(dues.dueAmount)} are pre-filled. You may edit the amount if you wish to pay more.`;
+    else if (dues.key === 'upcoming') noteEl.textContent = `Your admission starts on ${dues.admissionDate || 'a future date'} — advance fee of ${fmt(dues.expected)} is pre-filled.`;
+    else if (dues.key === 'advance') noteEl.textContent = `You have an advance balance of ${fmt(dues.advanceAmount)}. Monthly fee ${fmt(dues.expected)} is pre-filled.`;
+    else noteEl.textContent = `Monthly fee of ${fmt(dues.payable)} is pre-filled. You can edit it if needed.`;
+  }
+}
+
 function renderMemberPayModePanels() {
-  const mode = getMemberPayMode();
   const bank = appState.memberBankDetails || {};
   const gw = appState.memberPaymentGateway || {};
-  const upiEnabled = Boolean(bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0));
-
-  // Gateway option only visible when platform gateway is enabled
-  const gwOption = document.getElementById('mp-pay-gateway-option');
+  const isFlagOn = (v) => !(v === false || Number(v) === 0);
+  const upiEnabled = Boolean(bank.upiId && isFlagOn(bank.upiEnabled));
+  const netbankingEnabled = isFlagOn(bank.netBankingEnabled);
+  const bankTransferEnabled = isFlagOn(bank.bankTransferEnabled);
   const gwShow = Boolean(gw.enabled && gw.provider);
+
+  // Show only payment methods enabled for this institution; disabled ones are hidden and unselectable.
+  const setOption = (modeKey, visible) => {
+    const opt = document.getElementById(`mp-pay-mode-${modeKey}-option`);
+    const radio = document.getElementById(`mp-pay-mode-${modeKey}`);
+    if (opt) { opt.classList.toggle('hidden', !visible); opt.classList.toggle('flex', visible); }
+    if (radio) { radio.disabled = !visible; if (!visible && radio.checked) radio.checked = false; }
+  };
+  setOption('upi', upiEnabled);
+  setOption('netbanking', netbankingEnabled);
+  setOption('bank_transfer', bankTransferEnabled);
+  const gwOption = document.getElementById('mp-pay-gateway-option');
   if (gwOption) {
     gwOption.classList.toggle('hidden', !gwShow);
     gwOption.classList.toggle('flex', gwShow);
   }
-  if (!gwShow && mode === 'gateway') {
-    const bt = document.getElementById('mp-pay-mode-bank_transfer');
-    if (bt) { bt.checked = true; }
+  const gwRadio = gwOption ? gwOption.querySelector('input[name="mp-pay-mode"]') : null;
+  if (gwRadio) { gwRadio.disabled = !gwShow; if (!gwShow && gwRadio.checked) gwRadio.checked = false; }
+
+  const availableModes = [];
+  if (gwShow) availableModes.push('gateway');
+  if (upiEnabled) availableModes.push('upi');
+  if (netbankingEnabled) availableModes.push('netbanking');
+  if (bankTransferEnabled) availableModes.push('bank_transfer');
+  let mode = getMemberPayMode();
+  if (!mode || !availableModes.includes(mode)) {
+    mode = (availableModes.find(m => m !== 'gateway') || availableModes[0] || '');
+    const radio = mode ? document.getElementById(`mp-pay-mode-${mode}`) : null;
+    if (radio) radio.checked = true;
   }
+
+  const noMethods = document.getElementById('mp-pay-no-methods');
+  if (noMethods) noMethods.classList.toggle('hidden', availableModes.length > 0);
+
   const gwLabel = document.getElementById('mp-gw-provider-label');
   if (gwLabel && gw.provider) gwLabel.textContent = gw.provider;
 
   // UPI QR box + customer UPI field visible only in upi mode
   const upiBox = document.getElementById('mp-upi-qr-box');
   if (upiBox) {
-    const showUpi = mode === 'upi' && !!bank.upiId && upiEnabled;
+    const showUpi = mode === 'upi' && upiEnabled;
     upiBox.classList.toggle('hidden', !showUpi);
     if (showUpi) renderUpiQrCode();
   }
   const custWrap = document.getElementById('mp-pay-customer-upi-wrap');
   if (custWrap) custWrap.classList.toggle('hidden', mode !== 'upi');
 
-  // Ref / UTR wraps: bank_transfer shows Transaction/UTR; upi shows UPI UTR wrap only when a matching pending order exists
+  // Ref / UTR wraps: bank_transfer and netbanking show Transaction/UTR
   const refWrap = document.getElementById('mp-pay-ref-wrap');
   const refInput = document.getElementById('mp-pay-ref');
+  const refLabel = document.getElementById('mp-pay-ref-label');
   const amtInput = document.getElementById('mp-pay-amount');
   const curAmount = parseFloat(amtInput ? amtInput.value : '0') || 0;
-  const matchingOrder = appState.memberUpiOrder && Number(appState.memberUpiOrder.amount) === curAmount;
-  const utrWrap = document.getElementById('mp-upi-utr-wrap');
-  const orderNote = document.getElementById('mp-upi-order-note');
+  const order = appState.memberUpiOrder;
+  const matchingOrder = Boolean(order && Number(order.amount) === curAmount);
+  const isRefMode = mode === 'bank_transfer' || mode === 'netbanking';
   if (refWrap && refInput) {
-    refWrap.classList.toggle('hidden', mode !== 'bank_transfer');
-    refInput.placeholder = mode === 'upi' ? 'Enter UPI UTR / Ref after transfer' : 'Enter Bank/UPI Reference (UTR)';
-    if (mode === 'gateway') refInput.value = '';
+    refWrap.classList.toggle('hidden', !isRefMode);
+    if (mode === 'netbanking') {
+      refInput.placeholder = 'Enter Net Banking UTR / Reference';
+      if (refLabel) refLabel.innerHTML = 'Net Banking Reference / UTR * <span class="font-normal text-slate-400">(net banking only)</span>';
+    } else {
+      refInput.placeholder = 'Enter Bank/UPI Reference (UTR)';
+      if (refLabel) refLabel.innerHTML = 'Transaction / UTR Reference * <span class="font-normal text-slate-400">(Bank transfer only)</span>';
+    }
   }
-  if (utrWrap) utrWrap.classList.toggle('hidden', !(mode === 'upi' && matchingOrder));
-  if (orderNote && appState.memberUpiOrder && matchingOrder) {
-    orderNote.classList.remove('hidden');
-    orderNote.textContent = `Order ${appState.memberUpiOrder.orderId} • Pay ₹${Number(appState.memberUpiOrder.amountDisplay || appState.memberUpiOrder.amount || curAmount).toLocaleString('en-IN')} then enter your UPI reference / UTR below.`;
-  } else if (orderNote) {
-    orderNote.classList.add('hidden');
+  const orderNote = document.getElementById('mp-upi-order-note');
+  const payNowBtn = document.getElementById('mp-upi-pay-now-btn');
+  const openLink = document.getElementById('mp-upi-open-link');
+  const utrToggle = document.getElementById('mp-upi-utr-toggle');
+  const utrWrap = document.getElementById('mp-upi-utr-wrap');
+  const statusBox = document.getElementById('mp-upi-status-box');
+  const showOrderUi = mode === 'upi' && matchingOrder;
+  if (payNowBtn) payNowBtn.classList.toggle('hidden', showOrderUi);
+  if (openLink) {
+    const showLink = Boolean(showOrderUi && order.upiPayloadUrl);
+    openLink.classList.toggle('hidden', !showLink);
+    openLink.style.display = showLink ? 'flex' : 'none';
   }
+  if (utrToggle) utrToggle.classList.toggle('hidden', !showOrderUi);
+  if (utrWrap) utrWrap.classList.toggle('hidden', !(showOrderUi && appState.memberUpiUtrOpen));
+  if (statusBox) statusBox.classList.toggle('hidden', !showOrderUi);
+  if (orderNote) {
+    if (showOrderUi) {
+      orderNote.classList.remove('hidden');
+      orderNote.textContent = `Order ${order.orderId} • Amount ₹${Number(order.amountDisplay || order.amount || curAmount).toLocaleString('en-IN')}. Scan the QR or tap Open UPI App, then pay in your UPI app. Status is confirmed by the server.`;
+    } else {
+      orderNote.classList.add('hidden');
+    }
+  }
+  if (showOrderUi) renderMemberUpiStatus({
+    orderId: order.orderId,
+    status: order.serverStatus || order.status || 'pending',
+    isVerified: Boolean(order.isVerified),
+    invoiceId: order.invoiceId || '',
+    failureReason: order.failureReason || '',
+    message: order.statusMessage || ''
+  });
   const bankBtn = document.getElementById('mp-btn-pay-bank');
   if (bankBtn) {
-    bankBtn.textContent = mode === 'upi' ? 'Submit UPI Payment' : 'Submit Bank / UPI Payment';
-    bankBtn.classList.toggle('hidden', mode === 'gateway' && gwShow);
+    bankBtn.textContent = mode === 'upi' ? 'Pay Now' : (mode === 'netbanking' ? 'Submit Net Banking Payment' : 'Submit Bank / UPI Payment');
+    bankBtn.classList.toggle('hidden', availableModes.length === 0 || (mode === 'gateway' && gwShow) || (mode === 'upi' && matchingOrder));
+    bankBtn.disabled = availableModes.length === 0;
   }
   const gwBtn = document.getElementById('mp-btn-pay-gateway');
   if (gwBtn) gwBtn.classList.toggle('hidden', !(mode === 'gateway' && gwShow));
+}
+
+function renderMemberUpiPlatformBranding(order) {
+  const brand = appState.memberPlatformBranding || {};
+  const nameEl = document.getElementById('mp-upi-platform-name');
+  const logoEl = document.getElementById('mp-upi-platform-logo');
+  if (nameEl) nameEl.textContent = (order && order.platformName) || brand.name || appState.config?.appTitle || 'OxyFit';
+  if (logoEl) {
+    const logo = (order && order.platformLogo) || brand.logo || appState.config?.logoUrl || '';
+    if (logo) {
+      logoEl.src = logo;
+      logoEl.classList.remove('hidden');
+      logoEl.onerror = () => { logoEl.classList.add('hidden'); };
+    } else {
+      logoEl.classList.add('hidden');
+    }
+  }
 }
 
 window.renderUpiQrCode = function () {
@@ -9157,6 +10460,8 @@ window.renderUpiQrCode = function () {
   const brandName = escHtml(bank.upiBrandName || bank.bankName || appState.config?.appTitle || 'OxyFit');
   const branchLabel = escHtml(bank.upiBranchLabel || bank.bankName || '');
   const payeeName = escHtml(bank.upiPayeeName || bank.bankAccountName || bank.bankName || brandName);
+
+  renderMemberUpiPlatformBranding(appState.memberUpiOrder);
 
   const logoImg = document.getElementById('mp-upi-logo');
   const logoFb = document.getElementById('mp-upi-logo-fallback');
@@ -9177,8 +10482,6 @@ window.renderUpiQrCode = function () {
   if (branchEl) branchEl.textContent = branchLabel;
   const payeeEl = document.getElementById('mp-upi-payee-name');
   if (payeeEl) payeeEl.textContent = payeeName;
-  const vpaLabel = document.getElementById('mp-upi-vpa-label');
-  if (vpaLabel) vpaLabel.textContent = bank.upiId;
   const amountEl = document.getElementById('mp-upi-amount-label');
   if (amountEl) amountEl.textContent = `₹${amount.toLocaleString('en-IN')}`;
 
@@ -9198,22 +10501,134 @@ window.renderUpiQrCode = function () {
     upiUrl = `upi://pay?${params.toString()}`;
   }
   const openLink = document.getElementById('mp-upi-open-link');
-  if (openLink) openLink.href = upiUrl;
+  if (openLink) {
+    openLink.href = upiUrl;
+    openLink.dataset.amount = String(amount);
+  }
+  const payNowBtn = document.getElementById('mp-upi-pay-now-btn');
+  if (payNowBtn) payNowBtn.classList.toggle('hidden', Boolean(matchingOrder));
+  if (openLink) {
+    const showLink = Boolean(matchingOrder && order.upiPayloadUrl);
+    openLink.classList.toggle('hidden', !showLink);
+    openLink.style.display = showLink ? 'flex' : 'none';
+  }
 
   const canvas = document.getElementById('mp-upi-qr-canvas');
   if (canvas && typeof QRCode !== 'undefined') {
     canvas.innerHTML = '';
     QRCode.toDataURL(upiUrl, { width: 180, margin: 1, errorCorrectionLevel: 'M' })
       .then(url => { const img = document.createElement('img'); img.src = url; img.className = 'w-44 h-44'; canvas.appendChild(img); })
-      .catch(() => { canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Pay to UPI ID: <strong>${escHtml(bank.upiId)}</strong> (₹${amount || '—'})</div>`; });
+      .catch(() => { canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Scan with any UPI app to pay ₹${amount || '—'} to <strong>${payeeName}</strong></div>`; });
   }
+};
 
-  const orderNote = document.getElementById('mp-upi-order-note');
-  if (orderNote && matchingOrder) {
-    orderNote.classList.remove('hidden');
-    orderNote.textContent = `Order ${order.orderId} • Pay ₹${Number(order.amountDisplay || order.amount || amount).toLocaleString('en-IN')} then enter your UPI reference / UTR below.`;
-  } else if (orderNote) {
-    orderNote.classList.add('hidden');
+function stopMemberUpiStatusPolling() {
+  if (appState.memberUpiStatusTimer) {
+    clearInterval(appState.memberUpiStatusTimer);
+    appState.memberUpiStatusTimer = null;
+  }
+}
+
+function startMemberUpiStatusPolling(orderId) {
+  stopMemberUpiStatusPolling();
+  if (!orderId) return;
+  appState.memberUpiStatusTimer = setInterval(() => {
+    const cur = appState.memberUpiOrder;
+    if (!cur || cur.orderId !== orderId || appState.memberApprovalRestricted) { stopMemberUpiStatusPolling(); return; }
+    if (document.hidden) return;
+    refreshMemberUpiStatus(true);
+  }, 4000);
+}
+
+function renderMemberUpiStatus(data) {
+  const statusBox = document.getElementById('mp-upi-status-box');
+  if (!statusBox) return;
+  const status = String((data && data.status) || 'pending').toLowerCase();
+  const badge = document.getElementById('mp-upi-status-badge');
+  const title = document.getElementById('mp-upi-status-title');
+  const text = document.getElementById('mp-upi-status-text');
+  const orderIdEl = document.getElementById('mp-upi-order-id');
+  const refreshBtn = document.getElementById('mp-upi-refresh-status-btn');
+  const palette = {
+    paid: { badge: 'bg-emerald-100 text-emerald-800', box: 'bg-emerald-50 border-emerald-200', label: 'Successful', title: 'Payment Verified' },
+    failed: { badge: 'bg-red-100 text-red-800', box: 'bg-red-50 border-red-200', label: 'Failed', title: 'Payment Failed' },
+    expired: { badge: 'bg-slate-200 text-slate-700', box: 'bg-slate-50 border-slate-200', label: 'Expired', title: 'Request Expired' },
+    pending: { badge: 'bg-amber-100 text-amber-800', box: 'bg-amber-50 border-amber-200', label: 'Pending', title: 'Awaiting Server Confirmation' }
+  };
+  const p = palette[status] || palette.pending;
+  statusBox.className = `rounded-xl border p-2.5 space-y-1.5 text-[11px] ${p.box}`;
+  if (badge) { badge.textContent = p.label; badge.className = `px-2 py-0.5 rounded-full text-[10px] font-semibold ${p.badge}`; }
+  if (title) title.textContent = p.title;
+  if (text) {
+    if (status === 'paid') text.textContent = data.message || `Payment verified by the server${data.invoiceId ? ` • Receipt ${data.invoiceId}` : ''}.`;
+    else if (status === 'failed') text.textContent = data.failureReason || data.message || 'The payment was not completed. Please retry.';
+    else if (status === 'expired') text.textContent = data.message || 'This payment request has expired. Tap Pay Now to create a new one.';
+    else text.textContent = 'Complete the payment in your UPI app. Confirmation is checked with the server automatically — returning from the UPI app is not treated as payment success.';
+  }
+  if (orderIdEl) orderIdEl.textContent = data && data.orderId ? `Order ${data.orderId}` : '';
+  if (refreshBtn) refreshBtn.classList.toggle('hidden', status !== 'pending');
+}
+
+window.toggleMemberUpiUtr = function () {
+  appState.memberUpiUtrOpen = !appState.memberUpiUtrOpen;
+  const wrap = document.getElementById('mp-upi-utr-wrap');
+  if (wrap) wrap.classList.toggle('hidden', !appState.memberUpiUtrOpen || !appState.memberUpiOrder);
+  if (appState.memberUpiUtrOpen) {
+    const utrIn = document.getElementById('mp-upi-utr');
+    if (utrIn) utrIn.focus();
+  }
+};
+
+window.refreshMemberUpiStatus = async function (silent = false) {
+  const order = appState.memberUpiOrder;
+  const orderId = order && order.orderId;
+  if (!orderId || appState.memberUpiStatusBusy) return;
+  appState.memberUpiStatusBusy = true;
+  if (!silent) {
+    const btn = document.getElementById('mp-upi-refresh-status-btn');
+    if (btn) btn.disabled = true;
+  }
+  try {
+    const res = await apiFetch(`/api/member/payments/status?orderId=${encodeURIComponent(orderId)}`);
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      if (!silent) showToast((data && data.error) || 'Could not refresh payment status.');
+      return;
+    }
+    const cur = appState.memberUpiOrder;
+    if (!cur || cur.orderId !== data.orderId) return; // ignore stale responses
+    cur.serverStatus = String(data.status || 'pending').toLowerCase();
+    cur.isVerified = Boolean(data.isVerified);
+    cur.invoiceId = data.invoiceId || '';
+    cur.failureReason = data.failureReason || '';
+    cur.statusMessage = data.message || '';
+    renderMemberUpiStatus(data);
+    if (cur.serverStatus === 'paid') {
+      stopMemberUpiStatusPolling();
+      appState.memberUpiOrder = null;
+      appState.memberUpiUtrOpen = false;
+      const utrWrap = document.getElementById('mp-upi-utr-wrap');
+      if (utrWrap) utrWrap.classList.add('hidden');
+      renderMemberPayModePanels();
+      showLightbox({
+        title: 'Payment Successful',
+        message: `${data.message || 'Payment verified and recorded.'}${data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''}<br>Amount: <strong>₹${Number(data.amount || 0).toLocaleString('en-IN')}</strong>`,
+        type: 'success'
+      });
+      appState.memberAmountTouched = false;
+      await loadMemberPortal();
+    } else if (cur.serverStatus === 'failed' || cur.serverStatus === 'expired') {
+      stopMemberUpiStatusPolling();
+      if (!silent) showToast(data.failureReason || data.message || 'Payment request ' + cur.serverStatus + '.');
+    } else {
+      if (!appState.memberUpiStatusTimer) startMemberUpiStatusPolling(orderId);
+    }
+  } catch (_) {
+    if (!silent) showToast('Network error — could not check payment status.');
+  } finally {
+    appState.memberUpiStatusBusy = false;
+    const btn = document.getElementById('mp-upi-refresh-status-btn');
+    if (btn) btn.disabled = false;
   }
 };
 
@@ -9224,6 +10639,7 @@ window.initiateMemberUpiOrder = async function () {
   const amount = parseFloat(document.getElementById('mp-pay-amount')?.value || '0');
   if (!amount || amount <= 0) { showToast('Enter a valid amount.'); return; }
   const customerUpi = document.getElementById('mp-pay-customer-upi')?.value.trim() || '';
+  stopMemberUpiStatusPolling();
   try {
     const res = await apiFetch('/api/member/payments/initiate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'upi', customerUpi })
@@ -9232,12 +10648,14 @@ window.initiateMemberUpiOrder = async function () {
     if (!res.ok || !data.success) {
       showLightbox({ title: 'Payment Error', message: data.error || 'Could not start UPI payment.', type: 'error' }); return;
     }
-    appState.memberUpiOrder = data;
+    appState.memberUpiOrder = Object.assign({}, data, { serverStatus: String(data.status || 'pending').toLowerCase(), isVerified: false });
+    appState.memberUpiUtrOpen = false;
     renderMemberPayModePanels();
     renderUpiQrCode();
-    showToast('UPI order created — scan the QR or open your UPI app to pay.');
-    const utrIn = document.getElementById('mp-upi-utr');
-    if (utrIn) utrIn.focus();
+    startMemberUpiStatusPolling(data.orderId);
+    const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    showToast(isTouch ? 'Order created — tap Open UPI App to pay.' : 'Order created — scan the QR with any UPI app to pay.');
+    if (isTouch) document.getElementById('mp-upi-open-link')?.focus();
   } catch (e) {
     showLightbox({ title: 'Payment Error', message: 'Network error — could not start UPI payment.', type: 'error' });
   }
@@ -9668,6 +11086,8 @@ function setupSupportAndMemberPortalHandlers() {
         upiLogoUrl: document.getElementById('bank-upi-logo-url')?.value.trim() || '',
         upiBranchLabel: document.getElementById('bank-upi-branch-label')?.value.trim() || '',
         upiEnabled: document.getElementById('bank-upi-enabled')?.checked === true,
+        bankTransferEnabled: document.getElementById('bank-transfer-enabled')?.checked === true,
+        netBankingEnabled: document.getElementById('bank-netbanking-enabled')?.checked === true,
         paymentInstructions: document.getElementById('bank-instructions')?.value.trim() || ''
       };
       const res = await apiFetch('/api/tenant/bank-details', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -9694,7 +11114,10 @@ function setupSupportAndMemberPortalHandlers() {
 
     const bank = appState.memberBankDetails || {};
     const gw = appState.memberPaymentGateway || {};
-    const upiEnabled = Boolean(bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0));
+    const isFlagOn = (v) => !(v === false || Number(v) === 0);
+    const upiEnabled = Boolean(bank.upiId && isFlagOn(bank.upiEnabled));
+    const netbankingEnabled = isFlagOn(bank.netBankingEnabled);
+    const bankTransferEnabled = isFlagOn(bank.bankTransferEnabled);
 
     if (mode === 'gateway') {
       if (!(gw.enabled && gw.provider)) { showToast('Online payment gateway is not configured.'); return; }
@@ -9709,74 +11132,87 @@ function setupSupportAndMemberPortalHandlers() {
 
     if (mode === 'upi') {
       if (!bank.upiId || !upiEnabled) { showLightbox({ title: 'UPI Not Configured', message: 'UPI ID (VPA) is not configured or UPI payments are disabled for this institution.', type: 'error' }); return; }
-      if (matchingOrder && txRef) {
-        const ok = await showCustomConfirm({
-          title: 'Confirm UPI Payment',
-          message: `Submit UPI payment of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
-          confirmText: 'Submit Payment',
-          type: 'info'
-        });
-        if (!ok) return;
-        const res = await apiFetch('/api/member/payments/verify', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId, transactionRef: txRef, customerUpi })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          e.target.reset();
-          appState.memberUpiOrder = null;
-          renderMemberPayModePanels();
-          if (String(data.status || '') === 'pending') {
-            showLightbox({ title: 'Payment Submitted — Awaiting Verification', message: data.message || 'Your UPI payment reference has been submitted and is awaiting verification by the administration.', type: 'info' });
-          } else {
-            showLightbox({ title: 'Payment Recorded', message: data.message || 'UPI fee payment recorded.', type: 'success' });
-          }
-          await loadMemberPortal();
-        } else {
-          showLightbox({ title: 'Payment Error', message: data.error || 'UPI payment submission failed.', type: 'error' });
-        }
+      const order = appState.memberUpiOrder;
+      const matchingOrder = order && Number(order.amount) === amount;
+      if (!matchingOrder) {
+        // Pay Now: create a server-side UPI order and show the QR / deep link.
+        await initiateMemberUpiOrder();
         return;
       }
-      if (matchingOrder && !txRef) {
+      if (!appState.memberUpiUtrOpen) {
+        // No UTR submitted — just refresh the authoritative server status.
+        await refreshMemberUpiStatus(false);
+        return;
+      }
+      const upiUtr = document.getElementById('mp-upi-utr')?.value.trim() || '';
+      if (!upiUtr) {
         const utrIn = document.getElementById('mp-upi-utr');
         if (utrIn) utrIn.focus();
         showToast('Enter the UPI reference / UTR shown in your UPI app after paying.');
         return;
       }
-      // No active order — initiate one first.
       const ok = await showCustomConfirm({
-        title: 'Create UPI Payment Order',
-        message: `Create a UPI payment order of ₹${amount.toLocaleString('en-IN')}? Scan the QR / open your UPI app, then enter the UTR below to confirm.`,
-        confirmText: 'Create Order',
+        title: 'Submit UPI Reference',
+        message: `Submit UPI reference #${upiUtr} for ₹${amount.toLocaleString('en-IN')}? The payment remains Pending until the server verifies it with the administration.`,
+        confirmText: 'Submit Reference',
         type: 'info'
       });
       if (!ok) return;
-      const res = await apiFetch('/api/member/payments/initiate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'upi', customerUpi })
+      const res = await apiFetch('/api/member/payments/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId, transactionRef: upiUtr, customerUpi })
       });
       const data = await res.json();
-      if (!res.ok || !data.success) {
-        showLightbox({ title: 'Payment Error', message: data.error || 'Could not start UPI payment.', type: 'error' }); return;
+      if (res.ok && data.success) {
+        const st = String(data.status || 'pending').toLowerCase();
+        appState.memberUpiUtrOpen = false;
+        const utrWrap = document.getElementById('mp-upi-utr-wrap');
+        if (utrWrap) utrWrap.classList.add('hidden');
+        const utrInput = document.getElementById('mp-upi-utr');
+        if (utrInput) utrInput.value = '';
+        if (st === 'paid') {
+          stopMemberUpiStatusPolling();
+          appState.memberUpiOrder = null;
+          renderMemberPayModePanels();
+          showLightbox({ title: 'Payment Successful', message: (data.message || 'Payment verified and recorded.') + (data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''), type: 'success' });
+          appState.memberAmountTouched = false;
+          await loadMemberPortal();
+        } else if (st === 'failed' || st === 'expired') {
+          stopMemberUpiStatusPolling();
+          order.serverStatus = st;
+          order.failureReason = data.failureReason || data.message || '';
+          renderMemberUpiStatus({ orderId: order.orderId, status: st, failureReason: order.failureReason, message: data.message || '' });
+          showLightbox({ title: 'Payment ' + (st === 'expired' ? 'Expired' : 'Failed'), message: data.failureReason || data.message || 'The payment was not completed.', type: 'error' });
+        } else {
+          order.transactionRef = data.transactionRef || upiUtr;
+          order.statusMessage = data.message || 'UPI reference submitted. Payment stays pending until verified by the server.';
+          renderMemberPayModePanels();
+          showLightbox({ title: 'Reference Submitted — Awaiting Verification', message: order.statusMessage, type: 'info' });
+          startMemberUpiStatusPolling(order.orderId);
+        }
+      } else {
+        showLightbox({ title: 'Payment Error', message: data.error || 'UPI payment submission failed.', type: 'error' });
       }
-      appState.memberUpiOrder = data;
-      renderMemberPayModePanels();
-      renderUpiQrCode();
-      showToast('UPI order created — scan the QR or open your UPI app to pay.');
-      const utrIn = document.getElementById('mp-upi-utr');
-      if (utrIn) utrIn.focus();
       return;
     }
 
-    // bank_transfer — Transaction / UTR Reference required
-    if (!txRef) { showToast('Enter the Transaction / UTR Reference received after your bank transfer.'); return; }
+    // netbanking — disabled check + Transaction / UTR Reference required
+    if (mode === 'netbanking' && !netbankingEnabled) {
+      showLightbox({ title: 'Net Banking Disabled', message: 'Net Banking payments are currently disabled for this institution.', type: 'error' }); return;
+    }
+    // bank_transfer — disabled check + Transaction / UTR Reference required
+    if (mode === 'bank_transfer' && !bankTransferEnabled) {
+      showLightbox({ title: 'Bank Transfer Disabled', message: 'Bank transfer payments are currently disabled for this institution.', type: 'error' }); return;
+    }
+    if (!txRef) { showToast(mode === 'netbanking' ? 'Enter the Net Banking UTR / Reference received after your net banking transfer.' : 'Enter the Transaction / UTR Reference received after your bank transfer.'); return; }
     const ok2 = await showCustomConfirm({
-      title: 'Confirm Bank / UPI Payment',
-      message: `Submit bank transfer of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
+      title: mode === 'netbanking' ? 'Confirm Net Banking Payment' : 'Confirm Bank / UPI Payment',
+      message: `Submit ${mode === 'netbanking' ? 'net banking' : 'bank transfer'} of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
       confirmText: 'Submit Payment',
       type: 'info'
     });
     if (!ok2) return;
     const res = await apiFetch('/api/member/payments/initiate', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: 'bank_transfer', transactionRef: txRef, customerUpi })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, paymentMode: mode, transactionRef: txRef, customerUpi })
     });
     const data = await res.json();
     if (res.ok && data.success) {
@@ -9784,10 +11220,11 @@ function setupSupportAndMemberPortalHandlers() {
       appState.memberUpiOrder = null;
       renderMemberPayModePanels();
       if (String(data.status || '') === 'pending') {
-        showLightbox({ title: 'Payment Submitted — Awaiting Verification', message: data.message || 'Your bank transfer reference has been submitted and is awaiting verification by the administration.', type: 'info' });
+        showLightbox({ title: 'Payment Submitted — Awaiting Verification', message: data.message || `Your ${mode === 'netbanking' ? 'net banking' : 'bank transfer'} reference has been submitted and is awaiting verification by the administration.`, type: 'info' });
       } else {
         showLightbox({ title: 'Payment Recorded', message: data.message || 'Fee payment recorded.', type: 'success' });
       }
+      appState.memberAmountTouched = false;
       await loadMemberPortal();
     } else {
       showLightbox({ title: 'Payment Error', message: data.error || 'Payment submission failed.', type: 'error' });

@@ -689,9 +689,9 @@ function outputCsvDownload($filename, array $headers, array $rows) {
     $out = fopen('php://output', 'w');
     // UTF-8 BOM for Excel compatibility
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, array_map('sanitizeCsvCell', $headers));
+    fputcsv($out, array_map('sanitizeCsvCell', $headers), ',', '"', '');
     foreach ($rows as $row) {
-        fputcsv($out, array_map('sanitizeCsvCell', $row));
+        fputcsv($out, array_map('sanitizeCsvCell', $row), ',', '"', '');
     }
     fclose($out);
     exit;

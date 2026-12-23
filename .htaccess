@@ -54,6 +54,16 @@ DirectoryIndex index.php
     Require all denied
 </FilesMatch>
 
+# Mark private/dynamic responses so they are never cached by browsers or proxies.
+# Covers the dashboard shell, public portal entry points and every API response
+# (the regex is relative so sub-folder installs work as well as the document root).
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI "(^|/)api(/|$)" OXYFIT_PRIVATE_RESPONSE
+    SetEnvIf Request_URI "(^|/)(index\.php|admission\.php|belt_exam\.php|verify\.php|setup\.php)(\?|$)" OXYFIT_PRIVATE_RESPONSE
+    SetEnvIf Request_URI "^/[^?]*/$" OXYFIT_PRIVATE_RESPONSE
+    SetEnvIf Request_URI "^/$" OXYFIT_PRIVATE_RESPONSE
+</IfModule>
+
 <IfModule mod_headers.c>
     # Security Headers (applied to 2xx/3xx/4xx/5xx responses via "always")
     Header always set X-Content-Type-Options "nosniff"
@@ -69,4 +79,12 @@ DirectoryIndex index.php
     # 'unsafe-inline'/'unsafe-eval' are required by the Tailwind Play CDN and
     #  inline tailwind.config; CDN script sources mirror the page's real loads.
     Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self'"
+    # Never allow authenticated pages or API responses to be cached after logout
+    # or session expiry (also emitted in PHP as defense in depth).
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0" env=OXYFIT_PRIVATE_RESPONSE
+    Header always set Pragma "no-cache" env=OXYFIT_PRIVATE_RESPONSE
+    Header always set Expires "0" env=OXYFIT_PRIVATE_RESPONSE
+    # Belt-and-braces for installs where SetEnvIf is unavailable: unset any ETag on
+    # private responses so conditional requests cannot resurrect a logged-out page.
+    Header unset ETag env=OXYFIT_PRIVATE_RESPONSE
 </IfModule>

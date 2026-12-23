@@ -558,7 +558,9 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
                 $legacyPermsJson = json_encode(['membership', 'idcards', 'payments', 'support']);
                 $randomPass = password_hash(bin2hex(random_bytes(32)), PASSWORD_BCRYPT, ['cost' => 12]);
 
-                $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)")
+                // Self-registered members start as Pending Approval until a
+                // Manager or Receptionist reviews the account.
+                $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, approvalStatus, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'pending', ?, ?, ?, ?, ?, ?, ?)")
                    ->execute([
                        $newId, $instId, $username, $randomPass, $name, $email, '',
                        'member', $branchId, json_encode([$branchId]),
@@ -568,6 +570,9 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
 
                 $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)")
                    ->execute([generateUuid('ub'), $newId, $instId, $branchId, $now]);
+
+                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'registered', NULL, 'pending', ?, ?, 'member', ?, ?)")
+                   ->execute([generateUuid('uae'), $instId, $branchId, $newId, $newId, $name, 'Self-registered via Google sign-up; awaiting approval.', oxyfitApprovalTimestamp()]);
 
                 $rowStmt = $tx->prepare("SELECT * FROM users WHERE id = ?");
                 $rowStmt->execute([$newId]);
@@ -623,7 +628,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             'token' => $token,
             'user' => $dto,
             'autoSignedUp' => $autoSignedUp,
-            'message' => $autoSignedUp ? 'Welcome! Your member account has been created.' : 'Welcome back!',
+            'message' => $autoSignedUp ? 'Welcome! Your member account has been created and is pending approval by a Manager or Receptionist.' : 'Welcome back!',
         ]);
         return;
     }

@@ -67,6 +67,45 @@ function isMemberPortalRole($role) {
     return normalizeRoleKey($role) === 'member';
 }
 
+// Modules a member (student/candidate/end-user) may ever hold. Members are never
+// granted staff/management permissions, even via legacy or per-user overrides.
+const OXYFIT_MEMBER_MODULES = ['membership', 'idcards', 'payments', 'support'];
+
+function oxyfitIsMemberAllowedModule($module) {
+    return in_array(strtolower(trim((string)$module)), OXYFIT_MEMBER_MODULES, true);
+}
+
+// True when the account is a member awaiting Manager/Receptionist approval.
+function oxyfitIsPendingMember($userOrRow) {
+    if (!is_array($userOrRow)) return false;
+    $role = normalizeRoleKey($userOrRow['role'] ?? '');
+    if ($role !== 'member') return false;
+    $status = strtolower(trim((string)($userOrRow['approvalStatus'] ?? 'approved')));
+    if ($status === '') $status = 'approved';
+    return $status === 'pending';
+}
+
+function oxyfitIsRejectedMember($userOrRow) {
+    if (!is_array($userOrRow)) return false;
+    $role = normalizeRoleKey($userOrRow['role'] ?? '');
+    if ($role !== 'member') return false;
+    $status = strtolower(trim((string)($userOrRow['approvalStatus'] ?? 'approved')));
+    return $status === 'rejected';
+}
+
+/**
+ * Monotonic, microsecond-precision timestamp used for approval workflow events.
+ * This gives deterministic chronological ordering (portable across SQLite & MySQL)
+ * even when two events occur within the same wall-clock second.
+ */
+function oxyfitApprovalTimestamp() {
+    $t = microtime(true);
+    $sec = (int)floor($t);
+    $usec = (int)round(($t - $sec) * 1000000);
+    if ($usec >= 1000000) { $sec++; $usec = 0; }
+    return date('Y-m-d\TH:i:s', $sec) . sprintf('.%06d', $usec) . date('P', $sec);
+}
+
 function isReservedCoreUsername($username) {
     return in_array(strtolower(trim((string)$username)), ['root', 'admin'], true);
 }
@@ -430,7 +469,20 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
             }));
         }
         $userPermsOverride = oxyfit_sanitize_permission_map($userPermsOverride);
+        if ($role === 'member') {
+            // Members can only ever hold member portal modules.
+            $rawPerms = array_values(array_intersect($rawPerms, OXYFIT_MEMBER_MODULES));
+            $safeOverride = [];
+            foreach ($userPermsOverride as $m => $acts) {
+                if (oxyfitIsMemberAllowedModule($m)) $safeOverride[$m] = $acts;
+            }
+            $userPermsOverride = $safeOverride;
+        }
     }
+
+    $approvalStatus = strtolower(trim((string)($userRow['approvalStatus'] ?? 'approved')));
+    if ($approvalStatus === '') $approvalStatus = 'approved';
+    $isMemberRole = $role === 'member';
 
     return [
         'id' => (string)$userRow['id'],
@@ -454,6 +506,15 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         'joiningDate' => $userRow['joiningDate'] ?? '',
         'avatar' => $userRow['avatar'] ?? '',
         'status' => $userRow['status'] ?? 'active',
+        'approvalStatus' => $isMemberRole ? $approvalStatus : 'approved',
+        'isPendingApproval' => $isMemberRole && $approvalStatus === 'pending',
+        'isRejectedApproval' => $isMemberRole && $approvalStatus === 'rejected',
+        'approvedBy' => $userRow['approvedBy'] ?? null,
+        'approvedAt' => $userRow['approvedAt'] ?? null,
+        'rejectedBy' => $userRow['rejectedBy'] ?? null,
+        'rejectedAt' => $userRow['rejectedAt'] ?? null,
+        'rejectionReason' => $userRow['rejectionReason'] ?? null,
+        'isMember' => $isMemberRole,
         'staffId' => $userRow['staffId'] ?? null,
         'monthlySalary' => (float)($userRow['monthlySalary'] ?? 0),
         'permissions' => $isRoot ? ['*'] : $rawPerms,
@@ -645,6 +706,14 @@ function getCurrentUser() {
         $dto['sessionToken'] = $token;
         $dto['linkedStudentId'] = $liveUser['linkedStudentId'] ?? null;
         $_SESSION['user'] = $dto;
+
+        // Keep the HttpOnly session cookie's expiry in step with the sliding server-side
+        // expiry. Without this, cookie-only requests (e.g. a hard refresh after idle activity
+        // past the original 15-minute cookie lifetime) would lose the session while the DB
+        // row is still valid. Re-issued only on authenticated API/shell requests.
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options($newExpTs));
+        }
         return $dto;
     } catch (Throwable $e) {
         return null;
@@ -784,6 +853,10 @@ function hasPermission(array $user, $module, $action = 'view') {
     $module = strtolower(trim((string)$module));
     $action = strtolower(trim((string)$action));
     if ($module === '' || $action === '' || $action === '*' || $module === '*') {
+        return false;
+    }
+    // Hard separation: member accounts can only hold member-portal modules.
+    if ($role === 'member' && !oxyfitIsMemberAllowedModule($module)) {
         return false;
     }
 

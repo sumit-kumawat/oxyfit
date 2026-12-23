@@ -22,15 +22,19 @@
   function safeAbsUrl(u) {
     u = String(u || '').trim();
     if (!u) return '';
-    // Only allow http(s) or site-relative URLs; block javascript:/data: schemes.
-    if (/^https?:\/\//i.test(u) || (u.startsWith('/') && !u.startsWith('//'))) return u;
+    // Only allow http(s), root-relative (/...), or app-relative (assets/..., uploads/...) URLs;
+    // block javascript:/data: schemes and path traversal.
+    if (u.indexOf('..') !== -1) return '';
+    if (/^https?:\/\//i.test(u)) return u;
+    if (u.startsWith('/') && !u.startsWith('//')) return u;
+    if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return u;
     return '';
   }
 
   async function applyBranding() {
     let b = {};
     try {
-      const res = await fetch('/api/public/branding', { credentials: 'same-origin' });
+      const res = await fetch('/api/public/branding', { credentials: 'same-origin', cache: 'no-store' });
       if (!res.ok) return;
       const payload = (await res.json()) || {};
       b = payload.branding || payload;

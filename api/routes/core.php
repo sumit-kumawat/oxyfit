@@ -167,7 +167,7 @@ function handleCoreRoutes($path, $method) {
             $uOrderSql = $isSuper
                 ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 2 ELSE 3 END ASC, createdAt DESC"
                 : "CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 1 ELSE 2 END ASC, createdAt DESC";
-            $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
+            $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, approvalStatus, approvedBy, approvedAt, rejectedBy, rejectedAt, rejectionReason, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
             $uStmt->execute($uParams);
             $users = array_map(function ($u) {
                 $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
@@ -177,6 +177,9 @@ function handleCoreRoutes($path, $method) {
                 $normRole = normalizeRoleKey($u['role'] ?? '');
                 $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
                 $u['roleLabel'] = roleDisplayLabel($u['role']);
+                $u['approvalStatus'] = strtolower(trim((string)($u['approvalStatus'] ?? 'approved'))) ?: 'approved';
+                $u['isMember'] = $u['role'] === 'member';
+                $u['isPendingApproval'] = $u['role'] === 'member' && $u['approvalStatus'] === 'pending';
                 return $u;
             }, $uStmt->fetchAll());
 
@@ -196,7 +199,8 @@ function handleCoreRoutes($path, $method) {
             try {
                 $fpParams = [];
                 $fpWhere = buildScopeWhere($user, '', $fpParams, $requestedBranch);
-                $fpStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$fpWhere}");
+                // Only verified (status = paid) receipts count as received income.
+                $fpStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$fpWhere} AND LOWER(COALESCE(status, '')) = 'paid'");
                 $fpStmt->execute($fpParams);
                 foreach ($fpStmt->fetchAll() as $fpRow) {
                     $sidKey = (string)($fpRow['studentId'] ?? '');
@@ -456,7 +460,7 @@ function handleCoreRoutes($path, $method) {
                 $totalBranchCount = (int)$db->query("SELECT COUNT(*) FROM branches")->fetchColumn();
                 $ovStudents = $db->query("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students")->fetchAll();
                 $ovUsers = $db->query("SELECT status FROM users WHERE LOWER(username) != 'root'")->fetchAll();
-                $ovFin = $canViewFinancials ? $db->query("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials")->fetchAll() : [];
+                $ovFin = $canViewFinancials ? $db->query("SELECT studentId, date AS txnDate, paymentMethod, transactionRef, category, COALESCE(finalPaid, amount) AS paid FROM financials WHERE LOWER(COALESCE(status, '')) = 'paid'")->fetchAll() : [];
                 $ovExp = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(amount), 0) FROM expenses")->fetchColumn() : 0.0;
                 $ovSal = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries")->fetchColumn() : 0.0;
                 $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE date = ? AND status = 'present'");
@@ -482,7 +486,7 @@ function handleCoreRoutes($path, $method) {
                 if ($canViewFinancials) {
                     $ovFParams = [];
                     $ovFWhere = buildScopeWhere($user, '', $ovFParams, $requestedBranch);
-                    $fOvStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$ovFWhere}");
+                    $fOvStmt = $db->prepare("SELECT studentId, date AS txnDate, paymentMethod, transactionRef, category, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$ovFWhere} AND LOWER(COALESCE(status, '')) = 'paid'");
                     $fOvStmt->execute($ovFParams);
                     $ovFin = $fOvStmt->fetchAll();
                 }
@@ -512,6 +516,9 @@ function handleCoreRoutes($path, $method) {
 
             $paidByStudent = [];
             $ovRevTotal = 0.0;
+            $incomeByDate = [];
+            $incomeByMethod = [];
+            $txnKeysSeen = [];
             foreach ($ovFin as $fRow) {
                 $amt = (float)($fRow['paid'] ?? 0);
                 $ovRevTotal += $amt;
@@ -519,6 +526,27 @@ function handleCoreRoutes($path, $method) {
                 if ($sid !== '') {
                     $paidByStudent[$sid] = ($paidByStudent[$sid] ?? 0.0) + $amt;
                 }
+                // Income is dated by the actual payment transaction date (never admission/expected date).
+                $txnDateKey = trim((string)($fRow['txnDate'] ?? ''));
+                if ($txnDateKey !== '' && function_exists('oxyfitIsValidYmdDate') && !oxyfitIsValidYmdDate($txnDateKey)) {
+                    $txnDateKey = '';
+                }
+                if ($txnDateKey !== '') {
+                    $incomeByDate[$txnDateKey] = round(($incomeByDate[$txnDateKey] ?? 0.0) + $amt, 2);
+                    $tKey = strtoupper(trim((string)($fRow['transactionRef'] ?? '')));
+                    if ($tKey !== '') $txnKeysSeen[$txnDateKey . '|' . $tKey] = true;
+                }
+                $methKey = trim((string)($fRow['paymentMethod'] ?? '')) ?: 'Other';
+                $incomeByMethod[$methKey] = round(($incomeByMethod[$methKey] ?? 0.0) + $amt, 2);
+            }
+            ksort($incomeByDate);
+            arsort($incomeByMethod);
+            $ovRevToday = 0.0;
+            $ovRevMonth = 0.0;
+            $monthPrefix = date('Y-m', strtotime($todayDate));
+            foreach ($incomeByDate as $dKey => $dAmt) {
+                if ($dKey === $todayDate) $ovRevToday += $dAmt;
+                if (strpos($dKey, $monthPrefix) === 0) $ovRevMonth += $dAmt;
             }
             $ovActiveStudents = 0;
             $ovDues = 0.0;
@@ -569,7 +597,11 @@ function handleCoreRoutes($path, $method) {
                 'dueStudents' => $ovDueStudents,
                 'advanceStudents' => $ovAdvanceStudents,
                 'totalAdvance' => round($ovAdvanceTotal, 2),
-                'upcomingExpected' => round($ovUpcomingAmount, 2)
+                'upcomingExpected' => round($ovUpcomingAmount, 2),
+                'revenueToday' => round($ovRevToday, 2),
+                'revenueThisMonth' => round($ovRevMonth, 2),
+                'incomeByDate' => $incomeByDate,
+                'incomeByMethod' => $incomeByMethod
             ];
 
             $schedules = [];
@@ -1321,10 +1353,12 @@ function handleCoreRoutes($path, $method) {
         } else {
             $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all') . nonRootUsersWhere($user);
         }
+        // Strict separation: member accounts are never listed in staff/management directories.
+        $where .= " AND LOWER(COALESCE(role,'')) NOT IN ('member','student','candidate')";
         $orderSql = $isRootViewer
             ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 2 ELSE 3 END ASC, createdAt DESC"
             : "CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 1 ELSE 2 END ASC, createdAt DESC";
-        $stmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$where} ORDER BY {$orderSql}");
+        $stmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, createdAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId, approvalStatus, approvedBy, approvedAt, rejectedBy, rejectedAt, rejectionReason FROM users WHERE {$where} ORDER BY {$orderSql}");
         $stmt->execute($params);
         $list = array_map(function ($u) {
             $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
@@ -1333,6 +1367,9 @@ function handleCoreRoutes($path, $method) {
             $u['branchIds'] = is_string($u['branchIdsJson'] ?? null) ? (json_decode($u['branchIdsJson'], true) ?: [$u['branchId']]) : [$u['branchId']];
             $u['role'] = normalizeRoleKey($u['role'] ?? '');
             $u['roleLabel'] = roleDisplayLabel($u['role']);
+            $u['approvalStatus'] = strtolower(trim((string)($u['approvalStatus'] ?? 'approved'))) ?: 'approved';
+            $u['isPendingApproval'] = $u['approvalStatus'] === 'pending';
+            $u['isRejectedApproval'] = $u['approvalStatus'] === 'rejected';
             return $u;
         }, $stmt->fetchAll());
         jsonResponse(['success' => true, 'users' => $list]);
@@ -1484,6 +1521,11 @@ function handleCoreRoutes($path, $method) {
             }
         }
         if (empty($legacyPerms)) $legacyPerms = ['attendance', 'directory'];
+        if ($role === 'member') {
+            // Hard separation: member accounts only ever hold member-portal modules.
+            $legacyPerms = OXYFIT_MEMBER_MODULES;
+            $rawLegacyPerms = OXYFIT_MEMBER_MODULES;
+        }
 
         // Sanitize and clamp structured user permissions
         $userPermsJson = null;
@@ -1504,6 +1546,9 @@ function handleCoreRoutes($path, $method) {
             }
             if (!empty($cleanUp)) $userPermsJson = json_encode($cleanUp);
         }
+        if ($role === 'member') {
+            $userPermsJson = null;
+        }
 
         $staffId = generateStaffId($branchId, $instId);
         $newId = generateUuid('usr');
@@ -1512,9 +1557,13 @@ function handleCoreRoutes($path, $method) {
         $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
         $linkedStdId = trim((string)($body['linkedStudentId'] ?? ''));
         $legacyPermsJson = json_encode($legacyPerms);
+        // Accounts provisioned by an authorized manager/receptionist/admin are approved immediately.
+        $approvalStatus = 'approved';
+        $approvedBy = (string)($user['id'] ?? $user['username'] ?? 'system');
+        $approvedAt = $now;
 
-        dbRunInTransaction(function (PDO $tx) use ($newId, $instId, $username, $password, $name, $emailVal, $body, $role, $branchId, $branchIds, $staffId, $now, $userPermsJson, $legacyPermsJson, $avatarVal, $linkedStdId) {
-            $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)")
+        dbRunInTransaction(function (PDO $tx) use ($newId, $instId, $username, $password, $name, $emailVal, $body, $role, $branchId, $branchIds, $staffId, $now, $userPermsJson, $legacyPermsJson, $avatarVal, $linkedStdId, $approvalStatus, $approvedBy, $approvedAt, $user) {
+            $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId, approvalStatus, approvedBy, approvedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                ->execute([
                    $newId, $instId, $username,
                    password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
@@ -1533,12 +1582,19 @@ function handleCoreRoutes($path, $method) {
                    $userPermsJson,
                    (float)($body['monthlySalary'] ?? 15000),
                    $staffId,
-                   $linkedStdId !== '' ? $linkedStdId : null
+                   $linkedStdId !== '' ? $linkedStdId : null,
+                   $approvalStatus,
+                   $approvedBy,
+                   $approvedAt
                ]);
 
             $ubStmt = $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)");
             foreach ($branchIds as $bId) {
                 $ubStmt->execute([generateUuid('ub'), $newId, $instId, $bId, $now]);
+            }
+            if ($role === 'member') {
+                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'created', NULL, 'approved', ?, ?, ?, ?, ?)")
+                   ->execute([generateUuid('uae'), $instId, $branchId, $newId, (string)($user['id'] ?? ''), (string)($user['name'] ?? $user['username'] ?? ''), normalizeRoleKey($user['role'] ?? ''), 'Provisioned by staff/management', oxyfitApprovalTimestamp()]);
             }
         });
 
@@ -1686,6 +1742,11 @@ function handleCoreRoutes($path, $method) {
             }
         }
 
+        if ($newRole === 'member') {
+            // Hard separation: member accounts only ever hold member-portal modules.
+            $perms = OXYFIT_MEMBER_MODULES;
+        }
+
         // Structured user permission overrides sanitization & escalation clamp
         if (array_key_exists('userPermissions', $body)) {
             $rawUp = $body['userPermissions'];
@@ -1716,6 +1777,9 @@ function handleCoreRoutes($path, $method) {
         } else {
             $userPermsJson = $target['userPermissionsJson'] ?? null;
         }
+        if ($newRole === 'member') {
+            $userPermsJson = null;
+        }
 
         // Validate status whitelist
         $newStatus = $target['status'] ?? 'active';
@@ -1735,12 +1799,14 @@ function handleCoreRoutes($path, $method) {
 
         $now = date('c');
         $permsJson = json_encode($perms);
+        $isPromotedOffMember = ($currentTargetRole === 'member' && $newRole !== 'member');
+        $isOnboardedMemberRole = ($newRole === 'member' && $currentTargetRole !== 'member');
         $needsSessionRevoke = ($newRole !== $currentTargetRole)
             || ($branchId !== $target['branchId'])
             || (json_encode(array_values($branchIds)) !== json_encode(array_values($existingBranchIds)))
             || ($newStatus !== ($target['status'] ?? 'active'));
 
-        dbRunInTransaction(function (PDO $tx) use ($targetId, $target, $targetInstId, $body, $emailCheck, $newRole, $branchId, $branchIds, $permsJson, $userPermsJson, $newStatus, $now) {
+        dbRunInTransaction(function (PDO $tx) use ($targetId, $target, $targetInstId, $body, $emailCheck, $newRole, $branchId, $branchIds, $permsJson, $userPermsJson, $newStatus, $now, $isPromotedOffMember, $isOnboardedMemberRole, $currentTargetRole, $user) {
             $tx->prepare("UPDATE users SET institutionId = ?, name = ?, email = ?, phone = ?, role = ?, branchId = ?, branchIdsJson = ?, designation = ?, department = ?, monthlySalary = ?, permissions = ?, userPermissionsJson = ?, status = ?, updatedAt = ? WHERE id = ?")
                ->execute([
                    $targetInstId,
@@ -1759,6 +1825,20 @@ function handleCoreRoutes($path, $method) {
                    $now,
                    $targetId
                ]);
+            // Moving off member role clears the member approval workflow state.
+            if ($isPromotedOffMember) {
+                $tx->prepare("UPDATE users SET approvalStatus = 'approved', rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
+                   ->execute([$now, $targetId]);
+                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'role_changed', ?, 'approved', ?, ?, ?, ?, ?)")
+                   ->execute([generateUuid('uae'), $targetInstId, $branchId, $targetId, strtolower((string)($target['approvalStatus'] ?? 'approved')), (string)($user['id'] ?? ''), (string)($user['name'] ?? $user['username'] ?? ''), normalizeRoleKey($user['role'] ?? ''), "Role changed to {$newRole}", oxyfitApprovalTimestamp()]);
+            }
+            // Converting another account into a member role resets it to pending approval.
+            if ($isOnboardedMemberRole) {
+                $tx->prepare("UPDATE users SET approvalStatus = 'pending', approvedBy = NULL, approvedAt = NULL, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
+                   ->execute([$now, $targetId]);
+                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'role_changed', ?, 'pending', ?, ?, ?, ?, ?)")
+                   ->execute([generateUuid('uae'), $targetInstId, $branchId, $targetId, $currentTargetRole, (string)($user['id'] ?? ''), (string)($user['name'] ?? $user['username'] ?? ''), normalizeRoleKey($user['role'] ?? ''), "Role changed to member", oxyfitApprovalTimestamp()]);
+            }
 
             $tx->prepare("DELETE FROM user_branches WHERE userId = ?")->execute([$targetId]);
             $ubStmt = $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)");
@@ -1775,6 +1855,128 @@ function handleCoreRoutes($path, $method) {
 
         logAudit('users', 'staff_updated', 'user', $targetId, "Updated user {$target['username']} (role: {$newRole}, branches: " . implode(',', $branchIds) . ").", ['role' => $newRole, 'branchId' => $branchId, 'branchIds' => $branchIds, 'status' => $newStatus], $user);
         jsonResponse(['success' => true, 'message' => 'Staff account updated successfully.']);
+    }
+
+    // 9b. Member Approval Workflow (Pending -> Approved / Rejected) with full history
+    $approvalManagerRoles = ['admin', 'global_manager', 'branch_manager', 'receptionist'];
+
+    if ($path === '/member-approvals' && $method === 'GET') {
+        $user = requireAuth($approvalManagerRoles);
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'pending')));
+        if (!in_array($statusFilter, ['pending', 'approved', 'rejected', 'all'], true)) $statusFilter = 'pending';
+        $params = [];
+        $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all');
+        $where .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate')";
+        if ($statusFilter !== 'all') {
+            $where .= " AND LOWER(COALESCE(approvalStatus,'approved')) = ?";
+            $params[] = $statusFilter;
+        }
+        $stmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, linkedStudentId, avatar, status, createdAt, lastLoginAt, approvalStatus, approvedBy, approvedAt, rejectedBy, rejectedAt, rejectionReason FROM users WHERE {$where} ORDER BY createdAt DESC LIMIT 500");
+        $stmt->execute($params);
+        $members = array_map(function ($m) {
+            $m['role'] = normalizeRoleKey($m['role'] ?? 'member');
+            $m['roleLabel'] = roleDisplayLabel($m['role']);
+            $m['branchIds'] = is_string($m['branchIdsJson'] ?? null) ? (json_decode($m['branchIdsJson'], true) ?: [$m['branchId']]) : [$m['branchId']];
+            unset($m['branchIdsJson']);
+            $m['approvalStatus'] = strtolower(trim((string)($m['approvalStatus'] ?? 'approved'))) ?: 'approved';
+            $m['isPendingApproval'] = $m['approvalStatus'] === 'pending';
+            $m['isRejectedApproval'] = $m['approvalStatus'] === 'rejected';
+            $m['approvedByName'] = $m['approvedBy'] ?: null;
+            return $m;
+        }, $stmt->fetchAll());
+        $counts = ['pending' => 0, 'approved' => 0, 'rejected' => 0];
+        $cParams = [];
+        $cWhere = buildScopeWhere($user, '', $cParams, 'all');
+        $cWhere .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate')";
+        $cStmt = $db->prepare("SELECT LOWER(COALESCE(approvalStatus,'approved')) AS st, COUNT(*) AS c FROM users WHERE {$cWhere} GROUP BY LOWER(COALESCE(approvalStatus,'approved'))");
+        $cStmt->execute($cParams);
+        foreach ($cStmt->fetchAll() as $row) {
+            $k = $row['st'] ?: 'approved';
+            if (isset($counts[$k])) $counts[$k] = (int)$row['c'];
+        }
+        jsonResponse(['success' => true, 'members' => $members, 'counts' => $counts, 'status' => $statusFilter]);
+    }
+
+    if ($path === '/member-approvals/history' && $method === 'GET') {
+        $user = requireAuth($approvalManagerRoles);
+        $targetUserId = trim((string)($_GET['userId'] ?? ($_GET['id'] ?? '')));
+        if ($targetUserId === '') jsonError('userId is required.');
+        $tStmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+        $tStmt->execute([$targetUserId]);
+        $target = $tStmt->fetch();
+        if (!$target) jsonError('Member not found.', 404);
+        if (normalizeRoleKey($target['role'] ?? '') !== 'member') jsonError('Target account is not a member account.', 400);
+        assertBranchAccess($user, $target['branchId'], $target['institutionId']);
+        $hStmt = $db->prepare("SELECT * FROM user_approval_events WHERE institutionId = ? AND userId = ? ORDER BY createdAt DESC LIMIT 200");
+        $hStmt->execute([$target['institutionId'], $targetUserId]);
+        $events = array_map(function ($e) {
+            $e['actionLabel'] = ucwords(str_replace('_', ' ', (string)$e['action']));
+            return $e;
+        }, $hStmt->fetchAll());
+        jsonResponse(['success' => true, 'userId' => $targetUserId, 'events' => $events]);
+    }
+
+    if (($path === '/member-approvals/approve' || $path === '/member-approvals/reject') && $method === 'POST') {
+        $user = requireAuth($approvalManagerRoles);
+        $isApprove = ($path === '/member-approvals/approve');
+        $body = getJsonBody();
+        $targetUserId = trim((string)($body['userId'] ?? ($body['id'] ?? '')));
+        if ($targetUserId === '') jsonError('userId is required.');
+        $tStmt = $db->prepare("SELECT * FROM users WHERE id = ?");
+        $tStmt->execute([$targetUserId]);
+        $target = $tStmt->fetch();
+        if (!$target) jsonError('Member not found.', 404);
+        if (isProtectedPrivilegedAccount($target) || isRootUser($target)) {
+            jsonError('403 Forbidden. Reserved accounts cannot be modified.', 403);
+        }
+        if (normalizeRoleKey($target['role'] ?? '') !== 'member') {
+            jsonError('Only member accounts can be approved or rejected.', 400);
+        }
+        assertBranchAccess($user, $target['branchId'], $target['institutionId']);
+
+        $currentStatus = strtolower(trim((string)($target['approvalStatus'] ?? 'approved'))) ?: 'approved';
+        $note = trim((string)($body['note'] ?? ($body['reason'] ?? '')));
+        if (!$isApprove && $note === '') {
+            jsonError('A rejection reason is required.', 400);
+        }
+        if ($isApprove && $currentStatus === 'approved') {
+            jsonError('Member is already approved.', 400);
+        }
+        if (!$isApprove && $currentStatus === 'rejected') {
+            jsonError('Member registration is already rejected.', 400);
+        }
+
+        $now = date('c');
+        $actorId = (string)($user['id'] ?? '');
+        $actorName = (string)($user['name'] ?? $user['username'] ?? '');
+        $actorRole = normalizeRoleKey($user['role'] ?? '');
+        $targetInstId = $target['institutionId'];
+        $targetBranchId = $target['branchId'] ?? 'HQ';
+        $toStatus = $isApprove ? 'approved' : 'rejected';
+        $action = $isApprove ? 'approved' : 'rejected';
+
+        dbRunInTransaction(function (PDO $tx) use ($isApprove, $targetUserId, $actorId, $actorName, $now, $note, $targetInstId, $targetBranchId, $toStatus, $action, $currentStatus, $actorRole) {
+            if ($isApprove) {
+                $tx->prepare("UPDATE users SET approvalStatus = 'approved', approvedBy = ?, approvedAt = ?, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
+                   ->execute([$actorId !== '' ? $actorId : $actorName, $now, $now, $targetUserId]);
+            } else {
+                $tx->prepare("UPDATE users SET approvalStatus = 'rejected', rejectedBy = ?, rejectedAt = ?, rejectionReason = ?, approvedBy = NULL, approvedAt = NULL, updatedAt = ? WHERE id = ?")
+                   ->execute([$actorId !== '' ? $actorId : $actorName, $now, $note, $now, $targetUserId]);
+            }
+            $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+               ->execute([generateUuid('uae'), $targetInstId, $targetBranchId, $targetUserId, $action, $currentStatus, $toStatus, $actorId, $actorName, $actorRole, $note !== '' ? $note : null, oxyfitApprovalTimestamp()]);
+        });
+
+        $label = $isApprove ? 'approved' : 'rejected';
+        logActivity('Member ' . ucfirst($label), "Member {$target['name']} (@{$target['username']}) {$label} by {$actorName}.", 'user', $actorName, '', $targetInstId, $targetBranchId, $actorId);
+        logAudit('users', 'member_' . $action, 'user', $targetUserId, "Member {$target['username']} {$label} by {$actorName}.", ['fromStatus' => $currentStatus, 'toStatus' => $toStatus, 'note' => $note], $user, $targetInstId, $targetBranchId);
+
+        jsonResponse([
+            'success' => true,
+            'userId' => $targetUserId,
+            'approvalStatus' => $toStatus,
+            'message' => $isApprove ? "Member {$target['name']} approved successfully." : "Member {$target['name']} registration rejected."
+        ]);
     }
 
     if ($path === '/staff/status' && $method === 'POST') {
@@ -2427,6 +2629,91 @@ function handleCoreRoutes($path, $method) {
             'success' => true,
             'updatedKeys' => $changedKeys,
             'message' => 'Global configuration updated successfully.'
+        ]);
+    }
+
+    // 12b. Branding Asset Upload (Root only) — persists logo / icon / background images to uploads/branding
+    if ($path === '/admin/branding/upload' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        $kind = strtolower(trim((string)($body['kind'] ?? '')));
+        $allowedKinds = ['logo', 'favicon', 'appicon', 'loginbackground', 'sidebarlogo', 'loginlogo', 'mobilelogo', 'idcardlogo'];
+        if (!in_array($kind, $allowedKinds, true)) {
+            jsonError('Unsupported branding asset type.', 422);
+        }
+        $dataUri = $body['dataUri'] ?? ($body['file'] ?? ($body['data'] ?? ''));
+        if (!is_string($dataUri) || trim($dataUri) === '') {
+            jsonError('No image data was provided.', 422);
+        }
+        // Reject remote URLs here: URL entries are saved through the branding config fields directly.
+        if (preg_match('/^https?:\/\//i', trim($dataUri))) {
+            jsonError('Please enter remote URLs in the URL field instead of uploading them.', 422);
+        }
+        $allowedImageMimes = ['image/jpeg', 'image/png', 'image/webp'];
+        $val = validateUploadedFileData($dataUri, 5242880, $allowedImageMimes);
+        if (empty($val['valid'])) {
+            jsonError($val['error'] ?? 'Invalid image file.', 422);
+        }
+        if (!preg_match('/^data:([a-zA-Z0-9\/+.-]+);base64,(.+)$/s', $dataUri, $m)) {
+            jsonError('Invalid image file format.', 422);
+        }
+        $mime = strtolower($m[1]);
+        $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $ext = $extMap[$mime] ?? '';
+        if ($ext === '') {
+            jsonError('Unsupported image type.', 422);
+        }
+        $decoded = base64_decode($m[2], true);
+        if ($decoded === false || $decoded === '') {
+            jsonError('Unable to decode the uploaded image.', 422);
+        }
+        $relDir = 'uploads/branding';
+        $absDir = dirname(__DIR__, 2) . '/' . $relDir;
+        if (!is_dir($absDir) && !@mkdir($absDir, 0755, true) && !is_dir($absDir)) {
+            jsonError('Server could not create the branding uploads directory. Check uploads/ permissions.', 500);
+        }
+        if (!is_writable($absDir)) {
+            jsonError('Branding uploads directory is not writable. Check uploads/branding permissions.', 500);
+        }
+        $safeKind = preg_replace('/[^a-z0-9]/', '', $kind) ?: 'branding';
+        $fileName = sprintf('%s-%s-%s.%s', $safeKind, date('Ymd'), bin2hex(random_bytes(8)), $ext);
+        $absFile = $absDir . '/' . $fileName;
+        if (@file_put_contents($absFile, $decoded) === false) {
+            jsonError('Failed to save the uploaded image.', 500);
+        }
+        @chmod($absFile, 0644);
+        $publicUrl = $relDir . '/' . $fileName;
+        if (sanitizeConfigUrl($publicUrl) === '') {
+            @unlink($absFile);
+            jsonError('Generated asset path was rejected by URL validation.', 500);
+        }
+        // Track current asset per kind so previous uploads can be cleaned up when replaced.
+        try {
+            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+            $replacePrefix = $driver === 'mysql' ? 'REPLACE INTO' : 'INSERT OR REPLACE INTO';
+            $prevStmt = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
+            $prevStmt->execute(['brandingAsset_' . $kind]);
+            $prevUrl = (string)$prevStmt->fetchColumn();
+            if ($prevUrl !== '' && strpos($prevUrl, $relDir . '/') === 0 && $prevUrl !== $publicUrl) {
+                $prevAbs = dirname(__DIR__, 2) . '/' . $prevUrl;
+                $realPrev = realpath($prevAbs);
+                $realDir = realpath($absDir);
+                if ($realPrev !== false && $realDir !== false && strpos($realPrev, $realDir . DIRECTORY_SEPARATOR) === 0) {
+                    @unlink($realPrev);
+                }
+            }
+            $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES (?, ?)")->execute(['brandingAsset_' . $kind, $publicUrl]);
+        } catch (Throwable $e) {
+            // Asset bookkeeping is best-effort; upload itself succeeded.
+        }
+        logAudit('settings', 'branding_asset_uploaded', 'config', 'branding', "Uploaded branding asset ({$kind}).", ['kind' => $kind, 'url' => $publicUrl], $user);
+        jsonResponse([
+            'success' => true,
+            'kind' => $kind,
+            'url' => $publicUrl,
+            'mime' => $mime,
+            'size' => strlen($decoded),
+            'message' => 'Image uploaded successfully. Save branding settings to apply it.'
         ]);
     }
 

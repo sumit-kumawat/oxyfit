@@ -40,15 +40,32 @@ function oxyfitResolveMemberPayer(PDO $db, array $user): array {
  * Load the institution payment profile (bank, UPI branding and instructions).
  */
 function oxyfitLoadInstitutionPaymentInfo(PDO $db, string $instId): array {
-    $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
-    $stmt->execute([$instId]);
-    $row = $stmt->fetch();
-    return $row ?: [
-        'id' => $instId,
-        'name' => 'OxyFit',
-        'logoUrl' => '',
-        'upiEnabled' => 1
-    ];
+    try {
+        $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, bankTransferEnabled, netBankingEnabled, paymentInstructions FROM institutions WHERE id = ?");
+        $stmt->execute([$instId]);
+        $row = $stmt->fetch();
+    } catch (Throwable $e) {
+        // Older schema without independent payment-method toggles: fall back gracefully.
+        $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
+        $stmt->execute([$instId]);
+        $row = $stmt->fetch();
+    }
+    if (!$row) {
+        $row = ['id' => $instId, 'name' => 'OxyFit', 'logoUrl' => '', 'upiEnabled' => 1];
+    }
+    $row['upiEnabled'] = !array_key_exists('upiEnabled', $row) || ((int)$row['upiEnabled']) === 1 ? 1 : 0;
+    $row['bankTransferEnabled'] = !array_key_exists('bankTransferEnabled', $row) || ((int)$row['bankTransferEnabled']) === 1 ? 1 : 0;
+    $row['netBankingEnabled'] = !array_key_exists('netBankingEnabled', $row) || ((int)$row['netBankingEnabled']) === 1 ? 1 : 0;
+    return $row;
+}
+
+function oxyfitAssertMemberApprovalActive(array $user, string $actionLabel = 'use this feature'): void {
+    if (oxyfitIsPendingMember($user)) {
+        jsonError('Your member account is pending approval by a manager or receptionist. You cannot ' . $actionLabel . ' until your registration is approved.', 403);
+    }
+    if (oxyfitIsRejectedMember($user)) {
+        jsonError('Your member registration was rejected. Please contact the administration regarding ' . $actionLabel . '.', 403);
+    }
 }
 
 function handleSupportAndMemberRoutes($path, $method) {
@@ -61,6 +78,9 @@ function handleSupportAndMemberRoutes($path, $method) {
             if (!$db) jsonError('Database unavailable.', 503);
             $isRoot = isRootUser($user);
             $isMember = isMemberPortalRole($user['role'] ?? '');
+            if ($isMember) {
+                oxyfitAssertMemberApprovalActive($user, 'access support tickets');
+            }
             $statusFilter = trim((string)($_GET['status'] ?? 'all'));
 
             if (!$isRoot && !$isMember && !isTenantAdmin($user['role']) && !hasPermission($user, 'support', 'view')) {
@@ -107,6 +127,9 @@ function handleSupportAndMemberRoutes($path, $method) {
             $user = requireAuth();
             if (!$db) jsonError('Database unavailable.', 503);
             $isMember = isMemberPortalRole($user['role'] ?? '');
+            if ($isMember) {
+                oxyfitAssertMemberApprovalActive($user, 'create support tickets');
+            }
             $body = getJsonBody();
             // Every ticket submission requires support:create (or member portal / root / tenant admin).
             // The selfReport flag only binds the ticket to the caller's own identity; it never grants permission.
@@ -537,11 +560,19 @@ function handleSupportAndMemberRoutes($path, $method) {
         if ($method === 'GET') {
             $user = requireAuth();
             $instId = (isRootUser($user) && !empty($_GET['institutionId'])) ? trim($_GET['institutionId']) : ($user['institutionId'] ?? 'inst_default');
-            $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
-            $stmt->execute([$instId]);
-            $row = $stmt->fetch() ?: [];
+            try {
+                $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, bankTransferEnabled, netBankingEnabled, paymentInstructions FROM institutions WHERE id = ?");
+                $stmt->execute([$instId]);
+                $row = $stmt->fetch() ?: [];
+            } catch (Throwable $e) {
+                $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
+                $stmt->execute([$instId]);
+                $row = $stmt->fetch() ?: [];
+            }
             if ($row) {
                 $row['upiEnabled'] = ((int)($row['upiEnabled'] ?? 1)) === 1;
+                $row['bankTransferEnabled'] = ((int)($row['bankTransferEnabled'] ?? 1)) === 1;
+                $row['netBankingEnabled'] = ((int)($row['netBankingEnabled'] ?? 1)) === 1;
             }
             jsonResponse(['success' => true, 'bankDetails' => $row]);
         }
@@ -573,9 +604,11 @@ function handleSupportAndMemberRoutes($path, $method) {
                 $sets[] = "{$column} = ?";
                 $params[] = $val;
             }
-            if (array_key_exists('upiEnabled', $body)) {
-                $sets[] = "upiEnabled = ?";
-                $params[] = filter_var($body['upiEnabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+            foreach (['upiEnabled', 'bankTransferEnabled', 'netBankingEnabled'] as $toggleCol) {
+                if (array_key_exists($toggleCol, $body)) {
+                    $sets[] = "{$toggleCol} = ?";
+                    $params[] = filter_var($body[$toggleCol], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === true ? 1 : 0;
+                }
             }
             $sets[] = "updatedAt = ?";
             $params[] = date('c');
@@ -591,6 +624,10 @@ function handleSupportAndMemberRoutes($path, $method) {
         $user = requireAuth();
         $instId = $user['institutionId'] ?? 'inst_default';
         $linkedId = $user['linkedStudentId'] ?? '';
+        $isPendingApproval = oxyfitIsPendingMember($user);
+        $isRejectedApproval = oxyfitIsRejectedMember($user);
+        $isApprovalRestricted = $isPendingApproval || $isRejectedApproval;
+        $approvalStatus = strtolower(trim((string)($user['approvalStatus'] ?? 'approved'))) ?: 'approved';
 
         $student = null;
         if ($linkedId !== '') {
@@ -606,7 +643,8 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         $invoices = [];
         $attendanceCount = 0;
-        if ($student) {
+        $dues = null;
+        if ($student && !$isApprovalRestricted) {
             $fStmt = $db->prepare("SELECT id, invoiceId, date, feeType, category, amount, discount, finalPaid, paymentMethod, transactionRef, status, createdAt FROM financials WHERE studentId = ? AND institutionId = ? ORDER BY createdAt DESC LIMIT 50");
             $fStmt->execute([$student['studentId'], $instId]);
             $invoices = $fStmt->fetchAll();
@@ -614,20 +652,44 @@ function handleSupportAndMemberRoutes($path, $method) {
             $aStmt = $db->prepare("SELECT COUNT(*) FROM attendance WHERE studentId = ? AND institutionId = ? AND status = 'present'");
             $aStmt->execute([$student['studentId'], $instId]);
             $attendanceCount = (int)$aStmt->fetchColumn();
+
+            // Server-computed fee status / dynamic payable amount (single source of truth).
+            $paidStmt = $db->prepare("SELECT COALESCE(SUM(COALESCE(finalPaid, amount)), 0) FROM financials WHERE studentId = ? AND institutionId = ? AND LOWER(COALESCE(status, '')) = 'paid'");
+            $paidStmt->execute([$student['studentId'], $instId]);
+            $paidTotal = round((float)$paidStmt->fetchColumn(), 2);
+            $feeState = oxyfitComputeStudentFeeStatus([
+                'admissionDate' => $student['joinDate'] ?? '',
+                'joinDate' => $student['joinDate'] ?? '',
+                'monthlyFee' => $student['monthlyFee'] ?? 0,
+            ], $paidTotal);
+            $payable = $feeState['key'] === 'due' ? (float)$feeState['dueAmount'] : (float)$feeState['expected'];
+            if ($feeState['key'] === 'upcoming') $payable = (float)$feeState['expected'];
+            $dues = [
+                'key' => $feeState['key'],
+                'label' => $feeState['label'],
+                'expected' => (float)$feeState['expected'],
+                'paid' => (float)$feeState['paid'],
+                'dueAmount' => (float)$feeState['dueAmount'],
+                'advanceAmount' => (float)$feeState['advanceAmount'],
+                'payable' => round(max(0.0, $payable), 2),
+                'isUpcoming' => (bool)$feeState['isUpcoming'],
+                'admissionDate' => $feeState['admissionDate'],
+            ];
         }
 
-        $iStmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
-        $iStmt->execute([$instId]);
-        $instInfo = $iStmt->fetch() ?: [];
+        $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
 
         $gwSettings = getPaymentGatewaySettings($db);
 
-        $tStmt = $db->prepare("SELECT * FROM support_tickets WHERE institutionId = ? AND (userId = ? OR (studentId IS NOT NULL AND studentId = ?)) ORDER BY createdAt DESC LIMIT 50");
-        $tStmt->execute([$instId, $user['id'], $student['studentId'] ?? ($linkedId ?: '')]);
-        $tickets = $tStmt->fetchAll();
+        $tickets = [];
+        if (!$isApprovalRestricted) {
+            $tStmt = $db->prepare("SELECT * FROM support_tickets WHERE institutionId = ? AND (userId = ? OR (studentId IS NOT NULL AND studentId = ?)) ORDER BY createdAt DESC LIMIT 50");
+            $tStmt->execute([$instId, $user['id'], $student['studentId'] ?? ($linkedId ?: '')]);
+            $tickets = $tStmt->fetchAll();
+        }
 
         $attendanceLogs = [];
-        if ($student) {
+        if ($student && !$isApprovalRestricted) {
             $alStmt = $db->prepare("SELECT id, date, time, status, branchId, notes FROM attendance WHERE studentId = ? AND institutionId = ? ORDER BY date DESC, time DESC LIMIT 30");
             $alStmt->execute([$student['studentId'], $instId]);
             $attendanceLogs = $alStmt->fetchAll();
@@ -638,6 +700,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         $schStmt->execute([$instId, $mBranch]);
         $schedules = $schStmt->fetchAll();
 
+        $platformBrand = function_exists('getPublicBrandingPayload') ? getPublicBrandingPayload($db) : ['appTitle' => 'OxyFit', 'logoUrl' => ''];
         jsonResponse([
             'success' => true,
             'profile' => [
@@ -654,9 +717,21 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'accountStatus' => $student['accountStatus'] ?? ($user['status'] ?? 'active'),
                 'joinDate' => $student['joinDate'] ?? ($user['joiningDate'] ?? ''),
                 'attendanceDays' => $attendanceCount,
-                'avatar' => ($student['avatar'] ?? '') ?: ($user['avatar'] ?? 'assets/user.jpg')
+                'avatar' => ($student['avatar'] ?? '') ?: ($user['avatar'] ?? 'assets/user.jpg'),
+                'approvalStatus' => $approvalStatus,
+                'isPendingApproval' => $isPendingApproval,
+                'isRejectedApproval' => $isRejectedApproval,
+                'approvalMessage' => $isPendingApproval
+                    ? 'Your member account is pending approval by a manager or receptionist.'
+                    : ($isRejectedApproval ? 'Your member registration was rejected. Please contact the administration.' : '')
             ],
+            'approvalStatus' => $approvalStatus,
+            'isPendingApproval' => $isPendingApproval,
+            'isRejectedApproval' => $isRejectedApproval,
             'invoices' => $invoices,
+            'dues' => $dues,
+            'platformName' => $platformBrand['appTitle'] ?? 'OxyFit',
+            'platformLogo' => $platformBrand['logoUrl'] ?? '',
             'attendanceLogs' => $attendanceLogs,
             'schedules' => $schedules,
             'bankDetails' => [
@@ -670,6 +745,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'upiLogoUrl' => $instInfo['upiLogoUrl'] ?? '',
                 'upiBranchLabel' => $instInfo['upiBranchLabel'] ?? '',
                 'upiEnabled' => ((int)($instInfo['upiEnabled'] ?? 1)) === 1,
+                'bankTransferEnabled' => ((int)($instInfo['bankTransferEnabled'] ?? 1)) === 1,
+                'netBankingEnabled' => ((int)($instInfo['netBankingEnabled'] ?? 1)) === 1,
                 'paymentInstructions' => $instInfo['paymentInstructions'] ?? ''
             ],
             'paymentGateway' => [
@@ -686,6 +763,7 @@ function handleSupportAndMemberRoutes($path, $method) {
 
     if ($path === '/member/pay-online' && $method === 'POST') {
         $user = requireAuth();
+        oxyfitAssertMemberApprovalActive($user, 'make online payments');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
         $amount = round((float)($body['amount'] ?? 0), 2);
@@ -694,8 +772,8 @@ function handleSupportAndMemberRoutes($path, $method) {
         $customerUpi = trim((string)($body['customerUpi'] ?? ''));
 
         if ($amount <= 0) jsonError('Payment amount must be greater than zero.');
-        if (!in_array($mode, ['gateway', 'bank_transfer', 'upi'], true)) {
-            jsonError('Unsupported payment mode. Use gateway, upi or bank_transfer.', 400);
+        if (!in_array($mode, ['gateway', 'bank_transfer', 'upi', 'netbanking'], true)) {
+            jsonError('Unsupported payment mode. Use gateway, upi, netbanking or bank_transfer.', 400);
         }
 
         if ($mode === 'gateway') {
@@ -710,7 +788,9 @@ function handleSupportAndMemberRoutes($path, $method) {
             if ($txnRef === '') {
                 jsonError($mode === 'upi'
                     ? 'UPI transaction reference (UTR) is required to submit this payment.'
-                    : 'Transaction / UTR Reference is required for bank transfer.');
+                    : ($mode === 'netbanking'
+                        ? 'Net Banking transaction reference (UTR) is required to submit this payment.'
+                        : 'Transaction / UTR Reference is required for bank transfer.'));
             }
         }
 
@@ -718,7 +798,17 @@ function handleSupportAndMemberRoutes($path, $method) {
         $instId = $payer['institutionId'];
 
         if ($mode !== 'gateway') {
-            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+            $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
+            if ($mode === 'upi' && ((int)($instInfo['upiEnabled'] ?? 1)) !== 1) {
+                jsonError('UPI payments are currently disabled for this institution.', 400);
+            }
+            if ($mode === 'bank_transfer' && ((int)($instInfo['bankTransferEnabled'] ?? 1)) !== 1) {
+                jsonError('Bank transfer payments are currently disabled for this institution.', 400);
+            }
+            if ($mode === 'netbanking' && ((int)($instInfo['netBankingEnabled'] ?? 1)) !== 1) {
+                jsonError('Net Banking payments are currently disabled for this institution.', 400);
+            }
+            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
             $dupOrder->execute([$instId, $txnRef]);
             $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
             $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
@@ -730,12 +820,14 @@ function handleSupportAndMemberRoutes($path, $method) {
         $categoryMap = [
             'gateway' => 'Online Gateway Payment',
             'upi' => 'UPI Transfer',
-            'bank_transfer' => 'Bank Transfer'
+            'bank_transfer' => 'Bank Transfer',
+            'netbanking' => 'Net Banking'
         ];
         $methodMap = [
             'gateway' => 'Online Gateway',
             'upi' => 'UPI',
-            'bank_transfer' => 'Bank Transfer'
+            'bank_transfer' => 'Bank Transfer',
+            'netbanking' => 'Net Banking'
         ];
 
         try {
@@ -779,6 +871,8 @@ function handleSupportAndMemberRoutes($path, $method) {
 
     if ($path === '/member/payments/initiate' && $method === 'POST') {
         $user = requireAuth();
+        oxyfitAssertMemberApprovalActive($user, 'make online payments');
+        $brand = function_exists('getPublicBrandingPayload') ? getPublicBrandingPayload($db) : ['appTitle' => 'OxyFit', 'logoUrl' => ''];
         $body = getJsonBody();
         $amount = round((float)($body['amount'] ?? 0), 2);
         $mode = strtolower(trim((string)($body['paymentMode'] ?? 'upi')));
@@ -786,8 +880,8 @@ function handleSupportAndMemberRoutes($path, $method) {
         $customerUpi = trim((string)($body['customerUpi'] ?? ''));
 
         if ($amount <= 0) jsonError('Payment amount must be greater than zero.');
-        if (!in_array($mode, ['upi', 'bank_transfer', 'gateway'], true)) {
-            jsonError('Unsupported payment mode. Use upi, bank_transfer or gateway.', 400);
+        if (!in_array($mode, ['upi', 'bank_transfer', 'netbanking', 'gateway'], true)) {
+            jsonError('Unsupported payment mode. Use upi, netbanking, bank_transfer or gateway.', 400);
         }
 
         $payer = oxyfitResolveMemberPayer($db, $user);
@@ -795,11 +889,15 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         // --- Manual Bank Transfer: UTR / Transaction reference is mandatory (pending admin verification) ---
         if ($mode === 'bank_transfer') {
+            $instBt = oxyfitLoadInstitutionPaymentInfo($db, $instId);
+            if (((int)($instBt['bankTransferEnabled'] ?? 1)) !== 1) {
+                jsonError('Bank transfer payments are currently disabled for this institution.', 400);
+            }
             if ($txnRef === '') {
                 jsonError('Transaction / UTR Reference is required for bank transfer.', 400);
             }
             // Reject duplicate UTRs across pending manual orders and already-recorded transactions.
-            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
             $dupOrder->execute([$instId, $txnRef]);
             $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
             $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
@@ -841,6 +939,60 @@ function handleSupportAndMemberRoutes($path, $method) {
             } catch (Throwable $e) {
                 error_log('Member bank transfer order creation failed: ' . $e->getMessage());
                 jsonError('Could not submit bank transfer right now. Please try again.', 500);
+            }
+        }
+
+        // --- Manual Net Banking: UTR / Transaction reference is mandatory (pending admin verification) ---
+        if ($mode === 'netbanking') {
+            $instNb = oxyfitLoadInstitutionPaymentInfo($db, $instId);
+            if (((int)($instNb['netBankingEnabled'] ?? 1)) !== 1) {
+                jsonError('Net Banking payments are currently disabled for this institution.', 400);
+            }
+            if ($txnRef === '') {
+                jsonError('Net Banking transaction reference (UTR) is required to submit this payment.', 400);
+            }
+            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
+            $dupOrder->execute([$instId, $txnRef]);
+            $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+            $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
+            if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
+                jsonError('This transaction reference / UTR has already been submitted.', 400);
+            }
+            try {
+                // Members cannot self-confirm: create a pending order for admin/manager verification.
+                $orderId = 'ord_' . bin2hex(random_bytes(8));
+                oxyfitCreatePaymentOrder($db, [
+                    'id' => $orderId,
+                    'institutionId' => $instId,
+                    'branchId' => $payer['branchId'],
+                    'userId' => $user['id'] ?? null,
+                    'studentId' => $payer['studentId'],
+                    'studentName' => $payer['studentName'],
+                    'provider' => 'netbanking',
+                    'providerMode' => 'manual',
+                    'orderMode' => 'netbanking',
+                    'orderAmount' => $amount,
+                    'discount' => 0,
+                    'finalPaid' => $amount,
+                    'paymentMethod' => 'Net Banking',
+                    'currency' => 'INR',
+                    'transactionRef' => $txnRef,
+                    'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
+                    'createdBy' => $user['username'] ?? 'member'
+                ]);
+                logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
+                    "Member submitted net banking payment of {$amount} (UTR {$txnRef}, pending verification).", [], $user, $instId, $payer['branchId']);
+                jsonResponse([
+                    'success' => true,
+                    'status' => 'pending',
+                    'mode' => 'netbanking',
+                    'orderId' => $orderId,
+                    'transactionRef' => $txnRef,
+                    'message' => 'Net Banking payment submitted — awaiting verification by the administration.'
+                ]);
+            } catch (Throwable $e) {
+                error_log('Member net banking order creation failed: ' . $e->getMessage());
+                jsonError('Could not submit net banking payment right now. Please try again.', 500);
             }
         }
 
@@ -902,10 +1054,13 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'upiBranchLabel' => $inst['upiBranchLabel'] ?? '',
                 'institutionName' => $inst['name'] ?? 'OxyFit',
                 'institutionLogo' => $inst['logoUrl'] ?? '',
+                'platformName' => $brand['appTitle'] ?? 'OxyFit',
+                'platformLogo' => $brand['logoUrl'] ?? '',
                 'upiPayloadUrl' => $payloadUrl,
+                'statusUrl' => '/api/member/payments/status?orderId=' . rawurlencode($orderId),
                 'instructions' => $inst['paymentInstructions'] ?? '',
                 'transactionRef' => $order['transactionRef'] ?? '',
-                'message' => 'Scan the UPI QR or open your UPI app to pay. After paying, submit the UPI reference / UTR to confirm.'
+                'message' => 'UPI payment request created. Complete the payment in your UPI app — status is confirmed by the server.'
             ]);
         }
 
@@ -1111,8 +1266,58 @@ function handleSupportAndMemberRoutes($path, $method) {
         ], $checkout));
     }
 
+    // Read-only, server-authoritative payment status (used for "Pay Now" polling).
+    // Never trusts app-return / redirect parameters; state only changes via gateway webhook/verify or admin approval.
+    if ($path === '/member/payments/status' && $method === 'GET') {
+        $user = requireAuth();
+        $orderId = trim((string)($_GET['orderId'] ?? ''));
+        if ($orderId === '') jsonError('Payment order ID is required.');
+        $order = oxyfitGetPaymentOrder($db, $orderId);
+        if (!$order) jsonError('Payment order not found.', 404);
+
+        $isRoot = isRootUser($user);
+        $userInst = (string)($user['institutionId'] ?? 'inst_default');
+        $orderInst = (string)($order['institutionId'] ?? 'inst_default');
+        if (!$isRoot && $orderInst !== $userInst) {
+            jsonError('403 Forbidden. You cannot access this payment order.', 403);
+        }
+        $isOwner = ($order['userId'] ?? '') !== '' && $order['userId'] === ($user['id'] ?? '');
+        $isManager = $isRoot || (
+            $orderInst === $userInst &&
+            (isTenantAdmin($user['role'] ?? '') || supportTicketIsTenantWideManager($user)) &&
+            hasPermission($user, 'financials', 'manage')
+        );
+        if (!$isOwner && !$isManager) {
+            jsonError('403 Forbidden. You cannot access this payment order.', 403);
+        }
+
+        $status = strtolower((string)($order['status'] ?? 'pending')) ?: 'pending';
+        $isVerified = $status === 'paid';
+        jsonResponse([
+            'success' => true,
+            'orderId' => $orderId,
+            'status' => $status,
+            'isVerified' => $isVerified,
+            'invoiceId' => $isVerified ? (string)($order['recordedInvoiceId'] ?? ($order['invoiceId'] ?? '')) : '',
+            'amount' => (float)($order['orderAmount'] ?? 0),
+            'currency' => (string)($order['currency'] ?? 'INR'),
+            'transactionRef' => (string)($order['transactionRef'] ?? ''),
+            'failureReason' => (string)($order['failureReason'] ?? ''),
+            'verifiedAt' => (string)($order['verifiedAt'] ?? ''),
+            'provider' => (string)($order['provider'] ?? ''),
+            'providerMode' => (string)($order['providerMode'] ?? ''),
+            'orderMode' => (string)($order['orderMode'] ?? ''),
+            'message' => $isVerified
+                ? 'Payment verified and recorded.'
+                : ($status === 'failed' ? 'Payment failed.' : ($status === 'expired' ? 'Payment request expired.' : 'Payment is pending server-side confirmation.'))
+        ]);
+    }
+
     if ($path === '/member/payments/verify' && $method === 'POST') {
         $user = requireAuth();
+        if (normalizeRoleKey($user['role'] ?? '') === 'member') {
+            oxyfitAssertMemberApprovalActive($user, 'submit payment confirmation');
+        }
         $body = getJsonBody();
         $orderId = trim((string)($body['orderId'] ?? ''));
         if ($orderId === '') jsonError('Payment order ID is required.');
@@ -1155,12 +1360,13 @@ function handleSupportAndMemberRoutes($path, $method) {
         $customerUpi = trim((string)($body['customerUpi'] ?? ''));
         $provider = strtolower((string)($order['provider'] ?? ''));
 
-        // --- Manual orders (UPI / bank transfer): attach UTR / reference, stay pending until admin approval ---
-        if (in_array($provider, ['upi', 'bank_transfer'], true)) {
+        // --- Manual orders (UPI / bank transfer / net banking): attach UTR / reference, stay pending until admin approval ---
+        if (in_array($provider, ['upi', 'bank_transfer', 'netbanking'], true)) {
+            $providerLabel = $provider === 'upi' ? 'UPI' : ($provider === 'netbanking' ? 'Net Banking' : 'Bank transfer');
             $utr = $txnRef !== '' ? $txnRef : trim((string)($order['transactionRef'] ?? ''));
             if ($utr !== '') {
                 // Reject a UTR that is already attached to another order or already recorded as a transaction.
-                $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND id != ? AND provider IN ('upi','bank_transfer') LIMIT 1");
+                $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND id != ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
                 $dupOrder->execute([$orderInst, $utr, $orderId]);
                 $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
                 $dupFin->execute([$orderInst, "txn:{$orderInst}:{$utr}"]);
@@ -1175,7 +1381,9 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'orderId' => $orderId,
                     'message' => $provider === 'upi'
                         ? 'Waiting for UPI payment confirmation. Submit the UPI reference / UTR after paying.'
-                        : 'Waiting for bank transfer details. Submit the transaction / UTR reference.'
+                        : ($provider === 'netbanking'
+                            ? 'Waiting for Net Banking confirmation. Submit the transaction / UTR reference.'
+                            : 'Waiting for bank transfer details. Submit the transaction / UTR reference.')
                 ]);
             }
             try {
@@ -1188,7 +1396,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'status' => 'pending',
                     'orderId' => $orderId,
                     'transactionRef' => $utr,
-                    'message' => ($provider === 'upi' ? 'UPI' : 'Bank transfer') . ' payment details submitted — awaiting verification by the administration.'
+                    'message' => $providerLabel . ' payment details submitted — awaiting verification by the administration.'
                 ]);
             } catch (Throwable $e) {
                 error_log('Member payment reference submission failed: ' . $e->getMessage());
@@ -1305,11 +1513,11 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         $providerFilter = strtolower(trim((string)($_GET['provider'] ?? 'manual')));
         if ($providerFilter !== '' && $providerFilter !== 'all') {
-            if (!in_array($providerFilter, ['manual', 'upi', 'bank_transfer', 'gateway', 'razorpay', 'stripe', 'cashfree', 'billdesk'], true)) {
+            if (!in_array($providerFilter, ['manual', 'upi', 'bank_transfer', 'netbanking', 'gateway', 'razorpay', 'stripe', 'cashfree', 'billdesk'], true)) {
                 jsonError('Invalid provider filter.', 400);
             }
             if ($providerFilter === 'manual') {
-                $whereClauses[] = "provider IN ('upi','bank_transfer')";
+                $whereClauses[] = "provider IN ('upi','bank_transfer','netbanking')";
             } elseif ($providerFilter === 'gateway') {
                 $whereClauses[] = "provider IN ('razorpay','stripe','cashfree','billdesk','gateway')";
             } else {
@@ -1354,8 +1562,8 @@ function handleSupportAndMemberRoutes($path, $method) {
         if (!$isRoot && $orderInst !== $userInst) {
             jsonError('403 Forbidden. Cross-institution payment order access denied.', 403);
         }
-        if (!in_array(strtolower((string)($order['provider'] ?? '')), ['upi', 'bank_transfer'], true)) {
-            jsonError('Only manual UPI or bank transfer payment orders can be verified here.', 400);
+        if (!in_array(strtolower((string)($order['provider'] ?? '')), ['upi', 'bank_transfer', 'netbanking'], true)) {
+            jsonError('Only manual UPI, bank transfer or net banking payment orders can be verified here.', 400);
         }
         // Branch-scoped managers may only act on orders within their allowed branches.
         assertBranchAccess($user, $order['branchId'] ?? null, $orderInst);
@@ -1407,8 +1615,8 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
 
         $provider = strtolower((string)$order['provider']);
-        $paymentMethod = $provider === 'upi' ? 'UPI' : 'Bank Transfer';
-        $category = $provider === 'upi' ? 'UPI Transfer' : 'Bank Transfer';
+        $paymentMethod = $provider === 'upi' ? 'UPI' : ($provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer');
+        $category = $provider === 'upi' ? 'UPI Transfer' : ($provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer');
         $actorName = $user['username'] ?? ($user['name'] ?? 'admin');
 
         try {
@@ -1492,5 +1700,220 @@ function handleSupportAndMemberRoutes($path, $method) {
                 ? 'Payment order was already verified and recorded.'
                 : 'Payment verified and recorded cleanly (Receipt #' . ($result['invoiceId'] ?? '') . ').'
         ]);
+    }
+
+    // 2. Root-only Bug Tracker (central store; non-root users only ever see their own reports)
+    if ($path === '/bug-reports') {
+        if ($method === 'POST') {
+            $user = requireAuth();
+            if (!$db) jsonError('Database unavailable.', 503);
+            if (isRootUser($user)) {
+                jsonError('Bug reporting is not available from the Root interface. Root reviews bug reports in the Bug Tracker.', 403);
+            }
+            $isMember = isMemberPortalRole($user['role'] ?? '');
+            if ($isMember) {
+                oxyfitAssertMemberApprovalActive($user, 'submit bug reports');
+            }
+            $body = getJsonBody();
+            $subject = trim((string)($body['subject'] ?? ''));
+            $description = trim((string)($body['description'] ?? ''));
+            $bugTypeRaw = trim((string)($body['bugType'] ?? ($body['category'] ?? 'Other')));
+            if (stripos($bugTypeRaw, 'Bug Report:') === 0) {
+                $bugTypeRaw = trim(substr($bugTypeRaw, strlen('Bug Report:')));
+            }
+            $bugType = $bugTypeRaw !== '' ? $bugTypeRaw : 'Other';
+            $priorityRaw = strtolower(trim((string)($body['priority'] ?? 'normal')));
+            $priority = in_array($priorityRaw, ['low', 'normal', 'high', 'urgent'], true) ? $priorityRaw : 'normal';
+
+            if ($subject === '' || $description === '') {
+                jsonError('Bug subject and description are required.');
+            }
+            if (mb_strlen($subject) > 255) {
+                $subject = mb_substr($subject, 0, 255);
+            }
+
+            $screenshot = (string)($body['screenshot'] ?? '');
+            if ($screenshot !== '') {
+                $shotCheck = validateUploadedFileData($screenshot, 5242880, ['image/jpeg', 'image/png', 'image/webp']);
+                if (!$shotCheck['valid']) {
+                    jsonError($shotCheck['error'] ?? 'Invalid screenshot file.', 400);
+                }
+            }
+
+            $trunc = static function ($v, $max) {
+                $v = trim((string)($v ?? ''));
+                return $v === '' ? null : (function_exists('mb_substr') ? mb_substr($v, 0, $max) : substr($v, 0, $max));
+            };
+            $errorInfo = $trunc($body['errorInfo'] ?? '', 8000);
+            $pageUrl = $trunc($body['pageUrl'] ?? '', 2000);
+            $userAgent = $trunc($body['userAgent'] ?? ($_SERVER['HTTP_USER_AGENT'] ?? ''), 1000);
+            if ($userAgent === null) {
+                $userAgent = $trunc($_SERVER['HTTP_USER_AGENT'] ?? '', 1000);
+            }
+
+            $id = generateUuid('bug');
+            $now = date('c');
+            $instId = $user['institutionId'] ?? 'inst_default';
+            $branchId = $user['activeBranchId'] ?? ($user['branchId'] ?? 'HQ');
+            $reporterName = $user['name'] ?? ($user['username'] ?? '');
+            $reporterEmail = $user['email'] ?? '';
+            $reporterRole = normalizeRoleKey($user['role'] ?? '');
+            $reporterPhone = $user['phone'] ?? '';
+
+            $stmt = $db->prepare("INSERT INTO bug_reports (id, institutionId, branchId, userId, reporterName, reporterEmail, reporterRole, reporterPhone, subject, description, bugType, priority, errorInfo, pageUrl, userAgent, screenshot, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)");
+            $stmt->execute([
+                $id, $instId, $branchId, $user['id'] ?? null, $reporterName, $reporterEmail, $reporterRole, $reporterPhone,
+                $subject, $description, $bugType, $priority, $errorInfo, $pageUrl, $userAgent, $screenshot !== '' ? $screenshot : null,
+                $now, $now
+            ]);
+
+            logAudit('bug_tracker', 'bug_report_created', 'bug_report', $id,
+                "Bug report '{$subject}' submitted by {$reporterName} ({$reporterRole}).",
+                ['priority' => $priority, 'bugType' => $bugType], $user, $instId, $branchId);
+
+            $fetch = $db->prepare("SELECT * FROM bug_reports WHERE id = ? LIMIT 1");
+            $fetch->execute([$id]);
+            $row = $fetch->fetch();
+            jsonResponse([
+                'success' => true,
+                'id' => $id,
+                'reportId' => $id,
+                'ticketId' => $id,
+                'report' => $row ?: null,
+                'message' => 'Bug report submitted. Thank you for helping us improve OxyFit.'
+            ], 201);
+        }
+
+        if ($method === 'GET') {
+            $user = requireAuth();
+            if (!$db) jsonError('Database unavailable.', 503);
+            $isRoot = isRootUser($user);
+            $isMember = isMemberPortalRole($user['role'] ?? '');
+            if ($isMember) {
+                oxyfitAssertMemberApprovalActive($user, 'access bug reports');
+            }
+            $statusFilter = trim((string)($_GET['status'] ?? 'all'));
+            $statusesAllowed = ['open', 'in_progress', 'resolved', 'closed'];
+
+            if ($isRoot) {
+                $where = "1=1";
+                $params = [];
+                if (!empty($_GET['institutionId']) && $_GET['institutionId'] !== 'all') {
+                    $where .= " AND institutionId = ?";
+                    $params[] = trim((string)$_GET['institutionId']);
+                }
+                if ($statusFilter !== '' && $statusFilter !== 'all' && in_array($statusFilter, $statusesAllowed, true)) {
+                    $where .= " AND status = ?";
+                    $params[] = $statusFilter;
+                }
+                $stmt = $db->prepare("SELECT * FROM bug_reports WHERE {$where} ORDER BY createdAt DESC LIMIT 500");
+                $stmt->execute($params);
+                $reports = $stmt->fetchAll();
+
+                $counts = ['open' => 0, 'in_progress' => 0, 'resolved' => 0, 'closed' => 0, 'total' => 0];
+                $cStmt = $db->query("SELECT status, COUNT(*) AS c FROM bug_reports GROUP BY status");
+                foreach (($cStmt ? $cStmt->fetchAll() : []) as $cRow) {
+                    $st = (string)($cRow['status'] ?? '');
+                    if (isset($counts[$st])) {
+                        $counts[$st] = (int)$cRow['c'];
+                    }
+                    $counts['total'] += (int)$cRow['c'];
+                }
+                jsonResponse(['success' => true, 'reports' => $reports, 'stats' => $counts, 'scope' => 'all']);
+            }
+
+            // Non-root: only the caller's own reports — never another user's.
+            $where = "(userId = ? OR (reporterEmail IS NOT NULL AND reporterEmail != '' AND LOWER(reporterEmail) = LOWER(?)))";
+            $params = [$user['id'] ?? '', (string)($user['email'] ?? '')];
+            if ($statusFilter !== '' && $statusFilter !== 'all' && in_array($statusFilter, $statusesAllowed, true)) {
+                $where .= " AND status = ?";
+                $params[] = $statusFilter;
+            }
+            $stmt = $db->prepare("SELECT * FROM bug_reports WHERE {$where} ORDER BY createdAt DESC LIMIT 200");
+            $stmt->execute($params);
+            jsonResponse(['success' => true, 'reports' => $stmt->fetchAll(), 'scope' => 'own']);
+        }
+
+        if ($method === 'PUT' || $method === 'PATCH') {
+            $user = requireAuth();
+            if (!$db) jsonError('Database unavailable.', 503);
+            if (!isRootUser($user)) {
+                jsonError('403 Forbidden. Only Root can review or update bug reports.', 403);
+            }
+            $body = getJsonBody();
+            $id = trim((string)($body['id'] ?? ($body['reportId'] ?? '')));
+            if ($id === '') {
+                jsonError('Bug report id is required.');
+            }
+            $stmt = $db->prepare("SELECT * FROM bug_reports WHERE id = ? LIMIT 1");
+            $stmt->execute([$id]);
+            $existing = $stmt->fetch();
+            if (!$existing) {
+                jsonError('Bug report not found.', 404);
+            }
+            $allowedStatuses = ['open', 'in_progress', 'resolved', 'closed'];
+            $status = strtolower(trim((string)($body['status'] ?? '')));
+            if ($status === '') {
+                $status = (string)$existing['status'];
+            }
+            if (!in_array($status, $allowedStatuses, true)) {
+                jsonError('Invalid status. Allowed values: open, in_progress, resolved, closed.', 400);
+            }
+            $adminNotes = array_key_exists('adminNotes', $body) ? trim((string)$body['adminNotes']) : (string)($existing['adminNotes'] ?? '');
+            $now = date('c');
+            $actorName = $user['name'] ?? ($user['username'] ?? 'Root');
+            $actorLabel = $actorName . ' (' . ($user['username'] ?? 'root') . ')';
+
+            $reviewedBy = $existing['reviewedBy'] ?? null;
+            $reviewedAt = $existing['reviewedAt'] ?? null;
+            $resolvedBy = $existing['resolvedBy'] ?? null;
+            $resolvedAt = $existing['resolvedAt'] ?? null;
+            $closedBy = $existing['closedBy'] ?? null;
+            $closedAt = $existing['closedAt'] ?? null;
+
+            if ($status !== 'open' && empty($reviewedAt)) {
+                $reviewedBy = $actorLabel;
+                $reviewedAt = $now;
+            }
+            if ($status === 'resolved') {
+                if (($existing['status'] ?? '') !== 'resolved' || empty($resolvedAt)) {
+                    $resolvedBy = $actorLabel;
+                    $resolvedAt = $now;
+                }
+            } else {
+                $resolvedBy = null;
+                $resolvedAt = null;
+            }
+            if ($status === 'closed') {
+                if (($existing['status'] ?? '') !== 'closed' || empty($closedAt)) {
+                    $closedBy = $actorLabel;
+                    $closedAt = $now;
+                }
+            } else {
+                $closedBy = null;
+                $closedAt = null;
+            }
+            if ($status === 'open') {
+                $reviewedBy = null;
+                $reviewedAt = null;
+            }
+
+            $upd = $db->prepare("UPDATE bug_reports SET status = ?, adminNotes = ?, reviewedBy = ?, reviewedAt = ?, resolvedBy = ?, resolvedAt = ?, closedBy = ?, closedAt = ?, updatedAt = ? WHERE id = ?");
+            $upd->execute([$status, $adminNotes, $reviewedBy, $reviewedAt, $resolvedBy, $resolvedAt, $closedBy, $closedAt, $now, $id]);
+
+            logAudit('bug_tracker', 'bug_report_status_updated', 'bug_report', $id,
+                "Bug report '{$existing['subject']}' status changed from {$existing['status']} to {$status}.",
+                ['previousStatus' => $existing['status'], 'status' => $status], $user, $existing['institutionId'] ?? null, $existing['branchId'] ?? null);
+
+            $fetch = $db->prepare("SELECT * FROM bug_reports WHERE id = ? LIMIT 1");
+            $fetch->execute([$id]);
+            jsonResponse([
+                'success' => true,
+                'id' => $id,
+                'status' => $status,
+                'report' => $fetch->fetch() ?: null,
+                'message' => 'Bug report status updated to ' . str_replace('_', ' ', $status) . '.'
+            ]);
+        }
     }
 }

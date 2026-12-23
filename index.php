@@ -11,10 +11,19 @@ if (!file_exists($lockFile) || !file_exists($configFile)) {
 
 require_once __DIR__ . '/includes/db.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/auth.php';
 if (!checkDBConnection()) {
     renderDatabaseErrorPage();
     exit;
 }
+// Never serve a cached copy of the portal shell: after logout or session expiry the browser
+// must re-ask the server, which renders the dashboard only for a live authenticated session.
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
+// Server-side authentication decision. When no valid session exists, the internal dashboard
+// markup is not emitted at all (never a frontend-only redirect).
+$serverAuthUser = getCurrentUser();
 $initialBeltExamGate = getBeltExamGateStatus(getDB());
 $initialNewAdmissionGate = getNewAdmissionGateStatus(getDB());
 $showBeltExamLoginLink = !empty($initialBeltExamGate['enabled']);
@@ -77,8 +86,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
   <!-- ========================================== -->
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
   <!-- ========================================== -->
-  <div id="view-login" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-4" style="<?= $brand['loginBackgroundUrl'] !== '' ? 'background-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');background-size:cover;background-position:center;' : '' ?>">
-    <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-8 space-y-6">
+  <div id="view-login" class="<?= $serverAuthUser ? 'hidden ' : '' ?>fixed inset-0 z-50 flex flex-col items-center justify-center p-4" style="<?= $serverAuthUser ? 'display:none;' : '' ?><?= $brand['loginBackgroundUrl'] !== '' ? 'background-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');background-size:cover;background-position:center;' : '' ?>">
+    <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
         <div id="login-logo-box" class="w-16 h-16 rounded-xl bg-white p-2 items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
           <img id="login-logo" src="<?= $esc($brand['loginLogoUrl']) ?>" alt="<?= $esc($brand['loginTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
@@ -216,8 +225,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
     <p id="legal-copy" class="<?= $brand['legalContent'] !== '' ? '' : 'hidden' ?> mt-3 w-full max-w-md text-center text-[10px] leading-relaxed text-white/70 px-2"><?= $esc($brand['legalContent']) ?></p>
   </div>
 
-  <!-- MAIN AUTHENTICATED STATIC SHELL WRAPPER -->
-  <div id="app-wrapper" class="hidden h-[100dvh] w-full overflow-hidden flex">
+  <?php if ($serverAuthUser): ?>
+  <!-- MAIN AUTHENTICATED STATIC SHELL WRAPPER (emitted only for a verified server-side session) -->
+  <div id="app-wrapper" class="h-[100dvh] w-full overflow-hidden flex">
 
     <!-- MOBILE SIDEBAR BACKDROP -->
     <div id="mobile-sidebar-backdrop" onclick="toggleMobileSidebar(false)" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs md:hidden"></div>
@@ -242,8 +252,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]<?= $brand['sidebarShowSubtitle'] ? '' : ' hidden' ?>" id="nav-app-subtitle"><?= $esc($brand['sidebarSubtitle']) ?></p>
             </div>
           </div>
-          <button type="button" onclick="toggleMobileSidebar(false)" class="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600">
-            <span class="material-symbols-outlined text-base">close</span>
+          <button type="button" id="sidebar-collapse-toggle" onclick="toggleSidebarCollapse()" class="hidden md:flex lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="material-symbols-outlined text-base" id="sidebar-collapse-icon">chevron_left</span>
           </button>
         </div>
 
@@ -251,7 +261,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
           <!-- OPERATIONAL CONSOLE (OPERATIONAL ROLES ONLY — HIDDEN FOR ROOT & ADMIN) -->
           <div id="operational-sidebar-nav" class="hidden space-y-0.5">
-            <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Operations Console</div>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Operations Console</div>
             <a href="#" data-tab="dashboard" id="nav-dashboard-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">dashboard</span>
               <span class="truncate">Dashboard</span>
@@ -306,7 +316,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
           <!-- CANDIDATE / MEMBER PORTAL (SEPARATE MEMBER SIDEBAR) -->
           <div id="member-sidebar-nav" class="hidden space-y-0.5">
-            <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Member Portal</div>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Member Portal</div>
             <a href="#" data-tab="member-portal" data-member-sec="profile" id="nav-member-profile-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">person</span>
               <span class="truncate">My Profile</span>
@@ -355,6 +365,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">manage_accounts</span>
               <span class="truncate">User Management</span>
             </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="approvals" id="nav-admin-approvals-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">how_to_reg</span>
+              <span class="truncate">Member Approvals</span>
+              <span id="nav-admin-approvals-badge" class="hidden ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">0</span>
+            </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="smtp" id="nav-admin-smtp-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">mail</span>
               <span class="truncate">Email & SMTP Config</span>
@@ -393,6 +408,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
               <span class="truncate">Support Tickets</span>
             </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="bug-tracker" id="nav-admin-bug-tracker-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">bug_report</span>
+              <span class="truncate">Bug Tracker</span>
+              <span id="nav-admin-bug-tracker-badge" class="hidden ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">0</span>
+            </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="versions" id="nav-admin-versions-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">sell</span>
               <span class="truncate">Version & Releases</span>
@@ -416,7 +436,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <a href="javascript:void(0)" id="sidebar-report-bug-btn" onclick="event.preventDefault(); openBugReportWizard(); return false;" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group">
           <span class="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-400 group-hover:text-indigo-600 transition-colors">
             <span class="material-symbols-outlined text-sm">bug_report</span>
-            Report a Bug
+            <span class="report-bug-label">Report a Bug</span>
           </span>
         </a>
       </div>
@@ -430,9 +450,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MOBILE STATIC HEADER (H-14) -->
       <header class="md:hidden shrink-0 z-30 bg-white border-b border-slate-200 px-2.5 sm:px-3 h-14 flex items-center justify-between shadow-sm gap-1.5 sm:gap-2">
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" onclick="toggleMobileSidebar(true)" class="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 flex items-center justify-center" title="Menu">
-            <span class="material-symbols-outlined text-lg">menu</span>
-          </button>
           <div id="mobile-brand-box" class="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-sm cursor-pointer h-9<?= ($brand['mobileShowLogo'] || $brand['mobileShowTitle']) ? '' : ' hidden' ?>" onclick="location.reload()">
             <img id="mobile-nav-logo" src="<?= $esc($brand['mobileLogoUrl']) ?>" alt="<?= $esc($brand['mobileTitle']) ?>" class="w-6 h-6 object-contain<?= $brand['mobileShowLogo'] ? '' : ' hidden' ?>" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
             <span id="mobile-nav-title" class="font-bold text-xs text-slate-900 pr-1 truncate max-w-[110px]<?= $brand['mobileShowTitle'] ? '' : ' hidden' ?>"><?= $esc($brand['mobileTitle']) ?></span>
@@ -462,7 +479,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- DESKTOP / TABLET / TV STATIC HEADER (H-14) -->
       <header class="hidden md:flex shrink-0 z-40 bg-white/95 backdrop-blur-md h-14 border-b border-slate-200 items-center">
         <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 h-full min-w-0">
-          <div class="modern-search-wrapper relative flex-1 min-w-[160px] max-w-sm lg:max-w-md">
+          <div class="modern-search-wrapper relative flex-1 min-w-0 max-w-sm lg:max-w-md">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg pointer-events-none">search</span>
             <input id="global-search-input" type="text" placeholder="Search users, records..." class="modern-search-input" />
             <button id="global-search-clear-btn" class="search-clear-btn hidden absolute right-2.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
@@ -610,7 +627,60 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           </div>
         </div>
 
-        <!-- Tenant management hub cards removed: these modules are all available in the Admin sidebar -->
+        <!-- Financial categorisation: Upcoming / Advance / Due / Paid + verified transaction history -->
+        <div id="admin-finance-breakdown" class="financial-sensitive-ui hidden rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-4">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">Fees &amp; Payments Overview</h3>
+              <p class="text-[11px] text-slate-500">Income counts only verified received payments by actual transaction date</p>
+            </div>
+            <span class="text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">Verified only</span>
+          </div>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="p-3 rounded-lg bg-sky-50 border border-sky-100">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-sky-700">Upcoming Fees</p>
+              <p id="adm-fin-upcoming" class="text-lg font-bold text-sky-800">₹0</p>
+              <p id="adm-fin-upcoming-sub" class="text-[10px] text-sky-700/80">0 upcoming admissions</p>
+            </div>
+            <div class="p-3 rounded-lg bg-violet-50 border border-violet-100">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-violet-700">Advance Payments</p>
+              <p id="adm-fin-advance" class="text-lg font-bold text-violet-800">₹0</p>
+              <p id="adm-fin-advance-sub" class="text-[10px] text-violet-700/80">0 students in advance</p>
+            </div>
+            <div class="p-3 rounded-lg bg-amber-50 border border-amber-100">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-amber-700">Pending Dues</p>
+              <p id="adm-fin-due" class="text-lg font-bold text-amber-800">₹0</p>
+              <p id="adm-fin-due-sub" class="text-[10px] text-amber-700/80">0 students due</p>
+            </div>
+            <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-100">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">Verified Received</p>
+              <p id="adm-fin-paid" class="text-lg font-bold text-emerald-800">₹0</p>
+              <p id="adm-fin-paid-sub" class="text-[10px] text-emerald-700/80">0 fully paid students</p>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-xs font-bold text-slate-700">Payment History (verified transactions)</h4>
+              <span id="adm-fin-history-count" class="text-[10px] text-slate-500"></span>
+            </div>
+            <div class="overflow-x-auto max-h-64 overflow-y-auto rounded-lg border border-slate-100">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 sticky top-0">
+                  <tr>
+                    <th class="px-3 py-2 font-semibold">Date</th>
+                    <th class="px-3 py-2 font-semibold">Student</th>
+                    <th class="px-3 py-2 font-semibold">Category</th>
+                    <th class="px-3 py-2 font-semibold">Method</th>
+                    <th class="px-3 py-2 font-semibold">Reference</th>
+                    <th class="px-3 py-2 font-semibold text-right">Amount</th>
+                    <th class="px-3 py-2 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="adm-fin-history-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ========================================== -->
@@ -861,11 +931,11 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <div id="view-schedule" class="tab-content hidden space-y-5">
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 flex-wrap flex-1">
-            <div class="relative flex-1 min-w-[180px] max-w-xs">
+            <div class="relative flex-1 min-w-0 max-w-xs w-full">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
               <input type="text" id="schedule-search-input" onkeyup="renderTrainingSchedule()" placeholder="Search day, session, instructor..." class="input-with-icon w-full text-xs bg-slate-50 border border-slate-200 rounded-xl" />
             </div>
-            <select id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl min-w-[150px]">
+            <select id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
               <option value="all">All Branches</option>
             </select>
           </div>
@@ -1005,12 +1075,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <input type="text" id="idcards-search-input" onkeyup="renderIDCards()" placeholder="Search Name or ID..." class="input-with-icon w-full text-xs border border-slate-300 rounded-xl bg-white" />
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl min-w-[150px]">
+            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
               <option value="all">All (Students &amp; Staff)</option>
               <option value="student">Students Only</option>
               <option value="staff">Staff Only</option>
             </select>
-            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-xl min-w-[150px]">
+            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-xl w-full sm:w-auto sm:min-w-[150px]">
               <option value="all">All Branches</option>
             </select>
           </div>
@@ -1515,8 +1585,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <!-- MODULE 8.5: SUPPORT TICKETS (OPS PORTAL)   -->
       <!-- ========================================== -->
       <div id="view-support" class="tab-content hidden space-y-5">
-        <div class="flex items-center justify-end gap-2">
-          <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <select id="ops-support-status-filter" onchange="loadSupportTickets('ops')" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
             <option value="all">All Tickets</option>
             <option value="open">Open</option>
             <option value="in_progress">In Progress</option>
@@ -1552,6 +1622,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 
         <!-- Member Section 1: My Profile (Default Landing) -->
         <div id="member-sec-profile" class="member-sec-panel hidden space-y-5">
+          <div id="member-approval-banner" class="hidden rounded-xl border p-4 text-xs"></div>
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
             <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1593,7 +1664,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
               </div>
               <div class="space-y-2 text-xs text-slate-600">
                 <div class="flex items-center justify-between"><span class="text-slate-400">Role:</span><span class="role-badge role-member">MEMBER</span></div>
-                <div class="flex items-center justify-between"><span class="text-slate-400">Portal Access:</span><strong class="text-emerald-700">Active</strong></div>
+                <div class="flex items-center justify-between"><span class="text-slate-400">Portal Access:</span><strong id="mp-portal-access-status" class="text-emerald-700">Active</strong></div>
               </div>
               <div class="space-y-2">
                 <a id="mp-verify-link" href="/verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5">
@@ -1621,15 +1692,30 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div id="mp-bank-details-box" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1"></div>
               </div>
               <form id="member-pay-form" class="space-y-3 text-xs">
+                <div id="mp-payable-summary" class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-slate-600 font-semibold">Fee Status</span>
+                    <span id="mp-dues-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">—</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Pending Dues</div><div id="mp-dues-due" class="font-bold text-slate-900">₹0</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Paid</div><div id="mp-dues-paid" class="font-bold text-emerald-700">₹0</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Payable Now</div><div id="mp-dues-payable" class="font-bold text-indigo-700">₹0</div></div>
+                  </div>
+                </div>
                 <div>
                   <label class="text-slate-700 block mb-1">Payment Mode * <span class="text-red-500 font-bold">(Must select)</span></label>
                   <div id="mp-pay-mode-group" class="space-y-1.5">
-                    <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
-                      <input type="radio" name="mp-pay-mode" value="upi" class="accent-red-600" />
-                      <span class="font-medium text-slate-800">UPI — Scan QR / Transfer to Institution UPI ID</span>
+                    <label id="mp-pay-mode-upi-option" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" id="mp-pay-mode-upi" name="mp-pay-mode" value="upi" class="accent-red-600" />
+                      <span class="font-medium text-slate-800">UPI — Pay Now (QR / UPI App)</span>
                     </label>
-                    <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
-                      <input type="radio" name="mp-pay-mode" value="bank_transfer" class="accent-red-600" />
+                    <label id="mp-pay-mode-netbanking-option" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" id="mp-pay-mode-netbanking" name="mp-pay-mode" value="netbanking" class="accent-red-600" />
+                      <span class="font-medium text-slate-800">Net Banking — NEFT / IMPS Transfer (submit UTR)</span>
+                    </label>
+                    <label id="mp-pay-mode-bank_transfer-option" class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
+                      <input type="radio" id="mp-pay-mode-bank_transfer" name="mp-pay-mode" value="bank_transfer" class="accent-red-600" />
                       <span class="font-medium text-slate-800">Bank / UPI Manual Transfer (submit UTR)</span>
                     </label>
                     <label id="mp-pay-gateway-option" class="hidden items-center gap-2 p-2.5 rounded-xl border border-slate-200 cursor-pointer hover:border-red-300 has-checked:border-red-400 has-checked:bg-red-50">
@@ -1638,8 +1724,19 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     </label>
                   </div>
                 </div>
-                <div><label class="text-slate-700 block mb-1">Amount (₹) *</label><input type="number" id="mp-pay-amount" required min="1" value="2500" class="w-full" oninput="renderUpiQrCode()" /></div>
+                <div>
+                  <label class="text-slate-700 block mb-1">Amount to Pay (₹) *</label>
+                  <input type="number" id="mp-pay-amount" required min="1" value="2500" class="w-full" oninput="appState.memberAmountTouched=true; renderUpiQrCode();" />
+                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is calculated from your dues. You may edit it if needed.</p>
+                </div>
                 <div id="mp-upi-qr-box" class="hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-emerald-50 p-3.5 space-y-3">
+                  <div class="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100">
+                    <div class="flex items-center gap-1.5 text-[11px] text-slate-600">
+                      <span class="material-symbols-outlined text-base text-emerald-600">verified_user</span>
+                      <span>Secured by <strong id="mp-upi-platform-name" class="text-slate-900">OxyFit</strong></span>
+                    </div>
+                    <img id="mp-upi-platform-logo" src="" alt="" class="hidden h-6 max-w-[84px] object-contain" />
+                  </div>
                   <div class="flex items-center gap-2.5">
                     <img id="mp-upi-logo" src="" alt="" class="hidden w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 p-1" />
                     <div id="mp-upi-logo-fallback" class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-xl">qr_code_2</span></div>
@@ -1655,31 +1752,40 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                       <span id="mp-upi-payee-name" class="font-semibold text-slate-800 truncate">Institution</span>
                     </div>
                     <div class="flex items-center justify-between gap-2">
-                      <span class="text-slate-500">UPI ID (VPA)</span>
-                      <span class="flex items-center gap-1.5 min-w-0">
-                        <strong id="mp-upi-vpa-label" class="font-mono text-slate-900 truncate">institution@upi</strong>
-                        <button type="button" onclick="copyMemberUpiVpa()" class="px-1.5 py-0.5 rounded-md bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-semibold text-[10px]">Copy</button>
-                      </span>
-                    </div>
-                    <div class="flex items-center justify-between gap-2">
                       <span class="text-slate-500">Amount</span>
                       <span id="mp-upi-amount-label" class="font-bold text-emerald-700">₹0</span>
                     </div>
                   </div>
-                  <p class="text-center text-[11px] text-slate-500">Scan with any UPI app (GPay / PhonePe / Paytm / BHIM) or tap the button below on your phone.</p>
+                  <p id="mp-upi-guidance" class="text-center text-[11px] text-slate-500">Scan this QR with any UPI app, or tap <strong>Pay Now</strong> on your phone to open your installed UPI app.</p>
                   <div class="flex gap-2">
-                    <a id="mp-upi-open-link" href="#" class="flex-1 text-center py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-[11px]">Open in UPI App</a>
-                    <button type="button" id="mp-upi-refresh-btn" onclick="initiateMemberUpiOrder()" class="flex-1 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold rounded-xl text-[11px]">Refresh QR</button>
+                    <button type="button" id="mp-upi-pay-now-btn" onclick="initiateMemberUpiOrder()" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">bolt</span><span>Pay Now</span></button>
+                    <a id="mp-upi-open-link" href="#" style="display:none" class="flex-1 text-center py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">open_in_new</span><span>Open UPI App</span></a>
+                  </div>
+                  <div id="mp-upi-status-box" class="hidden rounded-xl border p-2.5 space-y-1.5 text-[11px]">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="flex items-center gap-1.5 font-semibold">
+                        <span id="mp-upi-status-badge" class="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800">Pending</span>
+                        <span id="mp-upi-status-title">Payment Status</span>
+                      </span>
+                      <button type="button" id="mp-upi-refresh-status-btn" onclick="refreshMemberUpiStatus()" class="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-[10px]">Refresh Status</button>
+                    </div>
+                    <div id="mp-upi-status-text" class="text-slate-600"></div>
+                    <div id="mp-upi-order-id" class="font-mono text-[10px] text-slate-400"></div>
                   </div>
                   <div id="mp-upi-order-note" class="hidden text-[11px] rounded-xl px-2.5 py-2 bg-amber-50 border border-amber-200 text-amber-800"></div>
-                  <div id="mp-upi-utr-wrap" class="hidden space-y-1.5 pt-1 border-t border-indigo-100">
-                    <label class="text-slate-700 block font-semibold">UPI Reference / UTR * <span class="font-normal text-slate-400">(shown in your UPI app after paying)</span></label>
-                    <input type="text" id="mp-upi-utr" placeholder="e.g. 412345678901" class="w-full font-mono" autocomplete="off" />
-                    <button type="submit" id="mp-btn-confirm-upi" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">Confirm UPI Payment</button>
+                  <div class="pt-1 border-t border-indigo-100">
+                    <button type="button" id="mp-upi-utr-toggle" onclick="toggleMemberUpiUtr()" class="text-[11px] text-indigo-700 hover:underline font-medium">Already paid? Submit UPI reference / UTR (optional)</button>
+                    <div id="mp-upi-utr-wrap" class="hidden space-y-1.5 pt-2">
+                      <label class="text-slate-700 block font-semibold">UPI Reference / UTR <span class="font-normal text-slate-400">(optional — speeds up manual review)</span></label>
+                      <input type="text" id="mp-upi-utr" placeholder="e.g. 412345678901" class="w-full font-mono" autocomplete="off" />
+                      <button type="submit" id="mp-btn-confirm-upi" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">Submit Reference for Verification</button>
+                      <p class="text-[10px] text-slate-500">Your payment stays <strong>Pending</strong> until the server verifies it with the administration.</p>
+                    </div>
                   </div>
                 </div>
                 <div id="mp-pay-customer-upi-wrap" class="hidden"><label class="text-slate-700 block mb-1">Your UPI ID (optional, for records)</label><input type="text" id="mp-pay-customer-upi" placeholder="yourname@okhdfc" class="w-full font-mono" /></div>
-                <div id="mp-pay-ref-wrap" class="hidden"><label class="text-slate-700 block mb-1">Transaction / UTR Reference * <span class="font-normal text-slate-400">(Bank transfer only)</span></label><input type="text" id="mp-pay-ref" placeholder="Enter Bank Transfer UTR / Reference" class="w-full font-mono" autocomplete="off" /></div>
+                <div id="mp-pay-ref-wrap" class="hidden"><label id="mp-pay-ref-label" class="text-slate-700 block mb-1">Transaction / UTR Reference * <span class="font-normal text-slate-400">(Bank transfer only)</span></label><input type="text" id="mp-pay-ref" placeholder="Enter Bank Transfer UTR / Reference" class="w-full font-mono" autocomplete="off" /></div>
+                <div id="mp-pay-no-methods" class="hidden text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">No online payment methods are currently enabled for this institution. Please contact the administration.</div>
                 <div class="flex gap-2">
                   <button type="submit" id="mp-btn-pay-bank" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-xl">Continue</button>
                   <button type="button" id="mp-btn-pay-gateway" onclick="submitMemberGatewayPayment()" class="hidden flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl">Pay Online Now</button>
@@ -1832,16 +1938,43 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <input type="text" id="cfg-app-version" readonly class="w-full bg-slate-100 font-mono" title="Managed centrally via Version & Releases" />
                 </div>
                 <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Core Platform Logo URL</label>
+                  <label class="font-semibold text-slate-700 block mb-1">Core Platform Logo (Full Logo) — Upload or URL</label>
                   <input type="text" id="cfg-logo-url" class="w-full" placeholder="assets/oxyfit-logo.png" />
+                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-logo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="logo" data-brand-target="cfg-logo-url" data-brand-preview="cfg-logo-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-logo-url" data-brand-preview="cfg-logo-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                 </div>
                 <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Favicon URL</label>
+                  <label class="font-semibold text-slate-700 block mb-1">Favicon — Upload or URL</label>
                   <input type="text" id="cfg-favicon-url" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-favicon-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-favicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="favicon" data-brand-target="cfg-favicon-url" data-brand-preview="cfg-favicon-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-favicon-url" data-brand-preview="cfg-favicon-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                 </div>
                 <div>
-                  <label class="font-semibold text-slate-700 block mb-1">App / PWA Icon URL</label>
+                  <label class="font-semibold text-slate-700 block mb-1">App / PWA Icon (Icon-Only Logo) — Upload or URL</label>
                   <input type="text" id="cfg-app-icon" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-app-icon-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-appicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="appicon" data-brand-target="cfg-app-icon" data-brand-preview="cfg-app-icon-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-app-icon" data-brand-preview="cfg-app-icon-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Footer Text</label>
@@ -1864,8 +1997,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.app/terms" />
                 </div>
                 <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Login Background Image URL</label>
+                  <label class="font-semibold text-slate-700 block mb-1">Login Background Image — Upload or URL</label>
                   <input type="text" id="cfg-login-background-url" class="w-full" placeholder="assets/login-bg.jpg" />
+                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-login-background-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-loginbackground-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginbackground" data-brand-target="cfg-login-background-url" data-brand-preview="cfg-login-background-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-background-url" data-brand-preview="cfg-login-background-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Contact Phone</label>
@@ -1923,8 +2065,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Icon Only</label>
                   </div>
                   <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Logo URL Override</label>
+                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Logo Override — Upload or URL</label>
                     <input type="text" id="cfg-sidebar-logo-url" class="w-full" placeholder="inherit core logo" />
+                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-sidebar-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-sidebarlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="sidebarlogo" data-brand-target="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Sidebar Title Override</label>
@@ -1950,8 +2101,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Icon Only</label>
                   </div>
                   <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Login Logo URL Override</label>
+                    <label class="font-semibold text-slate-700 block mb-1">Login Logo Override — Upload or URL</label>
                     <input type="text" id="cfg-login-logo-url" class="w-full" placeholder="inherit app icon" />
+                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-login-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-loginlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginlogo" data-brand-target="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Login Title Override</label>
@@ -1975,8 +2135,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Icon Only</label>
                   </div>
                   <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Mobile Logo URL Override</label>
+                    <label class="font-semibold text-slate-700 block mb-1">Mobile Logo Override — Upload or URL</label>
                     <input type="text" id="cfg-mobile-logo-url" class="w-full" placeholder="inherit app icon" />
+                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-mobile-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-mobilelogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="mobilelogo" data-brand-target="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">Mobile Title Override</label>
@@ -1999,8 +2168,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Icon Only</label>
                   </div>
                   <div>
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Logo URL Override</label>
+                    <label class="font-semibold text-slate-700 block mb-1">ID Card Logo Override — Upload or URL</label>
                     <input type="text" id="cfg-idcard-logo-url" class="w-full" placeholder="inherit core logo" />
+                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <img id="cfg-idcard-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
+                      <input type="file" class="hidden brand-upload-input" id="cfg-idcardlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="idcardlogo" data-brand-target="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview" />
+                    </label>
+                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview">Reset</button>
+                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                  </div>
                   </div>
                   <div>
                     <label class="font-semibold text-slate-700 block mb-1">ID Card Title Override</label>
@@ -2161,9 +2339,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <h4 class="font-bold text-xs text-slate-900 uppercase tracking-wider">Role-Based Permission Matrix</h4>
                   <p class="text-[11px] text-slate-500" id="rbac-ceiling-hint">Root configures all platform roles including Admin; Tenant Admin manages subordinate roles inside their tenant.</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                   <label class="text-xs font-semibold text-slate-600 shrink-0">Role:</label>
-                  <select id="rbac-active-role-select" onchange="selectRbacRole(this.value)" class="bg-white border border-slate-300 text-xs font-semibold min-w-[180px]"></select>
+                  <select id="rbac-active-role-select" onchange="selectRbacRole(this.value)" class="bg-white border border-slate-300 text-xs font-semibold flex-1 sm:flex-none sm:min-w-[180px] min-w-0"></select>
                 </div>
               </div>
               <div id="rbac-role-selector-tabs" class="flex flex-wrap gap-1.5"></div>
@@ -2195,7 +2373,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
                 <input type="text" id="adm-users-search" onkeyup="renderAdminUsersTable()" placeholder="Search name, @username, Staff ID, email..." class="input-with-icon w-full text-xs bg-white border border-slate-300 rounded-xl" />
               </div>
-              <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl min-w-[150px]">
+              <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
                 <option value="all">All Roles</option>
                 <option value="root">Root</option>
                 <option value="admin">Admin</option>
@@ -2223,6 +2401,30 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <tbody id="admin-users-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
               </table>
             </div>
+          </div>
+
+          <!-- Area 2C: MEMBER APPROVAL WORKFLOW -->
+          <div id="admin-sec-approvals" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-amber-600">how_to_reg</span>
+                <div>
+                  <h3 class="font-semibold text-base text-slate-900">Member Approvals</h3>
+                  <p class="text-xs text-slate-500">Review newly registered members before they gain access to portal features.</p>
+                </div>
+              </div>
+              <button type="button" onclick="loadMemberApprovalsSection()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-sm">refresh</span>
+                <span>Refresh</span>
+              </button>
+            </div>
+            <div id="approvals-status-tabs" class="flex flex-wrap gap-1.5">
+              <button type="button" data-approval-status="pending" onclick="setMemberApprovalsFilter('pending')" class="approvals-filter-btn px-3 py-1.5 text-xs font-semibold rounded-xl border">Pending <span id="approvals-count-pending" class="ml-1 text-[10px] opacity-80">0</span></button>
+              <button type="button" data-approval-status="approved" onclick="setMemberApprovalsFilter('approved')" class="approvals-filter-btn px-3 py-1.5 text-xs font-semibold rounded-xl border">Approved <span id="approvals-count-approved" class="ml-1 text-[10px] opacity-80">0</span></button>
+              <button type="button" data-approval-status="rejected" onclick="setMemberApprovalsFilter('rejected')" class="approvals-filter-btn px-3 py-1.5 text-xs font-semibold rounded-xl border">Rejected <span id="approvals-count-rejected" class="ml-1 text-[10px] opacity-80">0</span></button>
+              <button type="button" data-approval-status="all" onclick="setMemberApprovalsFilter('all')" class="approvals-filter-btn px-3 py-1.5 text-xs font-semibold rounded-xl border">All</button>
+            </div>
+            <div id="admin-approvals-list" class="space-y-2.5"></div>
           </div>
 
           <!-- Area 5: SMTP Config & Templates Manager -->
@@ -2573,7 +2775,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                   <div><label class="text-slate-700 block mb-1">UAT Merchant Prefix <span class="font-normal text-slate-400">(test only, optional)</span></label><input type="text" id="pg-uat-prefix" placeholder="e.g. OXY" class="w-full font-mono" autocomplete="off" /></div>
                   <div><label class="text-slate-700 block mb-1">Merchant Logo URL</label><input type="text" id="pg-merchant-logo" placeholder="https://.../logo.png" class="w-full font-mono" autocomplete="off" /></div>
                   <div><label class="text-slate-700 block mb-1">SDK Base URL <span class="font-normal text-slate-400">(optional override)</span></label><input type="text" id="pg-sdk-base" placeholder="https://uat.billdesk.com/jssdk/v1/dist/" class="w-full font-mono" autocomplete="off" /></div>
-                  <div class="grid grid-cols-2 gap-3">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div><label class="text-slate-700 block mb-1">Retry Count</label><input type="number" id="pg-retry-count" min="0" max="10" value="3" class="w-full font-mono" /></div>
                     <div><label class="text-slate-700 block mb-1">Child Window</label><select id="pg-child-window" class="w-full"><option value="false">No</option><option value="true">Yes</option></select></div>
                   </div>
@@ -2618,7 +2820,6 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                     <div class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-indigo-600">qr_code_2</span><span>UPI ID (VPA) &amp; Branding Panel</span></div>
                     <div class="text-[11px] text-slate-500">Controls the dynamic UPI QR card shown to members — payee name, branding, logo and VPA.</div>
                   </div>
-                  <label class="flex items-center gap-2 text-slate-700 cursor-pointer shrink-0"><input type="checkbox" id="bank-upi-enabled" onchange="renderAdminUpiPreview()" checked /><span class="font-medium">UPI Enabled</span></label>
                 </div>
                 <div class="grid grid-cols-1 lg:grid-cols-5 gap-3 items-start">
                   <div class="lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2645,8 +2846,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                       <div class="text-slate-500 pt-1">UPI ID (VPA)</div>
                       <div id="bank-upi-preview-vpa" class="font-mono text-slate-900 truncate">vpa@bank</div>
                     </div>
-                    <div id="bank-upi-preview-disabled" class="hidden text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">UPI is disabled — members will only see bank transfer options.</div>
+                    <div id="bank-upi-preview-disabled" class="hidden text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">UPI is disabled for members.</div>
                   </div>
+                </div>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                <div class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-slate-600">tune</span><span>Payment Method Availability</span></div>
+                <p class="text-[11px] text-slate-500">Enable or disable each payment method independently. Disabled methods are hidden from the member portal and rejected by the server.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer"><input type="checkbox" id="bank-upi-enabled" onchange="renderAdminUpiPreview()" checked /><span class="font-medium text-slate-800">UPI</span></label>
+                  <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer"><input type="checkbox" id="bank-netbanking-enabled" checked /><span class="font-medium text-slate-800">Net Banking</span></label>
+                  <label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white cursor-pointer"><input type="checkbox" id="bank-transfer-enabled" checked /><span class="font-medium text-slate-800">Bank Transfer</span></label>
                 </div>
               </div>
               <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow">Save Bank &amp; UPI Details</button>
@@ -2661,16 +2871,17 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <p class="text-xs text-slate-500">Review member-submitted UPI and bank transfer payments. Approving records the fee receipt and updates dues instantly.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium min-w-[130px]">
+                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[130px]">
                   <option value="pending">Pending Verification</option>
                   <option value="paid">Approved</option>
                   <option value="failed">Rejected</option>
                   <option value="expired">Expired</option>
                   <option value="all">All Status</option>
                 </select>
-                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
-                  <option value="manual">UPI &amp; Bank Transfer</option>
+                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+                  <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
                   <option value="upi">UPI Only</option>
+                  <option value="netbanking">Net Banking Only</option>
                   <option value="bank_transfer">Bank Transfer Only</option>
                   <option value="gateway">Online Gateway</option>
                   <option value="all">All Providers</option>
@@ -2708,8 +2919,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">support_agent</span><span>Support Tickets & Queries</span></h3>
                 <p class="text-xs text-slate-500">Manage member, student, and staff support tickets across permitted scopes.</p>
               </div>
-              <div class="flex items-center gap-2">
-                <select id="admin-support-status-filter" onchange="loadSupportTickets('admin')" class="bg-white border border-slate-300 text-xs font-medium min-w-[140px]">
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="admin-support-status-filter" onchange="loadSupportTickets('admin')" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
                   <option value="all">All Status</option>
                   <option value="open">Open</option>
                   <option value="in_progress">In Progress</option>
@@ -2734,6 +2945,43 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <tbody id="admin-support-tickets-table-body" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
+          </div>
+
+          <!-- Root-only Bug Tracker (central store of user-submitted bug reports) -->
+          <div id="admin-sec-bug-tracker" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">bug_report</span><span>Bug Tracker</span></h3>
+                <p class="text-xs text-slate-500">Root-only view of bug reports submitted by authorised users. Reporters can only see their own submissions.</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="bug-tracker-status-filter" onchange="loadBugTrackerSection()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+                  <option value="all">All Status</option>
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+                <button type="button" onclick="loadBugTrackerSection()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
+              </div>
+            </div>
+            <div id="bug-tracker-stats" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-3">Report</th>
+                    <th class="py-2.5 px-3">Reporter</th>
+                    <th class="py-2.5 px-3">Description &amp; Error Info</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3">Submitted</th>
+                    <th class="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="bug-tracker-table-body" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div id="bug-tracker-empty" class="hidden text-center text-xs text-slate-500 py-8">No bug reports yet.</div>
           </div>
 
           <!-- Area 6: Email Delivery Logs -->
@@ -3055,8 +3303,8 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
     </main>
 
     <!-- MOBILE STATIC BOTTOM NAVIGATION BAR -->
-    <nav id="mobile-bottom-nav" class="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 shadow-lg">
-      <div id="mobile-ops-bottom-links" class="hidden flex items-center justify-around">
+    <nav id="mobile-bottom-nav" class="md:hidden shrink-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 shadow-lg flex items-stretch">
+      <div id="mobile-ops-bottom-links" class="hidden flex-1 min-w-0 flex items-center justify-around">
         <a href="#" data-tab="dashboard" data-mob-tab="dashboard" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-bold">
           <span class="material-symbols-outlined text-xl">dashboard</span>
           <span class="text-[10px]">Dashboard</span>
@@ -3078,7 +3326,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <span class="text-[10px]">Students</span>
         </a>
       </div>
-      <div id="mobile-admin-bottom-links" class="hidden flex items-center justify-around">
+      <div id="mobile-admin-bottom-links" class="hidden flex-1 min-w-0 flex items-center justify-around">
         <a href="#" data-tab="admin-dashboard" data-mob-tab="admin-dashboard" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-semibold">
           <span class="material-symbols-outlined text-xl">analytics</span>
           <span class="text-[10px]">Overview</span>
@@ -3099,8 +3347,12 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <span class="material-symbols-outlined text-xl">assignment</span>
           <span class="text-[10px]">Logs</span>
         </a>
+        <a href="#" data-tab="admin-settings" data-admin-sec="bug-tracker" data-mob-tab="admin-bug-tracker" class="root-only-nav flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
+          <span class="material-symbols-outlined text-xl">bug_report</span>
+          <span class="text-[10px]">Bugs</span>
+        </a>
       </div>
-      <div id="mobile-member-bottom-links" class="hidden flex items-center justify-around">
+      <div id="mobile-member-bottom-links" class="hidden flex-1 min-w-0 flex items-center justify-around">
         <a href="#" data-tab="member-portal" data-member-sec="profile" data-mob-tab="member-profile" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-red-600 font-semibold">
           <span class="material-symbols-outlined text-xl">person</span>
           <span class="text-[10px]">Profile</span>
@@ -3118,7 +3370,26 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <span class="text-[10px]">Schedule</span>
         </a>
       </div>
+      <button type="button" id="mobile-more-btn" onclick="toggleMobileMoreSheet(true)" class="shrink-0 flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-xl text-slate-500 font-medium" aria-label="More navigation" aria-controls="mobile-more-sheet" aria-expanded="false">
+        <span class="material-symbols-outlined text-xl">grid_view</span>
+        <span class="text-[10px]">More</span>
+      </button>
     </nav>
+
+    <!-- MOBILE "MORE" NAVIGATION BOTTOM SHEET -->
+    <div id="mobile-more-backdrop" class="hidden md:hidden" onclick="toggleMobileMoreSheet(false)"></div>
+    <div id="mobile-more-sheet" role="dialog" aria-modal="true" aria-labelledby="mobile-more-title" class="md:hidden">
+      <div class="mobile-more-header">
+        <div class="min-w-0">
+          <p id="mobile-more-title" class="text-sm font-bold text-slate-900">Navigation</p>
+          <p id="mobile-more-subtitle" class="text-[11px] text-slate-500 truncate">All menu items for your role</p>
+        </div>
+        <button type="button" onclick="toggleMobileMoreSheet(false)" class="h-8 w-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0" aria-label="Close navigation menu">
+          <span class="material-symbols-outlined text-lg">close</span>
+        </button>
+      </div>
+      <div id="mobile-more-list"></div>
+    </div>
 
     </div><!-- /#app-main-column -->
   </div>
@@ -3447,7 +3718,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <div><label class="font-semibold text-slate-700 block mb-1">Message Template Code</label><input type="text" id="wf-template" value="fee_overdue" class="w-full font-mono" /></div>
         <div>
           <label class="font-semibold text-slate-700 block mb-1">Channel & Branch Scope</label>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select id="wf-channel" class="font-semibold"><option value="both">WhatsApp + Email</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select>
             <select id="wf-branch" class="font-semibold"><option value="all">All Branches</option></select>
           </div>
@@ -3575,7 +3846,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         </button>
       </div>
 
-      <div class="p-6 overflow-y-auto flex-1 h-[530px] space-y-6 text-xs text-slate-700">
+      <div class="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 max-h-[530px] space-y-6 text-xs text-slate-700">
         <div id="sd-tab-profile" class="sd-tab-content hidden space-y-4">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
@@ -3620,7 +3891,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <div class="p-4 bg-rose-50 rounded-xl border border-rose-200"><span class="text-[10px] font-bold text-rose-700 uppercase">Pending Due</span><div class="text-xl font-extrabold text-rose-800 mt-1" id="sd-fee-due">₹0</div></div>
             <div class="p-4 bg-blue-50 rounded-xl border border-blue-200"><span class="text-[10px] font-bold text-blue-700 uppercase">Fee Status</span><div class="text-sm font-extrabold text-blue-800 mt-1" id="sd-fee-status-note">—</div></div>
           </div>
-          <div class="border border-slate-200 rounded-2xl overflow-hidden">
+          <div class="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]"><tr><th class="py-2.5 px-4">Invoice #</th><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Method</th><th class="py-2.5 px-4">Paid</th><th class="py-2.5 px-4 text-right">Receipt</th></tr></thead>
               <tbody id="sd-invoices-list" class="divide-y divide-slate-100 font-medium"></tbody>
@@ -3633,7 +3904,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         </div>
 
         <div id="sd-tab-attendance" class="sd-tab-content hidden space-y-4">
-          <div class="border border-slate-200 rounded-2xl overflow-hidden">
+          <div class="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px]"><tr><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Time</th><th class="py-2.5 px-4">Status</th></tr></thead>
               <tbody id="sd-attendance-list" class="divide-y divide-slate-100 font-medium"></tbody>
@@ -3673,7 +3944,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <div><label class="font-semibold text-slate-700 block mb-1">Emergency Phone</label><input type="tel" id="edit-student-emerg-phone" class="w-full font-mono" /></div>
           <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Address</label><input type="text" id="edit-student-address" class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">City</label><input type="text" id="edit-student-city" class="w-full" /></div>
-          <div class="grid grid-cols-2 gap-2"><div><label class="font-semibold text-slate-700 block mb-1">State</label><input type="text" id="edit-student-state" class="w-full" /></div><div><label class="font-semibold text-slate-700 block mb-1">Pincode</label><input type="text" id="edit-student-pincode" class="w-full font-mono" /></div></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="font-semibold text-slate-700 block mb-1">State</label><input type="text" id="edit-student-state" class="w-full" /></div><div><label class="font-semibold text-slate-700 block mb-1">Pincode</label><input type="text" id="edit-student-pincode" class="w-full font-mono" /></div></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Membership Plan</label><select id="edit-student-plan" class="w-full"><option value="Monthly Plan">Monthly Plan</option><option value="Quarterly Plan (3 Months)">Quarterly Plan (3 Months)</option><option value="Half-Yearly Plan (6 Months)">Half-Yearly Plan (6 Months)</option><option value="Annual Plan (12 Months)">Annual Plan (12 Months)</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Monthly Fee (₹)</label><input type="number" id="edit-student-monthly-fee" class="w-full font-mono font-bold" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Account Status</label><select id="edit-student-status" class="w-full font-bold"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
@@ -3725,7 +3996,9 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
     </div>
   </div>
 
-  <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM -->
+  <?php endif; // $serverAuthUser (authenticated shell + internal modals) ?>
+
+  <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM (available on login screen for alerts/confirmations) -->
   <div id="oxyfit-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box relative">
       <div class="flex items-start gap-4">
@@ -3748,6 +4021,7 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
     </div>
   </div>
 
+  <?php if ($serverAuthUser): ?>
   <!-- MODAL: PAYMENT GATEWAY CHECKOUT LIGHTBOX -->
   <div id="oxyfit-gateway-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 modal-backdrop-container">
     <div class="bg-white w-full max-w-2xl max-h-[94vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
@@ -4546,7 +4820,13 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
       <button type="button" onclick="window.location.reload()" class="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl">Refresh Now</button>
     </div>
   </div>
+  <?php endif; // $serverAuthUser (authenticated modals + loading pill) ?>
 
+  <script>
+    // Server-rendered authentication state. The dashboard DOM only exists when this is true.
+    window.OXYFIT_SERVER_AUTHENTICATED = <?= $serverAuthUser ? 'true' : 'false' ?>;
+    window.OXYFIT_SERVER_USER_ID = <?= $serverAuthUser ? json_encode((string)($serverAuthUser['id'] ?? ''), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) : 'null' ?>;
+  </script>
   <script src="app.js?v=<?= htmlspecialchars(APP_VERSION . '_' . SERVER_BUILD_ID) ?>"></script>
 </body>
 </html>

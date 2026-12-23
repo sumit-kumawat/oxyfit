@@ -26,7 +26,7 @@ function runDatabaseMigrations(PDO $pdo) {
         // SQLite compatible DDL
         $sqliteTables = [
             "CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT)",
-            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, appTitle TEXT, appSubtitle TEXT, receiptHeader TEXT, receiptFooter TEXT, whatsappSignature TEXT, beltExamEnabled INTEGER DEFAULT 0, notificationPrefsJson TEXT, bankName TEXT, bankAccountName TEXT, bankAccountNumber TEXT, bankIfsc TEXT, upiId TEXT, paymentInstructions TEXT, upiPayeeName TEXT, upiBrandName TEXT, upiLogoUrl TEXT, upiBranchLabel TEXT, upiEnabled INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, appTitle TEXT, appSubtitle TEXT, receiptHeader TEXT, receiptFooter TEXT, whatsappSignature TEXT, beltExamEnabled INTEGER DEFAULT 0, notificationPrefsJson TEXT, bankName TEXT, bankAccountName TEXT, bankAccountNumber TEXT, bankIfsc TEXT, upiId TEXT, paymentInstructions TEXT, upiPayeeName TEXT, upiBrandName TEXT, upiLogoUrl TEXT, upiBranchLabel TEXT, upiEnabled INTEGER DEFAULT 1, bankTransferEnabled INTEGER DEFAULT 1, netBankingEnabled INTEGER DEFAULT 1)",
             "CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', name TEXT NOT NULL, code TEXT NOT NULL, city TEXT, state TEXT, address TEXT, phone TEXT, email TEXT, logoUrl TEXT, accentColor TEXT DEFAULT '#d90429', serialCode TEXT, isDefault INTEGER DEFAULT 0, sortOrder INTEGER DEFAULT 1, managerUserId TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, name TEXT NOT NULL, email TEXT, phone TEXT, role TEXT NOT NULL DEFAULT 'receptionist', branchId TEXT DEFAULT 'HQ', branchIdsJson TEXT, designation TEXT, department TEXT, joiningDate TEXT, avatar TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, lastLoginAt TEXT, permissions TEXT, userPermissionsJson TEXT, isSystemReserved INTEGER DEFAULT 0, mustChangePassword INTEGER DEFAULT 0, passwordChangedAt TEXT, monthlySalary REAL DEFAULT 0, staffId TEXT)",
             "CREATE TABLE IF NOT EXISTS user_branches (id TEXT PRIMARY KEY, userId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL, createdAt TEXT)",
@@ -67,6 +67,9 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_pay_orders_provider_txn ON payment_orders (provider, providerTransactionId)",
             "CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, ticketId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, studentId TEXT, requesterName TEXT NOT NULL, requesterRole TEXT DEFAULT 'member', category TEXT DEFAULT 'General Query', subject TEXT NOT NULL, description TEXT NOT NULL, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'open', adminReply TEXT, assignedTo TEXT, assignedRole TEXT, escalationLevel INTEGER DEFAULT 0, escalatedBy TEXT, escalatedAt TEXT, resolvedBy TEXT, resolvedAt TEXT, screenshot TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS support_ticket_events (id TEXT PRIMARY KEY, ticketId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', action TEXT NOT NULL, fromLevel INTEGER DEFAULT 0, toLevel INTEGER DEFAULT 0, actorId TEXT, actorName TEXT, actorRole TEXT, note TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS user_approval_events (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT NOT NULL, action TEXT NOT NULL, fromStatus TEXT, toStatus TEXT, actorId TEXT, actorName TEXT, actorRole TEXT, note TEXT, createdAt TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_approval_event_id ON user_approval_events (id)",
+            "CREATE TABLE IF NOT EXISTS bug_reports (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', userId TEXT, reporterName TEXT, reporterEmail TEXT, reporterRole TEXT, reporterPhone TEXT, subject TEXT NOT NULL, description TEXT NOT NULL, bugType TEXT DEFAULT 'Other', priority TEXT DEFAULT 'normal', errorInfo TEXT, pageUrl TEXT, userAgent TEXT, screenshot TEXT, status TEXT NOT NULL DEFAULT 'open', adminNotes TEXT, reviewedBy TEXT, reviewedAt TEXT, resolvedBy TEXT, resolvedAt TEXT, closedBy TEXT, closedAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_att_student_date ON attendance (institutionId, studentId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_staff_att_date ON staff_attendance (institutionId, staffId, date)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_user_branch ON user_branches (userId, branchId)",
@@ -105,6 +108,8 @@ function runDatabaseMigrations(PDO $pdo) {
         ['institutions', 'upiLogoUrl', 'TEXT NULL'],
         ['institutions', 'upiBranchLabel', 'VARCHAR(150) NULL'],
         ['institutions', 'upiEnabled', 'TINYINT(1) DEFAULT 1'],
+        ['institutions', 'bankTransferEnabled', 'TINYINT(1) DEFAULT 1'],
+        ['institutions', 'netBankingEnabled', 'TINYINT(1) DEFAULT 1'],
 
         ['branches', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
         ['branches', 'state', 'VARCHAR(100) NULL'],
@@ -137,6 +142,12 @@ function runDatabaseMigrations(PDO $pdo) {
         ['users', 'retiredAt', 'VARCHAR(100) NULL'],
         ['users', 'retiredBy', 'VARCHAR(100) NULL'],
         ['users', 'linkedStudentId', 'VARCHAR(50) NULL'],
+        ['users', 'approvalStatus', 'VARCHAR(30) DEFAULT \'approved\''],
+        ['users', 'approvedBy', 'VARCHAR(100) NULL'],
+        ['users', 'approvedAt', 'VARCHAR(100) NULL'],
+        ['users', 'rejectedBy', 'VARCHAR(100) NULL'],
+        ['users', 'rejectedAt', 'VARCHAR(100) NULL'],
+        ['users', 'rejectionReason', 'TEXT NULL'],
 
         ['whatsapp_configs', 'senderName', 'VARCHAR(150) NULL'],
         ['whatsapp_configs', 'messageSignature', 'VARCHAR(180) NULL'],
@@ -337,7 +348,7 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
     $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
     $requiredTables = [
         'config' => ['key', 'value'],
-        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'status'],
+        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'bankTransferEnabled', 'netBankingEnabled', 'status'],
         'branches' => ['id', 'institutionId', 'name', 'code', 'serialCode', 'isDefault', 'sortOrder', 'status'],
         'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId'],
         'user_branches' => ['id', 'userId', 'institutionId', 'branchId'],
@@ -485,6 +496,11 @@ function seedDefaultSystemData(PDO $pdo) {
         foreach ($legacyUserRoleMap as $legacy => $canonical) {
             $updUserRole->execute([$canonical, $legacy]);
         }
+        // Backfill approvalStatus for pre-existing accounts: any account that existed
+        // before the approval workflow was introduced is treated as already approved.
+        try {
+            $pdo->exec("UPDATE users SET approvalStatus = 'approved' WHERE approvalStatus IS NULL OR TRIM(approvalStatus) = ''");
+        } catch (Throwable $e2) {}
         $unknownRoles = $pdo->query(
             "SELECT DISTINCT role FROM users WHERE LOWER(TRIM(COALESCE(role, ''))) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')"
         )->fetchAll(PDO::FETCH_COLUMN);
@@ -663,6 +679,9 @@ function seedDefaultSystemData(PDO $pdo) {
         'contactPhone' => '+917040925257',
         'contactEmail' => 'info@oxyfit.app',
         'captcha_enabled' => '1',
+        'paymentMethodBankTransferEnabled' => '1',
+        'paymentMethodUpiEnabled' => '1',
+        'paymentMethodNetBankingEnabled' => '1',
         'beltExamEnabled' => 'false',
         'belt_exam_active' => '0',
         'beltExamLimit' => '0',

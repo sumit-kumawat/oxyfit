@@ -1528,6 +1528,176 @@ assertTrue(
     'Disabling UPI blocks new UPI payment initiation'
 );
 
+// Section 4: UPI Pay Now — server-authoritative status, dynamic dues, isolation, no false success
+$rSec4Ov = httpReq('GET', '/api/member/overview', null, $memToken);
+$sec4Dues = $rSec4Ov['json']['dues'] ?? null;
+assertTrue(
+    $rSec4Ov['code'] === 200 &&
+    is_array($sec4Dues) &&
+    isset($sec4Dues['key'], $sec4Dues['payable']) &&
+    is_numeric($sec4Dues['payable']) &&
+    array_key_exists('dueAmount', $sec4Dues) &&
+    array_key_exists('advanceAmount', $sec4Dues) &&
+    array_key_exists('paid', $sec4Dues) &&
+    in_array($sec4Dues['key'], ['upcoming', 'due', 'advance', 'paid'], true),
+    'Member overview returns server-computed dues (status key, paid, due/advance and dynamic payable amount)'
+);
+
+$rSec4Init = httpReq('POST', '/api/member/payments/initiate', ['amount' => 321, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
+$sec4OrderId = $rSec4Init['json']['orderId'] ?? '';
+assertTrue(
+    $rSec4Init['code'] === 200 &&
+    $sec4OrderId !== '' &&
+    !empty($rSec4Init['json']['statusUrl']) &&
+    !empty($rSec4Init['json']['platformName']) &&
+    array_key_exists('platformLogo', $rSec4Init['json'] ?? []) &&
+    strpos((string)($rSec4Init['json']['message'] ?? ''), 'server') !== false,
+    'UPI initiation response exposes server status URL and platform branding'
+);
+
+$rSec4StatusPending = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, $memToken);
+$rSec4StatusAnon = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, '');
+$rSec4StaffCreate = httpReq('POST', '/api/staff', ['name' => 'Sec4 Staff', 'username' => 'sec4_staff', 'email' => 'sec4staff@oxyfit.test', 'password' => 'Staff@1234', 'role' => 'staff', 'branchId' => 'HQ'], $adminToken);
+$sec4StaffToken = httpReq('POST', '/api/login', ['username' => 'sec4_staff', 'password' => 'Staff@1234'])['json']['token'] ?? '';
+$rSec4StatusStaff = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, $sec4StaffToken);
+$rSec4StatusUnknown = httpReq('GET', '/api/member/payments/status?orderId=nonexistent-order-xyz', null, $memToken);
+$rSec4StatusNoParam = httpReq('GET', '/api/member/payments/status', null, $memToken);
+$rSec4ReturnCheck = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, $memToken);
+assertTrue(
+    $rSec4StatusPending['code'] === 200 &&
+    ($rSec4StatusPending['json']['status'] ?? '') === 'pending' &&
+    ($rSec4StatusPending['json']['isVerified'] ?? true) === false &&
+    ($rSec4StatusPending['json']['invoiceId'] ?? 'x') === '' &&
+    $rSec4StatusAnon['code'] === 401 &&
+    $rSec4StatusStaff['code'] === 403 &&
+    $rSec4StatusUnknown['code'] === 404 &&
+    $rSec4StatusNoParam['code'] === 400 &&
+    $rSec4ReturnCheck['code'] === 200 &&
+    ($rSec4ReturnCheck['json']['status'] ?? '') === 'pending' &&
+    ($rSec4ReturnCheck['json']['isVerified'] ?? true) === false,
+    'UPI status endpoint is authenticated, owner/manager scoped, returns pending (not paid) before server verification, and never treats a return/refresh as success'
+);
+
+$rSec4StatusRootPending = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, $rootToken);
+assertTrue(
+    $rSec4StatusRootPending['code'] === 200 && ($rSec4StatusRootPending['json']['status'] ?? '') === 'pending',
+    'Root can read authoritative pending status for a member payment order'
+);
+
+$rSec4Approve = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $sec4OrderId, 'action' => 'approve', 'transactionRef' => 'UTR-SEC4-321'], $rootToken);
+$rSec4StatusPaid = httpReq('GET', '/api/member/payments/status?orderId=' . rawurlencode($sec4OrderId), null, $memToken);
+assertTrue(
+    $rSec4Approve['code'] === 200 &&
+    ($rSec4Approve['json']['status'] ?? '') === 'paid' &&
+    $rSec4StatusPaid['code'] === 200 &&
+    ($rSec4StatusPaid['json']['status'] ?? '') === 'paid' &&
+    ($rSec4StatusPaid['json']['isVerified'] ?? false) === true &&
+    ($rSec4StatusPaid['json']['invoiceId'] ?? '') === ($rSec4Approve['json']['invoiceId'] ?? '-') &&
+    (float)($rSec4StatusPaid['json']['amount'] ?? 0) === 321.0,
+    'After admin server-side approval the status endpoint reports paid with matching receipt and amount'
+);
+
+$rSec4Zero = httpReq('POST', '/api/member/payments/initiate', ['amount' => 0, 'paymentMode' => 'upi'], $memToken);
+$rSec4Neg = httpReq('POST', '/api/member/payments/initiate', ['amount' => -50, 'paymentMode' => 'upi'], $memToken);
+$rSec4BadMode = httpReq('POST', '/api/member/payments/initiate', ['amount' => 50, 'paymentMode' => 'upi_manual_app'], $memToken);
+assertTrue(
+    $rSec4Zero['code'] === 400 && $rSec4Neg['code'] === 400 && $rSec4BadMode['code'] === 400,
+    'UPI initiation rejects zero/negative amounts and invalid payment modes'
+);
+
+// Section 6: independent payment-method toggles (UPI / Net Banking / Bank Transfer)
+$rToggleAllOff = httpReq('POST', '/api/tenant/bank-details', [
+    'institutionId' => 'inst_default', 'upiEnabled' => true, 'bankTransferEnabled' => true, 'netBankingEnabled' => true
+], $rootToken);
+$rToggleGetAll = httpReq('GET', '/api/tenant/bank-details?institutionId=inst_default', null, $rootToken);
+$tgAll = $rToggleGetAll['json']['bankDetails'] ?? [];
+assertTrue(
+    $rToggleAllOff['code'] === 200 && $rToggleGetAll['code'] === 200 &&
+    ($tgAll['upiEnabled'] ?? false) === true &&
+    ($tgAll['bankTransferEnabled'] ?? false) === true &&
+    ($tgAll['netBankingEnabled'] ?? false) === true,
+    'Payment method toggles (UPI, Bank Transfer, Net Banking) round-trip independently in tenant bank details'
+);
+
+// Disable Bank Transfer only: bank transfer blocked; UPI and Net Banking still work.
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'bankTransferEnabled' => false], $rootToken);
+$rBtOffBt = httpReq('POST', '/api/member/payments/initiate', ['amount' => 111, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'UTROFF1' . strtoupper(bin2hex(random_bytes(3)))], $memToken);
+$rBtOffPayOnline = httpReq('POST', '/api/member/pay-online', ['amount' => 112, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'UTROFF2' . strtoupper(bin2hex(random_bytes(3)))], $memToken);
+$rBtOffUpiStill = httpReq('POST', '/api/member/payments/initiate', ['amount' => 113, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
+$nbRef1 = 'UTRnb1'. strtoupper(bin2hex(random_bytes(4)));
+$rBtOffNbStill = httpReq('POST', '/api/member/payments/initiate', ['amount' => 114, 'paymentMode' => 'netbanking', 'transactionRef' => $nbRef1], $memToken);
+$rBtOffOv = httpReq('GET', '/api/member/overview', null, $memToken);
+$btOffFlags = $rBtOffOv['json']['bankDetails'] ?? [];
+assertTrue(
+    $rBtOffBt['code'] === 400 && stripos((string)($rBtOffBt['json']['error'] ?? ''), 'Bank transfer') !== false &&
+    $rBtOffPayOnline['code'] === 400 &&
+    $rBtOffUpiStill['code'] === 200 &&
+    $rBtOffNbStill['code'] === 200 &&
+    ($btOffFlags['bankTransferEnabled'] ?? true) === false &&
+    ($btOffFlags['upiEnabled'] ?? false) === true &&
+    ($btOffFlags['netBankingEnabled'] ?? false) === true,
+    'Disabling Bank Transfer blocks only bank transfer (both initiate and pay-online) while UPI and Net Banking stay usable'
+);
+
+// Disable Net Banking only (bank transfer re-enabled): net banking blocked; UPI and Bank Transfer work.
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'bankTransferEnabled' => true, 'netBankingEnabled' => false], $rootToken);
+$rNbOffNb = httpReq('POST', '/api/member/payments/initiate', ['amount' => 115, 'paymentMode' => 'netbanking', 'transactionRef' => 'UTRnb2' . strtoupper(bin2hex(random_bytes(4)))], $memToken);
+$rNbOffPayOnline = httpReq('POST', '/api/member/pay-online', ['amount' => 116, 'paymentMode' => 'netbanking', 'transactionRef' => 'UTRnb3' . strtoupper(bin2hex(random_bytes(4)))], $memToken);
+$rNbOffUpi = httpReq('POST', '/api/member/payments/initiate', ['amount' => 117, 'paymentMode' => 'upi', 'customerUpi' => 'payer@upi'], $memToken);
+$rNbOffBt = httpReq('POST', '/api/member/payments/initiate', ['amount' => 118, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'UTRnb4' . strtoupper(bin2hex(random_bytes(4)))], $memToken);
+assertTrue(
+    $rNbOffNb['code'] === 400 && stripos((string)($rNbOffNb['json']['error'] ?? ''), 'Net Banking') !== false &&
+    $rNbOffPayOnline['code'] === 400 &&
+    $rNbOffUpi['code'] === 200 &&
+    $rNbOffBt['code'] === 200,
+    'Disabling Net Banking blocks only net banking while UPI and Bank Transfer stay usable'
+);
+
+// Disable UPI only (net banking re-enabled): UPI blocked; Net Banking and Bank Transfer work.
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'netBankingEnabled' => true, 'upiEnabled' => false], $rootToken);
+$rUpiOffUpi = httpReq('POST', '/api/member/payments/initiate', ['amount' => 119, 'paymentMode' => 'upi'], $memToken);
+$rUpiOffNb = httpReq('POST', '/api/member/payments/initiate', ['amount' => 120, 'paymentMode' => 'netbanking', 'transactionRef' => 'UTRnb5' . strtoupper(bin2hex(random_bytes(4)))], $memToken);
+$rUpiOffBt = httpReq('POST', '/api/member/payments/initiate', ['amount' => 121, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'UTRnb6' . strtoupper(bin2hex(random_bytes(4)))], $memToken);
+assertTrue(
+    $rUpiOffUpi['code'] === 400 &&
+    $rUpiOffNb['code'] === 200 &&
+    $rUpiOffBt['code'] === 200,
+    'Disabling UPI blocks only UPI while Net Banking and Bank Transfer stay usable'
+);
+// Restore all methods enabled.
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'upiEnabled' => true, 'bankTransferEnabled' => true, 'netBankingEnabled' => true], $rootToken);
+
+// Net banking manual order lifecycle: pending -> admin filter -> approve -> Net Banking receipt recorded
+httpReq('POST', '/api/tenant/bank-details', ['institutionId' => 'inst_default', 'netBankingEnabled' => true], $rootToken);
+$nbRefLife = 'UTRnbL' . strtoupper(bin2hex(random_bytes(4)));
+$nbOrderInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 222, 'paymentMode' => 'netbanking', 'transactionRef' => $nbRefLife], $memToken);
+$nbOrderId = $nbOrderInit['json']['orderId'] ?? '';
+$rNbQueue = httpReq('GET', '/api/admin/payment-orders?status=pending&provider=netbanking', null, $rootToken);
+$nbQueueIds = array_column($rNbQueue['json']['orders'] ?? [], 'id');
+$rNbManualQueue = httpReq('GET', '/api/admin/payment-orders?status=pending&provider=manual', null, $rootToken);
+$nbManualIds = array_column($rNbManualQueue['json']['orders'] ?? [], 'id');
+$rNbApprove = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $nbOrderId, 'action' => 'approve'], $rootToken);
+$nbInvoiceId = $rNbApprove['json']['invoiceId'] ?? '';
+$nbMethodRecorded = '';
+if ($nbInvoiceId !== '') {
+    try {
+        $nbPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $nbStmt = $nbPdo->prepare("SELECT paymentMethod, category FROM financials WHERE institutionId = 'inst_default' AND invoiceId = ? LIMIT 1");
+        $nbStmt->execute([$nbInvoiceId]);
+        $nbRow = $nbStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $nbMethodRecorded = (string)($nbRow['paymentMethod'] ?? '');
+        $nbPdo = null;
+    } catch (Throwable $e) {}
+}
+assertTrue(
+    $nbOrderInit['code'] === 200 && ($nbOrderInit['json']['status'] ?? '') === 'pending' && $nbOrderId !== '' &&
+    $rNbQueue['code'] === 200 && in_array($nbOrderId, $nbQueueIds, true) &&
+    $rNbManualQueue['code'] === 200 && in_array($nbOrderId, $nbManualIds, true) &&
+    $rNbApprove['code'] === 200 && ($rNbApprove['json']['status'] ?? '') === 'paid' && $nbInvoiceId !== '' &&
+    $nbMethodRecorded === 'Net Banking',
+    'Net Banking creates a pending manual order visible in admin queues and approval records a Net Banking receipt'
+);
+
 // Clear preserved provider secrets so the active Razorpay config is incomplete (keyId only).
 $cfgPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $cfgPdo->exec("DELETE FROM config WHERE `key` IN ('paymentGatewayKeySecret','paymentGatewayClientId','paymentGatewayHmacKey','paymentGatewayMerchantId')");
@@ -1918,6 +2088,179 @@ assertTrue(
     ($rGoogleSignupDb['json']['currentUser']['role'] ?? '') === 'member',
     'Google first-time sign-in creates an active member account on the default branch with a working session; marker is one-time, validated and expired markers are rejected'
 );
+// Section 3: member strict separation + approval workflow
+$newGoogleApprovalStmt = $googleDb->prepare("SELECT approvalStatus, approvedBy, approvedAt FROM users WHERE id = ?");
+$newGoogleApprovalStmt->execute([$newGoogleUserId]);
+$newGoogleApprovalRow = $newGoogleApprovalStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$newGoogleApprovalStmt->closeCursor();
+$newGoogleEventStmt = $googleDb->prepare("SELECT action, fromStatus, toStatus FROM user_approval_events WHERE userId = ? ORDER BY createdAt ASC");
+$newGoogleEventStmt->execute([$newGoogleUserId]);
+$newGoogleEvents = $newGoogleEventStmt->fetchAll(PDO::FETCH_ASSOC);
+$newGoogleEventStmt->closeCursor();
+$pendingGoogleToken = (string)($rGoogleSignup['json']['token'] ?? '');
+$rPendingOverview = httpReq('GET', '/api/member/overview', null, $pendingGoogleToken);
+$rPendingPayInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'PENDUTR' . $uSuffix], $pendingGoogleToken);
+$rPendingPayOnline = httpReq('POST', '/api/member/pay-online', ['amount' => 500, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'PENDUTR2' . $uSuffix], $pendingGoogleToken);
+$rPendingTickets = httpReq('GET', '/api/support-tickets', null, $pendingGoogleToken);
+$rPendingTicketCreate = httpReq('POST', '/api/support-tickets', ['subject' => 'Pending ticket', 'description' => 'Should not be allowed'], $pendingGoogleToken);
+assertTrue(
+    ($rGoogleSignup['json']['user']['approvalStatus'] ?? '') === 'pending' &&
+    ($rGoogleSignup['json']['user']['isPendingApproval'] ?? false) === true &&
+    ($newGoogleApprovalRow['approvalStatus'] ?? '') === 'pending' &&
+    empty($newGoogleApprovalRow['approvedBy']) && empty($newGoogleApprovalRow['approvedAt']) &&
+    count($newGoogleEvents) === 1 &&
+    ($newGoogleEvents[0]['action'] ?? '') === 'registered' &&
+    ($newGoogleEvents[0]['toStatus'] ?? '') === 'pending' &&
+    $rPendingOverview['code'] === 200 &&
+    ($rPendingOverview['json']['profile']['approvalStatus'] ?? '') === 'pending' &&
+    ($rPendingOverview['json']['profile']['isPendingApproval'] ?? false) === true &&
+    empty($rPendingOverview['json']['invoices']) &&
+    empty($rPendingOverview['json']['tickets']) &&
+    $rPendingPayInit['code'] === 403 &&
+    $rPendingPayOnline['code'] === 403 &&
+    $rPendingTickets['code'] === 403 &&
+    $rPendingTicketCreate['code'] === 403,
+    'Self-registered Google members start Pending Approval with registration history and are blocked from restricted portal features until approved'
+);
+// Members are never listed in staff/management directories
+$rStaffDirAdmin = httpReq('GET', '/api/staff', null, $adminToken);
+$staffDirRoles = array_map(function ($u) { return strtolower((string)($u['role'] ?? '')); }, $rStaffDirAdmin['json']['users'] ?? []);
+$staffDirHasMember = count(array_intersect($staffDirRoles, ['member', 'student', 'candidate'])) > 0;
+assertTrue(
+    $rStaffDirAdmin['code'] === 200 &&
+    !$staffDirHasMember &&
+    count($staffDirRoles) > 0 &&
+    in_array('admin', array_map(function ($u) { return strtolower((string)($u['username'] ?? '')); }, $rStaffDirAdmin['json']['users'] ?? []), true),
+    'Member accounts are excluded from staff/management directory listings'
+);
+// Fresh manager + receptionist on HQ provisioned for approval workflow
+$rApprMgrCreate = httpReq('POST', '/api/staff', [
+    'name' => 'Approval Manager', 'username' => 'appr_mgr_' . $uSuffix, 'email' => 'appr.mgr.' . $uSuffix . '@oxyfit.test',
+    'password' => 'ApprMgr@1234', 'role' => 'branch_manager', 'branchId' => 'HQ'
+], $adminToken);
+$rApprMgrLogin = httpReq('POST', '/api/login', ['username' => 'appr_mgr_' . $uSuffix, 'password' => 'ApprMgr@1234']);
+$mgrToken = $rApprMgrLogin['json']['token'] ?? '';
+$rApprRecCreate = httpReq('POST', '/api/staff', [
+    'name' => 'Approval Receptionist', 'username' => 'appr_rec_' . $uSuffix, 'email' => 'appr.rec.' . $uSuffix . '@oxyfit.test',
+    'password' => 'ApprRec@1234', 'role' => 'receptionist', 'branchId' => 'HQ'
+], $adminToken);
+$rApprRecLogin = httpReq('POST', '/api/login', ['username' => 'appr_rec_' . $uSuffix, 'password' => 'ApprRec@1234']);
+$recToken = $rApprRecLogin['json']['token'] ?? '';
+$rMgrApprovals = httpReq('GET', '/api/member-approvals?status=pending', null, $mgrToken);
+$rRecApprovalsList = httpReq('GET', '/api/member-approvals?status=pending', null, $recToken);
+$mgrPendingIds = array_map(function ($m) { return (string)($m['id'] ?? ''); }, $rMgrApprovals['json']['members'] ?? []);
+$rMgrHistoryBefore = httpReq('GET', '/api/member-approvals/history?userId=' . urlencode($newGoogleUserId), null, $mgrToken);
+$rMgrApprove = httpReq('POST', '/api/member-approvals/approve', ['userId' => $newGoogleUserId, 'note' => 'Verified by manager'], $mgrToken);
+$rMgrApproveAgain = httpReq('POST', '/api/member-approvals/approve', ['userId' => $newGoogleUserId], $mgrToken);
+$rMgrHistoryAfter = httpReq('GET', '/api/member-approvals/history?userId=' . urlencode($newGoogleUserId), null, $mgrToken);
+$afterApproveDbStmt = $googleDb->prepare("SELECT approvalStatus, approvedBy, approvedAt, rejectedBy, rejectionReason FROM users WHERE id = ?");
+$afterApproveDbStmt->execute([$newGoogleUserId]);
+$afterApproveDbRow = $afterApproveDbStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$afterApproveDbStmt->closeCursor();
+$rApprovedOverview = httpReq('GET', '/api/member/overview', null, $pendingGoogleToken);
+$rApprovedPay = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'APPRUTR' . $uSuffix], $pendingGoogleToken);
+assertTrue(
+    $rApprMgrCreate['code'] === 200 && $mgrToken !== '' &&
+    $rApprRecCreate['code'] === 200 && $recToken !== '' &&
+    $rMgrApprovals['code'] === 200 &&
+    $rRecApprovalsList['code'] === 200 &&
+    in_array($newGoogleUserId, $mgrPendingIds, true) &&
+    in_array($newGoogleUserId, array_map(function ($m) { return (string)($m['id'] ?? ''); }, $rRecApprovalsList['json']['members'] ?? []), true) &&
+    $rMgrHistoryBefore['code'] === 200 && count($rMgrHistoryBefore['json']['events'] ?? []) === 1 &&
+    $rMgrApprove['code'] === 200 &&
+    ($rMgrApprove['json']['approvalStatus'] ?? '') === 'approved' &&
+    $rMgrApproveAgain['code'] === 400 &&
+    ($afterApproveDbRow['approvalStatus'] ?? '') === 'approved' &&
+    !empty($afterApproveDbRow['approvedBy']) && !empty($afterApproveDbRow['approvedAt']) &&
+    count($rMgrHistoryAfter['json']['events'] ?? []) === 2 &&
+    ($rMgrHistoryAfter['json']['events'][0]['action'] ?? '') === 'approved' &&
+    ($rMgrHistoryAfter['json']['events'][0]['actorRole'] ?? '') === 'branch_manager' &&
+    ($rMgrHistoryAfter['json']['events'][0]['note'] ?? '') === 'Verified by manager' &&
+    ($rMgrHistoryAfter['json']['events'][0]['fromStatus'] ?? '') === 'pending' &&
+    ($rMgrHistoryAfter['json']['events'][0]['toStatus'] ?? '') === 'approved' &&
+    $rApprovedOverview['code'] === 200 &&
+    ($rApprovedOverview['json']['profile']['approvalStatus'] ?? '') === 'approved' &&
+    ($rApprovedOverview['json']['profile']['isPendingApproval'] ?? true) === false &&
+    $rApprovedPay['code'] === 200 &&
+    ($rApprovedPay['json']['status'] ?? '') === 'pending',
+    'Manager approves pending member with actor/timestamp history; approved member regains restricted portal access'
+);
+// Reject flow requires reason, blocks portal, and records history with rejecting user
+$signupCodeReject = $mkSignupMarker('reject.' . $uSuffix . '@gmail.test', 'Rejected Member');
+$rGoogleSignupReject = httpReq('POST', '/api/auth/google/signup', ['code' => $signupCodeReject]);
+$rejectUserId = (string)($rGoogleSignupReject['json']['user']['id'] ?? '');
+$rejectToken = (string)($rGoogleSignupReject['json']['token'] ?? '');
+$rRejectNoReason = httpReq('POST', '/api/member-approvals/reject', ['userId' => $rejectUserId], $adminToken);
+$rRejectOk = httpReq('POST', '/api/member-approvals/reject', ['userId' => $rejectUserId, 'reason' => 'Incomplete membership details'], $adminToken);
+$rRejectAgain = httpReq('POST', '/api/member-approvals/reject', ['userId' => $rejectUserId, 'reason' => 'Again'], $adminToken);
+$rRejectHistory = httpReq('GET', '/api/member-approvals/history?userId=' . urlencode($rejectUserId), null, $adminToken);
+$rejectDbStmt = $googleDb->prepare("SELECT approvalStatus, rejectedBy, rejectedAt, rejectionReason, approvedBy FROM users WHERE id = ?");
+$rejectDbStmt->execute([$rejectUserId]);
+$rejectDbRow = $rejectDbStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$rejectDbStmt->closeCursor();
+$rRejectedOverview = httpReq('GET', '/api/member/overview', null, $rejectToken);
+$rRejectedPay = httpReq('POST', '/api/member/payments/initiate', ['amount' => 500, 'paymentMode' => 'bank_transfer', 'transactionRef' => 'REJUTR' . $uSuffix], $rejectToken);
+assertTrue(
+    $rGoogleSignupReject['code'] === 200 &&
+    ($rGoogleSignupReject['json']['user']['isPendingApproval'] ?? false) === true &&
+    $rRejectNoReason['code'] === 400 &&
+    $rRejectOk['code'] === 200 &&
+    ($rRejectOk['json']['approvalStatus'] ?? '') === 'rejected' &&
+    $rRejectAgain['code'] === 400 &&
+    ($rejectDbRow['approvalStatus'] ?? '') === 'rejected' &&
+    !empty($rejectDbRow['rejectedBy']) && !empty($rejectDbRow['rejectedAt']) &&
+    ($rejectDbRow['rejectionReason'] ?? '') === 'Incomplete membership details' &&
+    empty($rejectDbRow['approvedBy']) &&
+    count($rRejectHistory['json']['events'] ?? []) === 2 &&
+    ($rRejectHistory['json']['events'][0]['action'] ?? '') === 'rejected' &&
+    ($rRejectHistory['json']['events'][0]['actorRole'] ?? '') === 'admin' &&
+    ($rRejectHistory['json']['events'][0]['note'] ?? '') === 'Incomplete membership details' &&
+    $rRejectedOverview['code'] === 200 &&
+    ($rRejectedOverview['json']['profile']['isRejectedApproval'] ?? false) === true &&
+    empty($rRejectedOverview['json']['invoices']) &&
+    $rRejectedPay['code'] === 403,
+    'Rejection requires a reason, records rejecting user/timestamp history, and blocks portal payment access'
+);
+// Member accounts hold only member-portal permissions even when staff modules are requested
+$rStaffMemberCreate = httpReq('POST', '/api/staff', [
+    'name' => 'Clamped Member', 'username' => 'clamped.' . $uSuffix, 'email' => 'clamped.' . $uSuffix . '@oxyfit.test',
+    'password' => 'Member@1234', 'role' => 'member', 'branchId' => 'HQ',
+    'permissions' => ['attendance', 'directory', 'finances', 'users'],
+    'userPermissions' => ['financials' => ['view', 'manage'], 'users' => ['view', 'edit']]
+], $adminToken);
+$clampedDbStmt = $googleDb->prepare("SELECT approvalStatus, approvedBy, approvedAt, permissions, userPermissionsJson FROM users WHERE username = ?");
+$clampedDbStmt->execute(['clamped.' . $uSuffix]);
+$clampedDbRow = $clampedDbStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$clampedDbStmt->closeCursor();
+$clampedPerms = json_decode((string)($clampedDbRow['permissions'] ?? '[]'), true) ?: [];
+$clampedOverride = $clampedDbRow['userPermissionsJson'] ?? null;
+$rClampedLogin = httpReq('POST', '/api/login', ['username' => 'clamped.' . $uSuffix, 'password' => 'Member@1234']);
+$clampedToken = (string)($rClampedLogin['json']['token'] ?? '');
+$rClampedDb = httpReq('GET', '/api/db', null, $clampedToken);
+$rClampedStaffApi = httpReq('GET', '/api/staff', null, $clampedToken);
+$rClampedFinCreate = httpReq('POST', '/api/financials', ['studentId' => 'x', 'amount' => 100, 'status' => 'Paid'], $clampedToken);
+$rClampedMemberLogins = httpReq('POST', '/api/login', ['username' => 'clamped.' . $uSuffix, 'password' => 'Member@1234']);
+assertTrue(
+    $rStaffMemberCreate['code'] === 200 &&
+    ($clampedDbRow['approvalStatus'] ?? '') === 'approved' &&
+    !empty($clampedDbRow['approvedBy']) && !empty($clampedDbRow['approvedAt']) &&
+    !empty($clampedPerms) &&
+    array_diff($clampedPerms, ['membership', 'idcards', 'payments', 'support']) === [] &&
+    $clampedOverride === null &&
+    $rClampedMemberLogins['code'] === 200 &&
+    !empty($rClampedMemberLogins['json']['user']['permissions'] ?? []) &&
+    array_diff($rClampedMemberLogins['json']['user']['permissions'] ?? [], ['membership', 'idcards', 'payments', 'support']) === [] &&
+    !in_array('attendance', $rClampedMemberLogins['json']['user']['permissions'] ?? [], true) &&
+    !in_array('directory', $rClampedMemberLogins['json']['user']['permissions'] ?? [], true) &&
+    !in_array('finances', $rClampedMemberLogins['json']['user']['permissions'] ?? [], true) &&
+    !in_array('users', $rClampedMemberLogins['json']['user']['permissions'] ?? [], true) &&
+    empty($rClampedMemberLogins['json']['user']['userPermissions'] ?? []) &&
+    $rClampedDb['code'] === 200 &&
+    ($rClampedDb['json']['currentUser']['role'] ?? '') === 'member' &&
+    $rClampedStaffApi['code'] === 403 &&
+    $rClampedFinCreate['code'] === 403,
+    'Member accounts are auto-approved when provisioned by admins but strictly clamped to member-portal modules with no staff/management API access'
+);
 assertTrue(
     $rGoogleSignupExisting['code'] === 200 &&
     ($rGoogleSignupExisting['json']['autoSignedUp'] ?? true) === false &&
@@ -1925,6 +2268,307 @@ assertTrue(
     ($rGoogleSignupExisting['json']['user']['role'] ?? '') === $existingGoogleRole && $existingGoogleRole !== '' &&
     $dupUserCount === 1,
     'Google sign-up confirmation for an already-linked email signs into the existing account without creating a duplicate'
+);
+
+// E2. Branding uploads/URLs validation, RBAC, replacement cleanup, public payload & caching
+$tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+$tinyPngUri = 'data:image/png;base64,' . $tinyPngB64;
+$brandUploadDirAbs = $rootDir . '/uploads/branding';
+$brandFilesBefore = is_dir($brandUploadDirAbs) ? array_values(array_diff(scandir($brandUploadDirAbs) ?: [], ['.', '..'])) : [];
+
+$rBrandUnauth = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => $tinyPngUri]);
+$rBrandAdmin = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => $tinyPngUri], $adminToken);
+$rBrandMember = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => $tinyPngUri], $memToken);
+$rBrandBadKind = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'evil', 'dataUri' => $tinyPngUri], $rootToken);
+$rBrandHtml = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => 'data:text/html;base64,' . base64_encode('<script>alert(1)</script>')], $rootToken);
+$rBrandFakePng = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => 'data:image/png;base64,' . base64_encode('not a real png')], $rootToken);
+$rBrandRemote = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => 'https://evil.example/logo.png'], $rootToken);
+$rBrandEmpty = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => ''], $rootToken);
+assertTrue(
+    $rBrandUnauth['code'] === 401 &&
+    $rBrandAdmin['code'] === 403 &&
+    $rBrandMember['code'] === 403 &&
+    $rBrandBadKind['code'] === 422 &&
+    $rBrandHtml['code'] === 422 &&
+    $rBrandFakePng['code'] === 422 &&
+    $rBrandRemote['code'] === 422 &&
+    $rBrandEmpty['code'] === 422,
+    'Branding upload endpoint enforces root-only RBAC and rejects unsupported kinds, HTML/forged data URIs, remote URLs and empty payloads'
+);
+
+$rBrandOk1 = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => $tinyPngUri], $rootToken);
+$brandUrl1 = (string)($rBrandOk1['json']['url'] ?? '');
+$brandFile1 = $rootDir . '/' . $brandUrl1;
+$rBrandOk2 = httpReq('POST', '/api/admin/branding/upload', ['kind' => 'logo', 'dataUri' => $tinyPngUri], $rootToken);
+$brandUrl2 = (string)($rBrandOk2['json']['url'] ?? '');
+$brandFile2 = $rootDir . '/' . $brandUrl2;
+$firstCleanedAfterReplace = !file_exists($brandFile1) && file_exists($brandFile2);
+assertTrue(
+    $rBrandOk1['code'] === 200 &&
+    $rBrandOk2['code'] === 200 &&
+    strpos($brandUrl1, 'uploads/branding/') === 0 &&
+    strpos($brandUrl2, 'uploads/branding/') === 0 &&
+    $brandUrl1 !== $brandUrl2 &&
+    $firstCleanedAfterReplace &&
+    ($rBrandOk2['json']['mime'] ?? '') === 'image/png',
+    'Root branding upload saves a real PNG under uploads/branding and replacing it cleans up the previous generated asset'
+);
+
+$rBrandCfgSave = httpReq('POST', '/api/admin/config', ['logoUrl' => $brandUrl2, 'appIcon' => $brandUrl2, 'loginBackgroundUrl' => $brandUrl2], $rootToken);
+// Capture headers via raw curl to verify public branding is not cached
+$chBrand = curl_init($baseUrl . '/api/public/branding');
+curl_setopt_array($chBrand, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 10]);
+$rawBrandResp = (string)curl_exec($chBrand);
+$brandHeaderSize = (int)curl_getinfo($chBrand, CURLINFO_HEADER_SIZE);
+$brandRespHeaders = substr($rawBrandResp, 0, $brandHeaderSize);
+$brandRespBody = json_decode(substr($rawBrandResp, $brandHeaderSize), true);
+$brandPayload = is_array($brandRespBody['branding'] ?? null) ? $brandRespBody['branding'] : [];
+$rBrandJunkUrlSave = httpReq('POST', '/api/admin/config', ['logoUrl' => 'javascript:alert(1)'], $rootToken);
+assertTrue(
+    $rBrandCfgSave['code'] === 200 &&
+    stripos($brandRespHeaders, 'no-store') !== false &&
+    ($brandPayload['logoUrl'] ?? '') === $brandUrl2 &&
+    ($brandPayload['appIcon'] ?? '') === $brandUrl2 &&
+    ($brandPayload['loginBackgroundUrl'] ?? '') === $brandUrl2 &&
+    $rBrandJunkUrlSave['code'] === 422,
+    'Uploaded branding URLs persist to public branding payload with no-store caching and unsafe URLs are rejected'
+);
+
+// Verify public pages apply branding consistently and setup wizard offers an optional branding step
+$rAdmPage = httpReq('GET', '/admission');
+$rBeltPage = httpReq('GET', '/belt-exam');
+$rVerifyPage = httpReq('GET', '/verify');
+$setupSrc = (string)file_get_contents($rootDir . '/setup.php');
+$idxSrc = (string)file_get_contents($rootDir . '/index.php');
+$pbJsSrc = (string)file_get_contents($rootDir . '/assets/public-branding.js');
+assertTrue(
+    strpos($rAdmPage['raw'], 'public-branding.js') !== false &&
+    strpos($rVerifyPage['raw'], 'public-branding.js') !== false &&
+    strpos($pbJsSrc, 'no-store') !== false &&
+    strpos($pbJsSrc, 'uploads') !== false &&
+    strpos($setupSrc, 'step-content-3') !== false &&
+    strpos($setupSrc, 'brand_logo_data') !== false &&
+    strpos($setupSrc, 'brand_icon_data') !== false &&
+    strpos($setupSrc, 'brand_bg_data') !== false &&
+    strpos($setupSrc, 'skipBrandingStep') !== false &&
+    strpos($setupSrc, 'validateUploadedFileData') !== false &&
+    strpos($idxSrc, 'brand-upload-input') !== false &&
+    strpos($idxSrc, 'cfg-loginbackground-file') !== false &&
+    strpos((string)file_get_contents($rootDir . '/app.js'), 'setupBrandingUploaders') !== false,
+    'Branding applies across public portals, admin branding form supports uploads/reset, and setup wizard includes an optional skippable branding step'
+);
+
+// Cleanup uploaded test assets
+if (strpos($brandUrl2, 'uploads/branding/') === 0) @unlink($brandFile2);
+if (is_dir($brandUploadDirAbs)) {
+    foreach ((array_diff(scandir($brandUploadDirAbs) ?: [], ['.', '..'])) as $bf) {
+        if (!in_array($bf, $brandFilesBefore, true)) @unlink($brandUploadDirAbs . '/' . $bf);
+    }
+}
+
+// E3. Root-only Bug Tracker (central store, reporter metadata, isolation, status workflow)
+$bugPngUri = 'data:image/png;base64,' . $tinyPngB64;
+$rBugUnauth = httpReq('POST', '/api/bug-reports', ['subject' => 'Unauth bug', 'description' => 'No token']);
+$rBugRootPost = httpReq('POST', '/api/bug-reports', [
+    'subject' => 'Root should not report',
+    'description' => 'Root interface has no Report Bug option.',
+    'bugType' => 'UI'
+], $rootToken);
+assertTrue(
+    $rBugUnauth['code'] === 401 &&
+    $rBugRootPost['code'] === 403,
+    'Bug Tracker: anonymous cannot submit (401) and Root is blocked from reporting (403)'
+);
+
+$bugViewerSubject = 'Viewer bug ' . $uSuffix;
+$rBugViewerCreate = httpReq('POST', '/api/staff', [
+    'name' => 'North Viewer',
+    'username' => 'bug_viewer_' . $uSuffix,
+    'email' => 'viewer@oxyfit.test',
+    'password' => 'Viewer@123',
+    'role' => 'viewer',
+    'branchId' => 'HQ'
+], $adminToken);
+$bugViewerToken = httpReq('POST', '/api/login', ['username' => 'bug_viewer_' . $uSuffix, 'password' => 'Viewer@123'])['json']['token'] ?? '';
+$rBugViewerPost = httpReq('POST', '/api/bug-reports', [
+    'subject' => $bugViewerSubject,
+    'description' => 'Sidebar toggle stuck on mobile viewport.',
+    'bugType' => 'UI',
+    'priority' => 'high',
+    'errorInfo' => 'TypeError: cannot read properties of null (reading classList)',
+    'pageUrl' => 'https://app.oxyfit.test/#dashboard',
+    'userAgent' => 'Mozilla/5.0 OxyFitTest',
+    'screenshot' => $bugPngUri
+], $bugViewerToken);
+$bugViewerId = $rBugViewerPost['json']['id'] ?? '';
+$rBugRecPost = httpReq('POST', '/api/bug-reports', [
+    'subject' => 'Receptionist bug ' . $uSuffix,
+    'description' => 'Fee receipt print preview blank.',
+    'category' => 'Bug Report: Payments',
+    'errorInfo' => 'Uncaught ReferenceError: printReceipt is not defined'
+], $recToken);
+$bugRecId = $rBugRecPost['json']['id'] ?? '';
+$bugMemberPost = httpReq('POST', '/api/bug-reports', [
+    'subject' => 'Member bug ' . $uSuffix,
+    'description' => 'UPI QR does not load on my phone.',
+    'bugType' => 'Payment',
+    'priority' => 'urgent'
+], $memToken);
+$bugMemberId = $bugMemberPost['json']['id'] ?? '';
+
+$bugDbPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$bugDbStmt = $bugDbPdo->prepare("SELECT * FROM bug_reports WHERE id = ?");
+$bugDbStmt->execute([$bugViewerId]);
+$bugViewerRow = $bugDbStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$bugDbStmt->closeCursor();
+assertTrue(
+    $rBugViewerPost['code'] === 201 && strpos($bugViewerId, 'bug_') === 0 &&
+    $rBugRecPost['code'] === 201 && strpos($bugRecId, 'bug_') === 0 &&
+    $bugMemberPost['code'] === 201 && strpos($bugMemberId, 'bug_') === 0 &&
+    ($bugViewerRow['reporterName'] ?? '') === 'North Viewer' &&
+    strtolower((string)($bugViewerRow['reporterEmail'] ?? '')) === 'viewer@oxyfit.test' &&
+    ($bugViewerRow['reporterRole'] ?? '') === 'viewer' &&
+    ($bugViewerRow['branchId'] ?? '') === 'HQ' &&
+    ($bugViewerRow['subject'] ?? '') === $bugViewerSubject &&
+    ($bugViewerRow['description'] ?? '') === 'Sidebar toggle stuck on mobile viewport.' &&
+    ($bugViewerRow['bugType'] ?? '') === 'UI' &&
+    ($bugViewerRow['priority'] ?? '') === 'high' &&
+    ($bugViewerRow['status'] ?? '') === 'open' &&
+    strpos((string)($bugViewerRow['errorInfo'] ?? ''), 'TypeError') !== false &&
+    ($bugViewerRow['pageUrl'] ?? '') === 'https://app.oxyfit.test/#dashboard' &&
+    ($bugViewerRow['userAgent'] ?? '') === 'Mozilla/5.0 OxyFitTest' &&
+    strpos((string)($bugViewerRow['screenshot'] ?? ''), 'data:image/png') === 0 &&
+    !empty($bugViewerRow['createdAt']) &&
+    ($rBugRecPost['json']['report']['bugType'] ?? '') === 'Payments' &&
+    ($rBugRecPost['json']['report']['reporterRole'] ?? '') === 'receptionist' &&
+    ($bugMemberPost['json']['report']['reporterRole'] ?? '') === 'member',
+    'Bug Tracker: non-root roles (viewer, receptionist, member) submit reports stored with reporter name/email/role/branch, description, error info and screenshot'
+);
+
+$rBugViewerList = httpReq('GET', '/api/bug-reports', null, $bugViewerToken);
+$bugViewerIds = array_column($rBugViewerList['json']['reports'] ?? [], 'id');
+$rBugRecList = httpReq('GET', '/api/bug-reports', null, $recToken);
+$bugRecIds = array_column($rBugRecList['json']['reports'] ?? [], 'id');
+$rBugMemberList = httpReq('GET', '/api/bug-reports', null, $memToken);
+$bugMemberIds = array_column($rBugMemberList['json']['reports'] ?? [], 'id');
+assertTrue(
+    $rBugViewerList['code'] === 200 && ($rBugViewerList['json']['scope'] ?? '') === 'own' &&
+    in_array($bugViewerId, $bugViewerIds, true) &&
+    !in_array($bugRecId, $bugViewerIds, true) && !in_array($bugMemberId, $bugViewerIds, true) &&
+    in_array($bugRecId, $bugRecIds, true) &&
+    !in_array($bugViewerId, $bugRecIds, true) && !in_array($bugMemberId, $bugRecIds, true) &&
+    in_array($bugMemberId, $bugMemberIds, true) &&
+    !in_array($bugViewerId, $bugMemberIds, true) && !in_array($bugRecId, $bugMemberIds, true),
+    'Bug Tracker isolation: each non-root user sees only their own reports and never another user\'s'
+);
+
+$rBugRootList = httpReq('GET', '/api/bug-reports', null, $rootToken);
+$bugRootIds = array_column($rBugRootList['json']['reports'] ?? [], 'id');
+$rBugRootFiltered = httpReq('GET', '/api/bug-reports?status=open', null, $rootToken);
+assertTrue(
+    $rBugRootList['code'] === 200 && ($rBugRootList['json']['scope'] ?? '') === 'all' &&
+    in_array($bugViewerId, $bugRootIds, true) && in_array($bugRecId, $bugRootIds, true) && in_array($bugMemberId, $bugRootIds, true) &&
+    isset($rBugRootList['json']['stats']['open'], $rBugRootList['json']['stats']['total']) &&
+    (int)$rBugRootList['json']['stats']['total'] >= 3 &&
+    (int)$rBugRootList['json']['stats']['open'] >= 3 &&
+    $rBugRootFiltered['code'] === 200 && count($rBugRootFiltered['json']['reports'] ?? []) >= 3,
+    'Bug Tracker: Root sees every report centrally with status statistics and status filter'
+);
+
+$rBugViewerPut = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'closed'], $bugViewerToken);
+$rBugAdminPut = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'resolved'], $adminToken);
+$rBugRecPut = httpReq('PUT', '/api/bug-reports', ['id' => $bugRecId, 'status' => 'in_progress'], $recToken);
+assertTrue(
+    $rBugViewerPut['code'] === 403 && $rBugAdminPut['code'] === 403 && $rBugRecPut['code'] === 403,
+    'Bug Tracker: only Root can review/update status (viewer, admin, receptionist all 403)'
+);
+
+$rBugBadStatus = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'wontfix'], $rootToken);
+$rBugMissing = httpReq('PUT', '/api/bug-reports', ['id' => 'bug_does_not_exist', 'status' => 'closed'], $rootToken);
+$rBugProgress = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'in_progress', 'adminNotes' => 'Reproduced on mobile.'], $rootToken);
+$rBugProgressRow = $rBugProgress['json']['report'] ?? [];
+assertTrue(
+    $rBugBadStatus['code'] === 400 && $rBugMissing['code'] === 404 &&
+    $rBugProgress['code'] === 200 && ($rBugProgressRow['status'] ?? '') === 'in_progress' &&
+    ($rBugProgressRow['adminNotes'] ?? '') === 'Reproduced on mobile.' &&
+    !empty($rBugProgressRow['reviewedBy']) && !empty($rBugProgressRow['reviewedAt']) &&
+    empty($rBugProgressRow['resolvedAt']) && empty($rBugProgressRow['closedAt']),
+    'Bug Tracker: invalid status rejected (400), missing report 404, and Open -> In Progress records reviewer, timestamp and notes'
+);
+
+$rBugResolved = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'resolved'], $rootToken);
+$rBugResolvedRow = $rBugResolved['json']['report'] ?? [];
+$rBugClosed = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'closed'], $rootToken);
+$rBugClosedRow = $rBugClosed['json']['report'] ?? [];
+$rBugReopen = httpReq('PUT', '/api/bug-reports', ['id' => $bugViewerId, 'status' => 'open'], $rootToken);
+$rBugReopenRow = $rBugReopen['json']['report'] ?? [];
+assertTrue(
+    $rBugResolved['code'] === 200 && ($rBugResolvedRow['status'] ?? '') === 'resolved' &&
+    !empty($rBugResolvedRow['resolvedBy']) && !empty($rBugResolvedRow['resolvedAt']) &&
+    ($rBugResolvedRow['adminNotes'] ?? '') === 'Reproduced on mobile.' &&
+    $rBugClosed['code'] === 200 && ($rBugClosedRow['status'] ?? '') === 'closed' &&
+    !empty($rBugClosedRow['closedBy']) && !empty($rBugClosedRow['closedAt']) &&
+    empty($rBugClosedRow['resolvedAt']) &&
+    $rBugReopen['code'] === 200 && ($rBugReopenRow['status'] ?? '') === 'open' &&
+    empty($rBugReopenRow['reviewedAt']) && empty($rBugReopenRow['resolvedAt']) && empty($rBugReopenRow['closedAt']),
+    'Bug Tracker: Resolved/Closed transitions set the matching actor + timestamp, preserve notes, and reopening clears review metadata'
+);
+
+$rBugViewerAfterClose = httpReq('GET', '/api/bug-reports', null, $bugViewerToken);
+$rBugViewerAfterRow = null;
+foreach (($rBugViewerAfterClose['json']['reports'] ?? []) as $rep) {
+    if (($rep['id'] ?? '') === $bugViewerId) { $rBugViewerAfterRow = $rep; break; }
+}
+$bugPendStd = httpReq('POST', '/api/students', [
+    'branchId' => 'HQ',
+    'firstName' => 'Pending',
+    'lastName' => 'BugMember',
+    'phone' => '9899912345',
+    'email' => 'bug.pend.' . $uSuffix . '@oxyfit.test',
+    'belt' => 'White Belt',
+    'monthlyFee' => 1000
+], $adminToken);
+$bugPendUserId = '';
+$bugPendUser = httpReq('POST', '/api/staff', [
+    'name' => 'Pending Bug Member',
+    'username' => 'bug_pend_' . $uSuffix,
+    'email' => 'bug.pend.' . $uSuffix . '@oxyfit.test',
+    'password' => 'BugPend@1234',
+    'role' => 'member',
+    'branchId' => 'HQ',
+    'linkedStudentId' => $bugPendStd['json']['studentId'] ?? ''
+], $adminToken);
+$bugPendUserId = (string)($bugPendUser['json']['id'] ?? '');
+if ($bugPendUserId === '') {
+    $bugPendLookup = $bugDbPdo->prepare("SELECT id FROM users WHERE username = ?");
+    $bugPendLookup->execute(['bug_pend_' . $uSuffix]);
+    $bugPendUserId = (string)$bugPendLookup->fetchColumn();
+    $bugPendLookup->closeCursor();
+}
+if ($bugPendUserId !== '') {
+    $bugDbPdo->prepare("UPDATE users SET approvalStatus = 'pending' WHERE id = ?")->execute([$bugPendUserId]);
+}
+$bugPendLogin = httpReq('POST', '/api/login', ['username' => 'bug_pend_' . $uSuffix, 'password' => 'BugPend@1234']);
+$bugPendToken = (string)($bugPendLogin['json']['token'] ?? '');
+$rPendingBugPost = httpReq('POST', '/api/bug-reports', ['subject' => 'Pending member bug', 'description' => 'Should be blocked'], $bugPendToken);
+assertTrue(
+    $rPendingBugPost['code'] === 403 &&
+    $rPendingBugPost['json']['error'] !== null &&
+    $rBugViewerAfterRow !== null && ($rBugViewerAfterRow['status'] ?? '') === 'open',
+    'Bug Tracker: pending-approval members cannot submit reports (403), and reporters see their own updated status'
+);
+
+$idxBugSrc = (string)file_get_contents($rootDir . '/index.php');
+$appBugSrc = (string)file_get_contents($rootDir . '/app.js');
+assertTrue(
+    preg_match('/<a[^>]*data-admin-sec="bug-tracker"[^>]*id="nav-admin-bug-tracker-link"[^>]*class="[^"]*root-only-nav/', $idxBugSrc) === 1 &&
+    strpos($idxBugSrc, 'id="admin-sec-bug-tracker"') !== false &&
+    strpos($idxBugSrc, 'id="bug-tracker-table-body"') !== false &&
+    strpos($appBugSrc, "'bug-tracker'") !== false &&
+    strpos($appBugSrc, "/api/bug-reports") !== false &&
+    preg_match('/sidebar-report-bug-btn\'?\)?\?\.classList\.toggle\(\'hidden\', isRoot\)/', $appBugSrc) === 1 &&
+    strpos((string)file_get_contents($rootDir . '/api/routes/support_member.php'), "if (isRootUser(\$user)) {\n                jsonError('Bug reporting is not available from the Root interface.") !== false,
+    'Bug Tracker UI: Root-only sidebar section in ROOT dashboard, Report Bug hidden for Root (and guarded), reporting retained for other authorised roles'
 );
 
 // F. Dynamic versioning: file read per request, auth gates, live bump + restore
@@ -1981,6 +2625,275 @@ assertTrue(
     ($rVerRestored['json']['version'] ?? '') === $currentVerFromFile &&
     trim((string)file_get_contents($verFileAbs)) === $currentVerFromFile,
     'Version bump test restores original version and release notes files'
+);
+
+// G. Critical security: no dashboard splash before login (server-side gate, revocation, no-store)
+// The Admin password was rotated earlier in this suite via Root's reset-password call.
+$secAdminCurrentPass = 'RootUpdatedAdm#789';
+$secRootLogin = httpReq('POST', '/api/login', ['username' => 'root', 'password' => $testRootPass]);
+$secAdminLogin = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => $secAdminCurrentPass]);
+$secRootToken = (string)($secRootLogin['json']['token'] ?? '');
+$secAdminToken = (string)($secAdminLogin['json']['token'] ?? '');
+
+// G1. Unauthenticated shell HTML: login only, dashboard markup not emitted at all
+$rShellAnon = httpReq('GET', '/');
+$rShellAnonHeaders = httpReq('GET', '/');
+$chShellAnon = curl_init($baseUrl . '/');
+curl_setopt_array($chShellAnon, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 10]);
+$rawShellAnon = (string)curl_exec($chShellAnon);
+$shellAnonHeaderSize = (int)curl_getinfo($chShellAnon, CURLINFO_HEADER_SIZE);
+$shellAnonHeaders = substr($rawShellAnon, 0, $shellAnonHeaderSize);
+$rShellBadCookie = httpReq('GET', '/', null, null, ['Cookie: oxyfit_session=deadbeefdeadbeef']);
+assertTrue(
+    $rShellAnon['code'] === 200 &&
+    strpos($rShellAnon['raw'], 'id="view-login"') !== false &&
+    strpos($rShellAnon['raw'], 'id="app-wrapper"') === false &&
+    strpos($rShellAnon['raw'], 'id="desktop-sidebar"') === false &&
+    strpos($rShellAnon['raw'], 'OXYFIT_SERVER_AUTHENTICATED = false') !== false &&
+    strpos($rShellAnon['raw'], 'OXYFIT_SERVER_USER_ID = null') !== false &&
+    $rShellBadCookie['code'] === 200 &&
+    strpos($rShellBadCookie['raw'], 'id="app-wrapper"') === false,
+    'Security (no splash): unauthenticated GET / emits login-only markup, never the dashboard shell, even with a forged session cookie'
+);
+assertTrue(
+    stripos($shellAnonHeaders, 'Cache-Control: no-store') !== false &&
+    stripos($shellAnonHeaders, 'Pragma: no-cache') !== false,
+    'Security (no splash): unauthenticated shell page is served with no-store / no-cache headers'
+);
+
+// G2. Authenticated shell via Bearer token and via HttpOnly session cookie
+$rShellBearer = httpReq('GET', '/', null, $secRootToken);
+$rShellCookie = httpReq('GET', '/', null, null, ['Cookie: oxyfit_session=' . $secAdminToken]);
+assertTrue(
+    $rShellBearer['code'] === 200 &&
+    strpos($rShellBearer['raw'], 'id="app-wrapper"') !== false &&
+    strpos($rShellBearer['raw'], 'id="desktop-sidebar"') !== false &&
+    strpos($rShellBearer['raw'], 'OXYFIT_SERVER_AUTHENTICATED = true') !== false &&
+    preg_match('/id="view-login" class="hidden /', $rShellBearer['raw']) === 1 &&
+    $rShellCookie['code'] === 200 &&
+    strpos($rShellCookie['raw'], 'id="app-wrapper"') !== false &&
+    strpos($rShellCookie['raw'], 'OXYFIT_SERVER_AUTHENTICATED = true') !== false,
+    'Security (no splash): server renders the dashboard shell only for a verified Bearer or session-cookie user and hides login'
+);
+
+// G3. Session cookie is HttpOnly, re-issued with sliding expiry, and works for API auth
+$chSecBearer = curl_init($baseUrl . '/');
+curl_setopt_array($chSecBearer, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HEADER => true,
+    CURLOPT_TIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $secRootToken]
+]);
+$rawSecBearer = (string)curl_exec($chSecBearer);
+$secBearerHeaderSize = (int)curl_getinfo($chSecBearer, CURLINFO_HEADER_SIZE);
+$secBearerHeaders = substr($rawSecBearer, 0, $secBearerHeaderSize);
+$rCookieDb = httpReq('GET', '/api/db', null, null, ['Cookie: oxyfit_session=' . $secAdminToken]);
+assertTrue(
+    stripos($secBearerHeaders, 'Set-Cookie: oxyfit_session=' . $secRootToken) !== false &&
+    stripos($secBearerHeaders, 'HttpOnly') !== false &&
+    $rCookieDb['code'] === 200 &&
+    isset($rCookieDb['json']['users'][0]),
+    'Security (no splash): session cookie is HttpOnly, refreshed on authenticated shell loads, and authenticates API calls'
+);
+
+// G4. Protected APIs hard-require a live session (401 for missing/bogus token)
+$secProtectedPaths = ['/api/db', '/api/students', '/api/staff', '/api/financials', '/api/bug-reports', '/api/audit-logs', '/api/branches', '/api/admin/versions'];
+$secProtectedAllBlocked = true;
+$secProtectedDetail = [];
+foreach ($secProtectedPaths as $secPath) {
+    $resAnon = httpReq('GET', $secPath);
+    $resBad = httpReq('GET', $secPath, null, 'bogus_token_' . $uSuffix);
+    if ($resAnon['code'] !== 401 || $resBad['code'] !== 401) {
+        $secProtectedAllBlocked = false;
+        $secProtectedDetail[] = $secPath . ':anon=' . $resAnon['code'] . ',bogus=' . $resBad['code'];
+    }
+}
+$rSecPostAnon = httpReq('POST', '/api/students', ['firstName' => 'Anon', 'lastName' => 'Hack', 'branchId' => 'HQ']);
+$rSecVerifyAnon = httpReq('POST', '/api/verify-session', []);
+$rSecPublicVer = httpReq('GET', '/api/version');
+assertTrue(
+    $secProtectedAllBlocked &&
+    $rSecPostAnon['code'] === 401 &&
+    $rSecVerifyAnon['code'] === 401 &&
+    ($rSecVerifyAnon['json']['valid'] ?? true) === false &&
+    $rSecPublicVer['code'] === 200,
+    'Security (no splash): every protected API returns 401 without a valid session while public endpoints stay reachable'
+        . (empty($secProtectedDetail) ? '' : ' [' . implode('; ', $secProtectedDetail) . ']')
+);
+
+// G5. Logout revokes the session server-side and removes shell access immediately
+$rSecLogout = httpReq('POST', '/api/logout', [], $secAdminToken);
+$rSecDbAfterLogout = httpReq('GET', '/api/db', null, $secAdminToken);
+$rSecVerifyAfterLogout = httpReq('POST', '/api/verify-session', ['token' => $secAdminToken], $secAdminToken);
+$rSecShellAfterLogout = httpReq('GET', '/', null, $secAdminToken);
+$rSecShellCookieAfterLogout = httpReq('GET', '/', null, null, ['Cookie: oxyfit_session=' . $secAdminToken]);
+assertTrue(
+    $rSecLogout['code'] === 200 &&
+    ($rSecLogout['json']['success'] ?? false) === true &&
+    $rSecDbAfterLogout['code'] === 401 &&
+    $rSecVerifyAfterLogout['code'] === 401 &&
+    $rSecShellAfterLogout['code'] === 200 &&
+    strpos($rSecShellAfterLogout['raw'], 'id="app-wrapper"') === false &&
+    strpos($rSecShellAfterLogout['raw'], 'OXYFIT_SERVER_AUTHENTICATED = false') !== false &&
+    strpos($rSecShellCookieAfterLogout['raw'], 'id="app-wrapper"') === false,
+    'Security (no splash): logout terminates the server session so the old token/cookie can no longer load the dashboard or call APIs'
+);
+
+// G6. Idle-expired session is rejected server-side and cannot render the shell
+$secExpLogin = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => $secAdminCurrentPass]);
+$secExpToken = (string)($secExpLogin['json']['token'] ?? '');
+$secExpUpdated = false;
+try {
+    $secDbPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $secDbPdo->exec('PRAGMA busy_timeout = 5000;');
+    $secExpStmt = $secDbPdo->prepare("UPDATE sessions SET expiresAt = ? WHERE token = ?");
+    $secExpStmt->execute([date('c', time() - 3600), $secExpToken]);
+    $secExpUpdated = $secExpStmt->rowCount() > 0;
+    $secDbPdo = null;
+} catch (Throwable $e) {
+    $secExpUpdated = false;
+}
+$rSecExpDb = httpReq('GET', '/api/db', null, $secExpToken);
+$rSecExpVerify = httpReq('POST', '/api/verify-session', ['token' => $secExpToken], $secExpToken);
+$rSecExpShell = httpReq('GET', '/', null, $secExpToken);
+assertTrue(
+    $secExpToken !== '' &&
+    $secExpUpdated &&
+    $rSecExpDb['code'] === 401 &&
+    $rSecExpVerify['code'] === 401 &&
+    $rSecExpShell['code'] === 200 &&
+    strpos($rSecExpShell['raw'], 'id="app-wrapper"') === false &&
+    strpos($rSecExpShell['raw'], 'OXYFIT_SERVER_AUTHENTICATED = false') !== false,
+    'Security (no splash): an expired session is purged and rejected by the API and the shell renderer'
+);
+
+// G7. API responses and dashboard shell are uncacheable (no-store headers + client/proxy rules)
+$chSecDb = curl_init($baseUrl . '/api/db');
+curl_setopt_array($chSecDb, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HEADER => true,
+    CURLOPT_TIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $secRootToken]
+]);
+$rawSecDb = (string)curl_exec($chSecDb);
+$secDbHeaderSize = (int)curl_getinfo($chSecDb, CURLINFO_HEADER_SIZE);
+$secDbHeaders = substr($rawSecDb, 0, $secDbHeaderSize);
+$chSecShellAuth = curl_init($baseUrl . '/');
+curl_setopt_array($chSecShellAuth, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HEADER => true,
+    CURLOPT_TIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $secRootToken]
+]);
+$rawSecShellAuth = (string)curl_exec($chSecShellAuth);
+$secShellAuthHeaderSize = (int)curl_getinfo($chSecShellAuth, CURLINFO_HEADER_SIZE);
+$secShellAuthHeaders = substr($rawSecShellAuth, 0, $secShellAuthHeaderSize);
+$htaccessSrc = (string)@file_get_contents($rootDir . '/.htaccess');
+assertTrue(
+    stripos($secDbHeaders, 'Cache-Control: no-store') !== false &&
+    stripos($secShellAuthHeaders, 'Cache-Control: no-store') !== false &&
+    stripos($htaccessSrc, 'OXYFIT_PRIVATE_RESPONSE') !== false &&
+    stripos($htaccessSrc, 'Header always set Cache-Control "no-store') !== false &&
+    stripos($htaccessSrc, 'Header always set Pragma "no-cache"') !== false,
+    'Security (no splash): dashboard shell, authenticated shell and API responses all carry no-store / no-cache headers (PHP + .htaccess)'
+);
+
+// G8. Client lifecycle source hardening: shell detection, bfcache defeat, non-splash navigation
+$secAppSrc = (string)file_get_contents($rootDir . '/app.js');
+$secIdxSrc = (string)file_get_contents($rootDir . '/index.php');
+$secRouterSrc = (string)file_get_contents($rootDir . '/api/router.php');
+$secAuthSrc = (string)file_get_contents($rootDir . '/includes/auth.php');
+assertTrue(
+    strpos($secIdxSrc, '<?php if ($serverAuthUser): ?>') !== false &&
+    strpos($secIdxSrc, 'OXYFIT_SERVER_AUTHENTICATED') !== false &&
+    strpos($secRouterSrc, '$publicExactPaths') !== false &&
+    strpos($secRouterSrc, "jsonError('Unauthorized. Session expired or invalid token.', 401)") !== false &&
+    strpos($secAuthSrc, "setcookie('oxyfit_session', \$token, oxyfit_session_cookie_options(\$newExpTs))") !== false &&
+    strpos($secAppSrc, 'function hasServerDashboardShell()') !== false &&
+    strpos($secAppSrc, 'function isServerAuthenticatedShell()') !== false &&
+    strpos($secAppSrc, 'function redirectToServerLogin(') !== false &&
+    strpos($secAppSrc, 'function handleSessionExpired()') !== false &&
+    strpos($secAppSrc, 'function finishLoginAndEnterApp(') !== false &&
+    strpos($secAppSrc, 'function setupSessionLifecycleGuards()') !== false &&
+    strpos($secAppSrc, "event.persisted") !== false &&
+    strpos($secAppSrc, "addEventListener('pageshow'") !== false &&
+    strpos($secAppSrc, 'oxyfit_reauth_guard') !== false &&
+    strpos($secAppSrc, "window.location.replace('/')") !== false &&
+    strpos($secAppSrc, "credentials: 'same-origin'") !== false &&
+    strpos($secAppSrc, "cache: 'no-store'") !== false,
+    'Security (no splash): server-rendered auth gate, router default-deny and client bfcache/session-expiry hardening are wired end-to-end'
+);
+
+
+// H1. Section 8: Responsive navigation source & markup (mobile / tablet / desktop)
+$respCssSrc = (string)file_get_contents($rootDir . '/styles.css');
+$respIdxSrc = (string)file_get_contents($rootDir . '/index.php');
+$respAppSrc = (string)file_get_contents($rootDir . '/app.js');
+$respSetupSrc = (string)file_get_contents($rootDir . '/setup.php');
+$respVerifySrc = (string)file_get_contents($rootDir . '/verify.php');
+assertTrue(
+    strpos($respCssSrc, '@media (max-width: 767px)') !== false &&
+    preg_match('/@media\s*\(max-width:\s*767px\)\s*\{[^}]*#desktop-sidebar\s*,\s*#mobile-sidebar-backdrop\s*\{\s*display:\s*none\s*!important;/s', $respCssSrc) === 1 &&
+    strpos($respCssSrc, '#desktop-sidebar.sidebar-collapsed') !== false &&
+    strpos($respCssSrc, '@media (min-width: 1024px)') !== false &&
+    strpos($respCssSrc, 'env(safe-area-inset-bottom') !== false &&
+    strpos($respCssSrc, '#mobile-more-sheet') !== false,
+    'Section 8 (mobile): desktop sidebar is completely hidden below 768px via CSS, bottom nav respects safe-area, More sheet styles exist'
+);
+assertTrue(
+    strpos($respIdxSrc, 'id="mobile-more-btn"') !== false &&
+    strpos($respIdxSrc, 'id="mobile-more-sheet"') !== false &&
+    strpos($respIdxSrc, 'id="mobile-more-list"') !== false &&
+    strpos($respIdxSrc, 'toggleMobileMoreSheet(true)') !== false &&
+    strpos($respIdxSrc, 'onclick="toggleMobileSidebar(true)"') === false &&
+    strpos($respIdxSrc, 'id="sidebar-collapse-toggle"') !== false &&
+    strpos($respIdxSrc, 'toggleSidebarCollapse()') !== false,
+    'Section 8 (mobile + tablet): mobile bottom bar exposes More sheet, drawer hamburger removed, tablet sidebar collapse toggle present'
+);
+assertTrue(
+    strpos($respAppSrc, 'function setupResponsiveNavigation()') !== false &&
+    strpos($respAppSrc, 'function refreshMobileMoreSheet()') !== false &&
+    strpos($respAppSrc, 'window.toggleMobileMoreSheet = function') !== false &&
+    strpos($respAppSrc, 'window.toggleSidebarCollapse = function') !== false &&
+    strpos($respAppSrc, 'function applySidebarCollapsed(') !== false &&
+    strpos($respAppSrc, 'const SIDEBAR_COLLAPSE_KEY') !== false &&
+    strpos($respAppSrc, 'localStorage.getItem(SIDEBAR_COLLAPSE_KEY)') !== false &&
+    strpos($respAppSrc, 'refreshMobileMoreSheet();') !== false &&
+    strpos($respAppSrc, 'setupResponsiveNavigation') !== false &&
+    strpos($respAppSrc, "window.matchMedia('(max-width: 767px)')") !== false,
+    'Section 8 (JS): responsive navigation controller wired — More sheet, tablet collapse, localStorage persistence, desktop reset'
+);
+assertTrue(
+    strpos($respCssSrc, '.table-scroll-container') !== false &&
+    substr_count($respIdxSrc, 'overflow-x-auto table-scroll-container') >= 2 &&
+    strpos($respIdxSrc, 'class="modern-search-wrapper relative flex-1 min-w-0') !== false &&
+    strpos($respIdxSrc, 'id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]"') !== false &&
+    strpos($respIdxSrc, 'id="schedule-branch-filter" onchange="renderTrainingSchedule()" class="bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]"') !== false &&
+    strpos($respIdxSrc, 'id="rbac-active-role-select"') !== false &&
+    strpos($respIdxSrc, 'grid grid-cols-1 sm:grid-cols-3 gap-2 text-center') !== false &&
+    strpos($respIdxSrc, 'grid grid-cols-1 sm:grid-cols-2 gap-3') !== false &&
+    strpos($respIdxSrc, 'grid grid-cols-1 sm:grid-cols-2 gap-2') !== false,
+    'Section 8 (overflow): filter selects wrap/full-width on mobile, grids stack, student-detail tables scroll horizontally'
+);
+assertTrue(
+    strpos($respSetupSrc, 'grid grid-cols-5 gap-1 sm:gap-2 relative') !== false &&
+    strpos($respSetupSrc, 'text-[10px] sm:text-xs font-bold text-slate-900 mt-1 sm:mt-1.5') !== false &&
+    strpos($respVerifySrc, 'grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50') !== false,
+    'Section 8 (setup/verify): installer stepper and verification grid fit small mobile widths'
+);
+
+assertTrue(
+    strpos($respCssSrc, "#mobile-bottom-nav #mobile-more-btn {\n    flex: 0 0 3.25rem;") !== false &&
+    strpos($respCssSrc, "#mobile-bottom-nav a {\n    flex: 1 1 0%;") !== false &&
+    strpos($respCssSrc, "max-height: calc(100dvh - 1rem) !important;") !== false &&
+    strpos($respIdxSrc, 'id="mobile-more-btn" onclick="toggleMobileMoreSheet(true)" class="shrink-0 flex flex-col items-center justify-center gap-1 px-1 py-1.5') !== false &&
+    strpos($respIdxSrc, 'p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 max-h-[530px]') !== false &&
+    strpos($respAppSrc, 'grid grid-cols-1 sm:grid-cols-2 gap-3">') !== false,
+    'Section 9 (mobile polish): bottom-nav More button keeps fixed width, modals fit small viewports, student-detail modal and approval grids are responsive'
+);
+assertTrue(
+    strpos($respIdxSrc, 'bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6') !== false,
+    'Section 9 (login): login card padding adapts to small screens'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

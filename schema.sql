@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS `institutions` (
   `upiLogoUrl` LONGTEXT NULL,
   `upiBranchLabel` VARCHAR(150) NULL,
   `upiEnabled` TINYINT(1) DEFAULT 1,
+  `bankTransferEnabled` TINYINT(1) DEFAULT 1,
+  `netBankingEnabled` TINYINT(1) DEFAULT 1,
   `status` VARCHAR(30) DEFAULT 'active',
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL
@@ -95,6 +97,12 @@ CREATE TABLE IF NOT EXISTS `users` (
   `retiredAt` VARCHAR(100) NULL,
   `retiredBy` VARCHAR(100) NULL,
   `linkedStudentId` VARCHAR(50) NULL,
+  `approvalStatus` VARCHAR(30) DEFAULT 'approved',
+  `approvedBy` VARCHAR(100) NULL,
+  `approvedAt` VARCHAR(100) NULL,
+  `rejectedBy` VARCHAR(100) NULL,
+  `rejectedAt` VARCHAR(100) NULL,
+  `rejectionReason` TEXT NULL,
   INDEX `idx_users_inst_branch` (`institutionId`, `branchId`),
   INDEX `idx_users_role` (`role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -795,4 +803,52 @@ CREATE TABLE IF NOT EXISTS `payment_orders` (
   UNIQUE KEY `uniq_pay_orders_reference` (`referenceKey`),
   UNIQUE KEY `uniq_pay_orders_provider_order` (`provider`, `providerOrderId`),
   UNIQUE KEY `uniq_pay_orders_provider_txn` (`provider`, `providerTransactionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `user_approval_events` (
+  `id` VARCHAR(60) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) NOT NULL DEFAULT 'HQ',
+  `userId` VARCHAR(50) NOT NULL,
+  `action` VARCHAR(40) NOT NULL,
+  `fromStatus` VARCHAR(30) NULL,
+  `toStatus` VARCHAR(30) NULL,
+  `actorId` VARCHAR(50) NULL,
+  `actorName` VARCHAR(150) NULL,
+  `actorRole` VARCHAR(50) NULL,
+  `note` TEXT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_user_approval_events_user` (`userId`),
+  INDEX `idx_user_approval_events_inst` (`institutionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bug_reports` (
+  `id` VARCHAR(60) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) NOT NULL DEFAULT 'HQ',
+  `userId` VARCHAR(50) NULL,
+  `reporterName` VARCHAR(150) NULL,
+  `reporterEmail` VARCHAR(150) NULL,
+  `reporterRole` VARCHAR(50) NULL,
+  `reporterPhone` VARCHAR(50) NULL,
+  `subject` VARCHAR(255) NOT NULL,
+  `description` TEXT NOT NULL,
+  `bugType` VARCHAR(60) DEFAULT 'Other',
+  `priority` VARCHAR(30) DEFAULT 'normal',
+  `errorInfo` TEXT NULL,
+  `pageUrl` TEXT NULL,
+  `userAgent` TEXT NULL,
+  `screenshot` LONGTEXT NULL,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'open',
+  `adminNotes` TEXT NULL,
+  `reviewedBy` VARCHAR(150) NULL,
+  `reviewedAt` VARCHAR(100) NULL,
+  `resolvedBy` VARCHAR(150) NULL,
+  `resolvedAt` VARCHAR(100) NULL,
+  `closedBy` VARCHAR(150) NULL,
+  `closedAt` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  `updatedAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_bug_reports_status` (`status`),
+  INDEX `idx_bug_reports_inst` (`institutionId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

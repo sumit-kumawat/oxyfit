@@ -192,7 +192,7 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
             $sStmt->execute([$studentId, $studentId, $institutionId]);
             $studentRow = $sStmt->fetch();
             if ($studentRow) {
-                $paidStmt = $db->prepare("SELECT COALESCE(SUM(COALESCE(finalPaid, amount)), 0) FROM financials WHERE institutionId = ? AND studentId IN (?, ?)");
+                $paidStmt = $db->prepare("SELECT COALESCE(SUM(COALESCE(finalPaid, amount)), 0) FROM financials WHERE institutionId = ? AND studentId IN (?, ?) AND LOWER(COALESCE(status, '')) = 'paid'");
                 $paidStmt->execute([$institutionId, $studentId, (string)$studentRow['studentId']]);
                 $totalPaid = (float)$paidStmt->fetchColumn();
                 if (function_exists('oxyfitComputeStudentFeeStatus')) {

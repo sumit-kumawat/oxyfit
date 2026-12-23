@@ -47,7 +47,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         <div>
           <span class="text-slate-400 block">Designation / Rank</span>
           <strong id="verify-rank" class="text-slate-800 font-medium">-</strong>

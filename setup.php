@@ -419,6 +419,13 @@ $cronInterval = $_POST['cron_interval'] ?? '5';
 $dbMode = strtolower(trim($_POST['db_mode'] ?? ''));
 $overwriteDb = ($dbMode === 'fresh') || !empty($_POST['overwrite_db']);
 
+// Optional Branding step inputs (all skippable)
+$brandingInputs = [
+    'logo' => ['data' => (string)($_POST['brand_logo_data'] ?? ''), 'url' => trim((string)($_POST['brand_logo_url'] ?? ''))],
+    'icon' => ['data' => (string)($_POST['brand_icon_data'] ?? ''), 'url' => trim((string)($_POST['brand_icon_url'] ?? ''))],
+    'bg' => ['data' => (string)($_POST['brand_bg_data'] ?? ''), 'url' => trim((string)($_POST['brand_bg_url'] ?? ''))],
+];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postedCsrf = $_POST['csrf_token'] ?? '';
     if (!hash_equals($_SESSION['setup_csrf_token'], $postedCsrf)) {
@@ -440,6 +447,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($adminEmail !== '' && !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid Default Admin email address.';
     } else {
+        // Validate optional branding inputs up front (before touching the database).
+        require_once __DIR__ . '/includes/functions.php';
+        $brandingAssets = [];
+        $brandingError = '';
+        $brandingAllowedImageMimes = ['image/jpeg', 'image/png', 'image/webp'];
+        foreach ($brandingInputs as $bSlot => $bVal) {
+            $bData = $bVal['data'];
+            $bUrl = $bVal['url'];
+            if ($bData !== '') {
+                if (preg_match('/^https?:\/\//i', trim($bData))) {
+                    $brandingError = 'Branding images must be uploaded as files, not remote URLs.';
+                    break;
+                }
+                $bChk = validateUploadedFileData($bData, 5242880, $brandingAllowedImageMimes);
+                if (empty($bChk['valid'])) {
+                    $brandingError = 'Branding image (' . $bSlot . '): ' . ($bChk['error'] ?? 'Invalid image file.');
+                    break;
+                }
+                if (!preg_match('/^data:([a-zA-Z0-9\/+.-]+);base64,(.+)$/s', $bData, $bm)) {
+                    $brandingError = 'Branding image (' . $bSlot . ') has an invalid format.';
+                    break;
+                }
+                $bExt = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][strtolower($bm[1])] ?? '';
+                if ($bExt === '') {
+                    $brandingError = 'Branding image (' . $bSlot . ') must be PNG, JPG or WebP.';
+                    break;
+                }
+                $bDecoded = base64_decode($bm[2], true);
+                if ($bDecoded === false || $bDecoded === '') {
+                    $brandingError = 'Branding image (' . $bSlot . ') could not be decoded.';
+                    break;
+                }
+                $brandingAssets[$bSlot] = ['type' => 'data', 'bytes' => $bDecoded, 'ext' => $bExt];
+            } elseif ($bUrl !== '') {
+                $bSafe = sanitizeConfigUrl($bUrl);
+                if ($bSafe === '') {
+                    $brandingError = 'Branding URL (' . $bSlot . ') is not a valid URL or app path.';
+                    break;
+                }
+                $brandingAssets[$bSlot] = ['type' => 'url', 'url' => $bSafe];
+            }
+        }
+        if ($brandingError !== '') {
+            $error = $brandingError;
+        } else {
         try {
             $dbPortValue = preg_replace('/[^0-9]/', '', $dbPort) ?: '3306';
             $pdo = null;
@@ -520,6 +572,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             runDatabaseMigrations($pdo);
             $postAudit = inspectSchemaAgainstCodebase($pdo);
+
+            // Persist optional first-run branding (logo, icon-only logo, login background)
+            $brandingApplied = [];
+            if (!empty($brandingAssets)) {
+                $brandRelDir = 'uploads/branding';
+                $brandAbsDir = __DIR__ . '/' . $brandRelDir;
+                if (!is_dir($brandAbsDir) && !@mkdir($brandAbsDir, 0755, true) && !is_dir($brandAbsDir)) {
+                    throw new Exception('Unable to create uploads/branding directory. Check /uploads permissions.');
+                }
+                $brandWrites = [];
+                foreach ($brandingAssets as $bSlot => $bAsset) {
+                    if ($bAsset['type'] === 'data') {
+                        $bFile = sprintf('%s-%s-%s.%s', $bSlot, date('Ymd'), bin2hex(random_bytes(8)), $bAsset['ext']);
+                        $bAbsFile = $brandAbsDir . '/' . $bFile;
+                        if (@file_put_contents($bAbsFile, $bAsset['bytes']) === false) {
+                            throw new Exception('Failed to save uploaded branding image (' . $bSlot . ').');
+                        }
+                        @chmod($bAbsFile, 0644);
+                        $bPublic = $brandRelDir . '/' . $bFile;
+                        if (sanitizeConfigUrl($bPublic) === '') {
+                            @unlink($bAbsFile);
+                            throw new Exception('Uploaded branding image path was rejected by validation.');
+                        }
+                    } else {
+                        $bPublic = $bAsset['url'];
+                    }
+                    if ($bSlot === 'logo') {
+                        $brandWrites['logoUrl'] = $bPublic;
+                    } elseif ($bSlot === 'icon') {
+                        $brandWrites['appIcon'] = $bPublic;
+                        $brandWrites['faviconUrl'] = $bPublic;
+                    } elseif ($bSlot === 'bg') {
+                        $brandWrites['loginBackgroundUrl'] = $bPublic;
+                    }
+                }
+                if (!empty($brandWrites)) {
+                    $brandDriver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+                    $brandSql = $brandDriver === 'mysql'
+                        ? "REPLACE INTO config (`key`, `value`) VALUES (?, ?)"
+                        : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
+                    $brandStmt = $pdo->prepare($brandSql);
+                    foreach ($brandWrites as $bk => $bv) {
+                        $brandStmt->execute([$bk, $bv]);
+                        $brandingApplied[] = $bk;
+                    }
+                    // Keep institution fallback columns in sync for the default institution
+                    try {
+                        $instCols = ['logoUrl', 'appIcon', 'faviconUrl', 'loginBackgroundUrl'];
+                        foreach (['logoUrl' => $brandWrites['logoUrl'] ?? null, 'appIcon' => $brandWrites['appIcon'] ?? null, 'faviconUrl' => $brandWrites['faviconUrl'] ?? null, 'loginBackgroundUrl' => $brandWrites['loginBackgroundUrl'] ?? null] as $ic => $iv) {
+                            if ($iv !== null) {
+                                $pdo->prepare("UPDATE institutions SET {$ic} = ? WHERE id = 'inst_default'")->execute([$iv]);
+                            }
+                        }
+                    } catch (Throwable $ignored) {}
+                }
+            }
 
             // Auto-provision admin password cleanly if left optional/blank during install
             $effectiveAdminPass = $adminPass !== '' ? $adminPass : generateStrongInitialSecret(14);
@@ -616,7 +724,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'email' => $adminEmail ?: 'admin@oxyfit.app',
                     'password' => $effectiveAdminPass
                 ],
-                'credentialsVerified' => true
+                'credentialsVerified' => true,
+                'brandingApplied' => $brandingApplied
             ];
 
             // Generate a persistent cron secret for URL-based cron runners (shared hosting / cPanel)
@@ -662,6 +771,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (Throwable $t) {
             $error = "Installation Error: " . $t->getMessage();
         }
+        }
     }
 }
 ?>
@@ -679,7 +789,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col justify-between p-4 md:p-8">
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col justify-between p-3 sm:p-4 md:p-8 overflow-x-hidden">
 
   <header class="max-w-4xl mx-auto w-full flex items-center justify-between py-4 border-b border-slate-200 mb-6">
     <div class="flex items-center gap-3">
@@ -702,33 +812,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
   <main class="max-w-4xl mx-auto w-full bg-white rounded-[12px] border border-slate-200 shadow-lg overflow-hidden my-auto">
 
-    <!-- Stepper Bar: Step 0 -> Step 1 -> Step 2 -> Step 3 -->
-    <div class="bg-slate-100/80 border-b border-slate-200 p-5">
-      <div class="grid grid-cols-4 gap-2 relative">
+    <!-- Stepper Bar: Step 0 -> Step 1 -> Step 2 -> Step 3 -> Step 4 -->
+    <div class="bg-slate-100/80 border-b border-slate-200 p-3 sm:p-5">
+      <div class="grid grid-cols-5 gap-1 sm:gap-2 relative">
         <div id="step-tab-0" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(0)">
-          <div id="step-badge-0" class="w-9 h-9 rounded-[12px] bg-red-600 text-white font-bold text-xs flex items-center justify-center shadow-sm">0</div>
-          <span id="step-title-0" class="text-xs font-bold text-slate-900 mt-1.5">Prerequisites</span>
+          <div id="step-badge-0" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-red-600 text-white font-bold text-[11px] sm:text-xs flex items-center justify-center shadow-sm">0</div>
+          <span id="step-title-0" class="text-[10px] sm:text-xs font-bold text-slate-900 mt-1 sm:mt-1.5 leading-tight">Prerequisites</span>
           <span class="text-[10px] text-slate-400 hidden md:block">PHP &amp; Permissions</span>
         </div>
         <div id="step-tab-1" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(1)">
-          <div id="step-badge-1" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">1</div>
-          <span id="step-title-1" class="text-xs font-medium text-slate-500 mt-1.5">Database</span>
+          <div id="step-badge-1" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">1</div>
+          <span id="step-title-1" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">Database</span>
           <span class="text-[10px] text-slate-400 hidden md:block">Credentials &amp; Sync</span>
         </div>
         <div id="step-tab-2" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(2)">
-          <div id="step-badge-2" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">2</div>
-          <span id="step-title-2" class="text-xs font-medium text-slate-500 mt-1.5">ROOT Account</span>
+          <div id="step-badge-2" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">2</div>
+          <span id="step-title-2" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">ROOT Account</span>
           <span class="text-[10px] text-slate-400 hidden md:block">Root Account Setup</span>
         </div>
         <div id="step-tab-3" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(3)">
-          <div id="step-badge-3" class="w-9 h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-xs flex items-center justify-center">3</div>
-          <span id="step-title-3" class="text-xs font-medium text-slate-500 mt-1.5">Finish &amp; Backup</span>
+          <div id="step-badge-3" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">3</div>
+          <span id="step-title-3" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">Branding</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Optional</span>
+        </div>
+        <div id="step-tab-4" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(4)">
+          <div id="step-badge-4" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">4</div>
+          <span id="step-title-4" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">Finish &amp; Backup</span>
           <span class="text-[10px] text-slate-400 hidden md:block">Download &amp; Launch</span>
         </div>
       </div>
     </div>
 
-    <div class="p-6 md:p-8">
+    <div class="p-4 sm:p-6 md:p-8">
 
       <?php if ($error): ?>
         <div class="p-4 rounded-[12px] bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-3 mb-6">
@@ -743,7 +858,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="w-14 h-14 rounded-[12px] bg-emerald-600 text-white mx-auto flex items-center justify-center shadow">
               <span class="material-symbols-outlined text-2xl">check_circle</span>
             </div>
-            <h2 class="text-xl font-bold text-emerald-900">Step 3: Setup Complete</h2>
+            <h2 class="text-xl font-bold text-emerald-900">Setup Complete</h2>
             <p class="text-xs text-emerald-800 font-medium"><?= htmlspecialchars($success) ?></p>
           </div>
 
@@ -859,7 +974,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           document.getElementById('step-badge-0').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
           document.getElementById('step-badge-1').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
           document.getElementById('step-badge-2').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
-          document.getElementById('step-badge-3').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow';
+          document.getElementById('step-badge-3').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center';
+          document.getElementById('step-badge-4').className = 'w-9 h-9 rounded-[12px] bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow';
         </script>
       <?php else: ?>
 
@@ -1019,12 +1135,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
           </div>
 
-          <!-- STEP 3: FINAL REVIEW & INSTALL -->
+          <!-- STEP 3: OPTIONAL BRANDING (SKIPPABLE) -->
           <div id="step-content-3" class="step-content space-y-4 hidden">
             <div class="border-b border-slate-100 pb-3">
               <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600 text-xl">palette</span>
+                <span>Step 3: Branding (Optional)</span>
+              </h2>
+              <p class="text-xs text-slate-500">Upload a full logo, an icon-only logo, and/or a login background image — or paste image URLs. You can skip this step and configure branding later in Admin Settings.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-2.5">
+                <div class="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">Full Logo</div>
+                <div class="flex items-center gap-3">
+                  <div class="w-14 h-14 rounded-[12px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-1">
+                    <img id="brand-logo-preview" alt="Logo preview" class="max-w-full max-h-full object-contain hidden" />
+                    <span class="material-symbols-outlined text-slate-300 text-2xl" id="brand-logo-placeholder">image</span>
+                  </div>
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-white border border-slate-300 font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                    <span class="material-symbols-outlined text-sm">upload</span>
+                    <span>Upload PNG/JPG/WebP</span>
+                    <input type="file" class="hidden" id="brand_logo_file" accept="image/png,image/jpeg,image/webp" onchange="handleSetupBrandUpload(this, 'logo')" />
+                  </label>
+                </div>
+                <input type="hidden" name="brand_logo_data" id="brand_logo_data" value="" />
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Or Logo URL / app path</label>
+                  <input type="text" name="brand_logo_url" id="brand_logo_url" value="" placeholder="assets/oxyfit-logo.png" class="w-full font-mono text-[11px]" />
+                </div>
+              </div>
+              <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-2.5">
+                <div class="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">Icon-Only Logo</div>
+                <div class="flex items-center gap-3">
+                  <div class="w-14 h-14 rounded-[12px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-1">
+                    <img id="brand-icon-preview" alt="Icon preview" class="max-w-full max-h-full object-contain hidden" />
+                    <span class="material-symbols-outlined text-slate-300 text-2xl" id="brand-icon-placeholder">apps</span>
+                  </div>
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-white border border-slate-300 font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                    <span class="material-symbols-outlined text-sm">upload</span>
+                    <span>Upload PNG/JPG/WebP</span>
+                    <input type="file" class="hidden" id="brand_icon_file" accept="image/png,image/jpeg,image/webp" onchange="handleSetupBrandUpload(this, 'icon')" />
+                  </label>
+                </div>
+                <input type="hidden" name="brand_icon_data" id="brand_icon_data" value="" />
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Or Icon URL / app path</label>
+                  <input type="text" name="brand_icon_url" id="brand_icon_url" value="" placeholder="assets/oxyfit-icon.png" class="w-full font-mono text-[11px]" />
+                </div>
+              </div>
+              <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-2.5">
+                <div class="font-semibold text-slate-800 text-[11px] uppercase tracking-wider">Login Background Image</div>
+                <div class="flex items-center gap-3">
+                  <div class="w-14 h-14 rounded-[12px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-1">
+                    <img id="brand-bg-preview" alt="Background preview" class="max-w-full max-h-full object-cover hidden" />
+                    <span class="material-symbols-outlined text-slate-300 text-2xl" id="brand-bg-placeholder">wallpaper</span>
+                  </div>
+                  <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-white border border-slate-300 font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                    <span class="material-symbols-outlined text-sm">upload</span>
+                    <span>Upload PNG/JPG/WebP</span>
+                    <input type="file" class="hidden" id="brand_bg_file" accept="image/png,image/jpeg,image/webp" onchange="handleSetupBrandUpload(this, 'bg')" />
+                  </label>
+                </div>
+                <input type="hidden" name="brand_bg_data" id="brand_bg_data" value="" />
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Or Background URL / app path</label>
+                  <input type="text" name="brand_bg_url" id="brand_bg_url" value="" placeholder="assets/login-bg.jpg" class="w-full font-mono text-[11px]" />
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center justify-between gap-3 p-3 rounded-[12px] bg-slate-50 border border-slate-200 text-[11px] text-slate-500">
+              <span>All fields on this step are optional. Images are validated server-side (PNG/JPG/WebP, max 5MB each).</span>
+              <button type="button" id="btn-skip-branding" onclick="skipBrandingStep()" class="px-3 py-1.5 bg-white border border-slate-300 rounded-[12px] font-semibold text-slate-700 hover:bg-slate-100 shrink-0">Skip this step</button>
+            </div>
+          </div>
+
+          <!-- STEP 4: FINAL REVIEW & INSTALL -->
+          <div id="step-content-4" class="step-content space-y-4 hidden">
+            <div class="border-b border-slate-100 pb-3">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600 text-xl">rocket_launch</span>
-                <span>Step 3: Review &amp; Install System</span>
+                <span>Step 4: Review &amp; Install System</span>
               </h2>
               <p class="text-xs text-slate-500">Review setup parameters below, click Install &amp; Finish, and download your credentials backup on the confirmation screen.</p>
             </div>
@@ -1033,6 +1224,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Target:</span><strong id="summary-db" class="font-mono text-slate-900">-</strong></div>
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Mode:</span><strong id="summary-db-mode" class="text-slate-900">-</strong></div>
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">ROOT Account:</span><strong id="summary-root" class="font-mono text-slate-900">-</strong></div>
+              <div class="flex justify-between"><span class="text-slate-500">Branding:</span><strong id="summary-branding" class="text-slate-900">Skipped (configure later)</strong></div>
             </div>
           </div>
 
@@ -1078,7 +1270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     function updateStepUI() {
-      for (let i = 0; i <= 3; i++) {
+      for (let i = 0; i <= 4; i++) {
         const content = document.getElementById('step-content-' + i);
         const badge = document.getElementById('step-badge-' + i);
         const title = document.getElementById('step-title-' + i);
@@ -1106,8 +1298,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (!btnPrev || !btnNext || !btnSubmit) return;
 
       btnPrev.classList.toggle('hidden', currentStep === 0);
-      btnNext.classList.toggle('hidden', currentStep === 3);
-      btnSubmit.classList.toggle('hidden', currentStep !== 3);
+      btnNext.classList.toggle('hidden', currentStep === 4);
+      btnSubmit.classList.toggle('hidden', currentStep !== 4);
+      const skipBtn = document.getElementById('btn-skip-branding');
+      if (skipBtn) skipBtn.classList.toggle('hidden', currentStep !== 3);
 
       if (currentStep === 0) {
         btnNext.disabled = !prerequisitesOk;
@@ -1119,7 +1313,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         btnNext.className = isDbTestedAndVerified
           ? 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer'
           : 'px-5 py-2.5 bg-slate-200 text-slate-400 font-semibold text-xs rounded-[12px] border border-slate-300 inline-flex items-center gap-1.5 cursor-not-allowed';
-      } else if (currentStep === 3) {
+      } else if (currentStep === 4) {
         const drv = document.querySelector('input[name="db_driver"]:checked')?.value || 'mysql';
         const host = drv === 'sqlite' ? 'SQLite' : (document.getElementById('db_host')?.value || 'localhost');
         const dbName = drv === 'sqlite' ? (document.getElementById('sqlite_file')?.value || 'oxyfit_manager.sqlite') : (document.getElementById('db_name')?.value || '-');
@@ -1127,6 +1321,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         document.getElementById('summary-db').textContent = `${drv.toUpperCase()} (${host} / ${dbName})`;
         document.getElementById('summary-db-mode').textContent = modeVal === 'fresh' ? 'Fresh Setup (Clear older tables & create fresh)' : 'Verify / Create Missing Tables & Columns';
         document.getElementById('summary-root').textContent = `${document.getElementById('root_name')?.value || 'ROOT'} (@root • ${document.getElementById('root_email')?.value || '-'})`;
+        const brandBits = [];
+        if ((document.getElementById('brand_logo_data')?.value || '') || (document.getElementById('brand_logo_url')?.value.trim() || '')) brandBits.push('Full logo');
+        if ((document.getElementById('brand_icon_data')?.value || '') || (document.getElementById('brand_icon_url')?.value.trim() || '')) brandBits.push('Icon-only logo');
+        if ((document.getElementById('brand_bg_data')?.value || '') || (document.getElementById('brand_bg_url')?.value.trim() || '')) brandBits.push('Login background');
+        const summaryBranding = document.getElementById('summary-branding');
+        if (summaryBranding) summaryBranding.textContent = brandBits.length ? brandBits.join(', ') : 'Skipped (configure later)';
       } else {
         btnNext.disabled = false;
         btnNext.className = 'px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] shadow transition inline-flex items-center gap-1.5 cursor-pointer';
@@ -1156,11 +1356,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     function goToStep(step) {
-      if (step < 0 || step > 3) return;
+      if (step < 0 || step > 4) return;
       if (step > 0 && !prerequisitesOk) { alert('Resolve Step 0 prerequisites & permissions first.'); return; }
       if (step > 1 && !isDbTestedAndVerified) { alert('Verify database connection in Step 1 first.'); return; }
-      if (step === 3 && !validateStep2()) return;
+      if (step > 2 && !validateStep2()) return;
       currentStep = step;
+      updateStepUI();
+    }
+
+    function handleSetupBrandUpload(input, slot) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+        alert('Only PNG, JPG or WebP images are allowed.');
+        input.value = '';
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Image is too large. Maximum size is 5MB.');
+        input.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const dataField = document.getElementById('brand_' + slot + '_data');
+        if (dataField) dataField.value = ev.target.result;
+        const img = document.getElementById('brand-' + slot + '-preview');
+        const placeholder = document.getElementById('brand-' + slot + '-placeholder');
+        if (img) { img.src = ev.target.result; img.classList.remove('hidden'); }
+        if (placeholder) placeholder.classList.add('hidden');
+        const urlField = document.getElementById('brand_' + slot + '_url');
+        if (urlField) urlField.value = '';
+      };
+      reader.onerror = () => alert('Could not read the selected image.');
+      reader.readAsDataURL(file);
+    }
+
+    function skipBrandingStep() {
+      if (!validateStep2()) return;
+      currentStep = 4;
       updateStepUI();
     }
 
@@ -1291,7 +1525,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!ok) return;
       }
       if (currentStep === 2 && !validateStep2()) return;
-      if (currentStep < 3) {
+      if (currentStep < 4) {
         currentStep++;
         updateStepUI();
       }
