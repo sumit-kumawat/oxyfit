@@ -235,6 +235,18 @@ function getBusinessCategoryCatalog() {
         ]
     ];
 
+    $beltLevels = ['White Belt', 'Yellow Belt', 'Orange Belt', 'Green Belt', 'Blue Belt', 'Purple Belt', 'Brown Belt', 'Black Belt'];
+    $skillLevels = ['Beginner', 'Intermediate', 'Advanced'];
+    $levelOptions = [
+        'gym_fitness' => ['Beginner', 'Intermediate', 'Advanced', 'Athlete'],
+        'personal_training' => ['General Fitness', 'Weight Loss', 'Muscle Gain', 'Rehabilitation', 'Sports Performance'],
+        'swimming_training' => ['Learner', 'Beginner', 'Intermediate', 'Advanced', 'Competitive'],
+        'martial_arts' => $beltLevels,
+    ];
+    foreach ($catalog as $id => $def) {
+        $catalog[$id]['terminology']['level_options'] = $levelOptions[$id] ?? $skillLevels;
+    }
+
     return $catalog;
 }
 
@@ -434,4 +446,30 @@ function normalizeEnquiryStatus($status) {
         'closed' => 'lost'
     ];
     return $map[$s] ?? 'new';
+}
+
+/**
+ * First configured level (e.g. "Beginner" for gyms, "White Belt" for martial arts) for a tenant.
+ */
+function oxyfitDefaultMemberLevel(?PDO $db = null, $institutionId = 'inst_default') {
+    static $cache = [];
+    $instId = (string)($institutionId ?: 'inst_default');
+    if (isset($cache[$instId])) return $cache[$instId];
+    $category = '';
+    try {
+        if ($db) {
+            $stmt = $db->prepare("SELECT businessCategory FROM institutions WHERE id = ? LIMIT 1");
+            $stmt->execute([$instId]);
+            $category = (string)($stmt->fetchColumn() ?: '');
+            if ($category === '') {
+                $cfg = $db->prepare("SELECT `value` FROM config WHERE `key` = 'businessCategory' LIMIT 1");
+                $cfg->execute();
+                $category = (string)($cfg->fetchColumn() ?: '');
+            }
+        }
+    } catch (Throwable $e) {
+        $category = '';
+    }
+    $options = getDefaultTerminologyForCategory($category)['level_options'] ?? [];
+    return $cache[$instId] = (string)($options[0] ?? 'Beginner');
 }

@@ -1061,23 +1061,19 @@ function seedDefaultSystemData(PDO $pdo) {
         error_log('[Migration RBAC 7d Error] ' . $e->getMessage());
     }
 
-    // 7b. Seed default Training Schedule slots
-    $schedCount = (int)$pdo->query("SELECT COUNT(*) FROM training_schedules")->fetchColumn();
-    if ($schedCount === 0) {
-        $defaultSchedules = [
-            ['sch_mon', 'Monday', '17:30', '19:00', 'Kata Training', 'Athlete Development', 'Chief Sensei', 1],
-            ['sch_tue', 'Tuesday', '17:30', '19:00', 'Kumite Training', 'Athlete Development', 'Chief Sensei', 2],
-            ['sch_wed', 'Wednesday', '17:30', '19:00', 'Kumite Training', 'Athlete Development', 'Senior Instructor', 3],
-            ['sch_thu', 'Thursday', '17:30', '19:00', 'Kata Training', 'Athlete Development', 'Senior Instructor', 4],
-            ['sch_fri', 'Friday', '17:30', '19:00', 'Mobility & Stretching', 'Performance Assessment', 'Strength Coach', 5],
-            ['sch_sat', 'Saturday', '16:30', '18:30', 'Mobility & Stretching', 'Performance Assessment', 'Chief Sensei', 6],
-            ['sch_sun', 'Sunday', '07:00', '09:00', 'Cross-Training (All Branches)', 'Self-Defense Training', 'All Instructors', 7]
-        ];
-        $stmtS = $pdo->prepare("INSERT INTO training_schedules (id, institutionId, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName, isActive, sortOrder, updatedBy, updatedAt) VALUES (?, 'inst_default', 'all', ?, ?, ?, ?, ?, ?, 1, ?, 'system', ?)");
-        foreach ($defaultSchedules as $ds) {
-            $stmtS->execute([$ds[0], $ds[1], $ds[2], $ds[3], $ds[4], $ds[5], $ds[6], $ds[7], $now]);
+    // 7e. Attendance status casing: counts match lowercase values; older syncs stored client casing.
+    try {
+        $markerStmt = $pdo->prepare("SELECT COUNT(*) FROM config WHERE `key` = 'migration_attendance_status_case_v1'");
+        $markerStmt->execute();
+        if ((int)$markerStmt->fetchColumn() === 0) {
+            $pdo->exec("UPDATE attendance SET status = LOWER(TRIM(status)) WHERE LOWER(TRIM(status)) IN ('present', 'absent', 'late', 'leave', 'excused') AND status <> LOWER(TRIM(status))");
+            $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('migration_attendance_status_case_v1', ?)")->execute([$now]);
         }
+    } catch (Throwable $e) {
+        error_log('[Migration Attendance 7e Error] ' . $e->getMessage());
     }
+
+    // 7b. Training schedules are customer data: never seeded (an empty table must stay empty).
 
     // 8. Seed dynamic multi-channel message templates (Email + WhatsApp)
     $msgTmplCount = (int)$pdo->query("SELECT COUNT(*) FROM message_templates")->fetchColumn();

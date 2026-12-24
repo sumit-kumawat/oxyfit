@@ -1,16 +1,18 @@
 {
-  "version": "1.5.3",
-  "title": "CRM, RBAC, payments-safety and white-label stabilisation",
-  "releasedAt": "2026-12-24T18:00:00Z",
+  "version": "1.5.4",
+  "title": "Business-type wording, cleaner fresh installs, safer accounts and customer guides",
+  "releasedAt": "2026-12-24T21:30:00Z",
   "updates": [
-    "CRM opens for ADMIN and ROOT; read-only CRM access for Viewer and Instructor",
-    "New Enquiry form with priority, assignee, follow-up date and duplicate detection",
-    "Enquiry IDs follow the Ecosystem ID format",
-    "Total Income shown only to roles allowed to see income (enforced by the API)",
-    "Forced first-login password change enforced by the server",
-    "WhatsApp Web QR pairing server error fixed",
-    "Hardcoded HQ and demo branding removed; fresh installs start blank",
-    "Login keyboard order fixed; Forgot password reachable by keyboard",
-    "Student wording replaced by Member across the app"
+    "Customer user guides with screenshots for every role in docs/",
+    "Levels, labels and plan prices follow your business type (e.g. Fitness Level for gyms, Belt for martial arts)",
+    "Fresh installs no longer add sample training sessions, and use your business type's default fees",
+    "Organisation name used as the app title (no extra 'Manager' suffix)",
+    "New staff and member logins must change their password at first sign-in",
+    "Member portal logins use the member's own ID, not a staff number, and no longer appear as staff",
+    "Expense form no longer pre-fills a sample vendor and amount",
+    "Payment verification queue and ID cards relabelled for members",
+    "CRM floating button removed (CRM stays in the sidebar)",
+    "Public website served by the same PHP app at /public/ with the app's branding",
+    "One-command local start with ./start.sh or start.bat"
   ]
 }

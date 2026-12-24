@@ -662,16 +662,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 if ($orgName !== '') {
                     $pdo->prepare("UPDATE institutions SET name = ?, appTitle = COALESCE(NULLIF(appTitle, ''), ?), updatedAt = ? WHERE id = 'inst_default'")
-                        ->execute([$orgName, $orgName . ' Manager', date('c')]);
+                        ->execute([$orgName, $orgName, date('c')]);
                     $cfgUpsert = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
                         ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
                         : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
-                    $pdo->prepare($cfgUpsert)->execute(['appTitle', $orgName . ' Manager']);
+                    $pdo->prepare($cfgUpsert)->execute(['appTitle', $orgName]);
                 }
                 if ($orgCode !== '') {
                     $pdo->prepare("UPDATE institutions SET code = ? WHERE id = 'inst_default'")->execute([$orgCode]);
                 }
+                // Member / invoice / staff IDs should carry the customer's prefix, not the vendor's.
+                $currentIdCfg = getEcosystemIdConfig($pdo);
+                $prefixIsVendorDefault = strtoupper((string)($currentIdCfg['orgPrefix'] ?? '')) === strtoupper((string)(getDefaultEcosystemIdConfig()['orgPrefix'] ?? ''));
+                $noMembersYet = (int)$pdo->query("SELECT COUNT(*) FROM students")->fetchColumn() === 0;
+                if ($prefixIsVendorDefault && $noMembersYet && ($orgCode !== '' || $orgName !== '')) {
+                    $prefixSource = $orgCode;
+                    if ($prefixSource === '') {
+                        $words = preg_split('/[^A-Za-z0-9]+/', $orgName, -1, PREG_SPLIT_NO_EMPTY);
+                        $prefixSource = count($words) > 1 ? implode('', array_map(fn($w) => $w[0], $words)) : ($words[0] ?? '');
+                    }
+                    $prefix = substr(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $prefixSource)), 0, 6);
+                    if (strlen($prefix) >= 2) {
+                        saveEcosystemIdConfig($pdo, ['orgPrefix' => $prefix]);
+                    }
+                }
                 applyBusinessCategoryToInstitution($pdo, 'inst_default', $businessCategory);
+                if ($noMembersYet) {
+                    // Fresh install: migrations seeded generic fees; use the chosen category's defaults instead.
+                    $feeUpsert = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+                        ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+                        : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
+                    $feeStmt = $pdo->prepare($feeUpsert);
+                    foreach (($catDef['defaultFees'] ?? []) as $feeKey => $feeVal) {
+                        $feeStmt->execute([$feeKey, (string)$feeVal]);
+                    }
+                }
                 $pdo->prepare("UPDATE institutions SET appSubtitle = ? WHERE id = 'inst_default'")->execute([$catDef['subtitle']]);
             } catch (Throwable $catEx) {
                 error_log('[Setup Category] ' . $catEx->getMessage());

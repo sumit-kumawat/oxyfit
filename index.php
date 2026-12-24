@@ -888,10 +888,10 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
             <div class="relative flex-1 sm:w-56">
               <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-              <input type="text" id="attendance-search-input" placeholder="Search athlete or ID..." class="input-with-icon w-full pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
+              <input type="text" id="attendance-search-input" placeholder="Search member name or ID..." class="input-with-icon w-full pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
             </div>
             <select id="attendance-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700">
-              <option value="all">All Belt Ranks</option>
+              <option value="all" data-term="level" data-term-tpl="All {term}s">All Levels</option>
               <option value="White Belt">White Belt</option>
               <option value="Yellow Belt">Yellow Belt</option>
               <option value="Orange Belt">Orange Belt</option>
@@ -920,7 +920,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <tr>
                   <th class="py-3.5 px-6" data-term="member">Member</th>
                   <th class="py-3.5 px-6">Member ID</th>
-                  <th class="py-3.5 px-6">Branch & Rank</th>
+                  <th class="py-3.5 px-6" data-term="level" data-term-tpl="Branch &amp; {term}">Branch &amp; Level</th>
                   <th class="py-3.5 px-6">Status</th>
                   <th class="py-3.5 px-6 text-right">Actions</th>
                 </tr>
@@ -985,7 +985,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </div>
             <div class="pt-2 flex items-center gap-2">
-              <input type="text" id="manual-qr-input" placeholder="e.g. OxyFitSTD2026001" class="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold" />
+              <input type="text" id="manual-qr-input" placeholder="Scan or type Member ID" class="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold" />
               <button id="manual-qr-submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Log Attendance</button>
             </div>
           </div>
@@ -1081,7 +1081,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
           <div class="flex items-center gap-2 w-full lg:w-auto flex-wrap">
             <select id="dir-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
-              <option value="all">All Belt Ranks</option>
+              <option value="all" data-term="level" data-term-tpl="All {term}s">All Levels</option>
               <option value="White Belt">White Belt</option>
               <option value="Yellow Belt">Yellow Belt</option>
               <option value="Orange Belt">Orange Belt</option>
@@ -1103,7 +1103,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <option value="newest">Sort: Newest</option>
               <option value="name_asc">Name (A-Z)</option>
               <option value="id_asc">Member ID</option>
-              <option value="belt">Belt Rank</option>
+              <option value="belt" data-term="level">Level</option>
             </select>
           </div>
         </div>
@@ -1135,8 +1135,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <input type="checkbox" id="select-all-students-checkbox" onchange="toggleSelectAllStudents(this)" class="oxy-check cursor-pointer" aria-label="Select all students" />
                   </th>
                   <th class="py-3 px-3 sm:px-4">Member ID</th>
-                  <th class="py-3 px-3 sm:px-4">Athlete Name</th>
-                  <th class="py-3 px-3 sm:px-4">Branch & Belt</th>
+                  <th class="py-3 px-3 sm:px-4" data-term="member" data-term-tpl="{term} Name">Member Name</th>
+                  <th class="py-3 px-3 sm:px-4" data-term="level" data-term-tpl="Branch &amp; {term}">Branch &amp; Level</th>
                   <th class="py-3 px-3 sm:px-4 hidden md:table-cell">Contact</th>
                   <th class="py-3 px-3 sm:px-4">Status</th>
                   <th class="py-3 px-3 sm:px-4 text-right">Actions</th>
@@ -1789,7 +1789,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                     <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Pending Dues</div><div id="mp-dues-due" class="font-bold text-slate-900">₹0</div></div>
                     <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Paid</div><div id="mp-dues-paid" class="font-bold text-emerald-700">₹0</div></div>
-                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Payable Now</div><div id="mp-dues-payable" class="font-bold text-indigo-700">₹0</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div id="mp-dues-payable-label" class="text-[10px] text-slate-500">Payable Now</div><div id="mp-dues-payable" class="font-bold text-indigo-700">₹0</div></div>
                   </div>
                 </div>
                 <div>
@@ -1816,7 +1816,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <div>
                   <label class="text-slate-700 block mb-1">Amount to Pay (₹)</label>
                   <input type="number" id="mp-pay-amount" required min="1" value="" readonly class="w-full bg-slate-50 text-slate-900 font-semibold cursor-default" aria-readonly="true" />
-                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is set by your academy. Contact reception if you need a different amount authorised.</p>
+                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is set by your fitness centre. Contact reception if you need a different amount authorised.</p>
                 </div>
                 <div id="mp-upi-qr-box" class="hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-emerald-50 p-3.5 space-y-3">
                   <div class="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100">
@@ -1979,7 +1979,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-teal-600">apartment</span>
                   <span>Multi-Branch Management (Root Only)</span>
                 </h3>
-                <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete academy branches.</p>
+                <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete branches.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" data-perm="branches:create" onclick="openAddRootBranchModal()" class="action-btn-write root-only-nav px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
@@ -3015,8 +3015,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
                 <div class="grid grid-cols-1 lg:grid-cols-5 gap-3 items-start">
                   <div class="lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="sm:col-span-2"><label class="text-slate-700 block mb-1">UPI ID (VPA) *</label><input type="text" id="bank-upi-id" placeholder="academy@hdfcbank" class="w-full font-mono" oninput="renderAdminUpiPreview()" /></div>
-                    <div><label class="text-slate-700 block mb-1">Payee Display Name</label><input type="text" id="bank-upi-payee-name" placeholder="e.g. OxyFit Academy" class="w-full" oninput="renderAdminUpiPreview()" /></div>
+                    <div class="sm:col-span-2"><label class="text-slate-700 block mb-1">UPI ID (VPA) *</label><input type="text" id="bank-upi-id" placeholder="yourgym@hdfcbank" class="w-full font-mono" oninput="renderAdminUpiPreview()" /></div>
+                    <div><label class="text-slate-700 block mb-1">Payee Display Name</label><input type="text" id="bank-upi-payee-name" placeholder="e.g. Peak Fitness Studio" class="w-full" oninput="renderAdminUpiPreview()" /></div>
                     <div><label class="text-slate-700 block mb-1">Brand Name</label><input type="text" id="bank-upi-brand-name" placeholder="e.g. OxyFit Fitness" class="w-full" oninput="renderAdminUpiPreview()" /></div>
                     <div><label class="text-slate-700 block mb-1">Branch / Location Label</label><input type="text" id="bank-upi-branch-label" placeholder="e.g. Main Branch — Jaipur" class="w-full" oninput="renderAdminUpiPreview()" /></div>
                     <div><label class="text-slate-700 block mb-1">Branding Logo URL <span class="font-normal text-slate-400">(optional)</span></label><input type="text" id="bank-upi-logo-url" placeholder="https://.../logo.png" class="w-full font-mono" oninput="renderAdminUpiPreview()" /></div>
@@ -3096,7 +3096,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <thead>
                   <tr>
                     <th>Order ID</th>
-                    <th>Member (Student)</th>
+                    <th>Member</th>
                     <th>Branch</th>
                     <th>Method</th>
                     <th>Amount</th>
@@ -3754,11 +3754,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
         <div>
           <label class="font-semibold text-slate-700 block mb-1">Announcement Subject</label>
-          <input type="text" id="gnt-bulk-subject" placeholder="Important Academy Notice - {institutionName}" class="w-full" />
+          <input type="text" id="gnt-bulk-subject" placeholder="Important Notice - {institutionName}" class="w-full" />
         </div>
         <div>
           <label class="font-semibold text-slate-700 block mb-1">Message Content *</label>
-          <textarea id="gnt-bulk-message" rows="3" required placeholder="Message sent respecting tenant boundaries and student consent..." class="w-full"></textarea>
+          <textarea id="gnt-bulk-message" rows="3" required placeholder="Message sent respecting tenant boundaries and member consent..." class="w-full"></textarea>
         </div>
         <div class="flex justify-end pt-2 border-t border-slate-100">
           <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow flex items-center gap-1.5">
@@ -3910,7 +3910,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <form id="admin-create-user-form" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
         <div><label class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="usr-name" oninput="autoFillUsernameFromName(this, 'usr-username')" required placeholder="e.g. Vikram Sharma" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Username (Auto-Generated / Editable) *</label><input type="text" id="usr-username" oninput="this.dataset.manual='1'" required placeholder="e.g. vikram.sharma" class="w-full" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="usr-email" required placeholder="e.g. vikram@academy.com" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="usr-email" required placeholder="e.g. vikram@example.com" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Password *</label><input type="password" id="usr-password" required placeholder="Minimum 6 chars" class="w-full" /></div>
         <div id="usr-institution-wrapper" class="hidden"><label class="font-semibold text-slate-700 block mb-1">Assigned Tenant</label><select id="usr-institution" class="w-full font-semibold"></select></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Primary Branch *</label><select id="usr-branch" class="w-full font-semibold"><option value="">Select branch</option></select></div>
@@ -4085,7 +4085,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span id="sd-header-belt" class="belt-badge text-[10px] py-0.5 px-2">Belt</span>
             </div>
             <div class="text-xs text-slate-500 font-mono flex items-center gap-2 mt-0.5">
-              <span>ID: <strong class="text-red-600" id="sd-header-id">OxyFitSTD2026001</strong></span>
+              <span>ID: <strong class="text-red-600" id="sd-header-id">—</strong></span>
               <span>•</span>
               <span id="sd-header-status" class="status-badge status-active text-[9px]">Active</span>
             </div>
@@ -4202,7 +4202,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div><label class="font-semibold text-slate-700 block mb-1">Gender *</label><select id="edit-student-gender" required class="w-full"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="edit-student-dob" class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Admission Date *</label><input type="date" id="edit-student-join-date" required class="w-full font-bold" /></div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="edit-student-belt" required class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1"><span data-term="level">Level</span> *</label><select id="edit-student-belt" required class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Phone *</label><input type="tel" id="edit-student-phone" required class="w-full font-mono" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Email *</label><input type="email" id="edit-student-email" required class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Emergency Contact Person</label><input type="text" id="edit-student-emerg-name" class="w-full" /></div>
@@ -4233,7 +4233,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
       <form id="reset-password-form" class="space-y-3.5 text-xs">
         <div><label class="font-semibold text-slate-700 block mb-1">Current Password *</label><input type="password" id="reset-old-pass" required class="w-full" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required minlength="8" autocomplete="new-password" placeholder="Min. 8 chars with upper, lower, number & symbol" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required minlength="8" autocomplete="new-password" placeholder="Min. 8 chars with upper, lower &amp; a number" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Confirm New Password *</label><input type="password" id="reset-confirm-pass" required class="w-full" /></div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" id="btn-cancel-reset-pass" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
@@ -4371,8 +4371,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
       <form id="add-student-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
         <div class="bg-red-50/60 p-4 rounded-xl border border-red-200 space-y-1.5">
-          <label class="font-extrabold text-red-900 block text-xs">Select Dojo Branch * (Mandatory)</label>
-          <select id="new-student-branch" required class="w-full font-bold"><option value="">-- Choose Dojo Branch --</option></select>
+          <label class="font-extrabold text-red-900 block text-xs">Select <span data-term="branch">Branch</span> * (Mandatory)</label>
+          <select id="new-student-branch" required class="w-full font-bold"><option value="">-- Choose Branch --</option></select>
         </div>
 
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
@@ -4393,7 +4393,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div><label class="font-semibold text-slate-700 block mb-1">Belt Rank *</label><select id="new-student-belt" class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1"><span data-term="level">Level</span> *</label><select id="new-student-belt" class="w-full font-bold"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Purple Belt">Purple Belt</option><option value="Brown Belt">Brown Belt</option><option value="Black Belt">Black Belt</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Gender</label><select id="new-student-gender" class="w-full font-bold"><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Date of Birth</label><input type="date" id="new-student-dob" class="w-full" /></div>
           <div><label class="font-extrabold text-red-700 block mb-1">Admission Date *</label><input type="date" id="new-student-join-date" required value="<?= date('Y-m-d') ?>" class="w-full font-bold border-red-300" /></div>
@@ -4467,7 +4467,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <form id="record-payment-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
         <div class="space-y-1.5 relative">
           <label class="font-semibold text-slate-700 block mb-1">Search & Select Member *</label>
-          <input type="text" id="pay-student-search-input" placeholder="Search student name or ID..." class="w-full" />
+          <input type="text" id="pay-student-search-input" placeholder="Search member name or ID..." class="w-full" />
           <input type="hidden" id="pay-student-selected-id" />
           <div id="pay-student-suggestions-dropdown" class="hidden absolute left-0 right-0 top-16 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 max-h-56 overflow-y-auto text-xs space-y-1"></div>
           <select id="pay-student-select" required class="w-full font-bold mt-2"></select>
@@ -4644,7 +4644,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Academy Holiday Notice</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Holiday Notice</span></h3>
         <button onclick="closeHolidayNoticeModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <form id="holiday-notice-form" class="space-y-3.5 text-xs">
@@ -4711,7 +4711,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
           <div><label class="font-semibold text-slate-700 block mb-1">Designation</label><input type="text" id="new-staff-designation" class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Department</label><input type="text" id="new-staff-department" class="w-full" /></div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Branch Dojo</label><select id="new-staff-branch" class="w-full"></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1" data-term="branch">Branch</label><select id="new-staff-branch" class="w-full"></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Joining Date</label><input type="date" id="new-staff-joining" class="w-full" /></div>
           <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Monthly Salary (₹)</label><input type="number" id="new-staff-salary" value="25000" class="w-full font-bold" /></div>
         </div>
@@ -4761,7 +4761,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="space-y-1.5">
                 <div><strong>Designation:</strong> <span id="sp-overview-designation"></span></div>
                 <div><strong>Department:</strong> <span id="sp-overview-department"></span></div>
-                <div><strong>Branch Dojo:</strong> <span id="sp-overview-branch"></span></div>
+                <div><strong data-term="branch" data-term-tpl="{term}:">Branch:</strong> <span id="sp-overview-branch"></span></div>
                 <div><strong>Joining Date:</strong> <span id="sp-overview-joining"></span></div>
                 <div><strong>Tenure:</strong> <span id="sp-overview-tenure-full" class="font-bold text-emerald-700"></span></div>
               </div>
@@ -4832,7 +4832,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <input type="hidden" id="tkt-scope-hidden" value="ops" />
         <div class="space-y-1.5">
           <label class="font-semibold text-slate-700 block">Search &amp; Select Candidate / Staff Member *</label>
-          <input type="text" id="tkt-person-search" oninput="filterSupportTicketPersonOptions()" placeholder="Type name, student ID, or staff username..." class="w-full" />
+          <input type="text" id="tkt-person-search" oninput="filterSupportTicketPersonOptions()" placeholder="Type name, member ID, or staff username..." class="w-full" />
           <select id="tkt-person-select" required size="4" class="w-full font-medium"></select>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -5016,7 +5016,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Program / Focus</label>
-            <input type="text" id="sched-focus" placeholder="e.g. Athlete Development" class="w-full" />
+            <input type="text" id="sched-focus" placeholder="e.g. Strength &amp; Conditioning" class="w-full" />
           </div>
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Instructor</label>

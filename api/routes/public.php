@@ -292,7 +292,7 @@ function handlePublicRoutes($path, $method) {
         }
 
         // Also support Staff / Employee verification by Staff ID (excluding Root/Super Admin accounts)
-        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.institutionId = ? AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin', 'admin', 'tenant_admin') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
+        $uStmt = $db->prepare("SELECT u.id, u.institutionId, u.staffId, u.username, u.name, u.role, u.designation, u.branchId, u.status, u.joiningDate, u.avatar, i.name AS institutionName, i.logoUrl AS institutionLogo, {$branchCols} FROM users u LEFT JOIN institutions i ON i.id = u.institutionId LEFT JOIN branches b ON (b.code = u.branchId OR b.id = u.branchId) AND b.institutionId = u.institutionId WHERE LOWER(COALESCE(u.staffId, '')) = LOWER(?) AND u.institutionId = ? AND u.staffId IS NOT NULL AND u.staffId != '' AND LOWER(u.username) != 'root' AND LOWER(u.role) NOT IN ('root', 'super_admin', 'admin', 'tenant_admin', 'member') AND LOWER(COALESCE(u.status, 'active')) = 'active' LIMIT 1");
         $uStmt->execute([$id, $instId]);
         $staff = $uStmt->fetch();
         if ($staff) {
@@ -537,7 +537,8 @@ function handlePublicRoutes($path, $method) {
         $now = date('c');
 
         try {
-        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $admissionDate, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarCheck, $docs, $now) {
+        $defaultLevel = oxyfitDefaultMemberLevel($db, $institutionId);
+        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $admissionDate, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarCheck, $docs, $now, $defaultLevel) {
             if ($formId) {
                 // Atomic quota enforcement: only increment while under the max limit.
                 $inc = $tx->prepare("UPDATE application_forms SET submissionCount = submissionCount + 1 WHERE id = ? AND (COALESCE(maxSubmissions, 0) = 0 OR submissionCount < maxSubmissions)");
@@ -562,7 +563,7 @@ function handlePublicRoutes($path, $method) {
                 $gender,
                 $dob,
                 $bloodGroup,
-                'White Belt',
+                $defaultLevel,
                 $membershipPlan,
                 $admissionDate,
                 $medicalNotes,

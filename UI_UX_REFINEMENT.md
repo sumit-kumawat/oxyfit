@@ -1,5 +1,25 @@
 # OxyFit Final UI/UX Refinement — Change Log
 
+## 1.5.4 — 2026-12-24
+
+### Fixed
+- Local app: `./start.sh` / `start.bat` start the built-in server with the router (auto-picks a free port); `api/index.php` keeps `/api/*` working without the router.
+- Public website: pages are now PHP in `public/` using the app's branding; `.html` links redirect; logos resolve; mobile nav no longer overflows.
+- Install wizard: hidden-step validation no longer fails silently; ID prefix comes from the organisation; app title is the organisation name; the category's default fees apply on a fresh install; no sample training sessions are seeded.
+- OIDC redirect URI derives from the site URL instead of a stale localhost value.
+- Version screen records the running release from `config/release_notes.json`.
+- Attendance status case normalised (migration `migration_attendance_status_case_v1`), so dashboard counts are correct.
+- Terminology (`level`, `member`, `branch`) now reaches logged-in screens. Level dropdowns, labels, plan prices and the default level follow the business category, and stored values are never rewritten.
+- Member portal logins use the linked member ID, are excluded from staff ID cards and staff attendance, and are not publicly verifiable as staff.
+- New staff/member accounts must change their password at first sign-in (server-enforced).
+- Removed the sample vendor/amount from the expense form, a hardcoded "Jaipur" city default, and leftover "academy"/"dojo"/"athlete" wording.
+- CRM floating action button removed for all roles (sidebar entry remains).
+- Payment verification header layout and gateway setup links; "Next Cycle" label when fees are paid.
+
+### Added
+- `docs/`: customer guides with screenshots for Admin, Global Manager, Branch Manager, Receptionist, Instructor, Viewer and Member, plus Getting started, Payments and Troubleshooting. Screenshots use a fictional demo organisation.
+
+
 Date: 2026-12-24
 
 ## Files changed

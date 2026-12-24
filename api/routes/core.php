@@ -400,7 +400,7 @@ function handleCoreRoutes($path, $method) {
                 unset($config['cron_secret']);
             } else {
                 // Non-privileged users only receive the public UI/branding flags they actually render.
-                $publicConfigKeys = ['appTitle', 'appSubtitle', 'logoUrl', 'receiptHeader', 'receiptFooter', 'beltExamEnabled', 'beltExamExpiry', 'beltExamLimit', 'belt_exam_active', 'newAdmissionEnabled', 'new_admission_active', 'regFee', 'uniformFee'];
+                $publicConfigKeys = ['appTitle', 'appSubtitle', 'logoUrl', 'receiptHeader', 'receiptFooter', 'beltExamEnabled', 'beltExamExpiry', 'beltExamLimit', 'belt_exam_active', 'newAdmissionEnabled', 'new_admission_active', 'regFee', 'uniformFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee'];
                 $config = [];
                 foreach ($publicConfigKeys as $publicKey) {
                     if (array_key_exists($publicKey, $decodedConfig)) {
@@ -428,6 +428,8 @@ function handleCoreRoutes($path, $method) {
                     $config['beltExamEnabled'] = ((int)$activeInstObj['beltExamEnabled'] === 1) ? 'true' : 'false';
                 }
             }
+            $config['businessCategory'] = normalizeBusinessCategoryId(($activeInstObj['businessCategory'] ?? '') ?: ($decodedConfig['businessCategory'] ?? ''));
+            $config['terminology'] = resolveInstitutionTerminology($activeInstObj ?: [], is_array($decodedConfig) ? $decodedConfig : []);
 
             $rbacGlobal = getGlobalRbacMatrix($db);
             $rbacEffective = getGranularRbacMatrix($db, $user['institutionId']);
@@ -766,7 +768,7 @@ function handleCoreRoutes($path, $method) {
                             $s['lastName'] ?? '',
                             $s['gender'] ?? 'Male',
                             $s['dob'] ?? '',
-                            $s['belt'] ?? 'White Belt',
+                            $s['belt'] ?? oxyfitDefaultMemberLevel($db, $s['institutionId'] ?? 'inst_default'),
                             $s['contactPhone'] ?? $s['phone'] ?? '',
                             $s['contactEmail'] ?? $s['email'] ?? '',
                             $s['emergName'] ?? $s['emergencyContactPerson'] ?? '',
@@ -835,7 +837,11 @@ function handleCoreRoutes($path, $method) {
                         $attLookup->execute([$instId, $sid, $date]);
                         $existing = $attLookup->fetch();
                         $timeVal = $a['timestamp'] ?? $a['time'] ?? date('h:i A');
-                        $statusVal = $a['status'] ?? 'present';
+                        // Reports and dashboards match lowercase values; never store client casing as-is.
+                        $statusVal = strtolower(trim((string)($a['status'] ?? 'present')));
+                        if (!in_array($statusVal, ['present', 'absent', 'late', 'leave', 'excused'], true)) {
+                            $statusVal = 'present';
+                        }
                         if ($existing) {
                             $existingBranch = (string)($existing['branchId'] ?? '');
                             if ($existingBranch !== '' && $existingBranch !== $brId) {
@@ -1638,7 +1644,11 @@ function handleCoreRoutes($path, $method) {
             $userPermsJson = null;
         }
 
-        $staffId = generateStaffId($branchId, $instId);
+        $linkedStdIdIn = trim((string)($body['linkedStudentId'] ?? ''));
+        // Member portal logins carry the member's own ID, never a staff number.
+        $staffId = $role === 'member'
+            ? ($linkedStdIdIn !== '' ? $linkedStdIdIn : null)
+            : generateStaffId($branchId, $instId);
         $newId = generateUuid('usr');
         $now = date('c');
         $defaultAvatar = 'assets/user.jpg';
@@ -1651,7 +1661,7 @@ function handleCoreRoutes($path, $method) {
         $approvedAt = $now;
 
         dbRunInTransaction(function (PDO $tx) use ($newId, $instId, $username, $password, $name, $emailVal, $body, $role, $branchId, $branchIds, $staffId, $now, $userPermsJson, $legacyPermsJson, $avatarVal, $linkedStdId, $approvalStatus, $approvedBy, $approvedAt, $user) {
-            $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId, approvalStatus, approvedBy, approvedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            $tx->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, createdAt, updatedAt, permissions, userPermissionsJson, monthlySalary, staffId, linkedStudentId, approvalStatus, approvedBy, approvedAt, mustChangePassword) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)")
                ->execute([
                    $newId, $instId, $username,
                    password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
@@ -1689,7 +1699,7 @@ function handleCoreRoutes($path, $method) {
         logActivity('Staff Created', "Account {$name} (@{$username} • {$staffId}) created by {$user['name']}.", 'user', $user['name'], '', $instId, $branchId, $user['id']);
         logAudit('users', 'staff_created', 'user', $newId, "Created user {$username} ({$role}) on branch {$branchId}.", ['staffId' => $staffId, 'branchIds' => $branchIds], $user);
 
-        jsonResponse(['success' => true, 'id' => $newId, 'username' => $username, 'staffId' => $staffId, 'message' => "Account {$name} (@{$username}) created successfully! Assigned ID {$staffId}."]);
+        jsonResponse(['success' => true, 'id' => $newId, 'username' => $username, 'staffId' => $staffId, 'message' => $staffId ? "Account {$name} (@{$username}) created successfully! Assigned ID {$staffId}." : "Account {$name} (@{$username}) created successfully!"]);
     }
 
     if ($path === '/staff' && $method === 'PUT') {
@@ -2047,7 +2057,10 @@ function handleCoreRoutes($path, $method) {
             if ($isApprove) {
                 // Issue Member/Staff ID only on authorised approval when missing.
                 $issuedStaffId = trim((string)($target['staffId'] ?? ''));
-                if ($issuedStaffId === '' && function_exists('generateStaffId')) {
+                if ($issuedStaffId === '' && normalizeRoleKey($target['role'] ?? '') === 'member') {
+                    $issuedStaffId = trim((string)($target['linkedStudentId'] ?? ''));
+                }
+                if ($issuedStaffId === '' && normalizeRoleKey($target['role'] ?? '') !== 'member' && function_exists('generateStaffId')) {
                     $issuedStaffId = generateStaffId($targetBranchId, $targetInstId);
                 }
                 if ($issuedStaffId !== '') {

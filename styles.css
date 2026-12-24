@@ -1096,6 +1096,10 @@ tr[data-selected="true"] * {
 #lb-message {
   white-space: pre-line;
 }
+/* HTML bodies (forms) must not turn template whitespace into layout gaps / grid cells */
+#lb-message.lb-html {
+  white-space: normal;
+}
 
 
 /* ==========================================================

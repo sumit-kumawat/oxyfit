@@ -1094,7 +1094,7 @@ function populateContextSwitchers() {
     return `<option value="${escHtml(code)}">${escHtml(b.name)} (${escHtml(code)})</option>`;
   }).join('');
   const branchOptsHtml = `<option value="all">All Branches</option>` + branchOptionsFromList(permittedBranches);
-  const branchRequiredHtml = `<option value="">-- Choose Dojo Branch --</option>` + branchOptionsFromList(permittedBranches);
+  const branchRequiredHtml = `<option value="">-- Choose ${escHtml(tTerm('branch', 'Branch'))} --</option>` + branchOptionsFromList(permittedBranches);
 
   ['dir-branch-filter', 'attendance-branch-filter', 'idcards-branch-filter', 'expense-branch-filter', 'staff-branch-filter', 'schedule-branch-filter', 'wa-bulk-branch'].forEach(id => {
     const el = document.getElementById(id);
@@ -2607,6 +2607,7 @@ function showLightbox(opts = {}) {
     document.getElementById('lb-title').textContent = title;
     const msgEl = document.getElementById('lb-message');
     if (msgEl) {
+      msgEl.classList.toggle('lb-html', !!html);
       if (html) {
         msgEl.innerHTML = html;
       } else {
@@ -2695,6 +2696,8 @@ function applyLoadedData(data) {
   if (data.supportTickets) appState.supportTickets = data.supportTickets;
   if (!data) return;
   if (data.config) appState.config = { ...appState.config, ...data.config };
+  if (data.config?.terminology) appState.terminology = data.config.terminology;
+  if (data.config?.businessCategory) appState.businessCategory = data.config.businessCategory;
   if (data.currentUser) {
     appState.currentUser = data.currentUser;
     appState.userRole = String(data.currentUser.role || appState.userRole).toLowerCase();
@@ -3802,7 +3805,7 @@ function renderStaffAttendance() {
   };
 
   const staffList = (appState.users || [])
-    .filter(u => !isSuperAdminRole(u.role) && String(u.status || 'active').toLowerCase() !== 'retired')
+    .filter(u => !isSuperAdminRole(u.role) && !isMemberPortalRole(u.role) && String(u.status || 'active').toLowerCase() !== 'retired')
     .slice()
     .sort((a, b) => {
       const aAdm = isAdminAcc(a) ? 0 : 1;
@@ -4159,7 +4162,11 @@ function renderDirectory() {
 
   if (sortBy === 'name_asc') filtered.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   else if (sortBy === 'id_asc') filtered.sort((a, b) => (a.studentId || '').localeCompare(b.studentId || ''));
-  else if (sortBy === 'belt') filtered.sort((a, b) => (a.belt || '').localeCompare(b.belt || ''));
+  else if (sortBy === 'belt') {
+    const order = getMemberLevelOptions();
+    const rank = (v) => { const i = order.indexOf(v || ''); return i === -1 ? order.length : i; };
+    filtered.sort((a, b) => rank(a.belt) - rank(b.belt) || (a.belt || '').localeCompare(b.belt || ''));
+  }
 
   const total = filtered.length;
   const pageSize = appState.directoryPageSize || 25;
@@ -4213,7 +4220,7 @@ function renderDirectory() {
 
   if (pagEl) {
     pagEl.innerHTML = `
-      <span class="text-slate-500 font-medium">Showing ${total === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + pageSize, total)} of ${total} students</span>
+      <span class="text-slate-500 font-medium">Showing ${total === 0 ? 0 : startIdx + 1}–${Math.min(startIdx + pageSize, total)} of ${total} ${escHtml(tTerm('member_plural', 'Members').toLowerCase())}</span>
       <div class="flex items-center gap-1.5">
         <button type="button" ${appState.directoryPage <= 1 ? 'disabled' : ''} onclick="appState.directoryPage--; renderDirectory()" class="px-2.5 py-1 bg-white border border-slate-200 rounded-lg font-bold disabled:opacity-40">Prev</button>
         <span class="px-2 font-mono font-bold">Page ${appState.directoryPage} / ${totalPages}</span>
@@ -4437,7 +4444,9 @@ window.openEditStudentModal = function (idStr) {
   document.getElementById('edit-student-dob').value = student.dob || '';
   const editAdmInput = document.getElementById('edit-student-join-date');
   if (editAdmInput) editAdmInput.value = (isValidYmdDate(student.joinDate) ? student.joinDate : (isValidYmdDate(student.admissionDate) ? student.admissionDate : getTodayDateStr()));
-  document.getElementById('edit-student-belt').value = student.belt || 'White Belt';
+  const editLevelSel = document.getElementById('edit-student-belt');
+  ensureSelectOption(editLevelSel, student.belt);
+  editLevelSel.value = student.belt || getMemberLevelOptions()[0];
   document.getElementById('edit-student-phone').value = student.contactPhone || student.phone || '';
   document.getElementById('edit-student-email').value = student.contactEmail || student.email || '';
   document.getElementById('edit-student-emerg-name').value = student.emergName || '';
@@ -4592,7 +4601,7 @@ function collectIdCardEntries() {
     });
   }
   if (typeFilter === 'all' || typeFilter === 'staff') {
-    (appState.users || []).filter(u => !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && u.status !== 'retired').forEach(u => {
+    (appState.users || []).filter(u => !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && !isMemberPortalRole(u.role) && u.status !== 'retired').forEach(u => {
       const code = u.staffId || u.username;
       if (br !== 'all' && oxyfitBranchOrDefault(u.branchId) !== br && (u.branchId || '') !== 'all') return;
       if (q && !(u.name || '').toLowerCase().includes(q) && !(code || '').toLowerCase().includes(q)) return;
@@ -4628,7 +4637,7 @@ async function renderIDCards() {
   const entries = collectIdCardEntries();
 
   if (entries.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(6, 'badge', 'No Digital ID Cards Found', 'Adjust your filters or register students/staff.');
+    tbody.innerHTML = renderEmptyStateRow(6, 'badge', 'No Digital ID Cards Found', 'Adjust your filters or register members/staff.');
     return;
   }
 
@@ -4644,7 +4653,7 @@ async function renderIDCards() {
           </div>
         </td>
         <td class="py-3 px-5">
-          <span class="px-1.5 py-0.5 text-[10px] font-mono uppercase rounded-[12px] mr-1 ${item.cardType === 'staff' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">${escHtml(item.cardType)}</span>
+          <span class="px-1.5 py-0.5 text-[10px] font-mono uppercase rounded-[12px] mr-1 ${item.cardType === 'staff' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">${item.cardType === 'staff' ? 'staff' : 'member'}</span>
           ${item.badgeHtml}
         </td>
         <td class="py-3 px-5 font-mono text-xs">${escHtml(getBranchLabel(item.branchId))}</td>
@@ -5035,14 +5044,18 @@ window.openAddExpenseModal = async function () {
     message: 'Enter expense details:',
     confirmText: 'Save Expense',
     fields: [
-      { name: 'vendor', label: 'Payee / Vendor Name', value: 'Dojo Supplies', required: true },
-      { name: 'amount', label: 'Amount (₹)', type: 'number', value: '1500', required: true },
+      { name: 'vendor', label: 'Payee / Vendor Name', value: '', required: true },
+      { name: 'amount', label: 'Amount (₹)', type: 'number', value: '', required: true },
       { name: 'category', label: 'Category', type: 'select', options: ['Utilities', 'Equipment', 'Salaries', 'Marketing', 'Maintenance', 'Misc'], value: 'Utilities' },
       { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: oxyfitDefaultBranchId(), label: oxyfitDefaultBranchId() }], value: oxyfitDefaultBranchId() },
-      { name: 'description', label: 'Description', value: 'Operational expense' }
+      { name: 'description', label: 'Description', value: '' }
     ]
   });
   if (!result) return;
+  if (!(parseFloat(result.amount) > 0)) {
+    showToast('Enter an expense amount greater than zero.');
+    return;
+  }
   const res = await apiFetch('/api/expenses', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -8884,6 +8897,55 @@ window.onIndividualEventPresetChange = function () {
 // ==========================================
 // FORMS, STUDENT REGISTRATION, PAYMENTS & EMAILS
 // ==========================================
+const LEGACY_BELT_LEVELS = ['White Belt', 'Yellow Belt', 'Orange Belt', 'Green Belt', 'Blue Belt', 'Purple Belt', 'Brown Belt', 'Black Belt'];
+
+function getMemberLevelOptions() {
+  const opts = appState.terminology?.level_options;
+  return Array.isArray(opts) && opts.length ? opts.map(String) : LEGACY_BELT_LEVELS;
+}
+
+function ensureSelectOption(sel, value) {
+  if (!sel || !value) return;
+  if (![...sel.options].some(o => o.value === value)) sel.add(new Option(value, value));
+}
+
+/** Registration plan prices come from the organisation's configured fees. */
+function populateRegistrationPlans() {
+  const sel = document.getElementById('new-student-plan');
+  if (!sel) return;
+  const cfg = appState.config || {};
+  const plans = [['monthlyFee', 'Monthly Plan'], ['quarterlyFee', 'Quarterly Plan'], ['halfYearlyFee', 'Half-Yearly Plan'], ['yearlyFee', 'Yearly Plan']]
+    .map(([key, label]) => [label, parseInt(cfg[key], 10) || 0])
+    .filter(([, fee]) => fee > 0);
+  if (!plans.length) return;
+  const idx = Math.max(0, sel.selectedIndex);
+  sel.innerHTML = plans.map(([label, fee]) => `<option value="${fee}">${escHtml(label)} (₹${fee.toLocaleString('en-IN')})</option>`).join('');
+  sel.selectedIndex = Math.min(idx, plans.length - 1);
+}
+
+/** Rebuild level / belt dropdowns from the business category, keeping any value already in use. */
+function populateMemberLevelSelects() {
+  const levels = getMemberLevelOptions();
+  const inUse = (appState.students || []).map(s => s.belt).filter(Boolean);
+  ['attendance-belt-filter', 'dir-belt-filter'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const current = sel.value;
+    [...sel.options].filter(o => o.value !== 'all').forEach(o => o.remove());
+    [...new Set([...levels, ...inUse])].forEach(v => sel.add(new Option(v, v)));
+    sel.value = [...sel.options].some(o => o.value === current) ? current : 'all';
+  });
+  ['new-student-belt', 'edit-student-belt'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = '';
+    levels.forEach(v => sel.add(new Option(v, v)));
+    if (current && id === 'edit-student-belt') ensureSelectOption(sel, current);
+    sel.value = levels.includes(current) || id === 'edit-student-belt' && current ? current : levels[0];
+  });
+}
+
 function getBeltClass(belt) {
   const map = { 'White Belt': 'belt-white', 'Yellow Belt': 'belt-yellow', 'Orange Belt': 'belt-orange', 'Green Belt': 'belt-green', 'Blue Belt': 'belt-blue', 'Purple Belt': 'belt-purple', 'Brown Belt': 'belt-brown', 'Black Belt': 'belt-black' };
   return map[belt] || 'belt-white';
@@ -9030,7 +9092,7 @@ function refreshNewStudentBranchOptions() {
   if (!sel) return;
   const permitted = getPermittedBranches();
   const list = permitted.length ? permitted : (appState.branches || []);
-  sel.innerHTML = `<option value="">-- Choose Dojo Branch --</option>` + list.map(b => {
+  sel.innerHTML = `<option value="">-- Choose ${escHtml(tTerm('branch', 'Branch'))} --</option>` + list.map(b => {
     const code = b.code || b.id;
     return `<option value="${escHtml(code)}">${escHtml(b.name)} (${escHtml(code)})</option>`;
   }).join('');
@@ -9188,7 +9250,7 @@ function setupFormsAndCalculators() {
     e.preventDefault();
     const selVal = document.getElementById('pay-student-selected-id')?.value || document.getElementById('pay-student-select')?.value;
     const student = (appState.students || []).find(s => String(s.id) === String(selVal) || String(s.studentId) === String(selVal));
-    if (!student) { showToast('Please select a student.'); return; }
+    if (!student) { showToast('Please select a member.'); return; }
 
     const res = await apiFetch('/api/financials', {
       method: 'POST',
@@ -11502,11 +11564,14 @@ function renderMemberDuesSummary(dues) {
   if (dueEl) dueEl.textContent = fmt(dues.key === 'due' ? dues.dueAmount : (dues.key === 'upcoming' ? dues.expected : 0));
   if (paidEl) paidEl.textContent = fmt(dues.paid);
   if (payEl) payEl.textContent = fmt(dues.payable);
+  const payLabel = document.getElementById('mp-dues-payable-label');
+  if (payLabel) payLabel.textContent = (dues.key === 'paid' || dues.key === 'advance') ? 'Next Cycle' : 'Payable Now';
   if (noteEl) {
-    if (dues.key === 'due') noteEl.textContent = `Pending dues of ${fmt(dues.dueAmount)} — amount is set by your academy and cannot be changed here.`;
+    if (dues.key === 'due') noteEl.textContent = `Pending dues of ${fmt(dues.dueAmount)} — amount is set by your fitness centre and cannot be changed here.`;
     else if (dues.key === 'upcoming') noteEl.textContent = `Your admission starts on ${dues.admissionDate || 'a future date'} — payable ${fmt(dues.expected)} is set by administration.`;
     else if (dues.key === 'advance') noteEl.textContent = `Advance balance ${fmt(dues.advanceAmount)}. Payable ${fmt(dues.expected)} is controlled by administration.`;
-    else noteEl.textContent = `Payable ${fmt(dues.payable)} is set by your academy. Contact reception for changes.`;
+    else if (dues.key === 'paid') noteEl.textContent = `Your fees are paid up. You can pay the next cycle (${fmt(dues.payable)}) in advance; the amount is set by your fitness centre.`;
+    else noteEl.textContent = `Payable ${fmt(dues.payable)} is set by your fitness centre. Contact reception for changes.`;
   }
   const amtInput = document.getElementById('mp-pay-amount');
   if (amtInput) {
@@ -13084,8 +13149,11 @@ function applyBusinessCategoryUi() {
 
   document.querySelectorAll('[data-term]').forEach(el => {
     const key = el.getAttribute('data-term');
-    if (key && term[key]) el.textContent = term[key];
+    const tpl = el.getAttribute('data-term-tpl') || '{term}';
+    if (key && term[key]) el.textContent = tpl.replace('{term}', term[key]);
   });
+  populateMemberLevelSelects();
+  populateRegistrationPlans();
   document.querySelectorAll('[data-term-placeholder]').forEach(el => {
     const key = el.getAttribute('data-term-placeholder');
     const tpl = el.getAttribute('data-term-placeholder-tpl') || '{term}';

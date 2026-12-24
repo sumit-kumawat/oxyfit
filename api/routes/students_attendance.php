@@ -148,9 +148,9 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $emergRelation = trim((string)($body['emergRelation'] ?? '')) ?: 'Parent / Guardian';
             $gender = trim((string)($body['gender'] ?? '')) ?: 'Male';
             $bloodGroup = trim((string)($body['bloodGroup'] ?? ''));
-            $belt = trim((string)($body['belt'] ?? '')) ?: 'White Belt';
+            $belt = trim((string)($body['belt'] ?? '')) ?: oxyfitDefaultMemberLevel($db, $body['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'));
             $address = trim((string)($body['address'] ?? ''));
-            $city = trim((string)($body['city'] ?? '')) ?: 'Jaipur';
+            $city = trim((string)($body['city'] ?? ''));
             $state = trim((string)($body['state'] ?? '')) ?: 'Rajasthan';
             $pincode = trim((string)($body['pincode'] ?? ''));
             $medicalNotes = trim((string)($body['medicalNotes'] ?? ''));
