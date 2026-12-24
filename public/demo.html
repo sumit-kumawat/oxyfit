@@ -1,115 +1,511 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#d90429" />
-  <title>Demo · OxyFit Manager</title>
-  <meta name="description" content="Product demo tour." />
-  <link rel="icon" href="assets/img/oxyfit-icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/site.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OxyFit Manager — Request a Demo</title>
+  <meta name="description" content="Book a free, personalised demo of OxyFit Manager. See how it handles attendance, admissions, fees and more for your academy.">
+  <link rel="icon" type="image/png" href="assets/img/oxyfit-icon.png">
+  <meta name="theme-color" content="#d90429">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>window.OXYFIT_PAGE_SUFFIX = 'Request a Demo';</script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-  <header class="site-header">
-    <div class="container nav-inner">
-      <a class="brand" href="index.html">
-        <img data-pb-logo src="assets/img/oxyfit-logo.png" alt="OxyFit" />
-        <span class="brand-text"><span class="brand-name" data-pb-title>OxyFit Manager</span><span class="brand-sub">Academy SaaS</span></span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <div class="nav-item has-mega">
-          <button type="button" class="nav-link nav-mega-trigger" aria-expanded="false">Product <span class="material-symbols-outlined" style="font-size:1rem">expand_more</span></button>
-          <div class="mega-panel">
-            <a class="mega-item" href="features.html"><span class="material-symbols-outlined">dashboard</span><span><strong>Features</strong><small>Role matrix &amp; modules</small></span></a>
-            <a class="mega-item" href="services.html"><span class="material-symbols-outlined">handshake</span><span><strong>Services</strong><small>Onboarding &amp; support</small></span></a>
-            <a class="mega-item" href="demo.html"><span class="material-symbols-outlined">play_circle</span><span><strong>Live demo</strong><small>Product walkthrough</small></span></a>
-            <a class="mega-item" href="pricing.html"><span class="material-symbols-outlined">payments</span><span><strong>Pricing</strong><small>Transparent plans</small></span></a>
-          </div>
+  <!-- ===== HEADER ===== -->
+  <header class="site-header" role="banner">
+    <div class="container">
+      <nav class="nav-inner" aria-label="Main navigation">
+        <a href="index.html" class="brand" aria-label="OxyFit home">
+          <img src="assets/img/oxyfit-logo.png" alt="OxyFit" data-pb-logo width="36" height="36">
+          <span class="brand-text">
+            <span class="brand-name" data-pb-title>OxyFit</span>
+            <span class="brand-sub">Manager</span>
+          </span>
+        </a>
+
+        <ul class="nav-list nav-links" role="list">
+          <li class="nav-item has-mega">
+            <button class="nav-mega-trigger" aria-expanded="false" aria-haspopup="true">
+              Product <span class="material-symbols-outlined nav-chevron">expand_more</span>
+            </button>
+            <div class="mega-panel" role="region" aria-label="Product menu">
+              <div class="mega-grid">
+                <div>
+                  <p class="mega-col-label">Platform</p>
+                  <ul class="mega-links" role="list">
+                    <li>
+                      <a class="mega-item" href="features.html">
+                        <span class="mega-ico"><span class="material-symbols-outlined">verified_user</span></span>
+                        <span class="mega-copy"><strong>Features &amp; RBAC</strong><small>Role-by-role capability matrix</small></span>
+                      </a>
+                    </li>
+                    <li>
+                      <a class="mega-item" href="services.html">
+                        <span class="mega-ico"><span class="material-symbols-outlined">widgets</span></span>
+                        <span class="mega-copy"><strong>Services</strong><small>What OxyFit does for your academy</small></span>
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+                <div>
+                  <p class="mega-col-label">Get started</p>
+                  <ul class="mega-links" role="list">
+                    <li>
+                      <a class="mega-item" href="pricing.html">
+                        <span class="mega-ico"><span class="material-symbols-outlined">payments</span></span>
+                        <span class="mega-copy"><strong>Pricing</strong><small>Monthly, quarterly, half-yearly &amp; yearly</small></span>
+                      </a>
+                    </li>
+                    <li>
+                      <a class="mega-item" href="demo.html">
+                        <span class="mega-ico"><span class="material-symbols-outlined">play_circle</span></span>
+                        <span class="mega-copy"><strong>Request a Demo</strong><small>See OxyFit in action</small></span>
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="mega-cta">
+                <a href="demo.html" class="btn btn-primary btn-sm"><span class="material-symbols-outlined">calendar_month</span> Book a demo</a>
+                <a href="support.html" class="btn btn-secondary btn-sm"><span class="material-symbols-outlined">mail</span> Contact sales</a>
+              </div>
+            </div>
+          </li>
+          <li class="nav-item"><a class="nav-link" href="pricing.html">Pricing</a></li>
+          <li class="nav-item"><a class="nav-link" href="about.html">About</a></li>
+          <li class="nav-item"><a class="nav-link" href="support.html">Contact</a></li>
+        </ul>
+
+        <div class="nav-actions">
+          <a class="btn btn-secondary btn-sm" href="../index.php">Log in</a>
+          <a class="btn btn-primary btn-sm" href="demo.html"><span class="material-symbols-outlined">calendar_month</span> Get a demo</a>
         </div>
-        <a class="nav-link" href="about.html">About</a>
-        <a class="nav-link" href="support.html">Support</a>
-        <a class="nav-link" href="pricing.html">Pricing</a>
-      </nav>
-      <div class="nav-actions">
-        <a class="btn btn-primary btn-sm" href="../index.php">Open app</a>
-        <button type="button" class="nav-toggle" data-nav-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open menu">
+
+        <button class="nav-toggle" data-nav-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open menu">
           <span class="material-symbols-outlined" data-nav-icon>menu</span>
         </button>
-      </div>
+      </nav>
     </div>
-    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile">
-      <a href="features.html">Features</a>
-      <a href="services.html">Services</a>
-      <a href="demo.html">Demo</a>
-      <a href="pricing.html">Pricing</a>
-      <a href="about.html">About</a>
-      <a href="support.html">Support</a>
+
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
+      <a href="index.html"><span class="material-symbols-outlined">home</span> Home <span class="material-symbols-outlined">chevron_right</span></a>
+      <a href="features.html"><span class="material-symbols-outlined">verified_user</span> Features <span class="material-symbols-outlined">chevron_right</span></a>
+      <a href="services.html"><span class="material-symbols-outlined">widgets</span> Services <span class="material-symbols-outlined">chevron_right</span></a>
+      <a href="pricing.html"><span class="material-symbols-outlined">payments</span> Pricing <span class="material-symbols-outlined">chevron_right</span></a>
+      <a href="about.html"><span class="material-symbols-outlined">groups</span> About <span class="material-symbols-outlined">chevron_right</span></a>
+      <a href="support.html"><span class="material-symbols-outlined">support_agent</span> Contact <span class="material-symbols-outlined">chevron_right</span></a>
       <div class="mobile-actions">
-        <a class="btn btn-primary" href="../index.php">Open app</a>
-        <a class="btn btn-secondary" href="support.html?type=demo">Request demo</a>
+        <a href="../index.php" class="btn btn-secondary">Log in</a>
+        <a href="demo.html" class="btn btn-primary">Get a demo</a>
       </div>
     </nav>
   </header>
 
-  <main class="section"><div class="container">
-    <h1 class="fade-up">Product demo</h1>
-    <p class="lead fade-up">Explore the galleries and request a guided walkthrough.</p>
-    <div class="gallery-grid">
-      <button type="button" class="gallery-card" data-gallery-item data-src="assets/gallery/dashboar.png" data-title="Dashboard" data-desc="Operations overview">
-        <img src="assets/gallery/dashboar.png" alt="Dashboard" />
-      </button>
-      <button type="button" class="gallery-card" data-gallery-item data-src="assets/gallery/admin.png" data-title="Admin" data-desc="System administration">
-        <img src="assets/gallery/admin.png" alt="Admin" />
-      </button>
-      <button type="button" class="gallery-card" data-gallery-item data-src="assets/gallery/member.png" data-title="Member portal" data-desc="Fees and profile">
-        <img src="assets/gallery/member.png" alt="Member" />
-      </button>
-      <button type="button" class="gallery-card" data-gallery-item data-src="assets/gallery/financial.png" data-title="Financials" data-desc="Payments and ledger">
-        <img src="assets/gallery/financial.png" alt="Financials" />
-      </button>
-    </div>
-    <dialog data-lightbox class="lightbox">
-      <button type="button" data-lightbox-close class="lightbox-close" aria-label="Close"><span class="material-symbols-outlined">close</span></button>
-      <img data-lightbox-img alt="" />
-      <h3 data-lightbox-title></h3>
-      <p data-lightbox-desc></p>
-      <div class="lightbox-nav">
-        <button type="button" data-lightbox-prev class="btn btn-secondary btn-sm">Prev</button>
-        <span data-lightbox-count></span>
-        <button type="button" data-lightbox-next class="btn btn-secondary btn-sm">Next</button>
-      </div>
-    </dialog>
-    <p class="fade-up" style="margin-top:2rem"><a class="btn btn-primary" href="support.html?type=demo">Request a guided demo</a></p>
-  </div></main>
+  <!-- ===== MAIN ===== -->
+  <main id="main">
 
-  <footer class="site-footer">
-    <div class="container footer-grid">
-      <div>
-        <div class="brand footer-brand"><img data-pb-logo src="assets/img/oxyfit-icon.png" alt="" /><span data-pb-title>OxyFit Manager</span></div>
-        <p class="muted">Multi-branch academy SaaS for fitness, martial arts and wellness businesses.</p>
+    <!-- PAGE HERO -->
+    <section class="page-hero" aria-labelledby="page-heading">
+      <div class="container">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="index.html">Home</a>
+          <span class="material-symbols-outlined">chevron_right</span>
+          <span aria-current="page">Request a Demo</span>
+        </nav>
+        <div class="eyebrow"><span class="material-symbols-outlined">play_circle</span> Free, personalised walkthrough</div>
+        <h1 id="page-heading">See OxyFit in action</h1>
+        <p class="lede">Book a free demo and our team will walk you through the platform, tailored to your academy's size and requirements. No commitment. No credit card.</p>
       </div>
-      <div>
-        <h4>Product</h4>
-        <a href="features.html">Features</a>
-        <a href="pricing.html">Pricing</a>
-        <a href="demo.html">Demo</a>
+    </section>
+
+    <!-- WHAT TO EXPECT -->
+    <section class="section section-alt" aria-labelledby="expect-heading">
+      <div class="container">
+        <div class="section-head center fade-up">
+          <div class="eyebrow"><span class="material-symbols-outlined">calendar_month</span> What to expect</div>
+          <h2 id="expect-heading">Your demo, your way</h2>
+        </div>
+        <div class="steps">
+          <div class="step fade-up">
+            <div class="step-num">1</div>
+            <h3>Fill in the form</h3>
+            <p>Tell us about your academy — its size, number of branches and what you're looking to fix or improve.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">2</div>
+            <h3>We get in touch</h3>
+            <p>A member of our team will reach out within one business day to confirm a time that suits you.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">3</div>
+            <h3>Live walkthrough</h3>
+            <p>We walk through the modules most relevant to you — attendance, finance, admissions, ID cards or all of them.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">4</div>
+            <h3>Your questions answered</h3>
+            <p>Ask anything about pricing, setup, data migration or how specific workflows work. No pressure to decide.</p>
+          </div>
+        </div>
       </div>
-      <div>
-        <h4>Company</h4>
-        <a href="about.html">About</a>
-        <a href="support.html">Support</a>
-        <a href="privacy.html">Privacy</a>
-        <a href="terms.html">Terms</a>
+    </section>
+
+    <!-- SCREENSHOT GALLERY -->
+    <section class="section" aria-labelledby="gallery-heading">
+      <div class="container">
+        <div class="section-head fade-up">
+          <div class="eyebrow"><span class="material-symbols-outlined">photo_library</span> Product tour</div>
+          <h2 id="gallery-heading">A look inside OxyFit Manager</h2>
+          <p class="section-sub">Click any screenshot to explore it in full detail.</p>
+        </div>
+        <div class="gallery-grid" role="list">
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/dashboar.png"
+            data-title="Dashboard Overview"
+            data-desc="Role-specific home screen with KPIs, quick actions and academy-wide alerts."
+            type="button"
+            aria-label="View Dashboard Overview screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/dashboar.png" alt="OxyFit dashboard overview" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">dashboard</span> Overview</div>
+              <h3>Dashboard</h3>
+              <p>Role-aware KPIs and quick-access actions for every staff level.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/student.png"
+            data-title="Student Directory"
+            data-desc="Live student directory with belt rank, branch, contact info and fee status."
+            type="button"
+            aria-label="View Student Directory screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/student.png" alt="Student directory interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">school</span> Students</div>
+              <h3>Student Directory</h3>
+              <p>Searchable, filterable live directory across all branches and belt ranks.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/admission.png"
+            data-title="Admission Management"
+            data-desc="Review public admission submissions and manage the full enrolment workflow."
+            type="button"
+            aria-label="View Admission Management screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/admission.png" alt="Admission management interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">input</span> Admissions</div>
+              <h3>Admission Management</h3>
+              <p>Public application links, review queues and approval workflows in one place.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/application.png"
+            data-title="Applications Console"
+            data-desc="Belt exam applications, eligibility checks and promotion approval workflows."
+            type="button"
+            aria-label="View Applications Console screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/application.png" alt="Applications console interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">military_tech</span> Belt Exams</div>
+              <h3>Applications Console</h3>
+              <p>Belt exam applications with eligibility checks and one-click promotion approvals.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/financial.png"
+            data-title="Financial Management"
+            data-desc="Fee collection, expenses, vendor management and a full financial ledger."
+            type="button"
+            aria-label="View Financial Management screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/financial.png" alt="Financial management interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">account_balance_wallet</span> Finance</div>
+              <h3>Financial Management</h3>
+              <p>Fees, expenses, ledger and branch-level financial summaries all in one screen.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/member.png"
+            data-title="Member Portal"
+            data-desc="Self-service portal for students to view membership, pay dues and raise support tickets."
+            type="button"
+            aria-label="View Member Portal screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/member.png" alt="Member portal interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">person</span> Member Portal</div>
+              <h3>Member Portal</h3>
+              <p>Self-service membership view, fee payment and support ticket submission for students.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/reports.png"
+            data-title="Reports & Analytics"
+            data-desc="Financial and operational reports built from verified transactions across all branches."
+            type="button"
+            aria-label="View Reports & Analytics screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/reports.png" alt="Reports and analytics interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">analytics</span> Reports</div>
+              <h3>Reports &amp; Analytics</h3>
+              <p>Exportable financial and operational reports across branches and date ranges.</p>
+            </div>
+          </button>
+
+          <button class="gallery-card" role="listitem"
+            data-gallery-item
+            data-src="assets/gallery/admin.png"
+            data-title="Admin Configuration"
+            data-desc="Tenant configuration, branch setup, staff roles and RBAC policies in a central console."
+            type="button"
+            aria-label="View Admin Configuration screenshot">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/admin.png" alt="Admin configuration interface" loading="lazy">
+              <div class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></div>
+            </div>
+            <div class="gallery-body">
+              <div class="gallery-tag"><span class="material-symbols-outlined">admin_panel_settings</span> Admin</div>
+              <h3>Admin Configuration</h3>
+              <p>Branches, staff accounts, RBAC policies and tenant settings in one admin console.</p>
+            </div>
+          </button>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- DEMO REQUEST FORM -->
+    <section class="section section-alt" id="request-form" aria-labelledby="form-heading">
+      <div class="container" style="max-width:760px">
+        <div class="section-head center fade-up">
+          <div class="eyebrow"><span class="material-symbols-outlined">calendar_month</span> Book your demo</div>
+          <h2 id="form-heading">Request a free demo</h2>
+          <p class="section-sub">Fill in your details and we'll be in touch within one business day.</p>
+        </div>
+
+        <div class="demo-request-wrap glass-panel">
+
+          <!-- Plan notice -->
+          <div class="notice hidden" data-plan-notice aria-live="polite" hidden style="margin-bottom:18px"></div>
+
+          <form data-contact-form novalidate aria-label="Demo request form">
+            <div class="form-grid">
+
+              <!-- Status -->
+              <div class="form-status hidden" data-form-status hidden aria-live="polite"></div>
+
+              <!-- Type (pre-select "demo") -->
+              <div class="field">
+                <label for="form-type">Enquiry type</label>
+                <select id="form-type" name="type" class="select">
+                  <option value="general">General enquiry</option>
+                  <option value="subscription">Subscription / pricing</option>
+                  <option value="demo" selected>Request a demo</option>
+                  <option value="technical">Technical support</option>
+                </select>
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label for="form-name">Full name <span class="req" aria-hidden="true">*</span></label>
+                  <input id="form-name" name="name" type="text" class="input" placeholder="Your full name" autocomplete="name" required>
+                  <span class="field-error" role="alert"></span>
+                </div>
+                <div class="field">
+                  <label for="form-email">Email address <span class="req" aria-hidden="true">*</span></label>
+                  <input id="form-email" name="email" type="email" class="input" placeholder="you@example.com" autocomplete="email" required>
+                  <span class="field-error" role="alert"></span>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="field">
+                  <label for="form-phone">Phone / WhatsApp <span class="hint">(optional)</span></label>
+                  <input id="form-phone" name="phone" type="tel" class="input" placeholder="+91 …" autocomplete="tel">
+                  <span class="field-error" role="alert"></span>
+                </div>
+                <div class="field">
+                  <label for="form-subject">Academy name <span class="hint">(optional)</span></label>
+                  <input id="form-subject" name="subject" type="text" class="input" placeholder="e.g. Tiger Karate Academy">
+                </div>
+              </div>
+
+              <!-- Plan select (populated by site.js) -->
+              <div class="field">
+                <label for="form-plan">Interested plan <span class="hint">(optional)</span></label>
+                <select id="form-plan" name="plan" class="select" disabled>
+                  <option value="">— Select a plan (optional) —</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="form-message">Tell us about your academy <span class="req" aria-hidden="true">*</span></label>
+                <textarea id="form-message" name="message" class="textarea" placeholder="How many members, how many branches, what are you currently using to manage your academy?" required></textarea>
+                <span class="field-error" role="alert"></span>
+              </div>
+
+              <!-- Captcha -->
+              <div class="field">
+                <label>Security check <span class="req" aria-hidden="true">*</span></label>
+                <div class="captcha-row">
+                  <span class="captcha-question" data-captcha-question aria-live="polite">
+                    <span class="material-symbols-outlined">calculate</span>
+                    Loading security question…
+                  </span>
+                  <input name="captchaAnswer" type="text" inputmode="numeric" class="input" placeholder="Answer" aria-label="Security question answer" autocomplete="off">
+                  <button type="button" class="captcha-refresh" data-captcha-refresh aria-label="New question">
+                    <span class="material-symbols-outlined">refresh</span> New question
+                  </button>
+                </div>
+                <span class="field-error" role="alert"></span>
+              </div>
+
+              <!-- Honeypot -->
+              <div class="hp-field" aria-hidden="true">
+                <label for="form-website">Leave this blank</label>
+                <input id="form-website" name="website" type="text" tabindex="-1" autocomplete="off">
+              </div>
+
+              <div>
+                <button type="submit" class="btn btn-primary btn-lg" data-submit-btn aria-label="Send demo request">
+                  <span class="material-symbols-outlined">calendar_month</span>
+                  <span data-submit-label>Send enquiry</span>
+                </button>
+                <p class="form-disclaimer" style="margin-top:12px">
+                  By submitting this form you agree to our <a href="privacy.html">Privacy Policy</a>. We will only use your details to arrange your demo.
+                </p>
+              </div>
+
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Lightbox dialog -->
+  <dialog class="lightbox" data-lightbox aria-label="Screenshot viewer" aria-modal="true">
+    <div class="lightbox-inner">
+      <div class="lightbox-media">
+        <img data-lightbox-img src="" alt="" loading="lazy">
+      </div>
+      <div class="lightbox-bar">
+        <div class="lightbox-copy">
+          <strong data-lightbox-title></strong>
+          <span data-lightbox-desc></span>
+        </div>
+        <div class="lightbox-controls">
+          <button class="lightbox-btn" data-lightbox-prev aria-label="Previous screenshot" type="button">
+            <span class="material-symbols-outlined">chevron_left</span>
+          </button>
+          <span class="lightbox-count" data-lightbox-count aria-live="polite">1 / 1</span>
+          <button class="lightbox-btn" data-lightbox-next aria-label="Next screenshot" type="button">
+            <span class="material-symbols-outlined">chevron_right</span>
+          </button>
+          <button class="lightbox-btn" data-lightbox-close aria-label="Close viewer" type="button">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
       </div>
     </div>
-    <div class="container footer-bottom"><span>© <span data-year></span> <span data-pb-name>OxyFit</span></span><a href="../index.php">Sign in</a></div>
+  </dialog>
+
+  <!-- ===== FOOTER ===== -->
+  <footer class="site-footer" role="contentinfo">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="assets/img/oxyfit-logo.png" alt="OxyFit" data-pb-logo width="120" height="38">
+          <p data-pb-footer-text>OxyFit Manager is a modern gym &amp; martial-arts academy management platform built for India.</p>
+          <p class="footer-tagline">Built for academies. Designed for growth.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Product</h4>
+          <ul>
+            <li><a href="features.html">Features &amp; RBAC</a></li>
+            <li><a href="services.html">Services</a></li>
+            <li><a href="pricing.html">Pricing</a></li>
+            <li><a href="demo.html">Request a demo</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Company</h4>
+          <ul>
+            <li><a href="about.html">About</a></li>
+            <li><a href="support.html">Contact</a></li>
+            <li><a href="support.html">Support</a></li>
+            <li><a href="mailto:info@oxyfit.app">info@oxyfit.app</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Legal</h4>
+          <ul>
+            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="terms.html">Terms of Service</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <div>
+          <p>&copy; <span data-year></span> OxyFit. All rights reserved.</p>
+          <p class="footer-legal" data-pb-legal-copy hidden></p>
+        </div>
+        <nav class="footer-links-inline" aria-label="Footer legal links">
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="support.html">Contact</a>
+        </nav>
+      </div>
+    </div>
   </footer>
-  <a class="bug-reporter" href="support.html?type=bug" title="Report a bug"><span class="material-symbols-outlined">bug_report</span><span class="bug-reporter-label">Report bug</span></a>
+
+  <!-- Bug reporter -->
+  <a href="../index.php" class="bug-reporter" aria-label="Report a bug or access the app">
+    <span class="material-symbols-outlined">bug_report</span>
+    <span class="bug-reporter-label">Report a bug</span>
+  </a>
+
   <script src="assets/public-branding.js" defer></script>
   <script src="assets/site.js" defer></script>
 </body>
