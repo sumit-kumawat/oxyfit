@@ -563,7 +563,7 @@ function resolveAuditActorSnapshot(?array $actor, ?PDO $db = null): array {
         'name' => trim((string)($actor['name'] ?? '')),
         'role' => trim((string)($actor['role'] ?? 'system')) ?: 'system',
         'institutionId' => $actor['institutionId'] ?? 'inst_default',
-        'branchId' => $actor['activeBranchId'] ?? ($actor['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
+        'branchId' => $actor['activeBranchId'] ?? ($actor['branchId'] ?? oxyfitResolveDefaultBranchId($db, $actor['institutionId'] ?? null)),
     ];
     if (!$db || empty($snapshot['id'])) {
         return $snapshot;
@@ -597,7 +597,7 @@ function logAudit($module, $action, $entityType, $entityId, $summary, $details =
     $id = generateUuid('aud');
     $snap = resolveAuditActorSnapshot(is_array($actor) ? $actor : null, $db);
     $instId = $institutionId ?: ($snap['institutionId'] ?? 'inst_default');
-    $brId = $branchId ?: ($snap['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+    $brId = $branchId ?: ($snap['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
     $actorId = $snap['id'];
     $actorUsername = $snap['username'] ?? 'system';
     $actorName = $snap['name'] ?? '';

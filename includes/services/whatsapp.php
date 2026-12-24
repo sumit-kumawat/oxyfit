@@ -544,7 +544,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
 
 function dispatchWhatsAppMessage(PDO $db, array $opts) {
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db, $institutionId);
     $recipientName = trim((string)($opts['recipientName'] ?? 'Athlete'));
     $recipientPhone = normalizeWhatsAppPhone($opts['recipientPhone'] ?? '');
     $category = $opts['category'] ?? 'general';

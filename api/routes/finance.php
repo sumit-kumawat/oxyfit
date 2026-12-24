@@ -119,7 +119,7 @@ function handleFinanceRoutes($path, $method) {
         if (!$invRow) {
             jsonError('Receipt/invoice not found.', 404);
         }
-        assertBranchAccess($user, $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))), $instId);
+        assertBranchAccess($user, $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)), $instId);
 
         $studentRow = null;
         $invStudentId = trim((string)($invRow['studentId'] ?? ''));
@@ -148,7 +148,7 @@ function handleFinanceRoutes($path, $method) {
 
         $res = dispatchAutomatedEmail([
             'institutionId' => $instId,
-            'branchId' => $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
+            'branchId' => $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)),
             'category' => 'receipt',
             'targetEmail' => $email,
             'targetName' => $name,
@@ -198,7 +198,7 @@ function handleFinanceRoutes($path, $method) {
             if ($existing) {
                 $targetInstId = $existing['institutionId'];
                 assertBranchAccess($user, $existing['branchId'] ?? '', $targetInstId);
-                $branchId = trim((string)($body['branchId'] ?? '')) ?: ($existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+                $branchId = trim((string)($body['branchId'] ?? '')) ?: ($existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
                 assertBranchAccess($user, $branchId, $targetInstId);
                 $db->prepare("UPDATE vendors SET branchId = ?, name = ?, category = ?, phone = ?, email = ?, gstNumber = ?, address = ?, status = ? WHERE id = ? AND institutionId = ?")
                    ->execute([

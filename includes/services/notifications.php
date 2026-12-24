@@ -68,7 +68,7 @@ function getMessageTemplate(PDO $db, $institutionId, $code) {
 
 function dispatchCentralNotification(PDO $db, array $opts) {
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db, $institutionId);
     $eventCode = trim((string)($opts['eventCode'] ?? 'general'));
     $recipientType = $opts['recipientType'] ?? 'student';
     $recipientName = trim((string)($opts['recipientName'] ?? 'Recipient'));

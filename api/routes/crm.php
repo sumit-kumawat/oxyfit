@@ -17,7 +17,7 @@ function handleCrmRoutes($path, $method) {
         $instId = $user['institutionId'] ?? 'inst_default';
         $branchId = trim((string)($_GET['branch'] ?? ($user['activeBranchId'] ?? $user['branchId'] ?? 'all')));
         if (!isRootUser($user) && !isTenantAdmin($user)) {
-            assertBranchAccess($user, $branchId === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))) : $branchId);
+            assertBranchAccess($user, $branchId === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)) : $branchId);
             if ($branchId === 'all') {
                 $scoped = getScopedBranchIds($user);
                 if (is_array($scoped) && count($scoped) === 1) $branchId = $scoped[0];
@@ -69,7 +69,7 @@ function handleCrmRoutes($path, $method) {
         requirePermission($user, 'enquiries', 'view');
         $enq = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$enq) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $enq['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $enq['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         jsonResponse([
             'success' => true,
             'enquiry' => $enq,
@@ -83,7 +83,7 @@ function handleCrmRoutes($path, $method) {
         $user = requireAuth();
         requirePermission($user, 'enquiries', 'create');
         $body = getJsonBody();
-        $branchId = trim((string)($body['branchId'] ?? ($user['activeBranchId'] ?? $user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))))) ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+        $branchId = trim((string)($body['branchId'] ?? ($user['activeBranchId'] ?? $user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)))) ?: oxyfitResolveDefaultBranchId($db, $instId);
         assertBranchAccess($user, $branchId);
         $body['institutionId'] = $user['institutionId'] ?? 'inst_default';
         $body['branchId'] = $branchId;
@@ -104,7 +104,7 @@ function handleCrmRoutes($path, $method) {
         $body = getJsonBody();
         $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$existing) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         if (!empty($body['branchId'])) assertBranchAccess($user, $body['branchId']);
         try {
             $enq = updateEnquiry($db, $existing['id'], $body, $user);
@@ -122,7 +122,7 @@ function handleCrmRoutes($path, $method) {
         $body = getJsonBody();
         $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$existing) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $nextStatus = normalizeEnquiryStatus($body['status'] ?? ($existing['status'] === 'new' ? 'follow_up' : $existing['status']));
         $patch = [
             'status' => $nextStatus,
@@ -145,7 +145,7 @@ function handleCrmRoutes($path, $method) {
         $body = getJsonBody();
         $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$existing) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         try {
             $result = convertEnquiryToAdmission($db, $existing['id'], $user, $body);
             logAudit('enquiries', 'converted', 'enquiry', $existing['id'], "Enquiry converted to admission.", $result, $user);
@@ -162,7 +162,7 @@ function handleCrmRoutes($path, $method) {
         $body = getJsonBody();
         $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$existing) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $enq = updateEnquiry($db, $existing['id'], [
             'status' => 'lost',
             'lostReason' => $body['reason'] ?? ($body['lostReason'] ?? 'Not interested'),
@@ -178,7 +178,7 @@ function handleCrmRoutes($path, $method) {
         requirePermission($user, 'enquiries', 'delete');
         $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
         if (!$existing) jsonError('Enquiry not found.', 404);
-        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $db->prepare("DELETE FROM enquiry_activities WHERE enquiryId = ?")->execute([$existing['id']]);
         $db->prepare("DELETE FROM enquiries WHERE id = ?")->execute([$existing['id']]);
         logAudit('enquiries', 'deleted', 'enquiry', $existing['id'], "Enquiry {$existing['enquiryId']} deleted.", [], $user);

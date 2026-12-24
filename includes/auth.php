@@ -513,8 +513,8 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         : ($userRow['permissions'] ?? []);
 
     $resolvedBranch = $db
-        ? oxyfitCanonicalBranchCode($db, $instId, $userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)))
-        : ($userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)));
+        ? oxyfitCanonicalBranchCode($db, $instId, $userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId)))
+        : ($userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId)));
     if ($activeBranchId) {
         $activeCanonical = ($activeBranchId === 'all' || $activeBranchId === '*')
             ? $activeBranchId
@@ -576,7 +576,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         'phone' => $userRow['phone'] ?? '',
         'role' => $role,
         'roleLabel' => roleDisplayLabel($role),
-        'branchId' => $db ? oxyfitCanonicalBranchCode($db, (string)($userRow['institutionId'] ?? 'inst_default'), $userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)) : ($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)),
+        'branchId' => $db ? oxyfitCanonicalBranchCode($db, (string)($userRow['institutionId'] ?? 'inst_default'), $userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)) : ($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)),
         'branchIds' => $branchIds,
         'activeBranchId' => $resolvedBranch,
         'designation' => $userRow['designation'] ?? '',
@@ -1114,7 +1114,7 @@ function getScopedBranchIds(array $user, ?PDO $db = null) {
     if (isRootUser($role) || isTenantAdmin($role)) {
         return null; // Unrestricted across branches within active institution
     }
-    $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)];
+    $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $user['institutionId'] ?? null)];
     if (is_string($branchIds)) {
         $decoded = json_decode($branchIds, true);
         $branchIds = is_array($decoded) ? $decoded : [$branchIds];
@@ -1278,7 +1278,7 @@ function supportTicketLogEvent($db, array $ticket, $action, $fromLevel, $toLevel
             generateUuid('tktev'),
             $ticket['ticketId'] ?? '',
             $ticket['institutionId'] ?? 'inst_default',
-            $ticket['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null),
+            $ticket['branchId'] ?? oxyfitResolveDefaultBranchId($db, $ticket['institutionId'] ?? ($user['institutionId'] ?? null)),
             (string)$action,
             (int)$fromLevel,
             (int)$toLevel,

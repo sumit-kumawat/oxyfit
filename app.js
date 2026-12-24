@@ -3,27 +3,6 @@
  * Complete Multi-Tenant, Multi-Branch, RBAC, Financial Ledger, Comms & Audit Engine
  */
 
-/** Resolve institution default branch from live branch list (Ecosystem-aware). */
-function oxyfitDefaultBranchId() {
-  const list = Array.isArray(appState.branches) ? appState.branches : [];
-  const preferred = list.find(b => Number(b.isDefault) === 1)
-    || list.find(b => String(b.code || b.id || '').toUpperCase() === 'HQ')
-    || list[0];
-  if (preferred) {
-    const code = String(preferred.code || preferred.id || '').trim();
-    if (code) return code;
-  }
-  const fromUser = appState.currentUser?.branchId || appState.config?.defaultBranchId || appState.activeBranchId;
-  const raw = String(fromUser || '').trim();
-  if (raw && raw.toLowerCase() !== 'all') return raw;
-  return 'HQ';
-}
-function oxyfitBranchOrDefault(branchId) {
-  const raw = String(branchId || '').trim();
-  if (!raw || raw.toLowerCase() === 'all' || raw === '*') return oxyfitDefaultBranchId();
-  return raw;
-}
-
 let appState = {
   activeTab: 'dashboard',
   activeAdminSec: 'users',
@@ -125,6 +104,27 @@ let appState = {
   paymentOrders: [],
   isAuthenticated: false
 };
+
+/** Resolve institution default branch from live branch list (Ecosystem-aware). */
+function oxyfitDefaultBranchId() {
+  const list = Array.isArray(appState.branches) ? appState.branches : [];
+  const preferred = list.find(b => Number(b.isDefault) === 1)
+    || list.find(b => String(b.code || b.id || '').toUpperCase() === 'HQ')
+    || list[0];
+  if (preferred) {
+    const code = String(preferred.code || preferred.id || '').trim();
+    if (code) return code;
+  }
+  const fromUser = appState.currentUser?.branchId || appState.config?.defaultBranchId || appState.activeBranchId;
+  const raw = String(fromUser || '').trim();
+  if (raw && raw.toLowerCase() !== 'all') return raw;
+  return 'HQ';
+}
+function oxyfitBranchOrDefault(branchId) {
+  const raw = String(branchId || '').trim();
+  if (!raw || raw.toLowerCase() === 'all' || raw === '*') return oxyfitDefaultBranchId();
+  return raw;
+}
 
 const DEFAULT_AVATAR = 'assets/user.jpg';
 const DEFAULT_INSTITUTE_LOGO = 'assets/oxyfit-icon.png';

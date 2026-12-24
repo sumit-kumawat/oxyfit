@@ -144,7 +144,7 @@ function handleCoreRoutes($path, $method) {
             jsonError('403 Forbidden. Cross-institution switch denied.', 403);
         }
         if ($targetBranch === '') {
-            $targetBranch = $user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+            $targetBranch = $user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $targetInst);
         }
         if ($targetBranch !== 'all') {
             assertBranchAccess($user, $targetBranch, $targetInst);
@@ -739,7 +739,7 @@ function handleCoreRoutes($path, $method) {
                     $insStmt = $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, emergName, emergPhone, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                     foreach ($body['students'] as $s) {
                         if (!is_array($s)) continue;
-                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
+                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $reqSid = trim((string)($s['studentId'] ?? ''));
@@ -812,7 +812,7 @@ function handleCoreRoutes($path, $method) {
                     $attIdLookup = $tx->prepare("SELECT id FROM attendance WHERE institutionId = ? AND id = ? LIMIT 1");
                     foreach ($body['attendance'] as $a) {
                         if (!is_array($a)) continue;
-                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
+                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $date = trim((string)($a['date'] ?? date('Y-m-d')));
@@ -882,7 +882,7 @@ function handleCoreRoutes($path, $method) {
                         if ($invId === '') continue;
                         $finChk->execute([$instId, $invId, $invId]);
                         if ($finChk->fetch()) continue;
-                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
+                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $studentId = trim((string)($f['studentId'] ?? ''));
@@ -1538,7 +1538,7 @@ function handleCoreRoutes($path, $method) {
             }
         }
 
-        $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
+        $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
         $branchId = $rawBranchId !== '' ? oxyfitCanonicalBranchCode($db, $instId, $rawBranchId) : oxyfitResolveDefaultBranchId($db, $instId);
         $rawBranchIds = (!empty($body['branchIds']) && is_array($body['branchIds'])) ? $body['branchIds'] : [$branchId];
         $branchIds = [];
@@ -2026,7 +2026,7 @@ function handleCoreRoutes($path, $method) {
         $actorName = (string)($user['name'] ?? $user['username'] ?? '');
         $actorRole = normalizeRoleKey($user['role'] ?? '');
         $targetInstId = $target['institutionId'];
-        $targetBranchId = $target['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+        $targetBranchId = $target['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId);
         $toStatus = $isApprove ? 'approved' : 'rejected';
         $action = $isApprove ? 'approved' : 'rejected';
 
@@ -2256,7 +2256,7 @@ function handleCoreRoutes($path, $method) {
 
         $mailRes = dispatchAutomatedEmail([
             'institutionId' => $target['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'),
-            'branchId' => $target['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
+            'branchId' => $target['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)),
             'category' => 'password_reset',
             'targetEmail' => $email,
             'targetName' => $target['name'] ?? $target['username'],
@@ -2297,7 +2297,7 @@ function handleCoreRoutes($path, $method) {
         $stmt = $db->prepare("SELECT * FROM users WHERE staffId = ? OR id = ?");
         $stmt->execute([$staffId, $staffId]);
         $staffRow = $stmt->fetch();
-        $brId = $staffRow['branchId'] ?? ($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
+        $brId = $staffRow['branchId'] ?? ($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)));
         $instId = $staffRow['institutionId'] ?? ($user['institutionId'] ?? 'inst_default');
         assertBranchAccess($user, $brId, $instId);
 

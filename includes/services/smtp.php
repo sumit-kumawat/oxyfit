@@ -235,7 +235,7 @@ function renderBrandedEmailHtml($subject, $subtitle, $recipientName, $contentHtm
 function dispatchAutomatedEmail(array $opts) {
     $db = getDB();
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db, $institutionId);
     $category = $opts['category'] ?? 'general';
     $targetEmail = trim((string)($opts['targetEmail'] ?? ''));
     $targetName = trim((string)($opts['targetName'] ?? 'Athlete'));

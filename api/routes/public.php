@@ -237,9 +237,9 @@ function handlePublicRoutes($path, $method) {
                 $safeContact($row['branchState'] ?? '', 100),
             ], static function ($v) { return $v !== ''; })));
             return [
-                'branchId' => $row['branchId'] ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
-                'branchName' => $row['branchName'] ?: ($row['branchId'] ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
-                'branchCode' => ($row['branchCode'] ?? '') ?: ($row['branchId'] ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
+                'branchId' => $row['branchId'] ?: oxyfitResolveDefaultBranchId($db, $instId),
+                'branchName' => $row['branchName'] ?: ($row['branchId'] ?: oxyfitResolveDefaultBranchId($db, $instId)),
+                'branchCode' => ($row['branchCode'] ?? '') ?: ($row['branchId'] ?: oxyfitResolveDefaultBranchId($db, $instId)),
                 'branchAddress' => $address,
                 'branchPhone' => $safeContact($row['branchPhone'] ?? '', 40),
                 'branchEmail' => $safeContact($row['branchEmail'] ?? '', 160),
@@ -365,7 +365,7 @@ function handlePublicRoutes($path, $method) {
                 'studentId' => $student['studentId'],
                 'name' => $student['name'],
                 'belt' => $student['belt'] ?: 'White Belt',
-                'branchId' => $student['branchId'] ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                'branchId' => $student['branchId'] ?: oxyfitResolveDefaultBranchId($db, $instId),
                 'joinDate' => $student['joinDate'] ?: '',
                 'matHours' => (int)($student['matHours'] ?? 0),
                 'avatar' => $avatar,
@@ -463,7 +463,7 @@ function handlePublicRoutes($path, $method) {
         $membershipPlan = oxyfitSafeText($body['membershipPlan'] ?? 'Monthly', 40) ?: 'Monthly';
 
         $institutionId = 'inst_default';
-        $branchId = oxyfitSafeText($body['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)), 40) ?: oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+        $branchId = oxyfitSafeText($body['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId), 40) ?: oxyfitResolveDefaultBranchId($db, $instId);
         $formId = null;
 
         if (!empty($body['formSlug'])) {
@@ -691,7 +691,7 @@ function handlePublicRoutes($path, $method) {
             jsonError("A pending application already exists for {$student['name']} targeting {$targetBelt}.");
         }
 
-        $examAppId = generateBeltExamId($student['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)), $student['institutionId'] ?? 'inst_default');
+        $examAppId = generateBeltExamId($student['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId), $student['institutionId'] ?? 'inst_default');
         $now = date('c');
 
         try {
@@ -712,7 +712,7 @@ function handlePublicRoutes($path, $method) {
                        $examAppId,
                        $student['studentId'],
                        $student['name'],
-                       $student['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                       $student['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
                        $student['joinDate'] ?? '',
                        (int)($student['matHours'] ?? 0),
                        $student['belt'] ?? 'White Belt',
@@ -733,14 +733,14 @@ function handlePublicRoutes($path, $method) {
             jsonError('Unable to submit application right now. Please try again.', 500);
         }
 
-        logActivity('Belt Exam Application', "Belt exam application submitted for {$student['name']} ({$targetBelt}).", 'system', 'Public Portal', '', $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
-        logAudit('exams', 'belt_exam_submitted', 'belt_exam', $examAppId, "Belt exam #{$examAppId} submitted for {$student['studentId']}.", ['targetBelt' => $targetBelt], null, $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
+        logActivity('Belt Exam Application', "Belt exam application submitted for {$student['name']} ({$targetBelt}).", 'system', 'Public Portal', '', $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
+        logAudit('exams', 'belt_exam_submitted', 'belt_exam', $examAppId, "Belt exam #{$examAppId} submitted for {$student['studentId']}.", ['targetBelt' => $targetBelt], null, $student['institutionId'] ?? 'inst_default', $student['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
 
         try {
             $parentName = trim((string)($student['parentName'] ?? ''));
             triggerWorkflowEvent($db, 'exam_submitted', [
                 'institutionId' => $student['institutionId'] ?? 'inst_default',
-                'branchId' => $student['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                'branchId' => $student['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
                 'entityId' => $examAppId,
                 'recipientName' => $parentName !== '' ? $parentName : $student['name'],
                 'recipientPhone' => $student['phone'] ?? '',
@@ -976,7 +976,7 @@ function handlePublicRoutes($path, $method) {
         try {
             dispatchAutomatedEmail([
                 'institutionId' => $target['institutionId'] ?? 'inst_default',
-                'branchId' => $target['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                'branchId' => $target['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
                 'category' => 'password_reset',
                 'targetEmail' => $target['email'],
                 'targetName' => $target['name'] ?? $target['username'],

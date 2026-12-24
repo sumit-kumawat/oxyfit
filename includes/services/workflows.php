@@ -9,7 +9,7 @@ require_once __DIR__ . '/queue.php';
 
 function triggerWorkflowEvent(PDO $db, $triggerEvent, array $ctx) {
     $institutionId = $ctx['institutionId'] ?? 'inst_default';
-    $branchId = $ctx['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+    $branchId = $ctx['branchId'] ?? oxyfitResolveDefaultBranchId($db, $institutionId);
     $entityId = trim((string)($ctx['entityId'] ?? ''));
     $bucket = trim((string)($ctx['bucket'] ?? date('Y-m-d')));
 
@@ -113,7 +113,7 @@ function runScheduledWorkflows(PDO $db) {
                 }
                 $res = triggerWorkflowEvent($db, $trigger, [
                     'institutionId' => $instId,
-                    'branchId' => $st['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                    'branchId' => $st['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
                     'entityId' => $st['studentId'],
                     'bucket' => $today,
                     'recipientName' => $st['parentName'] ?: $st['name'],
@@ -143,7 +143,7 @@ function runScheduledWorkflows(PDO $db) {
             foreach ($stmt->fetchAll() as $adm) {
                 $res = triggerWorkflowEvent($db, $trigger, [
                     'institutionId' => $instId,
-                    'branchId' => $adm['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+                    'branchId' => $adm['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
                     'entityId' => $adm['applicationId'],
                     'bucket' => $today,
                     'recipientName' => $adm['parentName'] ?: $adm['name'],

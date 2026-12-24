@@ -168,7 +168,7 @@ function addEnquiryActivity(PDO $db, array $data, array $actor = []) {
         $id,
         $data['enquiryId'],
         $data['institutionId'] ?? 'inst_default',
-        $data['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+        $data['branchId'] ?? oxyfitResolveDefaultBranchId($db, $data['institutionId'] ?? ($actor['institutionId'] ?? null)),
         $data['activityType'] ?? 'note',
         $data['statusFrom'] ?? null,
         $data['statusTo'] ?? null,

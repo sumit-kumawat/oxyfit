@@ -729,7 +729,7 @@ function oxyfitCreatePaymentOrder(PDO $db, array $opts): array {
     $stmt->execute([
         ':id' => $orderId,
         ':institutionId' => $opts['institutionId'] ?? 'inst_default',
-        ':branchId' => $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
+        ':branchId' => $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db, $opts['institutionId'] ?? null),
         ':userId' => $opts['userId'] ?? null,
         ':studentId' => $opts['studentId'] ?? null,
         ':studentName' => $opts['studentName'] ?? '',
@@ -812,7 +812,7 @@ function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?arr
     }
 
     $instId = $order['institutionId'] ?? 'inst_default';
-    $branchId = $order['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
+    $branchId = $order['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId);
     $studentId = $order['studentId'] ?? '';
     $studentName = $order['studentName'] ?? '';
     $txnId = $verified['transactionId'] ?? ($order['providerOrderId'] ?? '');
