@@ -678,12 +678,12 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
         </div>
 
-        <!-- Financial categorisation: Upcoming / Advance / Due / Paid + verified transaction history -->
+        <!-- Single financial breakdown (complements KPI cards — not a duplicate income strip) -->
         <div id="admin-finance-breakdown" class="financial-sensitive-ui hidden rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
-              <h3 class="text-sm font-bold text-slate-800">Fees &amp; Payments Overview</h3>
-              <p class="text-[11px] text-slate-500">Income counts only verified received payments by actual transaction date</p>
+              <h3 class="text-sm font-bold text-slate-800">Fee status &amp; verified payments</h3>
+              <p class="text-[11px] text-slate-500">Breakdown of upcoming / advance / due / paid memberships plus verified receipt history (KPI cards above show totals only)</p>
             </div>
             <span class="text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">Verified only</span>
           </div>
@@ -714,17 +714,17 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <h4 class="text-xs font-bold text-slate-700">Payment History (verified transactions)</h4>
               <span id="adm-fin-history-count" class="text-[10px] text-slate-500"></span>
             </div>
-            <div class="overflow-x-auto max-h-64 overflow-y-auto rounded-lg border border-slate-100">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-slate-50 text-slate-500 sticky top-0">
+            <div class="table-scroll-container max-h-64 rounded-lg border border-slate-100">
+              <table class="oxy-data-table text-left">
+                <thead>
                   <tr>
-                    <th class="px-3 py-2 font-semibold">Date</th>
-                    <th class="px-3 py-2 font-semibold">Student</th>
-                    <th class="px-3 py-2 font-semibold">Category</th>
-                    <th class="px-3 py-2 font-semibold">Method</th>
-                    <th class="px-3 py-2 font-semibold">Reference</th>
-                    <th class="px-3 py-2 font-semibold text-right">Amount</th>
-                    <th class="px-3 py-2 font-semibold">Status</th>
+                    <th>Date</th>
+                    <th>Student</th>
+                    <th>Category</th>
+                    <th>Method</th>
+                    <th>Reference</th>
+                    <th class="text-right">Amount</th>
+                    <th>Status</th>
                   </tr>
                 </thead>
                 <tbody id="adm-fin-history-body" class="divide-y divide-slate-100"></tbody>
@@ -2545,6 +2545,16 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
               </div>
               <div id="rbac-role-selector-tabs" class="flex flex-wrap gap-1.5"></div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" onclick="rbacSelectAllForActiveRole(true)" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">Select all visible</button>
+                <button type="button" onclick="rbacSelectAllForActiveRole(false)" class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-xl">Deselect all visible</button>
+                <label class="inline-flex items-center gap-1.5 ml-auto">
+                  <span class="font-semibold text-slate-600">Copy from</span>
+                  <select id="rbac-copy-from-role" class="bg-white border border-slate-300 text-xs font-semibold min-w-[140px]"></select>
+                  <button type="button" onclick="rbacCopyPermissionsFromRole()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Apply copy</button>
+                </label>
+              </div>
+              <div id="rbac-effective-preview" class="text-[11px] text-slate-500"></div>
               <div id="rbac-full-permissions-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
             </div>
           </div>
@@ -2991,7 +3001,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="flex items-center justify-between gap-2">
                 <div>
                   <div class="font-semibold text-slate-900 flex items-center gap-1.5"><span class="material-symbols-outlined text-base text-indigo-600">link</span><span>Gateway Portal Setup Links</span></div>
-                  <div class="text-[11px] text-slate-500">Paste these URLs into the Razorpay / Stripe / Cashfree / BillDesk merchant dashboard to activate webhooks &amp; redirect callbacks.</div>
+                  <div class="text-[11px] text-slate-500">Setup links update automatically for the selected gateway only (sandbox vs live).</div>
                 </div>
                 <span id="pg-site-url-label" class="text-[11px] text-slate-400 font-mono truncate max-w-[200px]"></span>
               </div>
@@ -3001,10 +3011,22 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <!-- Area 6.2: Tenant Bank & UPI Payment Details -->
           <div id="admin-sec-bank" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank & UPI Payment Details</span></h3>
-              <p class="text-xs text-slate-500">Shown to members and students for fee transfers inside the Member Portal.</p>
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank & UPI Payment Details</span></h3>
+                <p class="text-xs text-slate-500">Organisation defaults with optional per-branch overrides for member fee transfers.</p>
+              </div>
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 text-xs w-full sm:w-auto">
+                <div class="min-w-[180px]">
+                  <label class="text-slate-600 block mb-1 font-semibold" for="bank-config-branch">Configuration scope</label>
+                  <select id="bank-config-branch" class="w-full" onchange="loadTenantBankDetails()">
+                    <option value="">Organisation defaults</option>
+                  </select>
+                </div>
+                <button type="button" id="bank-revert-branch-btn" onclick="revertBranchPaymentOverrides()" class="hidden px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl">Revert to organisation</button>
+              </div>
             </div>
+            <div id="bank-scope-banner" class="hidden text-[11px] px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900"></div>
             <form id="tenant-bank-details-form" class="space-y-4 text-xs">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div><label class="text-slate-700 block mb-1">Bank Name</label><input type="text" id="bank-name" placeholder="e.g. HDFC Bank" class="w-full" /></div>
@@ -3039,7 +3061,17 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                         <div id="bank-upi-preview-branch" class="text-[10px] text-slate-500 truncate">Branch label</div>
                       </div>
                     </div>
-                    <div id="bank-upi-preview-qr" class="mx-auto w-fit p-1.5 bg-white border border-slate-200 rounded-xl"></div>
+                    <div id="bank-upi-preview-qr" class="mx-auto w-fit p-1.5 bg-white border border-slate-200 rounded-xl min-h-[9rem] flex items-center justify-center"></div>
+                    <div id="bank-upi-preview-error" class="text-[11px] text-center text-slate-500">Enter a UPI ID (VPA) to preview QR</div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="text-[10px] text-slate-500 block mb-0.5" for="bank-upi-preview-amount">Sample amount</label>
+                        <input type="number" id="bank-upi-preview-amount" min="1" step="0.01" value="1.00" class="w-full font-mono text-[11px]" oninput="renderAdminUpiPreview()" />
+                      </div>
+                      <div class="flex items-end">
+                        <button type="button" onclick="oxyfitCopyText(document.getElementById('bank-upi-id')?.value||'','UPI ID')" class="w-full py-2 text-[11px] font-semibold border border-slate-200 rounded-xl hover:bg-slate-50">Copy VPA</button>
+                      </div>
+                    </div>
                     <div class="text-[11px] space-y-0.5">
                       <div class="text-slate-500">Payee</div>
                       <div id="bank-upi-preview-payee" class="font-semibold text-slate-800 truncate">Payee Name</div>

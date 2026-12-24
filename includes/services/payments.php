@@ -685,27 +685,13 @@ function cashfreeGetOrder(string $orderId, array $config): array {
 // ==========================================================================
 
 function oxyfitUpiPayloadUrl(array $bank, float $amount, string $customerUpi = ''): string {
-    $payee = trim((string)($bank['upiPayeeName'] ?? ''));
-    if ($payee === '') $payee = trim((string)($bank['upiBrandName'] ?? ''));
-    if ($payee === '') $payee = trim((string)($bank['bankAccountName'] ?? ''));
-    if ($payee === '') $payee = trim((string)($bank['bankName'] ?? ''));
-    if ($payee === '') $payee = 'OxyFit';
-    $params = [
-        'pa' => trim((string)($bank['upiId'] ?? '')),
-        'pn' => $payee,
-        'cu' => 'INR'
-    ];
-    if ($amount > 0) {
-        $params['am'] = number_format($amount, 2, '.', '');
+    if (!function_exists('oxyfitBuildUpiPayUri')) {
+        require_once __DIR__ . '/branch_payments.php';
     }
-    $note = trim((string)($bank['upiBranchLabel'] ?? ''));
-    if ($note === '') {
-        $note = trim((string)($bank['upiBrandName'] ?? ''));
-    }
-    if ($note !== '') {
-        $params['tn'] = $note;
-    }
-    return 'upi://pay?' . http_build_query($params, '', '&');
+    $uri = oxyfitBuildUpiPayUri($bank, $amount);
+    // Optional customer UPI (payer) is not part of Intent QR; retained for API compatibility.
+    unset($customerUpi);
+    return $uri;
 }
 
 // ==========================================================================

@@ -143,6 +143,7 @@ function runDatabaseMigrations(PDO $pdo) {
         ['branches', 'isDefault', 'TINYINT(1) DEFAULT 0'],
         ['branches', 'sortOrder', 'INT DEFAULT 1'],
         ['branches', 'managerUserId', 'VARCHAR(50) NULL'],
+        ['branches', 'paymentConfigJson', 'TEXT NULL'],
         ['branches', 'createdAt', 'VARCHAR(100) NULL'],
         ['branches', 'updatedAt', 'VARCHAR(100) NULL'],
 

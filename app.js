@@ -6812,7 +6812,12 @@ function setupStaffInvoiceFormHandler() {
 // Dedicated RBAC Policy Page Logic (Full Meaningful Names + Single-Click Instant Persistence + 2s White Tooltip)
 const RBAC_MODULES = ['dashboard', 'branches', 'users', 'rbac', 'students', 'members', 'attendance', 'schedules', 'batches', 'idcards', 'applications', 'enquiries', 'exams', 'financials', 'expenses', 'ledger', 'equipment', 'communications', 'workflows', 'support', 'reports', 'audit_logs', 'settings'];
 const RBAC_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
-const RBAC_ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage', 'configure'];
+const RBAC_ACTIONS = [
+  'view', 'create', 'edit', 'delete', 'approve', 'reject', 'verify',
+  'export', 'import', 'print', 'download', 'configure', 'manage',
+  'assign', 'transfer', 'publish', 'activate', 'deactivate', 'restore',
+  'refund', 'reconcile', 'override'
+];
 
 const RBAC_ROLE_LABELS = {
   admin: 'Default Admin (Admin)',
@@ -6914,13 +6919,18 @@ const RBAC_PERMISSION_GROUPS = [
       { mod: 'financials', act: 'view', label: 'View Financial Records' },
       { mod: 'financials', act: 'create', label: 'Record Fee Payments' },
       { mod: 'financials', act: 'manage', label: 'Manage Financial Records' },
+      { mod: 'financials', act: 'verify', label: 'Verify Manual Payments' },
+      { mod: 'financials', act: 'refund', label: 'Process Refunds' },
+      { mod: 'financials', act: 'reconcile', label: 'Reconcile Transactions' },
       { mod: 'financials', act: 'export', label: 'Export Financial Records' },
+      { mod: 'financials', act: 'print', label: 'Print Receipts & Statements' },
       { mod: 'expenses', act: 'view', label: 'View Expenses & Vendors' },
       { mod: 'expenses', act: 'create', label: 'Submit Expense Requests' },
       { mod: 'expenses', act: 'approve', label: 'Approve Operational Expenses' },
       { mod: 'ledger', act: 'view', label: 'View Financial Ledger' },
       { mod: 'reports', act: 'view', label: 'View Financial Reports' },
-      { mod: 'reports', act: 'export', label: 'Export Financial Reports' }
+      { mod: 'reports', act: 'export', label: 'Export Financial Reports' },
+      { mod: 'reports', act: 'download', label: 'Download Report Files' }
     ]
   },
   {
@@ -7007,13 +7017,25 @@ function renderRbacPolicyMatrix() {
   if (roleSelect) {
     roleSelect.innerHTML = editableRoles.map(r => `<option value="${escHtml(r)}" ${r === activeRole ? 'selected' : ''}>${escHtml(RBAC_ROLE_LABELS[r] || r)}</option>`).join('');
   }
+  const copyFrom = document.getElementById('rbac-copy-from-role');
+  if (copyFrom) {
+    copyFrom.innerHTML = editableRoles
+      .filter(r => r !== activeRole)
+      .map(r => `<option value="${escHtml(r)}">${escHtml(RBAC_ROLE_LABELS[r] || r)}</option>`)
+      .join('');
+  }
   const roleTabs = document.getElementById('rbac-role-selector-tabs');
   if (roleTabs) {
     roleTabs.innerHTML = editableRoles.map(r => `
       <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${r === activeRole ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
+        <span class="role-badge role-${escHtml(r)} mr-1">${escHtml((RBAC_ROLE_LABELS[r] || r).charAt(0))}</span>
         ${escHtml(RBAC_ROLE_LABELS[r] || r)}
       </button>
     `).join('');
+  }
+  const previewEl = document.getElementById('rbac-effective-preview');
+  if (previewEl) {
+    previewEl.textContent = `Effective grants for ${RBAC_ROLE_LABELS[activeRole] || activeRole}: ${countRbacRoleGrants(activeRole)} permissions (role matrix + inheritance ceiling).`;
   }
 
   const summaryEl = document.getElementById('rbac-summary-cards');
@@ -7157,6 +7179,90 @@ window.toggleRbacPermissionPill = async function (btnEl, scopeType, targetKey, m
 
 window.saveRbacPolicy = async function () {
   showToast('Role permissions are saved automatically on click.');
+};
+
+window.rbacSelectAllForActiveRole = async function (enable) {
+  const role = appState._activeRbacRole || getDefaultRbacRoleForEditor();
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const ceiling = appState.rbacGlobal || {};
+  const roleCeiling = ceiling[role] || {};
+  const items = RBAC_PERMISSION_GROUPS.flatMap(g => g.items);
+  let changed = 0;
+  for (const it of items) {
+    const ceilActs = Array.isArray(roleCeiling[it.mod]) ? roleCeiling[it.mod] : [];
+    const allowedByRoot = isRoot || ceilActs.includes('*') || ceilActs.includes(it.act) || canUserAccessModule(it.mod, it.act);
+    if (!allowedByRoot) continue;
+    const matrix = Object.keys(appState.rbacEffective || {}).length ? appState.rbacEffective : {};
+    const acts = Array.isArray((matrix[role] || {})[it.mod]) ? (matrix[role] || {})[it.mod] : [];
+    const currentlyOn = acts.includes('*') || acts.includes(it.act);
+    if (currentlyOn === !!enable) continue;
+    const res = await apiFetch('/api/rbac-policy/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scopeType: 'role',
+        role,
+        module: it.mod,
+        action: it.act,
+        enabled: !!enable,
+        scope: isRoot ? 'global' : appState.activeInstitutionId
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      if (data.effectiveMatrix) appState.rbacEffective = data.effectiveMatrix;
+      else applyRbacGrantToMatrix(appState.rbacEffective, role, it.mod, it.act, !!enable);
+      changed++;
+    }
+  }
+  renderRbacPolicyMatrix();
+  showToast(`${enable ? 'Enabled' : 'Disabled'} ${changed} permission${changed === 1 ? '' : 's'} for ${RBAC_ROLE_LABELS[role] || role}.`);
+};
+
+window.rbacCopyPermissionsFromRole = async function () {
+  const targetRole = appState._activeRbacRole || getDefaultRbacRoleForEditor();
+  const sourceRole = document.getElementById('rbac-copy-from-role')?.value || '';
+  if (!sourceRole || sourceRole === targetRole) {
+    showToast('Choose a different source role to copy from.');
+    return;
+  }
+  const ok = await showCustomConfirm({
+    title: 'Copy role permissions',
+    message: `Replace permissions for ${RBAC_ROLE_LABELS[targetRole] || targetRole} with those from ${RBAC_ROLE_LABELS[sourceRole] || sourceRole}?`,
+    confirmText: 'Copy permissions',
+    type: 'warning'
+  });
+  if (!ok) return;
+  const matrix = Object.keys(appState.rbacEffective || {}).length ? appState.rbacEffective : (appState.config.rbac_granular_matrix || {});
+  const sourceMap = matrix[sourceRole] || {};
+  const targetMap = matrix[targetRole] || {};
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const allItems = RBAC_PERMISSION_GROUPS.flatMap(g => g.items);
+  // Disable extras on target, then enable source grants.
+  for (const it of allItems) {
+    const srcActs = Array.isArray(sourceMap[it.mod]) ? sourceMap[it.mod] : [];
+    const tgtActs = Array.isArray(targetMap[it.mod]) ? targetMap[it.mod] : [];
+    const want = srcActs.includes('*') || srcActs.includes(it.act);
+    const have = tgtActs.includes('*') || tgtActs.includes(it.act);
+    if (want === have) continue;
+    await apiFetch('/api/rbac-policy/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scopeType: 'role',
+        role: targetRole,
+        module: it.mod,
+        action: it.act,
+        enabled: want,
+        scope: isRoot ? 'global' : appState.activeInstitutionId
+      })
+    }).then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.effectiveMatrix) appState.rbacEffective = data.effectiveMatrix;
+    }).catch(() => {});
+  }
+  await loadRbacPolicyPage();
+  showToast(`Copied permissions from ${RBAC_ROLE_LABELS[sourceRole] || sourceRole}.`);
 };
 
 function renderAdminStudentsTable() {
@@ -10158,12 +10264,15 @@ async function loadAdminPaymentGateway() {
     const badge = document.getElementById('pg-ready-badge');
     const ready = Boolean(gw.providerReady);
     if (badge) {
-      badge.textContent = ready ? 'Ready' : 'Incomplete';
+      badge.textContent = ready ? 'Credentials present' : 'Incomplete';
       badge.className = `text-[11px] px-2.5 py-0.5 rounded-xl ${ready ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`;
+      badge.title = ready ? 'Stored credentials look complete — not a live provider connection test.' : 'Save required credentials for the selected gateway.';
     }
     const siteUrlLabel = document.getElementById('pg-site-url-label');
     if (siteUrlLabel && data.siteUrl) siteUrlLabel.textContent = data.siteUrl;
     appState.paymentGatewayLinks = data.links || null;
+    appState.paymentGatewayReady = ready;
+    appState.paymentGatewayProvider = gw.provider || document.getElementById('pg-provider')?.value || 'razorpay';
     renderGatewayLinks();
     if (typeof window.onPaymentProviderChange === 'function') window.onPaymentProviderChange();
   } catch (e) {}
@@ -10400,9 +10509,25 @@ window.rejectPaymentOrder = async function (orderId) {
   }
 };
 
+function populateBankConfigBranchSelect() {
+  const sel = document.getElementById('bank-config-branch');
+  if (!sel) return;
+  const current = sel.value;
+  const branches = Array.isArray(appState.branches) ? appState.branches : [];
+  sel.innerHTML = `<option value="">Organisation defaults</option>` + branches.map(b => {
+    const code = b.code || b.id;
+    return `<option value="${escHtml(code)}">${escHtml(b.name || code)}</option>`;
+  }).join('');
+  if ([...sel.options].some(o => o.value === current)) sel.value = current;
+}
+
 async function loadTenantBankDetails() {
   try {
-    const res = await apiFetch(`/api/tenant/bank-details?institutionId=${encodeURIComponent(appState.activeInstitutionId || 'inst_default')}`);
+    populateBankConfigBranchSelect();
+    const branchId = document.getElementById('bank-config-branch')?.value || '';
+    const qs = new URLSearchParams({ institutionId: appState.activeInstitutionId || 'inst_default' });
+    if (branchId) qs.set('branchId', branchId);
+    const res = await apiFetch(`/api/tenant/bank-details?${qs.toString()}`);
     const data = await res.json();
     if (!res.ok || !data.success) return;
     const b = data.bankDetails || data.bank || {};
@@ -10423,18 +10548,68 @@ async function loadTenantBankDetails() {
     if (btChk) btChk.checked = b.bankTransferEnabled !== false && Number(b.bankTransferEnabled) !== 0;
     const nbChk = document.getElementById('bank-netbanking-enabled');
     if (nbChk) nbChk.checked = b.netBankingEnabled !== false && Number(b.netBankingEnabled) !== 0;
+
+    const revertBtn = document.getElementById('bank-revert-branch-btn');
+    if (revertBtn) revertBtn.classList.toggle('hidden', !branchId);
+    const banner = document.getElementById('bank-scope-banner');
+    if (banner) {
+      if (branchId) {
+        const overrides = Array.isArray(b.overrides) ? b.overrides : [];
+        banner.classList.remove('hidden');
+        banner.textContent = overrides.length
+          ? `Branch override active (${overrides.length} field${overrides.length === 1 ? '' : 's'}). Other fields inherit organisation defaults.`
+          : 'Editing branch scope — currently fully inherited from organisation defaults. Saving will create branch overrides.';
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
     if (typeof window.renderAdminUpiPreview === 'function') window.renderAdminUpiPreview();
   } catch (e) {}
 }
 
+window.revertBranchPaymentOverrides = async function () {
+  const branchId = document.getElementById('bank-config-branch')?.value || '';
+  if (!branchId) return;
+  const ok = await showCustomConfirm({
+    title: 'Revert branch payments',
+    message: 'Remove all payment overrides for this branch and use organisation defaults?',
+    confirmText: 'Revert',
+    type: 'warning'
+  });
+  if (!ok) return;
+  const res = await apiFetch('/api/tenant/bank-details', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      institutionId: appState.activeInstitutionId || 'inst_default',
+      branchId,
+      revertToOrganisation: true
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok && data.success !== false) {
+    showToast('Branch payment details reverted to organisation defaults.');
+    await loadTenantBankDetails();
+  } else {
+    showLightbox({ title: 'Revert failed', message: data.error || 'Unable to revert branch payment details.', type: 'error' });
+  }
+};
+
+function oxyfitIsValidUpiVpa(vpa) {
+  const v = String(vpa || '').trim().toLowerCase();
+  return /^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,63}$/.test(v);
+}
+
 window.renderAdminUpiPreview = function () {
   const getV = (id) => document.getElementById(id)?.value.trim() || '';
-  const upiId = getV('bank-upi-id');
+  const upiIdRaw = getV('bank-upi-id');
+  const upiId = upiIdRaw.toLowerCase();
   const payeeName = getV('bank-upi-payee-name');
   const brandName = getV('bank-upi-brand-name');
   const branchLabel = getV('bank-upi-branch-label');
   const logoUrl = getV('bank-upi-logo-url');
   const enabled = document.getElementById('bank-upi-enabled')?.checked !== false;
+  const vpaValid = oxyfitIsValidUpiVpa(upiId);
 
   const brandEl = document.getElementById('bank-upi-preview-brand');
   if (brandEl) brandEl.textContent = brandName || appState.config?.appTitle || 'Brand Name';
@@ -10443,42 +10618,71 @@ window.renderAdminUpiPreview = function () {
   const payeeEl = document.getElementById('bank-upi-preview-payee');
   if (payeeEl) payeeEl.textContent = payeeName || brandName || 'Payee Name';
   const vpaEl = document.getElementById('bank-upi-preview-vpa');
-  if (vpaEl) vpaEl.textContent = upiId || 'vpa@bank';
+  if (vpaEl) {
+    vpaEl.textContent = upiId || 'vpa@bank';
+    vpaEl.classList.toggle('text-red-600', !!upiId && !vpaValid);
+  }
+  const errEl = document.getElementById('bank-upi-preview-error');
+  if (errEl) {
+    if (!upiId) {
+      errEl.textContent = 'Enter a UPI ID (VPA) to preview QR';
+      errEl.classList.remove('hidden');
+    } else if (!vpaValid) {
+      errEl.textContent = 'Invalid VPA format. Use name@bank (letters, numbers, . _ -).';
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.classList.add('hidden');
+    }
+  }
 
   const logoImg = document.getElementById('bank-upi-preview-logo');
   const logoFb = document.getElementById('bank-upi-preview-logo-fallback');
   if (logoImg && logoFb) {
     if (logoUrl) {
       logoImg.src = logoUrl;
+      logoImg.classList.remove('hidden');
       logoImg.style.display = '';
       logoFb.classList.add('hidden');
-      logoImg.onerror = () => { logoImg.style.display = 'none'; logoFb.classList.remove('hidden'); };
+      logoImg.onerror = () => { logoImg.classList.add('hidden'); logoImg.style.display = 'none'; logoFb.classList.remove('hidden'); };
     } else {
+      logoImg.classList.add('hidden');
       logoImg.style.display = 'none';
       logoFb.classList.remove('hidden');
     }
   }
   const disabledNote = document.getElementById('bank-upi-preview-disabled');
-  if (disabledNote) disabledNote.classList.toggle('hidden', enabled && !!upiId);
+  if (disabledNote) disabledNote.classList.toggle('hidden', enabled && vpaValid);
 
   const qr = document.getElementById('bank-upi-preview-qr');
-  if (qr) {
-    if (!upiId || typeof QRCode === 'undefined') {
-      qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center">Enter a UPI ID (VPA) to preview QR</div>';
-      return;
-    }
-    const params = new URLSearchParams();
-    params.set('pa', upiId);
-    params.set('pn', (payeeName || brandName || appState.config?.appTitle || 'OxyFit').replace(/\s+/g, '_'));
-    params.set('cu', 'INR');
-    params.set('am', '1.00');
-    const tn = branchLabel || brandName;
-    if (tn) params.set('tn', tn);
-    const sampleUrl = `upi://pay?${params.toString()}`;
-    QRCode.toDataURL(sampleUrl, { width: 140, margin: 1, errorCorrectionLevel: 'M' })
-      .then(url => { qr.innerHTML = `<img src="${url}" class="w-32 h-32" alt="UPI QR preview">`; })
-      .catch(() => { qr.innerHTML = '<div class="text-[11px] text-slate-500 p-2 text-center">QR preview unavailable</div>'; });
+  if (!qr) return;
+  if (!upiId || !vpaValid) {
+    qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center max-w-[9rem]">Enter a valid UPI ID (VPA) to preview QR</div>';
+    return;
   }
+  if (typeof QRCode === 'undefined' || typeof QRCode.toDataURL !== 'function') {
+    qr.innerHTML = '<div class="text-[11px] text-amber-700 p-2 text-center">QR library not loaded — refresh the page</div>';
+    return;
+  }
+  const params = new URLSearchParams();
+  params.set('pa', upiId);
+  params.set('pn', payeeName || brandName || appState.config?.appTitle || 'OxyFit');
+  params.set('cu', 'INR');
+  const sampleAmt = getV('bank-upi-preview-amount') || '1.00';
+  if (sampleAmt) params.set('am', Number(sampleAmt).toFixed(2));
+  const tn = branchLabel || brandName;
+  if (tn) params.set('tn', tn.slice(0, 50));
+  const sampleUrl = `upi://pay?${params.toString()}`;
+  const token = `${upiId}|${params.get('pn')}|${params.get('am')}|${tn}`;
+  if (qr.dataset.previewToken === token && qr.querySelector('img')) return;
+  qr.dataset.previewToken = token;
+  QRCode.toDataURL(sampleUrl, { width: 160, margin: 1, errorCorrectionLevel: 'M' })
+    .then(url => {
+      if (qr.dataset.previewToken !== token) return;
+      qr.innerHTML = `<img src="${url}" class="w-36 h-36" width="144" height="144" alt="UPI QR preview for ${escHtml(upiId)}">`;
+    })
+    .catch(() => {
+      qr.innerHTML = '<div class="text-[11px] text-red-600 p-2 text-center">Could not generate QR preview</div>';
+    });
 };
 
 async function loadMemberPortal() {
@@ -11452,42 +11656,45 @@ function renderGatewayLinks() {
   const body = document.getElementById('pg-links-body');
   const links = appState.paymentGatewayLinks || {};
   if (!body) return;
-  const cards = [
-    { key: 'razorpay', label: 'Razorpay', dashboardHint: 'Dashboard → Webhooks: add endpoint at the webhook URL below. Events: payment.captured, payment.failed, order.paid.' },
-    { key: 'stripe', label: 'Stripe', dashboardHint: 'Dashboard → Webhooks → Add endpoint. Event: checkout.session.completed. Signing secret = your Webhook Secret above.' },
-    { key: 'cashfree', label: 'Cashfree', dashboardHint: 'Dashboard → Webhook configuration. Events: PAYMENT_SUCCESS_WEBHOOK, PAYMENT_FAILED_WEBHOOK. Signature secret = your Secret Key above.' },
-    { key: 'billdesk', label: 'BillDesk', dashboardHint: 'Return URL handles browser POST/redirect; webhook URL receives the JWS transaction_response.' }
-  ];
-  let html = '';
-  for (const c of cards) {
-    const info = links[c.key] || {};
-    const active = (document.getElementById('pg-provider')?.value || 'razorpay') === c.key;
-    const webhookUrl = info.webhookUrl || '';
-    const returnUrl = info.returnUrl || '';
-    html += `
-      <div class="border rounded-xl p-3 ${active ? 'ring-2 ring-emerald-500 bg-emerald-50' : 'bg-white border-slate-200'}" data-provider="${c.key}">
-        <div class="flex items-center gap-2 mb-2">
-          <div class="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold">${c.label.charAt(0)}</div>
-          <div class="font-semibold text-slate-800 text-sm">${c.label}</div>
-          ${active ? '<span class="ml-auto text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Active</span>' : ''}
+  const selected = (document.getElementById('pg-provider')?.value || 'razorpay').toLowerCase();
+  const mode = (document.getElementById('pg-mode')?.value || 'test').toLowerCase();
+  const cards = {
+    razorpay: { label: 'Razorpay', dashboardHint: 'Dashboard → Webhooks: add the webhook URL below. Events: payment.captured, payment.failed, order.paid.', docs: 'https://razorpay.com/docs/webhooks/' },
+    stripe: { label: 'Stripe', dashboardHint: 'Dashboard → Webhooks → Add endpoint. Event: checkout.session.completed. Signing secret = Webhook Secret above.', docs: 'https://dashboard.stripe.com/webhooks' },
+    cashfree: { label: 'Cashfree', dashboardHint: 'Dashboard → Webhook configuration. Events: PAYMENT_SUCCESS_WEBHOOK, PAYMENT_FAILED_WEBHOOK.', docs: 'https://docs.cashfree.com/docs/webhooks' },
+    billdesk: { label: 'BillDesk', dashboardHint: 'Return URL handles browser POST/redirect; webhook URL receives the JWS transaction_response.', docs: 'https://docs.billdesk.com/' }
+  };
+  const c = cards[selected] || cards.razorpay;
+  const info = links[selected] || {};
+  const webhookUrl = info.webhookUrl || '';
+  const returnUrl = info.returnUrl || '';
+  const ready = !!(appState.paymentGatewayReady && (appState.paymentGatewayProvider || selected) === selected);
+  body.innerHTML = `
+    <div class="border rounded-xl p-3.5 ring-2 ring-emerald-500 bg-emerald-50/70 space-y-2.5" data-provider="${escHtml(selected)}">
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="font-semibold text-slate-900 text-sm">${escHtml(c.label)} setup</div>
+        <span class="text-[10px] px-2 py-0.5 rounded-full border ${mode === 'live' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-600 border-slate-200'}">${mode === 'live' ? 'Live / Production' : 'Sandbox / Test'}</span>
+        <span class="text-[10px] px-2 py-0.5 rounded-full border ${ready ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}">${ready ? 'Credentials present' : 'Credentials incomplete'}</span>
+      </div>
+      <p class="text-[11px] text-slate-600 leading-relaxed">${escHtml(c.dashboardHint)}</p>
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-2">
+          <div class="font-mono text-[10px] text-slate-400 w-16 shrink-0">Webhook</div>
+          <div class="flex-1 truncate text-[11px] text-slate-800 font-mono">${escHtml(webhookUrl || '—')}</div>
+          <button type="button" onclick="oxyfitCopyText('${escHtmlJs(webhookUrl)}', 'Webhook URL')" class="text-[10px] text-indigo-600 underline shrink-0">Copy</button>
         </div>
-        <div class="text-[11px] text-slate-500 mb-1.5">${c.dashboardHint}</div>
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-2">
-            <div class="font-mono text-[10px] text-slate-400 w-16">Webhook</div>
-            <div class="flex-1 truncate text-[11px] text-slate-700">${escHtml(webhookUrl || '—')}</div>
-            <button type="button" onclick="oxyfitCopyText('${escHtmlJs(webhookUrl)}', 'Webhook URL')" class="text-[10px] text-indigo-600 underline">Copy</button>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="font-mono text-[10px] text-slate-400 w-16">Return</div>
-            <div class="flex-1 truncate text-[11px] text-slate-700">${escHtml(returnUrl || '—')}</div>
-            <button type="button" onclick="oxyfitCopyText('${escHtmlJs(returnUrl)}', 'Return URL')" class="text-[10px] text-indigo-600 underline">Copy</button>
-          </div>
+        <div class="flex items-center gap-2">
+          <div class="font-mono text-[10px] text-slate-400 w-16 shrink-0">Return</div>
+          <div class="flex-1 truncate text-[11px] text-slate-800 font-mono">${escHtml(returnUrl || '—')}</div>
+          <button type="button" onclick="oxyfitCopyText('${escHtmlJs(returnUrl)}', 'Return URL')" class="text-[10px] text-indigo-600 underline shrink-0">Copy</button>
         </div>
       </div>
-    `;
-  }
-  body.innerHTML = html;
+      <a href="${escHtml(c.docs)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:underline">
+        <span class="material-symbols-outlined text-sm">open_in_new</span>
+        <span>Provider documentation</span>
+      </a>
+      <p class="text-[10px] text-slate-500">Status reflects stored credentials only — not a live connection test with the provider.</p>
+    </div>`;
 }
 
 function escHtmlJs(s) {
@@ -11551,13 +11758,20 @@ function setupSupportAndMemberPortalHandlers() {
     const submitBtn = form.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
+      const upiId = (document.getElementById('bank-upi-id')?.value.trim() || '').toLowerCase();
+      if (upiId && !oxyfitIsValidUpiVpa(upiId)) {
+        showLightbox({ title: 'Invalid UPI ID', message: 'Use a valid VPA such as name@bank before saving.', type: 'error' });
+        return;
+      }
+      const branchId = document.getElementById('bank-config-branch')?.value || '';
       const payload = {
         institutionId: appState.activeInstitutionId || 'inst_default',
+        branchId: branchId || undefined,
         bankName: document.getElementById('bank-name')?.value.trim() || '',
         bankAccountName: document.getElementById('bank-account-name')?.value.trim() || '',
         bankAccountNumber: document.getElementById('bank-account-number')?.value.trim() || '',
         bankIfsc: document.getElementById('bank-ifsc')?.value.trim().toUpperCase() || '',
-        upiId: document.getElementById('bank-upi-id')?.value.trim() || '',
+        upiId,
         upiPayeeName: document.getElementById('bank-upi-payee-name')?.value.trim() || '',
         upiBrandName: document.getElementById('bank-upi-brand-name')?.value.trim() || '',
         upiLogoUrl: document.getElementById('bank-upi-logo-url')?.value.trim() || '',
@@ -11570,7 +11784,7 @@ function setupSupportAndMemberPortalHandlers() {
       const res = await apiFetch('/api/tenant/bank-details', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        showToast('Institution bank & UPI details updated.');
+        showToast(branchId ? 'Branch bank & UPI details updated.' : 'Organisation bank & UPI details updated.');
         await loadTenantBankDetails();
       }
       else showLightbox({ title: 'Error', message: data.error || 'Could not save bank details.', type: 'error' });

@@ -555,26 +555,22 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
     }
 
-    // 3. Tenant-Admin Bank & UPI Payment Details
+    // 3. Tenant-Admin Bank & UPI Payment Details (organisation + optional branch override)
     if ($path === '/tenant/bank-details') {
+        require_once __DIR__ . '/../../includes/services/branch_payments.php';
         if ($method === 'GET') {
             $user = requireAuth();
             $instId = (isRootUser($user) && !empty($_GET['institutionId'])) ? trim($_GET['institutionId']) : ($user['institutionId'] ?? 'inst_default');
-            try {
-                $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, bankTransferEnabled, netBankingEnabled, paymentInstructions FROM institutions WHERE id = ?");
-                $stmt->execute([$instId]);
-                $row = $stmt->fetch() ?: [];
-            } catch (Throwable $e) {
-                $stmt = $db->prepare("SELECT id, name, logoUrl, bankName, bankAccountName, bankAccountNumber, bankIfsc, upiId, upiPayeeName, upiBrandName, upiLogoUrl, upiBranchLabel, upiEnabled, paymentInstructions FROM institutions WHERE id = ?");
-                $stmt->execute([$instId]);
-                $row = $stmt->fetch() ?: [];
-            }
-            if ($row) {
-                $row['upiEnabled'] = ((int)($row['upiEnabled'] ?? 1)) === 1;
-                $row['bankTransferEnabled'] = ((int)($row['bankTransferEnabled'] ?? 1)) === 1;
-                $row['netBankingEnabled'] = ((int)($row['netBankingEnabled'] ?? 1)) === 1;
-            }
-            jsonResponse(['success' => true, 'bankDetails' => $row]);
+            $branchId = trim((string)($_GET['branchId'] ?? ''));
+            $effective = oxyfitResolveEffectivePaymentConfig($db, $instId, $branchId !== '' ? $branchId : null);
+            $orgDefaults = oxyfitInstitutionPaymentDefaults($db, $instId);
+            jsonResponse([
+                'success' => true,
+                'bankDetails' => $effective,
+                'organisationDefaults' => $orgDefaults,
+                'scope' => ($branchId !== '' ? 'branch' : 'organisation'),
+                'branchId' => $branchId !== '' ? $branchId : null,
+            ]);
         }
         if ($method === 'POST') {
             $user = requireAuth();
@@ -583,6 +579,28 @@ function handleSupportAndMemberRoutes($path, $method) {
             }
             $body = getJsonBody();
             $instId = (isRootUser($user) && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
+            $branchId = trim((string)($body['branchId'] ?? ''));
+            $revertBranch = !empty($body['revertToOrganisation']);
+
+            // Branch-level override (or revert to organisation defaults)
+            if ($branchId !== '' && strcasecmp($branchId, 'all') !== 0) {
+                try {
+                    $saved = oxyfitSaveBranchPaymentOverride($db, $instId, $branchId, $body, $revertBranch);
+                } catch (InvalidArgumentException $ex) {
+                    jsonError($ex->getMessage(), 400);
+                }
+                logAudit('settings', $revertBranch ? 'branch_payment_reverted' : 'branch_payment_updated', 'branch', $branchId, ($revertBranch ? 'Reverted' : 'Updated') . " branch payment details for {$branchId} ({$instId}).", ['overrides' => $saved['overrides'] ?? []], $user, $instId, $branchId);
+                jsonResponse(['success' => true, 'bankDetails' => $saved, 'message' => $revertBranch ? 'Branch payment details reverted to organisation defaults.' : 'Branch bank & UPI payment details saved.']);
+            }
+
+            if (!empty($body['upiId'])) {
+                $vpaCheck = oxyfitValidateUpiVpa((string)$body['upiId']);
+                if (!$vpaCheck['ok']) {
+                    jsonError($vpaCheck['error'], 400);
+                }
+                $body['upiId'] = $vpaCheck['vpa'];
+            }
+
             $columnMap = [
                 'bankName' => 'bankName',
                 'bankAccountName' => 'bankAccountName',
@@ -610,12 +628,16 @@ function handleSupportAndMemberRoutes($path, $method) {
                     $params[] = filter_var($body[$toggleCol], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === true ? 1 : 0;
                 }
             }
+            if (empty($sets)) {
+                jsonError('No payment fields provided to update.', 400);
+            }
             $sets[] = "updatedAt = ?";
             $params[] = date('c');
             $params[] = $instId;
             $db->prepare("UPDATE institutions SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
-            logAudit('settings', 'bank_details_updated', 'institution', $instId, "Updated payment bank/UPI details for tenant {$instId}.", [], $user, $instId);
-            jsonResponse(['success' => true, 'message' => 'Bank & UPI payment details saved cleanly.']);
+            logAudit('settings', 'bank_details_updated', 'institution', $instId, "Updated organisation payment bank/UPI details for tenant {$instId}.", [], $user, $instId);
+            $effective = oxyfitResolveEffectivePaymentConfig($db, $instId, null);
+            jsonResponse(['success' => true, 'bankDetails' => $effective, 'message' => 'Organisation bank & UPI payment details saved.']);
         }
     }
 
@@ -678,6 +700,9 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
 
         $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
+        $mBranchForPay = $student['branchId'] ?? ($user['branchId'] ?? 'HQ');
+        require_once __DIR__ . '/../../includes/services/branch_payments.php';
+        $effectivePay = oxyfitResolveEffectivePaymentConfig($db, $instId, $mBranchForPay);
 
         $gwSettings = getPaymentGatewaySettings($db);
 
@@ -735,19 +760,21 @@ function handleSupportAndMemberRoutes($path, $method) {
             'attendanceLogs' => $attendanceLogs,
             'schedules' => $schedules,
             'bankDetails' => [
-                'bankName' => $instInfo['bankName'] ?? '',
-                'bankAccountName' => $instInfo['bankAccountName'] ?? '',
-                'bankAccountNumber' => $instInfo['bankAccountNumber'] ?? '',
-                'bankIfsc' => $instInfo['bankIfsc'] ?? '',
-                'upiId' => $instInfo['upiId'] ?? '',
-                'upiPayeeName' => $instInfo['upiPayeeName'] ?? '',
-                'upiBrandName' => $instInfo['upiBrandName'] ?? '',
-                'upiLogoUrl' => $instInfo['upiLogoUrl'] ?? '',
-                'upiBranchLabel' => $instInfo['upiBranchLabel'] ?? '',
-                'upiEnabled' => ((int)($instInfo['upiEnabled'] ?? 1)) === 1,
-                'bankTransferEnabled' => ((int)($instInfo['bankTransferEnabled'] ?? 1)) === 1,
-                'netBankingEnabled' => ((int)($instInfo['netBankingEnabled'] ?? 1)) === 1,
-                'paymentInstructions' => $instInfo['paymentInstructions'] ?? ''
+                'bankName' => $effectivePay['bankName'] ?? '',
+                'bankAccountName' => $effectivePay['bankAccountName'] ?? '',
+                'bankAccountNumber' => $effectivePay['bankAccountNumber'] ?? '',
+                'bankIfsc' => $effectivePay['bankIfsc'] ?? '',
+                'upiId' => $effectivePay['upiId'] ?? '',
+                'upiPayeeName' => $effectivePay['upiPayeeName'] ?? '',
+                'upiBrandName' => $effectivePay['upiBrandName'] ?? '',
+                'upiLogoUrl' => $effectivePay['upiLogoUrl'] ?? '',
+                'upiBranchLabel' => $effectivePay['upiBranchLabel'] ?? '',
+                'upiEnabled' => !empty($effectivePay['upiEnabled']),
+                'bankTransferEnabled' => !empty($effectivePay['bankTransferEnabled']),
+                'netBankingEnabled' => !empty($effectivePay['netBankingEnabled']),
+                'paymentInstructions' => $effectivePay['paymentInstructions'] ?? '',
+                'source' => $effectivePay['source'] ?? 'organisation',
+                'inherited' => !empty($effectivePay['inherited']),
             ],
             'paymentGateway' => [
                 'enabled' => (bool)$gwSettings['enabled'],
@@ -998,12 +1025,18 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         // --- UPI: generate dynamic UPI payload + pending order ---
         if ($mode === 'upi') {
-            $inst = oxyfitLoadInstitutionPaymentInfo($db, $instId);
+            require_once __DIR__ . '/../../includes/services/branch_payments.php';
+            $inst = oxyfitResolveEffectivePaymentConfig($db, $instId, $payer['branchId'] ?? null);
             $upiId = trim((string)($inst['upiId'] ?? ''));
             if ($upiId === '') {
                 jsonError('UPI ID (VPA) is not configured for this institution yet. Please use bank transfer.', 400);
             }
-            if (((int)($inst['upiEnabled'] ?? 1)) !== 1) {
+            $vpaOk = oxyfitValidateUpiVpa($upiId);
+            if (!$vpaOk['ok']) {
+                jsonError('Configured UPI ID is invalid. Please contact the administration.', 400);
+            }
+            $upiId = $vpaOk['vpa'];
+            if (empty($inst['upiEnabled'])) {
                 jsonError('UPI payments are currently disabled for this institution. Please use bank transfer.', 400);
             }
             $payloadUrl = oxyfitUpiPayloadUrl($inst, $amount, $customerUpi);

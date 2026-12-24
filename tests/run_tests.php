@@ -3005,5 +3005,70 @@ assertTrue(
     'OIDC start is rejected when no provider is configured (does not break password login)'
 );
 
+// Branch payment inheritance + VPA validation + selected gateway links UI
+require_once $rootDir . '/includes/services/branch_payments.php';
+require_once $rootDir . '/includes/services/identifiers.php';
+$vpaOk = oxyfitValidateUpiVpa('academy@oksbi');
+$vpaBad = oxyfitValidateUpiVpa('not-a-vpa');
+assertTrue(!empty($vpaOk['ok']) && empty($vpaBad['ok']), 'UPI VPA validator accepts NPCI-style IDs and rejects invalid values');
+
+$rBadVpa = httpReq('POST', '/api/tenant/bank-details', [
+    'institutionId' => 'inst_default',
+    'upiId' => 'invalid'
+], $rootToken);
+assertTrue($rBadVpa['code'] === 400, 'Organisation bank details reject invalid UPI VPA');
+
+// Danger-zone wipe earlier in the suite removes custom branches — recreate one for payment override coverage.
+$rPayBranch = httpReq('POST', '/api/branches', [
+    'institutionId' => 'inst_default',
+    'name' => 'Payment Desk Branch',
+    'code' => 'PAYDESK',
+    'city' => 'Jaipur'
+], $rootToken);
+$rBranchPay = httpReq('POST', '/api/tenant/bank-details', [
+    'institutionId' => 'inst_default',
+    'branchId' => 'PAYDESK',
+    'upiId' => 'north.desk@oksbi',
+    'upiPayeeName' => 'North Desk',
+    'upiEnabled' => true
+], $rootToken);
+$rBranchGet = httpReq('GET', '/api/tenant/bank-details?institutionId=inst_default&branchId=PAYDESK', null, $rootToken);
+$branchPay = $rBranchGet['json']['bankDetails'] ?? [];
+assertTrue(
+    ($rPayBranch['code'] === 200 || $rPayBranch['code'] === 409) &&
+    $rBranchPay['code'] === 200 &&
+    ($branchPay['upiId'] ?? '') === 'north.desk@oksbi' &&
+    ($branchPay['source'] ?? '') === 'branch' &&
+    in_array('upiId', $branchPay['overrides'] ?? [], true),
+    'Branch payment overrides persist and report inheritance metadata'
+);
+httpReq('POST', '/api/tenant/bank-details', [
+    'institutionId' => 'inst_default',
+    'branchId' => 'PAYDESK',
+    'revertToOrganisation' => true
+], $rootToken);
+
+$pgAppSrc = (string)file_get_contents($rootDir . '/app.js');
+$pgIdxSrc = (string)file_get_contents($rootDir . '/index.php');
+assertTrue(
+    strpos($pgIdxSrc, 'selected gateway only') !== false &&
+    strpos($pgAppSrc, "const selected = (document.getElementById('pg-provider')") !== false &&
+    strpos($pgAppSrc, 'Credentials present') !== false &&
+    strpos($pgAppSrc, 'for (const c of cards)') === false,
+    'Payment gateway setup links render only the selected provider'
+);
+assertTrue(
+    strpos($pgAppSrc, 'oxyfitIsValidUpiVpa') !== false &&
+    strpos($pgAppSrc, 'rbacSelectAllForActiveRole') !== false &&
+    strpos($pgAppSrc, 'rbacCopyPermissionsFromRole') !== false,
+    'RBAC select-all/copy and UPI VPA preview helpers are present'
+);
+assertTrue(
+    function_exists('oxyfitResolveDefaultBranchId') &&
+    function_exists('oxyfitGenerateEntityId') &&
+    oxyfitResolveDefaultBranchId(null, 'inst_default') !== '',
+    'Central Ecosystem ID / context helpers are available'
+);
+
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";
 exit($failed > 0 ? 1 : 0);

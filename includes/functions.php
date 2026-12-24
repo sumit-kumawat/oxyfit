@@ -413,15 +413,24 @@ function generateUuid($prefix = 'id') {
 }
 
 function generateStudentId($institutionId = 'inst_default', $branchId = 'HQ') {
-    return generateFormattedEcosystemId(getDB(), 'student', $branchId, $institutionId);
+    if (!function_exists('oxyfitGenerateEntityId')) {
+        require_once __DIR__ . '/services/identifiers.php';
+    }
+    return oxyfitGenerateEntityId(getDB(), 'student', $branchId, $institutionId);
 }
 
 function generateInvoiceNo($studentId = '', $branchId = 'HQ', $institutionId = 'inst_default') {
-    return generateFormattedEcosystemId(getDB(), 'invoice', $branchId, $institutionId);
+    if (!function_exists('oxyfitGenerateEntityId')) {
+        require_once __DIR__ . '/services/identifiers.php';
+    }
+    return oxyfitGenerateEntityId(getDB(), 'invoice', $branchId, $institutionId);
 }
 
 function generateStaffId($branchId = 'HQ', $institutionId = 'inst_default') {
-    return generateFormattedEcosystemId(getDB(), 'staff', $branchId, $institutionId);
+    if (!function_exists('oxyfitGenerateEntityId')) {
+        require_once __DIR__ . '/services/identifiers.php';
+    }
+    return oxyfitGenerateEntityId(getDB(), 'staff', $branchId, $institutionId);
 }
 
 function generateStaffInvoiceNo($staffId = '', $branchId = 'HQ', $institutionId = 'inst_default') {
