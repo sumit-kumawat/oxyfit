@@ -3572,6 +3572,14 @@ function formatMoney(amount) {
   }
 }
 
+function formatDate(value) {
+  if (!value) return '';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${value}T00:00:00` : value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const locale = appState.config?.locale || 'en-IN';
+  try { return d.toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' }); } catch (_) { return d.toDateString(); }
+}
+
 function orgMonthlyFee() {
   return parseFloat(appState.config?.monthlyFee) || 0;
 }
@@ -10841,16 +10849,19 @@ window.loadAdminPaymentOrders = async function () {
     }
     appState.paymentOrders = data.orders || [];
     renderAdminPaymentOrdersTable();
+    loadAdminPartialRequests();
   } catch (e) {
     appState.paymentOrders = [];
     renderAdminPaymentOrdersTable('Network error while loading payment orders.');
   }
 };
 
-function getPaymentOrderStatusBadge(status) {
-  const st = String(status || 'pending').toLowerCase();
+function getPaymentOrderStatusBadge(status, stage = '') {
+  let st = String(status || 'pending').toLowerCase();
+  if (st === 'pending' && stage === 'awaiting_payment') st = 'awaiting_payment';
   const map = {
-    pending: ['Pending Verification', 'bg-amber-50 text-amber-700 border-amber-200'],
+    awaiting_payment: ['Awaiting', 'bg-slate-50 text-slate-600 border-slate-200'],
+    pending: ['Verifying', 'bg-amber-50 text-amber-700 border-amber-200'],
     paid: ['Approved', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
     failed: ['Rejected', 'bg-red-50 text-red-700 border-red-200'],
     expired: ['Expired', 'bg-slate-100 text-slate-600 border-slate-200']
@@ -10923,14 +10934,74 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
       </td>
       <td><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(o.branchId))}</span></td>
       <td class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</td>
-      <td class="font-bold text-slate-900">₹${Number(o.finalPaid ?? o.orderAmount ?? 0).toLocaleString('en-IN')}</td>
+      <td class="font-bold text-slate-900">${escHtml(formatMoney(Number(o.finalPaid ?? o.orderAmount ?? 0)))}${o.partialApprovalId ? '<div class="text-[10px] font-medium text-indigo-600">Approved partial</div>' : ''}</td>
       <td class="font-mono text-[11px] text-slate-700 truncate">${escHtml(ref || customerUpi || '—')}</td>
       <td class="text-[10px] text-slate-500">${escHtml(submitted)}</td>
-      <td>${getPaymentOrderStatusBadge(st)}</td>
+      <td>${getPaymentOrderStatusBadge(st, o.stage)}</td>
       <td class="text-right">${actions}</td>
     </tr>`;
   }).join('');
 }
+
+window.loadAdminPartialRequests = async function () {
+  const wrap = document.getElementById('admin-partial-requests');
+  const tbody = document.getElementById('admin-partial-requests-body');
+  if (!wrap || !tbody) return;
+  const status = document.getElementById('admin-partial-status-filter')?.value || 'requested';
+  try {
+    const res = await apiFetch(`/api/admin/partial-payments?status=${encodeURIComponent(status)}&branch=${encodeURIComponent(appState.activeBranchId || 'all')}`);
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 403) { wrap.classList.add('hidden'); return; }
+    wrap.classList.remove('hidden');
+    const list = (res.ok && data.success) ? (data.requests || []) : [];
+    appState.partialRequests = list;
+    if (!list.length) { tbody.innerHTML = renderEmptyStateRow(6, 'call_split', 'No partial payment requests', 'Requests from members appear here for approval.'); return; }
+    const badge = { requested: 'bg-amber-50 text-amber-700 border-amber-200', approved: 'bg-emerald-50 text-emerald-700 border-emerald-200', rejected: 'bg-red-50 text-red-700 border-red-200', expired: 'bg-slate-100 text-slate-600 border-slate-200', revoked: 'bg-slate-100 text-slate-600 border-slate-200' };
+    tbody.innerHTML = list.map(r => {
+      const items = [];
+      if (r.status === 'requested') {
+        items.push({ icon: 'check_circle', label: 'Approve', onclick: `decidePartialRequest('${escHtmlJs(r.id)}','approve')` });
+        items.push({ icon: 'cancel', label: 'Decline', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','reject')` });
+      } else if (r.status === 'approved') {
+        items.push({ icon: 'block', label: 'Revoke', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','revoke')` });
+      }
+      return `<tr>
+        <td><div class="font-medium text-slate-800 truncate">${escHtml(r.studentName || '—')}</div><div class="text-[10px] text-slate-400 font-mono truncate">${escHtml(r.studentId)}</div></td>
+        <td class="font-bold text-slate-900">${escHtml(formatMoney(r.status === 'approved' ? r.approvedAmount : r.requestedAmount))}</td>
+        <td class="text-slate-600 whitespace-normal">${escHtml(r.reason || '—')}</td>
+        <td class="text-[10px] text-slate-500">${escHtml(formatDate(r.createdAt))}</td>
+        <td><span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${badge[r.status] || badge.expired}">${escHtml(r.status)}</span>${r.decidedByName ? `<div class="text-[10px] text-slate-400 mt-0.5">by ${escHtml(r.decidedByName)}</div>` : ''}</td>
+        <td class="text-right">${items.length ? `<div class="oxy-row-actions-cell flex justify-end">${oxyfitRowActionsHtml(items)}</div>` : ''}</td>
+      </tr>`;
+    }).join('');
+  } catch (_) {
+    tbody.innerHTML = renderEmptyStateRow(6, 'wifi_off', 'Could not load requests', 'Check your connection and try again.');
+  }
+};
+
+window.decidePartialRequest = async function (id, decision) {
+  const r = (appState.partialRequests || []).find(x => x.id === id);
+  if (!r) return;
+  const fields = [{ name: 'note', label: decision === 'approve' ? 'Note for the member (optional)' : 'Reason', type: 'textarea', value: '', placeholder: decision === 'approve' ? 'e.g. Balance due by month end' : 'Explain the decision' }];
+  if (decision === 'approve') fields.unshift({ name: 'approvedAmount', label: 'Approved amount', type: 'number', value: String(r.requestedAmount || ''), required: true });
+  const titles = { approve: 'Approve Partial Payment', reject: 'Decline Partial Payment', revoke: 'Revoke Approval' };
+  const result = await showCustomPrompt({
+    title: titles[decision],
+    message: `${r.studentName || r.studentId} requested ${formatMoney(r.requestedAmount)}.`,
+    confirmText: titles[decision].split(' ')[0],
+    fields
+  });
+  if (!result) return;
+  try {
+    const res = await apiFetch('/api/admin/partial-payments/decide', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, decision, note: String(result.note || '').trim(), approvedAmount: parseFloat(result.approvedAmount || r.requestedAmount) || 0 })
+    });
+    const data = await res.json().catch(() => ({}));
+    showToast(data.message || data.error || 'Done.');
+    if (res.ok) loadAdminPartialRequests();
+  } catch (_) { showToast('Network error — please try again.'); }
+};
 
 window.openStudentProfileFromOrder = function (studentId) {
   if (!studentId) return;
@@ -10946,16 +11017,16 @@ window.approvePaymentOrder = async function (orderId) {
   const amount = Number(order.finalPaid ?? order.orderAmount ?? 0);
   const result = await showCustomPrompt({
     title: 'Approve Payment & Record Fee',
-    message: `Confirm receipt of ₹${amount.toLocaleString('en-IN')} from ${order.studentName || 'student'} (${order.studentId || '—'}) via ${order.provider === 'upi' ? 'UPI' : (order.provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer')}. Approving records the fee receipt and clears dues.`,
+    message: `Confirm receipt of ${formatMoney(amount)} from ${order.studentName || 'student'} (${order.studentId || '—'}) via ${order.provider === 'upi' ? 'UPI' : (order.provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer')}. Approving records the fee receipt and clears dues.`,
     confirmText: 'Approve & Record Fee',
     fields: [
-      { name: 'transactionRef', label: 'Transaction Reference / UTR', type: 'text', value: order.transactionRef || '', required: true, placeholder: 'e.g. 402912345678' },
+      { name: 'transactionRef', label: order.provider === 'upi' ? 'UPI Reference / UTR (optional)' : 'Transaction Reference / UTR', type: 'text', value: order.transactionRef || '', required: order.provider !== 'upi', placeholder: order.provider === 'upi' ? 'Leave blank if confirmed in your UPI / bank app' : 'Enter the bank reference' },
       { name: 'reason', label: 'Verification Note (optional)', type: 'textarea', value: '', placeholder: 'Internal note for audit trail' }
     ]
   });
   if (!result) return;
   const ref = String(result.transactionRef || '').trim();
-  if (!ref) { showToast('Transaction reference / UTR is required.'); return; }
+  if (!ref && order.provider !== 'upi') { showToast('Transaction reference / UTR is required.'); return; }
   try {
     const res = await apiFetch('/api/admin/payment-orders/verify', {
       method: 'POST',
@@ -10981,7 +11052,7 @@ window.rejectPaymentOrder = async function (orderId) {
   const amount = Number(order.finalPaid ?? order.orderAmount ?? 0);
   const result = await showCustomPrompt({
     title: 'Reject Payment Order',
-    message: `Reject ₹${amount.toLocaleString('en-IN')} payment submitted by ${order.studentName || 'student'} (${order.studentId || '—'})? The member will be able to submit a new payment reference.`,
+    message: `Reject ${formatMoney(amount)} payment submitted by ${order.studentName || 'student'} (${order.studentId || '—'})? The member will be able to submit a new payment reference.`,
     confirmText: 'Reject Payment',
     fields: [
       { name: 'reason', label: 'Rejection Reason', type: 'textarea', value: '', placeholder: 'e.g. UTR not found in bank statement' }
@@ -11549,7 +11620,8 @@ function renderMemberDuesSummary(dues) {
   const payEl = document.getElementById('mp-dues-payable');
   const noteEl = document.getElementById('mp-pay-amount-note');
   if (!badge && !dueEl && !paidEl && !payEl) return;
-  const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+  const fmt = (n) => formatMoney(Number(n || 0));
+  renderMemberPartialBox(dues);
   if (!dues || !dues.key) {
     if (badge) { badge.textContent = '—'; badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold'; }
     if (dueEl) dueEl.textContent = fmt(0);
@@ -11581,11 +11653,72 @@ function renderMemberDuesSummary(dues) {
   }
   const amtInput = document.getElementById('mp-pay-amount');
   if (amtInput) {
-    amtInput.readOnly = true;
-    amtInput.value = Number(dues.payable || 0) > 0 ? Number(dues.payable) : '';
+    const approval = dues.partialApproval;
+    const cap = approval ? Math.max(Number(dues.payable || 0), Number(approval.approvedAmount || 0)) : 0;
+    amtInput.readOnly = !approval;
+    amtInput.classList.toggle('bg-slate-50', !approval);
+    amtInput.classList.toggle('cursor-default', !approval);
+    amtInput.setAttribute('aria-readonly', approval ? 'false' : 'true');
+    if (approval) amtInput.max = String(cap); else amtInput.removeAttribute('max');
+    amtInput.value = approval
+      ? (Number(approval.approvedAmount || 0) || Number(dues.payable || 0) || '')
+      : (Number(dues.payable || 0) > 0 ? Number(dues.payable) : '');
     appState.memberAmountTouched = false;
   }
 }
+
+function renderMemberPartialBox(dues) {
+  const box = document.getElementById('mp-partial-box');
+  const statusEl = document.getElementById('mp-partial-status');
+  const btn = document.getElementById('mp-partial-request-btn');
+  if (!box || !statusEl || !btn) return;
+  if (!dues || !dues.key || Number(dues.payable || 0) <= 0) { box.classList.add('hidden'); return; }
+  const approval = dues.partialApproval;
+  const req = dues.partialRequest;
+  box.classList.remove('hidden');
+  let html = 'Need to pay a different amount? Your administrator or manager must approve it first.';
+  let canRequest = true;
+  if (approval) {
+    html = `<span class="font-semibold text-emerald-700">Partial payment approved</span> — you can pay up to ${escHtml(formatMoney(Math.max(Number(dues.payable || 0), Number(approval.approvedAmount || 0))))}${approval.expiresAt ? ` until ${escHtml(formatDate(approval.expiresAt))}` : ''}.`;
+    canRequest = false;
+  } else if (req && req.status === 'requested') {
+    html = `<span class="font-semibold text-amber-700">Partial payment request pending</span> — ${escHtml(formatMoney(req.requestedAmount))} requested on ${escHtml(formatDate(req.createdAt))}.`;
+    canRequest = false;
+  } else if (req && req.status === 'rejected') {
+    html = `<span class="font-semibold text-red-700">Your last partial payment request was declined</span>${req.decisionNote ? ` — ${escHtml(req.decisionNote)}` : '.'}`;
+  }
+  statusEl.innerHTML = html;
+  btn.classList.toggle('hidden', !canRequest);
+}
+
+window.openMemberPartialRequest = function () {
+  showLightbox({
+    title: 'Request a Partial Payment',
+    type: 'info',
+    html: `<form id="mp-partial-form" class="space-y-3 text-left text-xs">
+      <div><label class="block font-semibold text-slate-700 mb-1">Amount you can pay now *</label><input type="number" id="mp-partial-amount" min="1" step="0.01" required class="w-full" placeholder="Enter amount" /></div>
+      <div><label class="block font-semibold text-slate-700 mb-1">Reason *</label><textarea id="mp-partial-reason" rows="3" required maxlength="500" class="w-full" placeholder="Briefly explain why you need to pay in parts"></textarea></div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeLightbox()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-semibold">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold">Send Request</button>
+      </div>
+    </form>`
+  });
+  document.getElementById('mp-partial-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const amount = parseFloat(document.getElementById('mp-partial-amount')?.value || '0');
+    const reason = document.getElementById('mp-partial-reason')?.value.trim() || '';
+    if (!(amount > 0) || !reason) { showToast('Enter an amount and a reason.'); return; }
+    try {
+      const res = await apiFetch('/api/member/partial-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount, reason }) });
+      const data = await res.json();
+      if (!res.ok || !data.success) { showToast(data.error || 'Could not send the request.'); return; }
+      closeLightbox();
+      showToast(data.message || 'Request sent.');
+      await loadMemberPortal();
+    } catch (_) { showToast('Network error — request not sent.'); }
+  });
+};
 
 function renderMemberPayModePanels() {
   const bank = appState.memberBankDetails || {};
@@ -11678,16 +11811,12 @@ function renderMemberPayModePanels() {
   if (utrWrap) utrWrap.classList.toggle('hidden', !(showOrderUi && appState.memberUpiUtrOpen));
   if (statusBox) statusBox.classList.toggle('hidden', !showOrderUi);
   if (orderNote) {
-    if (showOrderUi) {
-      orderNote.classList.remove('hidden');
-      orderNote.textContent = `Order ${order.orderId} • Amount ₹${Number(order.amountDisplay || order.amount || curAmount).toLocaleString('en-IN')}. Scan the QR or tap Open UPI App, then pay in your UPI app. Status is confirmed by the server.`;
-    } else {
-      orderNote.classList.add('hidden');
-    }
+    orderNote.classList.add('hidden');
   }
   if (showOrderUi) renderMemberUpiStatus({
     orderId: order.orderId,
     status: order.serverStatus || order.status || 'pending',
+    stage: order.stage || '',
     isVerified: Boolean(order.isVerified),
     invoiceId: order.invoiceId || '',
     failureReason: order.failureReason || '',
@@ -11751,7 +11880,7 @@ window.renderUpiQrCode = function () {
   const payeeEl = document.getElementById('mp-upi-payee-name');
   if (payeeEl) payeeEl.textContent = payeeName;
   const amountEl = document.getElementById('mp-upi-amount-label');
-  if (amountEl) amountEl.textContent = `₹${amount.toLocaleString('en-IN')}`;
+  if (amountEl) amountEl.textContent = formatMoney(amount);
 
   const order = appState.memberUpiOrder;
   const matchingOrder = order && Number(order.amount) === amount;
@@ -11864,30 +11993,69 @@ function renderMemberUpiStatus(data) {
   const statusBox = document.getElementById('mp-upi-status-box');
   if (!statusBox) return;
   const status = String((data && data.status) || 'pending').toLowerCase();
+  const stage = String((data && data.stage) || (status === 'pending' ? 'awaiting_payment' : status)).toLowerCase();
   const badge = document.getElementById('mp-upi-status-badge');
   const title = document.getElementById('mp-upi-status-title');
   const text = document.getElementById('mp-upi-status-text');
   const orderIdEl = document.getElementById('mp-upi-order-id');
   const refreshBtn = document.getElementById('mp-upi-refresh-status-btn');
+  const confirmBtn = document.getElementById('mp-upi-confirm-paid-btn');
+  const stepsEl = document.getElementById('mp-upi-steps');
   const palette = {
-    paid: { badge: 'bg-emerald-100 text-emerald-800', box: 'bg-emerald-50 border-emerald-200', label: 'Successful', title: 'Payment Verified' },
-    failed: { badge: 'bg-red-100 text-red-800', box: 'bg-red-50 border-red-200', label: 'Failed', title: 'Payment Failed' },
-    expired: { badge: 'bg-slate-200 text-slate-700', box: 'bg-slate-50 border-slate-200', label: 'Expired', title: 'Request Expired' },
-    pending: { badge: 'bg-amber-100 text-amber-800', box: 'bg-amber-50 border-amber-200', label: 'Pending', title: 'Awaiting Server Confirmation' }
+    paid: { badge: 'bg-emerald-100 text-emerald-800', box: 'bg-emerald-50 border-emerald-200', label: 'Successful', title: 'Receipt issued' },
+    failed: { badge: 'bg-red-100 text-red-800', box: 'bg-red-50 border-red-200', label: 'Failed', title: 'Payment not completed' },
+    expired: { badge: 'bg-slate-200 text-slate-700', box: 'bg-slate-50 border-slate-200', label: 'Expired', title: 'Start a new payment' },
+    verifying: { badge: 'bg-indigo-100 text-indigo-800', box: 'bg-indigo-50 border-indigo-200', label: 'Verifying', title: 'Confirmation in progress' },
+    awaiting_payment: { badge: 'bg-amber-100 text-amber-800', box: 'bg-amber-50 border-amber-200', label: 'Pending', title: 'Complete payment in your UPI app' }
   };
-  const p = palette[status] || palette.pending;
+  const p = palette[stage] || palette.awaiting_payment;
   statusBox.className = `rounded-xl border p-2.5 space-y-1.5 text-[11px] ${p.box}`;
   if (badge) { badge.textContent = p.label; badge.className = `px-2 py-0.5 rounded-full text-[10px] font-semibold ${p.badge}`; }
   if (title) title.textContent = p.title;
-  if (text) {
-    if (status === 'paid') text.textContent = data.message || `Payment verified by the server${data.invoiceId ? ` • Receipt ${data.invoiceId}` : ''}.`;
-    else if (status === 'failed') text.textContent = data.failureReason || data.message || 'The payment was not completed. Please retry.';
-    else if (status === 'expired') text.textContent = data.message || 'This payment request has expired. Tap Pay Now to create a new one.';
-    else text.textContent = 'Complete the payment in your UPI app. Confirmation is checked with the server automatically — returning from the UPI app is not treated as payment success.';
+  if (stepsEl) {
+    const order = ['created', 'awaiting_payment', 'verifying', 'paid'];
+    const labels = { created: 'Created', awaiting_payment: 'Pay in app', verifying: 'Verifying', paid: 'Successful' };
+    const reached = ['failed', 'expired'].includes(stage) ? 1 : Math.max(0, order.indexOf(stage));
+    stepsEl.innerHTML = order.map((k, i) => {
+      const done = i < reached || stage === 'paid';
+      const cur = i === reached && stage !== 'paid' && !['failed', 'expired'].includes(stage);
+      const cls = done ? 'bg-emerald-600 text-white' : (cur ? 'bg-white border border-indigo-300 text-indigo-700' : 'bg-white/60 border border-slate-200 text-slate-400');
+      const lbl = (i === order.length - 1 && ['failed', 'expired'].includes(stage)) ? p.label : labels[k];
+      const failCls = (i === order.length - 1 && ['failed', 'expired'].includes(stage)) ? 'bg-red-600 text-white' : cls;
+      return `<li class="rounded-lg py-1 px-1 truncate ${failCls}">${escHtml(lbl)}</li>`;
+    }).join('');
   }
+  if (text) {
+    if (stage === 'paid') text.textContent = data.message || `Payment verified${data.invoiceId ? ` • Receipt ${data.invoiceId}` : ''}.`;
+    else if (stage === 'failed') text.textContent = data.failureReason || data.message || 'The payment was not completed. Please try again.';
+    else if (stage === 'expired') text.textContent = data.message || 'This payment request has expired. Tap Pay Now to start a new one.';
+    else if (stage === 'verifying') text.textContent = data.message || 'Your payment is being verified. The receipt is issued automatically once it is confirmed.';
+    else text.textContent = 'Scan the QR or open your UPI app and pay. Then tap "I have paid" — no reference number needed.';
+  }
+  if (confirmBtn) confirmBtn.classList.toggle('hidden', stage !== 'awaiting_payment');
   if (orderIdEl) orderIdEl.textContent = data && data.orderId ? `Order ${data.orderId}` : '';
-  if (refreshBtn) refreshBtn.classList.toggle('hidden', status !== 'pending');
+  if (refreshBtn) refreshBtn.classList.toggle('hidden', !['awaiting_payment', 'verifying'].includes(stage));
 }
+
+window.confirmMemberUpiPaid = async function () {
+  const order = appState.memberUpiOrder;
+  if (!order || !order.orderId) return;
+  const btn = document.getElementById('mp-upi-confirm-paid-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch('/api/member/payments/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId }) });
+    const data = await res.json();
+    if (!res.ok || !data.success) { showToast(data.error || 'Could not update the payment.'); return; }
+    order.stage = data.stage || 'verifying';
+    order.statusMessage = data.message || '';
+    renderMemberUpiStatus({ orderId: order.orderId, status: 'pending', stage: order.stage, message: order.statusMessage });
+    if (!appState.memberUpiStatusTimer) startMemberUpiStatusPolling(order.orderId);
+  } catch (_) {
+    showToast('Network error — please try again.');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
 window.toggleMemberUpiUtr = function () {
   appState.memberUpiUtrOpen = !appState.memberUpiUtrOpen;
@@ -11918,6 +12086,7 @@ window.refreshMemberUpiStatus = async function (silent = false) {
     const cur = appState.memberUpiOrder;
     if (!cur || cur.orderId !== data.orderId) return; // ignore stale responses
     cur.serverStatus = String(data.status || 'pending').toLowerCase();
+    cur.stage = data.stage || cur.stage;
     cur.isVerified = Boolean(data.isVerified);
     cur.invoiceId = data.invoiceId || '';
     cur.failureReason = data.failureReason || '';
@@ -11932,7 +12101,7 @@ window.refreshMemberUpiStatus = async function (silent = false) {
       renderMemberPayModePanels();
       showLightbox({
         title: 'Payment Successful',
-        message: `${data.message || 'Payment verified and recorded.'}${data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''}<br>Amount: <strong>₹${Number(data.amount || 0).toLocaleString('en-IN')}</strong>`,
+        html: `${escHtml(data.message || 'Payment verified and recorded.')}${data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''}<br>Amount: <strong>${escHtml(formatMoney(Number(data.amount || 0)))}</strong>`,
         type: 'success'
       });
       appState.memberAmountTouched = false;
@@ -11993,7 +12162,7 @@ window.submitMemberGatewayPayment = async function () {
   if (!amount || amount <= 0) { showToast('Enter a valid amount.'); return; }
   const ok = await showCustomConfirm({
     title: 'Confirm Online Payment',
-    message: `Proceed with online gateway payment of ₹${amount.toLocaleString('en-IN')}?`,
+    message: `Proceed with online gateway payment of ${formatMoney(amount)}?`,
     confirmText: 'Pay Online Now',
     type: 'info'
   });
@@ -12503,7 +12672,7 @@ function setupSupportAndMemberPortalHandlers() {
           stopMemberUpiStatusPolling();
           appState.memberUpiOrder = null;
           renderMemberPayModePanels();
-          showLightbox({ title: 'Payment Successful', message: (data.message || 'Payment verified and recorded.') + (data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''), type: 'success' });
+          showLightbox({ title: 'Payment Successful', html: escHtml(data.message || 'Payment verified and recorded.') + (data.invoiceId ? `<br><br>Receipt No: <strong>${escHtml(data.invoiceId)}</strong>` : ''), type: 'success' });
           appState.memberAmountTouched = false;
           await loadMemberPortal();
         } else if (st === 'failed' || st === 'expired') {

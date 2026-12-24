@@ -2,6 +2,7 @@
 // Support Tickets, Candidate/Member Portal, Root Payment Gateway & Tenant Bank Details Routes
 
 require_once __DIR__ . '/../../includes/services/payments.php';
+require_once __DIR__ . '/../../includes/services/partial_payments.php';
 
 
 /**
@@ -676,27 +677,13 @@ function handleSupportAndMemberRoutes($path, $method) {
             $attendanceCount = (int)$aStmt->fetchColumn();
 
             // Server-computed fee status / dynamic payable amount (single source of truth).
-            $paidStmt = $db->prepare("SELECT COALESCE(SUM(COALESCE(finalPaid, amount)), 0) FROM financials WHERE studentId = ? AND institutionId = ? AND LOWER(COALESCE(status, '')) = 'paid'");
-            $paidStmt->execute([$student['studentId'], $instId]);
-            $paidTotal = round((float)$paidStmt->fetchColumn(), 2);
-            $feeState = oxyfitComputeStudentFeeStatus([
-                'admissionDate' => $student['joinDate'] ?? '',
-                'joinDate' => $student['joinDate'] ?? '',
-                'monthlyFee' => $student['monthlyFee'] ?? 0,
-            ], $paidTotal);
-            $payable = $feeState['key'] === 'due' ? (float)$feeState['dueAmount'] : (float)$feeState['expected'];
-            if ($feeState['key'] === 'upcoming') $payable = (float)$feeState['expected'];
-            $dues = [
-                'key' => $feeState['key'],
-                'label' => $feeState['label'],
-                'expected' => (float)$feeState['expected'],
-                'paid' => (float)$feeState['paid'],
-                'dueAmount' => (float)$feeState['dueAmount'],
-                'advanceAmount' => (float)$feeState['advanceAmount'],
-                'payable' => round(max(0.0, $payable), 2),
-                'isUpcoming' => (bool)$feeState['isUpcoming'],
-                'admissionDate' => $feeState['admissionDate'],
-            ];
+            $dues = oxyfitMemberDues($db, $student, $instId);
+            $activePartial = oxyfitActivePartialApproval($db, $instId, (string)$student['studentId']);
+            $lastReq = $db->prepare("SELECT * FROM partial_payment_requests WHERE institutionId = ? AND studentId = ? ORDER BY createdAt DESC LIMIT 1");
+            $lastReq->execute([$instId, $student['studentId']]);
+            $lastReqRow = $lastReq->fetch(PDO::FETCH_ASSOC);
+            $dues['partialApproval'] = $activePartial ? oxyfitPartialRequestRow($activePartial) : null;
+            $dues['partialRequest'] = $lastReqRow ? oxyfitPartialRequestRow($lastReqRow) : null;
         }
 
         $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
@@ -811,18 +798,15 @@ function handleSupportAndMemberRoutes($path, $method) {
             if ($txnRef === '') {
                 $txnRef = 'GW-' . strtoupper(bin2hex(random_bytes(5)));
             }
-        } else {
-            if ($txnRef === '') {
-                jsonError($mode === 'upi'
-                    ? 'UPI transaction reference (UTR) is required to submit this payment.'
-                    : ($mode === 'netbanking'
-                        ? 'Net Banking transaction reference (UTR) is required to submit this payment.'
-                        : 'Transaction / UTR Reference is required for bank transfer.'));
-            }
+        } elseif ($mode !== 'upi' && $txnRef === '') {
+            jsonError($mode === 'netbanking'
+                ? 'Net Banking transaction reference (UTR) is required to submit this payment.'
+                : 'Transaction / UTR Reference is required for bank transfer.');
         }
 
         $payer = oxyfitResolveMemberPayer($db, $user);
         $instId = $payer['institutionId'];
+        $partialApproval = oxyfitAssertMemberPayAmount($db, $user, $payer, $amount);
 
         if ($mode !== 'gateway') {
             $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
@@ -835,12 +819,14 @@ function handleSupportAndMemberRoutes($path, $method) {
             if ($mode === 'netbanking' && ((int)($instInfo['netBankingEnabled'] ?? 1)) !== 1) {
                 jsonError('Net Banking payments are currently disabled for this institution.', 400);
             }
-            $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
-            $dupOrder->execute([$instId, $txnRef]);
-            $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
-            $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
-            if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
-                jsonError('This transaction reference / UTR has already been submitted.', 400);
+            if ($txnRef !== '') {
+                $dupOrder = $db->prepare("SELECT id FROM payment_orders WHERE institutionId = ? AND transactionRef = ? AND provider IN ('upi','bank_transfer','netbanking') LIMIT 1");
+                $dupOrder->execute([$instId, $txnRef]);
+                $dupFin = $db->prepare("SELECT id FROM financials WHERE institutionId = ? AND referenceKey = ? LIMIT 1");
+                $dupFin->execute([$instId, "txn:{$instId}:{$txnRef}"]);
+                if ($dupOrder->fetchColumn() || $dupFin->fetchColumn()) {
+                    jsonError('This transaction reference / UTR has already been submitted.', 400);
+                }
             }
         }
 
@@ -877,6 +863,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'currency' => 'INR',
                 'transactionRef' => $txnRef !== '' ? $txnRef : null,
                 'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
+                'partialApprovalId' => $partialApproval['id'] ?? null,
                 'createdBy' => $user['username'] ?? 'member'
             ]);
             logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
@@ -913,6 +900,7 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         $payer = oxyfitResolveMemberPayer($db, $user);
         $instId = $payer['institutionId'];
+        $partialApproval = oxyfitAssertMemberPayAmount($db, $user, $payer, $amount);
 
         // --- Manual Bank Transfer: UTR / Transaction reference is mandatory (pending admin verification) ---
         if ($mode === 'bank_transfer') {
@@ -951,7 +939,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'currency' => 'INR',
                     'transactionRef' => $txnRef,
                     'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
-                    'createdBy' => $user['username'] ?? 'member'
+                    'partialApprovalId' => $partialApproval['id'] ?? null,
+                'createdBy' => $user['username'] ?? 'member'
                 ]);
                 logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
                     "Member submitted bank transfer of {$amount} (UTR {$txnRef}, pending verification).", [], $user, $instId, $payer['branchId']);
@@ -1005,7 +994,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'currency' => 'INR',
                     'transactionRef' => $txnRef,
                     'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
-                    'createdBy' => $user['username'] ?? 'member'
+                    'partialApprovalId' => $partialApproval['id'] ?? null,
+                'createdBy' => $user['username'] ?? 'member'
                 ]);
                 logAudit('financials', 'payment_order_created', 'payment_orders', $orderId,
                     "Member submitted net banking payment of {$amount} (UTR {$txnRef}, pending verification).", [], $user, $instId, $payer['branchId']);
@@ -1062,7 +1052,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'currency' => 'INR',
                     'transactionRef' => $txnRef !== '' ? $txnRef : null,
                     'customerUpi' => $customerUpi !== '' ? $customerUpi : null,
-                    'createdBy' => $user['username'] ?? 'member'
+                    'partialApprovalId' => $partialApproval['id'] ?? null,
+                'createdBy' => $user['username'] ?? 'member'
                 ]);
             } catch (Throwable $e) {
                 error_log('UPI order creation failed: ' . $e->getMessage());
@@ -1132,6 +1123,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'finalPaid' => $amount,
                 'paymentMethod' => ucfirst($provider) . ' Gateway',
                 'currency' => $currency,
+                'partialApprovalId' => $partialApproval['id'] ?? null,
                 'createdBy' => $user['username'] ?? 'member'
             ]);
         } catch (Throwable $e) {
@@ -1324,9 +1316,15 @@ function handleSupportAndMemberRoutes($path, $method) {
             jsonError('403 Forbidden. You cannot access this payment order.', 403);
         }
 
+        $order = oxyfitExpireStalePaymentOrder($db, $order);
         $status = strtolower((string)($order['status'] ?? 'pending')) ?: 'pending';
         $isVerified = $status === 'paid';
+        $stage = oxyfitPaymentOrderStage($order);
         jsonResponse([
+            'stage' => $stage,
+            'memberConfirmedAt' => (string)($order['memberConfirmedAt'] ?? ''),
+            'expiresAt' => (string)($order['expiresAt'] ?? ''),
+            'createdAt' => (string)($order['createdAt'] ?? ''),
             'success' => true,
             'orderId' => $orderId,
             'status' => $status,
@@ -1342,7 +1340,13 @@ function handleSupportAndMemberRoutes($path, $method) {
             'orderMode' => (string)($order['orderMode'] ?? ''),
             'message' => $isVerified
                 ? 'Payment verified and recorded.'
-                : ($status === 'failed' ? 'Payment failed.' : ($status === 'expired' ? 'Payment request expired.' : 'Payment is pending server-side confirmation.'))
+                : ($status === 'failed'
+                    ? 'Payment failed' . (($order['failureReason'] ?? '') !== '' ? ': ' . $order['failureReason'] : '.')
+                    : ($status === 'expired'
+                        ? 'Payment request expired. Please start a new payment.'
+                        : ($stage === 'verifying'
+                            ? 'Payment received for verification — your receipt is issued once the administration confirms it.'
+                            : 'Waiting for payment. Complete it in your UPI app, then tap "I have paid".')))
         ]);
     }
 
@@ -1407,6 +1411,19 @@ function handleSupportAndMemberRoutes($path, $method) {
                     jsonError('This transaction reference / UTR has already been submitted.', 400);
                 }
             }
+            if ($utr === '' && $customerUpi === '' && $provider === 'upi') {
+                $db->prepare("UPDATE payment_orders SET memberConfirmedAt = COALESCE(memberConfirmedAt, ?), updatedAt = ? WHERE id = ? AND status = 'pending'")
+                    ->execute([date('c'), date('c'), $orderId]);
+                logAudit('financials', 'payment_order_submitted', 'payment_orders', $orderId,
+                    "Member confirmed UPI payment for order {$orderId} (pending verification).", [], $user, $orderInst, $order['branchId'] ?? null);
+                jsonResponse([
+                    'success' => true,
+                    'status' => 'pending',
+                    'stage' => 'verifying',
+                    'orderId' => $orderId,
+                    'message' => 'Thanks! Your UPI payment is now with the administration for verification.'
+                ]);
+            }
             if ($utr === '' && $customerUpi === '') {
                 jsonResponse([
                     'success' => true,
@@ -1420,8 +1437,8 @@ function handleSupportAndMemberRoutes($path, $method) {
                 ]);
             }
             try {
-                $db->prepare("UPDATE payment_orders SET transactionRef = CASE WHEN ? != '' THEN ? ELSE transactionRef END, customerUpi = CASE WHEN ? != '' THEN ? ELSE customerUpi END, updatedAt = ? WHERE id = ? AND status = 'pending'")
-                    ->execute([$utr, $utr, $customerUpi, $customerUpi, date('c'), $orderId]);
+                $db->prepare("UPDATE payment_orders SET transactionRef = CASE WHEN ? != '' THEN ? ELSE transactionRef END, customerUpi = CASE WHEN ? != '' THEN ? ELSE customerUpi END, memberConfirmedAt = COALESCE(memberConfirmedAt, ?), updatedAt = ? WHERE id = ? AND status = 'pending'")
+                    ->execute([$utr, $utr, $customerUpi, $customerUpi, date('c'), date('c'), $orderId]);
                 logAudit('financials', 'payment_order_submitted', 'payment_orders', $orderId,
                     "Member submitted {$provider} reference " . ($utr !== '' ? $utr : '(none)') . " for order {$orderId} (pending verification).", [], $user, $orderInst, $order['branchId'] ?? null);
                 jsonResponse([
@@ -1561,9 +1578,13 @@ function handleSupportAndMemberRoutes($path, $method) {
 
         $whereSql = $whereClauses ? ('WHERE ' . implode(' AND ', $whereClauses)) : '';
         try {
-            $stmt = $db->prepare("SELECT id, institutionId, branchId, userId, studentId, studentName, invoiceId, provider, providerMode, orderMode, orderAmount, discount, finalPaid, paymentMethod, upiId, transactionRef, customerUpi, status, currency, failureReason, expiresAt, verifiedAt, recordedInvoiceId, createdBy, createdAt, updatedAt FROM payment_orders {$whereSql} ORDER BY createdAt DESC LIMIT 500");
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, userId, studentId, studentName, invoiceId, provider, providerMode, orderMode, orderAmount, discount, finalPaid, paymentMethod, upiId, transactionRef, customerUpi, status, currency, failureReason, expiresAt, verifiedAt, recordedInvoiceId, memberConfirmedAt, partialApprovalId, createdBy, createdAt, updatedAt FROM payment_orders {$whereSql} ORDER BY createdAt DESC LIMIT 500");
             $stmt->execute($params);
-            $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $orders = array_map(function ($o) use ($db) {
+                $o = oxyfitExpireStalePaymentOrder($db, $o);
+                $o['stage'] = oxyfitPaymentOrderStage($o);
+                return $o;
+            }, $stmt->fetchAll(PDO::FETCH_ASSOC));
         } catch (Throwable $e) {
             error_log('Payment order listing failed: ' . $e->getMessage());
             jsonError('Could not load payment orders. Please try again.', 500);
@@ -1642,18 +1663,20 @@ function handleSupportAndMemberRoutes($path, $method) {
             jsonError('This payment order is no longer pending and cannot be approved.', 400);
         }
 
-        $utr = trim((string)($body['transactionRef'] ?? ($order['transactionRef'] ?? '')));
-        if ($utr === '') {
+        $utr = trim((string)($body['transactionRef'] ?? ''));
+        if ($utr === '') $utr = trim((string)($order['transactionRef'] ?? ''));
+        $provider = strtolower((string)$order['provider']);
+        if ($utr === '' && $provider !== 'upi') {
             jsonError('A transaction reference / UTR is required before approving this payment.', 400);
         }
+        $referenceKey = $utr !== '' ? "txn:{$orderInst}:{$utr}" : "order:{$orderInst}:{$orderId}";
 
-        $provider = strtolower((string)$order['provider']);
         $paymentMethod = $provider === 'upi' ? 'UPI' : ($provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer');
         $category = $provider === 'upi' ? 'UPI Transfer' : ($provider === 'netbanking' ? 'Net Banking' : 'Bank Transfer');
         $actorName = $user['username'] ?? ($user['name'] ?? 'admin');
 
         try {
-            $result = dbRunInTransaction(function (PDO $tx) use ($orderId, $orderInst, $utr, $paymentMethod, $category, $actorName, $user, $reason) {
+            $result = dbRunInTransaction(function (PDO $tx) use ($orderId, $orderInst, $utr, $referenceKey, $paymentMethod, $category, $actorName, $user, $reason) {
                 // Re-read inside the transaction so concurrent approvals cannot double-record.
                 $fresh = oxyfitGetPaymentOrder($tx, $orderId);
                 if (!$fresh) {
@@ -1670,7 +1693,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     throw new RuntimeException('Payment order is not pending.');
                 }
 
-                $branchId = $fresh['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId);
+                $branchId = $fresh['branchId'] ?? oxyfitResolveDefaultBranchId($tx, $orderInst);
                 $studentId = $fresh['studentId'] ?? '';
                 $invoiceId = ($fresh['invoiceId'] ?? '') !== '' ? $fresh['invoiceId'] : generateInvoiceNo($studentId, $branchId, $orderInst);
                 $notes = "Manual {$paymentMethod} payment approved by {$actorName} (order {$orderId})"
@@ -1689,7 +1712,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     'transactionRef' => $utr,
                     'date' => date('Y-m-d'),
                     'invoiceId' => $invoiceId,
-                    'referenceKey' => "txn:{$orderInst}:{$utr}",
+                    'referenceKey' => $referenceKey,
                     'notes' => $notes,
                     'status' => 'Paid',
                     'createdBy' => $actorName
@@ -1697,12 +1720,12 @@ function handleSupportAndMemberRoutes($path, $method) {
                 $recordedInvoice = $res['invoiceId'] ?? $invoiceId;
 
                 $upd = $tx->prepare("UPDATE payment_orders SET status = 'paid', verifiedAt = ?, recordedInvoiceId = ?, transactionRef = ?, updatedAt = ? WHERE id = ? AND status = 'pending'");
-                $upd->execute([date('c'), $recordedInvoice, $utr, date('c'), $orderId]);
+                $upd->execute([date('c'), $recordedInvoice, $utr !== '' ? $utr : null, date('c'), $orderId]);
                 if ($upd->rowCount() < 1) {
                     throw new RuntimeException('Payment order changed state during approval.');
                 }
                 logAudit('financials', 'payment_recorded', 'financials', $recordedInvoice,
-                    "Manual {$paymentMethod} payment verified for order {$orderId} (UTR {$utr}).", [], $user, $orderInst, $branchId);
+                    "Manual {$paymentMethod} payment verified for order {$orderId}" . ($utr !== '' ? " (UTR {$utr})." : ' (no UTR; confirmed against bank statement).'), [], $user, $orderInst, $branchId);
                 return [
                     'alreadyRecorded' => false,
                     'invoiceId' => $recordedInvoice,
@@ -1733,6 +1756,113 @@ function handleSupportAndMemberRoutes($path, $method) {
                 ? 'Payment order was already verified and recorded.'
                 : 'Payment verified and recorded cleanly (Receipt #' . ($result['invoiceId'] ?? '') . ').'
         ]);
+    }
+
+    // Partial payments: members request, admins / managers approve.
+    if ($path === '/member/partial-payment' && $method === 'POST') {
+        $user = requireAuth();
+        if (normalizeRoleKey($user['role'] ?? '') !== 'member') jsonError('Only members can request a partial payment.', 403);
+        oxyfitAssertMemberApprovalActive($user, 'request a partial payment');
+        $body = getJsonBody();
+        $amount = round((float)($body['amount'] ?? 0), 2);
+        $reason = mb_substr(trim(strip_tags((string)($body['reason'] ?? ''))), 0, 500);
+        if ($amount <= 0) jsonError('Enter the amount you would like to pay.', 400);
+        if ($reason === '') jsonError('Please add a short reason for the partial payment.', 400);
+        $payer = oxyfitResolveMemberPayer($db, $user);
+        $instId = $payer['institutionId'];
+        $studentId = (string)($payer['studentId'] ?? '');
+        if ($studentId === '') jsonError('Your membership record could not be found.', 404);
+        $open = $db->prepare("SELECT id FROM partial_payment_requests WHERE institutionId = ? AND studentId = ? AND status = 'requested' LIMIT 1");
+        $open->execute([$instId, $studentId]);
+        if ($open->fetchColumn()) jsonError('You already have a partial payment request awaiting review.', 409);
+        $id = 'ppr_' . bin2hex(random_bytes(8));
+        $now = date('c');
+        $db->prepare("INSERT INTO partial_payment_requests (id, institutionId, branchId, studentId, studentName, userId, requestedAmount, approvedAmount, reason, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'requested', ?, ?)")
+            ->execute([$id, $instId, $payer['branchId'], $studentId, $payer['studentName'], $user['id'] ?? null, $amount, $reason, $now, $now]);
+        logAudit('financials', 'partial_payment_requested', 'partial_payment_requests', $id,
+            "Member requested a partial payment of {$amount}.", [], $user, $instId, $payer['branchId']);
+        jsonResponse(['success' => true, 'id' => $id, 'status' => 'requested', 'message' => 'Request sent. You can pay the approved amount once an administrator or manager approves it.']);
+    }
+
+    if ($path === '/admin/partial-payments' && $method === 'GET') {
+        $user = requirePermission('financials', 'view');
+        if (!oxyfitCanApprovePartialPayments($user)) jsonError('403 Forbidden. Only administrators and managers can review partial payments.', 403);
+        $params = [];
+        $where = [];
+        if (!isRootUser($user)) {
+            $scope = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all');
+            if ($scope !== '') $where[] = $scope;
+        }
+        $statusFilter = strtolower(trim((string)($_GET['status'] ?? 'requested')));
+        if ($statusFilter !== 'all') {
+            if (!in_array($statusFilter, ['requested', 'approved', 'rejected', 'expired', 'revoked'], true)) jsonError('Invalid status filter.', 400);
+            $where[] = 'status = ?';
+            $params[] = $statusFilter;
+        }
+        $sql = 'SELECT * FROM partial_payment_requests' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY createdAt DESC LIMIT 300';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        jsonResponse(['success' => true, 'requests' => array_map('oxyfitPartialRequestRow', $stmt->fetchAll(PDO::FETCH_ASSOC))]);
+    }
+
+    if ($path === '/admin/partial-payments/decide' && $method === 'POST') {
+        $user = requirePermission('financials', 'edit');
+        if (!oxyfitCanApprovePartialPayments($user)) jsonError('403 Forbidden. Only administrators and managers can approve partial payments.', 403);
+        $body = getJsonBody();
+        $decision = strtolower(trim((string)($body['decision'] ?? '')));
+        if (!in_array($decision, ['approve', 'reject', 'revoke', 'grant'], true)) jsonError('Invalid decision. Use approve, reject, revoke or grant.', 400);
+        $note = mb_substr(trim(strip_tags((string)($body['note'] ?? ''))), 0, 500);
+        $now = date('c');
+        $actorName = $user['name'] ?? ($user['username'] ?? 'staff');
+        $instUser = (string)($user['institutionId'] ?? 'inst_default');
+
+        if ($decision === 'grant') {
+            $studentId = trim((string)($body['studentId'] ?? ''));
+            $approvedAmount = round((float)($body['approvedAmount'] ?? 0), 2);
+            if ($studentId === '' || $approvedAmount <= 0) jsonError('Member and approved amount are required.', 400);
+            $st = $db->prepare("SELECT studentId, name, branchId, institutionId FROM students WHERE institutionId = ? AND studentId = ? LIMIT 1");
+            $st->execute([$instUser, $studentId]);
+            $stu = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$stu) jsonError('Member not found.', 404);
+            assertBranchAccess($user, $stu['branchId'] ?? null, $instUser);
+            $db->prepare("UPDATE partial_payment_requests SET status = 'revoked', updatedAt = ? WHERE institutionId = ? AND studentId = ? AND status IN ('approved', 'requested')")
+                ->execute([$now, $instUser, $studentId]);
+            $id = 'ppr_' . bin2hex(random_bytes(8));
+            $db->prepare("INSERT INTO partial_payment_requests (id, institutionId, branchId, studentId, studentName, requestedAmount, approvedAmount, reason, status, decidedBy, decidedByName, decidedRole, decisionNote, decidedAt, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, ?, ?, ?)")
+                ->execute([$id, $instUser, $stu['branchId'], $studentId, $stu['name'], $approvedAmount, $approvedAmount, 'Granted by staff', $user['id'] ?? null, $actorName, $user['role'] ?? '', $note, $now, date('c', strtotime('+' . OXYFIT_PARTIAL_APPROVAL_DAYS . ' days')), $now, $now]);
+            logAudit('financials', 'partial_payment_granted', 'partial_payment_requests', $id,
+                "Partial payment of {$approvedAmount} granted for {$studentId}.", [], $user, $instUser, $stu['branchId'] ?? null);
+            jsonResponse(['success' => true, 'id' => $id, 'status' => 'approved', 'message' => 'Partial payment approved for ' . OXYFIT_PARTIAL_APPROVAL_DAYS . ' days.']);
+        }
+
+        $id = trim((string)($body['id'] ?? ''));
+        if ($id === '') jsonError('Request ID is required.', 400);
+        $rq = $db->prepare("SELECT * FROM partial_payment_requests WHERE id = ? LIMIT 1");
+        $rq->execute([$id]);
+        $row = $rq->fetch(PDO::FETCH_ASSOC);
+        if (!$row || (!isRootUser($user) && $row['institutionId'] !== $instUser)) jsonError('Request not found.', 404);
+        assertBranchAccess($user, $row['branchId'] ?? null, $row['institutionId']);
+
+        if ($decision === 'revoke') {
+            if ($row['status'] !== 'approved') jsonError('Only approved requests can be revoked.', 409);
+            $db->prepare("UPDATE partial_payment_requests SET status = 'revoked', decisionNote = ?, updatedAt = ? WHERE id = ?")->execute([$note, $now, $id]);
+            logAudit('financials', 'partial_payment_revoked', 'partial_payment_requests', $id, "Partial payment approval revoked.", [], $user, $row['institutionId'], $row['branchId'] ?? null);
+            jsonResponse(['success' => true, 'status' => 'revoked', 'message' => 'Approval revoked.']);
+        }
+        if ($row['status'] !== 'requested') jsonError('This request has already been decided.', 409);
+        if ($decision === 'reject') {
+            $db->prepare("UPDATE partial_payment_requests SET status = 'rejected', decidedBy = ?, decidedByName = ?, decidedRole = ?, decisionNote = ?, decidedAt = ?, updatedAt = ? WHERE id = ? AND status = 'requested'")
+                ->execute([$user['id'] ?? null, $actorName, $user['role'] ?? '', $note, $now, $now, $id]);
+            logAudit('financials', 'partial_payment_rejected', 'partial_payment_requests', $id, "Partial payment request rejected.", [], $user, $row['institutionId'], $row['branchId'] ?? null);
+            jsonResponse(['success' => true, 'status' => 'rejected', 'message' => 'Request rejected.']);
+        }
+        $approvedAmount = round((float)($body['approvedAmount'] ?? $row['requestedAmount']), 2);
+        if ($approvedAmount <= 0) jsonError('Approved amount must be greater than zero.', 400);
+        $db->prepare("UPDATE partial_payment_requests SET status = 'approved', approvedAmount = ?, decidedBy = ?, decidedByName = ?, decidedRole = ?, decisionNote = ?, decidedAt = ?, expiresAt = ?, updatedAt = ? WHERE id = ? AND status = 'requested'")
+            ->execute([$approvedAmount, $user['id'] ?? null, $actorName, $user['role'] ?? '', $note, $now, date('c', strtotime('+' . OXYFIT_PARTIAL_APPROVAL_DAYS . ' days')), $now, $id]);
+        logAudit('financials', 'partial_payment_approved', 'partial_payment_requests', $id,
+            "Partial payment of {$approvedAmount} approved for {$row['studentId']}.", [], $user, $row['institutionId'], $row['branchId'] ?? null);
+        jsonResponse(['success' => true, 'status' => 'approved', 'message' => 'Partial payment approved for ' . OXYFIT_PARTIAL_APPROVAL_DAYS . ' days.']);
     }
 
     // 2. Root-only Bug Tracker (central store; non-root users only ever see their own reports)

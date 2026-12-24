@@ -797,6 +797,7 @@ $rMemUser = httpReq('POST', '/api/staff', [
 $memLogin = httpReq('POST', '/api/login', ['username' => $rMemUser['json']['username'], 'password' => 'MemberPass@123']);
 $memToken = $memLogin['json']['token'] ?? '';
 $rMemOverview = httpReq('GET', '/api/member/overview', null, $memToken);
+httpReq('POST', '/api/admin/partial-payments/decide', ['decision' => 'grant', 'studentId' => $approvedStdId, 'approvedAmount' => 100000], $adminToken);
 $rMemPay = httpReq('POST', '/api/member/pay-online', ['amount' => 1500, 'paymentMode' => 'gateway'], $memToken);
 $rMemTicket = httpReq('POST', '/api/support-tickets', [
     'subject' => 'Need membership receipt copy',
@@ -1511,6 +1512,39 @@ assertTrue(
     ($memUpiBank['upiEnabled'] ?? false) === true &&
     isset($rMemUpiOv['json']['paymentGateway']),
     'Member overview exposes UPI payment panel branding and gateway status for QR / checkout'
+);
+
+// Partial payments: members must pay the server-computed payable amount unless an admin/manager approves otherwise.
+$payableNow = (float)($rMemUpiOv['json']['dues']['payable'] ?? 0);
+$rOddAmount = httpReq('POST', '/api/member/payments/initiate', ['amount' => $payableNow + 37, 'paymentMode' => 'upi'], $memToken);
+$rFullAmount = $payableNow > 0 ? httpReq('POST', '/api/member/payments/initiate', ['amount' => $payableNow, 'paymentMode' => 'upi'], $memToken) : ['code' => 200];
+$rPartReq = httpReq('POST', '/api/member/partial-payment', ['amount' => 600, 'reason' => 'Paying the rest next week'], $memToken);
+$rPartReqDup = httpReq('POST', '/api/member/partial-payment', ['amount' => 500, 'reason' => 'Again'], $memToken);
+$rPartMemberDecide = httpReq('POST', '/api/admin/partial-payments/decide', ['decision' => 'approve', 'id' => $rPartReq['json']['id'] ?? ''], $memToken);
+$rPartList = httpReq('GET', '/api/admin/partial-payments?status=requested', null, $adminToken);
+$rPartApprove = httpReq('POST', '/api/admin/partial-payments/decide', ['decision' => 'approve', 'id' => $rPartReq['json']['id'] ?? '', 'approvedAmount' => 100000], $adminToken);
+$rPartAmount = httpReq('POST', '/api/member/payments/initiate', ['amount' => 600, 'paymentMode' => 'upi'], $memToken);
+assertTrue(
+    $rOddAmount['code'] === 400 && $rFullAmount['code'] === 200 &&
+    $rPartReq['code'] === 200 && $rPartReqDup['code'] === 409 && $rPartMemberDecide['code'] === 403 &&
+    in_array($rPartReq['json']['id'] ?? '', array_column($rPartList['json']['requests'] ?? [], 'id'), true) &&
+    $rPartApprove['code'] === 200 && $rPartAmount['code'] === 200,
+    'Members cannot change the payable amount until an admin/manager approves a partial payment request'
+);
+
+// UPI without UTR: awaiting_payment -> member taps "I have paid" -> verifying -> admin approves without UTR -> paid
+$rNoUtrInit = httpReq('POST', '/api/member/payments/initiate', ['amount' => 450, 'paymentMode' => 'upi'], $memToken);
+$noUtrOrder = $rNoUtrInit['json']['orderId'] ?? '';
+$rNoUtrSt1 = httpReq('GET', '/api/member/payments/status?orderId=' . urlencode($noUtrOrder), null, $memToken);
+$rNoUtrConfirm = httpReq('POST', '/api/member/payments/verify', ['orderId' => $noUtrOrder], $memToken);
+$rNoUtrSt2 = httpReq('GET', '/api/member/payments/status?orderId=' . urlencode($noUtrOrder), null, $memToken);
+$rNoUtrApprove = httpReq('POST', '/api/admin/payment-orders/verify', ['orderId' => $noUtrOrder, 'action' => 'approve'], $adminToken);
+$rNoUtrSt3 = httpReq('GET', '/api/member/payments/status?orderId=' . urlencode($noUtrOrder), null, $memToken);
+assertTrue(
+    $rNoUtrInit['code'] === 200 && ($rNoUtrSt1['json']['stage'] ?? '') === 'awaiting_payment' &&
+    $rNoUtrConfirm['code'] === 200 && ($rNoUtrSt2['json']['stage'] ?? '') === 'verifying' &&
+    $rNoUtrApprove['code'] === 200 && ($rNoUtrSt3['json']['stage'] ?? '') === 'paid' && ($rNoUtrSt3['json']['invoiceId'] ?? '') !== '',
+    'UPI payments need no UTR: status moves awaiting_payment -> verifying -> paid with a server-issued receipt'
 );
 
 $rBtNoRef = httpReq('POST', '/api/member/payments/initiate', ['amount' => 1200, 'paymentMode' => 'bank_transfer'], $memToken);

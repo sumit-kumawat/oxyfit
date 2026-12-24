@@ -761,6 +761,9 @@ function oxyfitCreatePaymentOrder(PDO $db, array $opts): array {
         ':createdAt' => $now,
         ':updatedAt' => $now
     ]);
+    if (!empty($opts['partialApprovalId'])) {
+        $db->prepare("UPDATE payment_orders SET partialApprovalId = ? WHERE id = ?")->execute([$opts['partialApprovalId'], $orderId]);
+    }
     return oxyfitGetPaymentOrder($db, $orderId);
 }
 

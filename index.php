@@ -1798,9 +1798,13 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   </div>
                 </div>
                 <div>
-                  <label class="text-slate-700 block mb-1">Amount to Pay (₹)</label>
-                  <input type="number" id="mp-pay-amount" required min="1" value="" readonly class="w-full bg-slate-50 text-slate-900 font-semibold cursor-default" aria-readonly="true" />
-                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is set by your fitness centre. Contact reception if you need a different amount authorised.</p>
+                  <label class="text-slate-700 block mb-1">Amount to Pay</label>
+                  <input type="number" id="mp-pay-amount" required min="1" step="0.01" value="" readonly class="w-full bg-slate-50 text-slate-900 font-semibold cursor-default" aria-readonly="true" />
+                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">The payable amount is set by your centre.</p>
+                  <div id="mp-partial-box" class="hidden mt-2 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] space-y-2">
+                    <div id="mp-partial-status" class="text-slate-600"></div>
+                    <button type="button" id="mp-partial-request-btn" onclick="openMemberPartialRequest()" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold">Request a partial payment</button>
+                  </div>
                 </div>
                 <div id="mp-upi-qr-box" class="hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-emerald-50 p-3.5 space-y-3">
                   <div class="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100">
@@ -1842,12 +1846,14 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                       </span>
                       <button type="button" id="mp-upi-refresh-status-btn" onclick="refreshMemberUpiStatus()" class="px-2 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-semibold text-[10px]">Refresh Status</button>
                     </div>
+                    <ol id="mp-upi-steps" class="grid grid-cols-4 gap-1 text-[10px] font-semibold text-center"></ol>
                     <div id="mp-upi-status-text" class="text-slate-600"></div>
+                    <button type="button" id="mp-upi-confirm-paid-btn" onclick="confirmMemberUpiPaid()" class="hidden w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs">I have paid</button>
                     <div id="mp-upi-order-id" class="font-mono text-[10px] text-slate-400"></div>
                   </div>
                   <div id="mp-upi-order-note" class="hidden text-[11px] rounded-xl px-2.5 py-2 bg-amber-50 border border-amber-200 text-amber-800"></div>
                   <div class="pt-1 border-t border-indigo-100">
-                    <button type="button" id="mp-upi-utr-toggle" onclick="toggleMemberUpiUtr()" class="text-[11px] text-indigo-700 hover:underline font-medium">Already paid? Submit UPI reference / UTR (optional)</button>
+                    <button type="button" id="mp-upi-utr-toggle" onclick="toggleMemberUpiUtr()" class="text-[11px] text-indigo-700 hover:underline font-medium">Have the UPI reference (UTR)? Add it — optional</button>
                     <div id="mp-upi-utr-wrap" class="hidden space-y-1.5 pt-2">
                       <label class="text-slate-700 block font-semibold">UPI Reference / UTR <span class="font-normal text-slate-400">(optional — speeds up manual review)</span></label>
                       <input type="text" id="mp-upi-utr" placeholder="e.g. 412345678901" class="w-full font-mono" autocomplete="off" />
@@ -3092,6 +3098,26 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </thead>
                 <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
               </table>
+            </div>
+            <div id="admin-partial-requests" class="hidden space-y-3 pt-2">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <h4 class="font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">call_split</span><span>Partial Payment Requests</span></h4>
+                  <p class="text-xs text-slate-500">Members can pay a different amount only after an administrator or manager approves it. Approvals last 7 days.</p>
+                </div>
+                <select id="admin-partial-status-filter" onchange="loadAdminPartialRequests()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
+                  <option value="requested" selected>Awaiting Decision</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Declined</option>
+                  <option value="all">All</option>
+                </select>
+              </div>
+              <div class="table-scroll-container border border-slate-200 rounded-xl">
+                <table class="oxy-data-table w-full text-left">
+                  <thead><tr><th>Member</th><th>Amount</th><th>Reason</th><th>Requested</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
+                  <tbody id="admin-partial-requests-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 

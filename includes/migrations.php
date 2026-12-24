@@ -91,7 +91,9 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_custom_roles_inst_key ON custom_roles (institutionId, roleKey)",
             "CREATE TABLE IF NOT EXISTS password_history (id TEXT PRIMARY KEY, userId TEXT NOT NULL, passwordHash TEXT NOT NULL, createdAt TEXT NOT NULL)",
             "CREATE INDEX IF NOT EXISTS idx_password_history_user ON password_history (userId, createdAt)",
-            "CREATE TABLE IF NOT EXISTS mfa_challenges (id TEXT PRIMARY KEY, userId TEXT NOT NULL, payloadJson TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS mfa_challenges (id TEXT PRIMARY KEY, userId TEXT NOT NULL, payloadJson TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS partial_payment_requests (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, studentId TEXT NOT NULL, studentName TEXT, userId TEXT, requestedAmount REAL DEFAULT 0, approvedAmount REAL DEFAULT 0, reason TEXT, status TEXT NOT NULL DEFAULT 'requested', decidedBy TEXT, decidedByName TEXT, decidedRole TEXT, decisionNote TEXT, decidedAt TEXT, expiresAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_partial_pay_student ON partial_payment_requests (institutionId, studentId, status)"
         ];
 
         foreach ($sqliteTables as $ddl) {
@@ -281,7 +283,9 @@ function runDatabaseMigrations(PDO $pdo) {
         ['financials', 'periodType', 'VARCHAR(30) NULL'],
         ['training_schedules', 'batchId', 'VARCHAR(50) NULL'],
         ['training_schedules', 'coachUserId', 'VARCHAR(50) NULL'],
-        ['training_schedules', 'capacity', 'INT DEFAULT 0']
+        ['training_schedules', 'capacity', 'INT DEFAULT 0'],
+        ['payment_orders', 'memberConfirmedAt', 'VARCHAR(100) NULL'],
+        ['payment_orders', 'partialApprovalId', 'VARCHAR(50) NULL']
     ];
 
     $existingColsCache = [];

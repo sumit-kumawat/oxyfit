@@ -1011,3 +1011,25 @@ CREATE TABLE IF NOT EXISTS `rbac_policy_history` (
   `createdAt` VARCHAR(100) NOT NULL,
   INDEX `idx_rbac_hist_inst_role` (`institutionId`, `role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `partial_payment_requests` (
+  `id` VARCHAR(50) PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) NULL,
+  `studentId` VARCHAR(50) NOT NULL,
+  `studentName` VARCHAR(150) NULL,
+  `userId` VARCHAR(50) NULL,
+  `requestedAmount` DECIMAL(12,2) DEFAULT 0,
+  `approvedAmount` DECIMAL(12,2) DEFAULT 0,
+  `reason` TEXT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'requested',
+  `decidedBy` VARCHAR(50) NULL,
+  `decidedByName` VARCHAR(150) NULL,
+  `decidedRole` VARCHAR(50) NULL,
+  `decisionNote` TEXT NULL,
+  `decidedAt` VARCHAR(100) NULL,
+  `expiresAt` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  `updatedAt` VARCHAR(100) NULL,
+  INDEX `idx_partial_pay_student` (`institutionId`, `studentId`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
