@@ -34,6 +34,29 @@ if ($uri === '/setup' || $uri === '/setup/' || $uri === '/setup.php') {
     exit;
 }
 
+// Public website (/public): PHP pages; old .html links redirect permanently.
+if ($uri === '/public') {
+    header('Location: /public/', true, 301);
+    exit;
+}
+if (preg_match('#^/public/([a-z\-]+)\.html$#', $uri, $pubMatch)) {
+    $pubTarget = $pubMatch[1] === 'contact' ? 'support' : $pubMatch[1];
+    if (is_file(__DIR__ . '/public/' . $pubTarget . '.php')) {
+        $qs = (string)($_SERVER['QUERY_STRING'] ?? '');
+        header('Location: /public/' . $pubTarget . '.php' . ($qs !== '' ? '?' . $qs : ''), true, 301);
+        exit;
+    }
+}
+if ($uri === '/public/_layout.php') {
+    http_response_code(404);
+    exit;
+}
+if ($uri === '/public/' || $uri === '/public/index.php') {
+    chdir(__DIR__ . '/public');
+    require __DIR__ . '/public/index.php';
+    exit;
+}
+
 if ($uri !== '/' && file_exists(__DIR__ . $uri) && !is_dir(__DIR__ . $uri)) {
     return false;
 }

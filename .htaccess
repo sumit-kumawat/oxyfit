@@ -34,6 +34,13 @@ DirectoryIndex index.php
     # Never allow PHP/script execution inside uploads (uploaded content only)
     RewriteRule ^uploads/.*\.(php[0-9]*|phtml|phar|pl|py|cgi|asp)$ - [F,L]
 
+    # Public website: old .html links -> PHP pages (target built from REQUEST_URI so sub-folders work)
+    RewriteRule ^public/_layout\.php$ - [R=404,L]
+    RewriteCond %{REQUEST_URI} ^(.*/)public/contact\.html$
+    RewriteRule ^public/contact\.html$ %1public/support.php [R=301,L,QSA]
+    RewriteCond %{REQUEST_URI} ^(.*/)public/([a-z\-]+)\.html$
+    RewriteRule ^public/[a-z\-]+\.html$ %1public/%2.php [R=301,L,QSA]
+
     # Serve existing physical files / directories as-is
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d

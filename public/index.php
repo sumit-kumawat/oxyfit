@@ -1,110 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OxyFit Manager — Gym & Martial Arts Academy Software</title>
-  <meta name="description" content="OxyFit Manager is a modern management platform for gyms, martial-arts academies and fitness clubs. Attendance, admissions, finance, ID cards and more.">
-  <link rel="icon" type="image/png" href="assets/img/oxyfit-icon.png">
-  <meta name="theme-color" content="#d90429">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
-  <link rel="stylesheet" href="assets/site.css">
-</head>
-<body>
-  <a class="skip-link" href="#main">Skip to content</a>
-
-  <!-- ===== HEADER ===== -->
-  <header class="site-header" role="banner">
-    <div class="container">
-      <nav class="nav-inner" aria-label="Main navigation">
-        <a href="index.html" class="brand" aria-label="OxyFit home">
-          <img src="assets/img/oxyfit-logo.png" alt="OxyFit" data-pb-logo width="36" height="36">
-          <span class="brand-text">
-            <span class="brand-name" data-pb-title>OxyFit</span>
-            <span class="brand-sub">Manager</span>
-          </span>
-        </a>
-
-        <ul class="nav-list nav-links" role="list">
-          <li class="nav-item has-mega">
-            <button class="nav-mega-trigger" aria-expanded="false" aria-haspopup="true">
-              Product <span class="material-symbols-outlined nav-chevron">expand_more</span>
-            </button>
-            <div class="mega-panel" role="region" aria-label="Product menu">
-              <div class="mega-grid">
-                <div>
-                  <p class="mega-col-label">Platform</p>
-                  <ul class="mega-links" role="list">
-                    <li>
-                      <a class="mega-item" href="features.html">
-                        <span class="mega-ico"><span class="material-symbols-outlined">verified_user</span></span>
-                        <span class="mega-copy"><strong>Features & RBAC</strong><small>Role-by-role capability matrix</small></span>
-                      </a>
-                    </li>
-                    <li>
-                      <a class="mega-item" href="services.html">
-                        <span class="mega-ico"><span class="material-symbols-outlined">widgets</span></span>
-                        <span class="mega-copy"><strong>Services</strong><small>What OxyFit does for your academy</small></span>
-                      </a>
-                    </li>
-                  </ul>
-                </div>
-                <div>
-                  <p class="mega-col-label">Get started</p>
-                  <ul class="mega-links" role="list">
-                    <li>
-                      <a class="mega-item" href="pricing.html">
-                        <span class="mega-ico"><span class="material-symbols-outlined">payments</span></span>
-                        <span class="mega-copy"><strong>Pricing</strong><small>Monthly, quarterly, half-yearly &amp; yearly</small></span>
-                      </a>
-                    </li>
-                    <li>
-                      <a class="mega-item" href="demo.html">
-                        <span class="mega-ico"><span class="material-symbols-outlined">play_circle</span></span>
-                        <span class="mega-copy"><strong>Request a Demo</strong><small>See OxyFit in action</small></span>
-                      </a>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-              <div class="mega-cta">
-                <a href="demo.html" class="btn btn-primary btn-sm"><span class="material-symbols-outlined">calendar_month</span> Book a demo</a>
-                <a href="support.html" class="btn btn-secondary btn-sm"><span class="material-symbols-outlined">mail</span> Contact sales</a>
-              </div>
-            </div>
-          </li>
-          <li class="nav-item"><a class="nav-link" href="pricing.html">Pricing</a></li>
-          <li class="nav-item"><a class="nav-link" href="about.html">About</a></li>
-          <li class="nav-item"><a class="nav-link" href="support.html">Contact</a></li>
-        </ul>
-
-        <div class="nav-actions">
-          <a class="btn btn-secondary btn-sm" href="../index.php">Log in</a>
-          <a class="btn btn-primary btn-sm" href="demo.html"><span class="material-symbols-outlined">calendar_month</span> Get a demo</a>
-        </div>
-
-        <button class="nav-toggle" data-nav-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open menu">
-          <span class="material-symbols-outlined" data-nav-icon>menu</span>
-        </button>
-      </nav>
-    </div>
-
-    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
-      <a href="index.html"><span class="material-symbols-outlined">home</span> Home <span class="material-symbols-outlined">chevron_right</span></a>
-      <a href="features.html"><span class="material-symbols-outlined">verified_user</span> Features <span class="material-symbols-outlined">chevron_right</span></a>
-      <a href="services.html"><span class="material-symbols-outlined">widgets</span> Services <span class="material-symbols-outlined">chevron_right</span></a>
-      <a href="pricing.html"><span class="material-symbols-outlined">payments</span> Pricing <span class="material-symbols-outlined">chevron_right</span></a>
-      <a href="about.html"><span class="material-symbols-outlined">groups</span> About <span class="material-symbols-outlined">chevron_right</span></a>
-      <a href="support.html"><span class="material-symbols-outlined">support_agent</span> Contact <span class="material-symbols-outlined">chevron_right</span></a>
-      <div class="mobile-actions">
-        <a href="../index.php" class="btn btn-secondary">Log in</a>
-        <a href="demo.html" class="btn btn-primary">Get a demo</a>
-      </div>
-    </nav>
-  </header>
+<?php
+require __DIR__ . '/_layout.php';
+oxyPublicHeader(['suffix' => '', 'tagline' => 'Gym & Martial Arts Academy Software', 'description' => 'OxyFit Manager is a modern management platform for gyms, martial-arts academies and fitness clubs. Attendance, admissions, finance, ID cards and more.']);
+?>
 
   <!-- ===== MAIN ===== -->
   <main id="main">
@@ -122,10 +19,10 @@
             <h1 id="hero-heading">Run your academy <span class="accent">smarter,</span> not harder</h1>
             <p class="lede">OxyFit Manager handles attendance, admissions, fees, ID cards, belt exams and more — so you can focus on training, not paperwork.</p>
             <div class="hero-actions">
-              <a href="demo.html" class="btn btn-primary btn-lg">
+              <a href="demo.php" class="btn btn-primary btn-lg">
                 <span class="material-symbols-outlined">play_circle</span> Request a free demo
               </a>
-              <a href="features.html" class="btn btn-secondary btn-lg">
+              <a href="features.php" class="btn btn-secondary btn-lg">
                 <span class="material-symbols-outlined">verified_user</span> Explore features
               </a>
             </div>
@@ -189,41 +86,41 @@
             <div class="card-icon"><span class="material-symbols-outlined">school</span></div>
             <h3>Student Management</h3>
             <p>Live directory with belt rank, medical notes, contacts and fee status across all branches.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
           <div class="card fade-up">
             <div class="card-icon"><span class="material-symbols-outlined">event_available</span></div>
             <h3>Attendance & QR Kiosk</h3>
             <p>Mark attendance from the console or let members check in via QR scan. No hardware beyond a camera.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
           <div class="card fade-up">
             <div class="card-icon"><span class="material-symbols-outlined">account_balance_wallet</span></div>
             <h3>Financial Management</h3>
             <p>Collect fees, manage expenses and vendors, maintain a full ledger and export reports for accounting.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
           <div class="card fade-up">
             <div class="card-icon"><span class="material-symbols-outlined">badge</span></div>
             <h3>ID Cards & Verification</h3>
             <p>Print-ready ID cards with QR-linked public verification profiles. No login required for verifiers.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
           <div class="card fade-up">
             <div class="card-icon"><span class="material-symbols-outlined">folder_copy</span></div>
             <h3>Admissions & Belt Exams</h3>
             <p>Public admission links, belt exam registration, eligibility checks and promotion approvals — all in one workflow.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
           <div class="card fade-up">
             <div class="card-icon"><span class="material-symbols-outlined">notifications_active</span></div>
             <h3>Communications & Automation</h3>
             <p>WhatsApp integration, automated renewal reminders and a support ticket system built right into the platform.</p>
-            <a href="services.html" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+            <a href="services.php" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
           </div>
         </div>
         <div style="text-align:center;margin-top:28px">
-          <a href="services.html" class="btn btn-secondary"><span class="material-symbols-outlined">widgets</span> See all services</a>
+          <a href="services.php" class="btn btn-secondary"><span class="material-symbols-outlined">widgets</span> See all services</a>
         </div>
       </div>
     </section>
@@ -287,7 +184,7 @@
           </div>
         </div>
         <div style="text-align:center;margin-top:28px">
-          <a href="features.html" class="btn btn-secondary"><span class="material-symbols-outlined">verified_user</span> Full feature matrix</a>
+          <a href="features.php" class="btn btn-secondary"><span class="material-symbols-outlined">verified_user</span> Full feature matrix</a>
         </div>
       </div>
     </section>
@@ -336,7 +233,7 @@
           <div class="price-fallback">Loading pricing…</div>
         </div>
         <div style="text-align:center;margin-top:28px;">
-          <a href="pricing.html" class="btn btn-secondary btn-lg">Compare all plans <span class="material-symbols-outlined">arrow_forward</span></a>
+          <a href="pricing.php" class="btn btn-secondary btn-lg">Compare all plans <span class="material-symbols-outlined">arrow_forward</span></a>
         </div>
       </div>
     </section>
@@ -350,8 +247,8 @@
             <p>Book a free demo — no commitment, no credit card. We'll show you exactly how OxyFit fits your operations.</p>
           </div>
           <div class="cta-actions">
-            <a href="demo.html" class="btn btn-primary btn-lg"><span class="material-symbols-outlined">calendar_month</span> Book a free demo</a>
-            <a href="pricing.html" class="btn btn-secondary btn-lg"><span class="material-symbols-outlined">payments</span> View pricing</a>
+            <a href="demo.php" class="btn btn-primary btn-lg"><span class="material-symbols-outlined">calendar_month</span> Book a free demo</a>
+            <a href="pricing.php" class="btn btn-secondary btn-lg"><span class="material-symbols-outlined">payments</span> View pricing</a>
           </div>
         </div>
       </div>
@@ -360,60 +257,6 @@
   </main>
 
   <!-- ===== FOOTER ===== -->
-  <footer class="site-footer" role="contentinfo">
-    <div class="container">
-      <div class="footer-grid">
-        <div class="footer-brand">
-          <img src="assets/img/oxyfit-logo.png" alt="OxyFit" data-pb-logo width="120" height="38">
-          <p data-pb-footer-text>OxyFit Manager is a modern gym &amp; martial-arts academy management platform built for India.</p>
-          <p class="footer-tagline">Built for academies. Designed for growth.</p>
-        </div>
-        <div class="footer-col">
-          <h4>Product</h4>
-          <ul>
-            <li><a href="features.html">Features &amp; RBAC</a></li>
-            <li><a href="services.html">Services</a></li>
-            <li><a href="pricing.html">Pricing</a></li>
-            <li><a href="demo.html">Request a demo</a></li>
-          </ul>
-        </div>
-        <div class="footer-col">
-          <h4>Company</h4>
-          <ul>
-            <li><a href="about.html">About</a></li>
-            <li><a href="support.html">Contact</a></li>
-            <li><a href="support.html">Support</a></li>
-            <li><a href="mailto:info@oxyfit.app">info@oxyfit.app</a></li>
-          </ul>
-        </div>
-        <div class="footer-col">
-          <h4>Legal</h4>
-          <ul>
-            <li><a href="privacy.html">Privacy Policy</a></li>
-            <li><a href="terms.html">Terms of Service</a></li>
-            <li><a data-pb="support" href="support.html" class="hidden">Support</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="footer-bottom">
-        <div>
-          <p>&copy; <span data-year></span> OxyFit. All rights reserved.</p>
-          <p class="footer-legal" data-pb-legal-copy hidden></p>
-        </div>
-        <nav class="footer-links-inline" aria-label="Footer legal links">
-          <a href="privacy.html">Privacy</a>
-          <a href="terms.html">Terms</a>
-          <a href="support.html">Contact</a>
-        </nav>
-      </div>
-    </div>
-  </footer>
-
-  <!-- FLOATING BUG REPORTER -->
-  <a href="support.html?type=technical#contact-form" class="bug-reporter" aria-label="Report a bug or issue">
-    <span class="material-symbols-outlined">bug_report</span>
-    <span class="bug-reporter-label">Report Bug</span>
-  </a>
 
   <!-- Gallery lightbox dialog -->
   <dialog id="gallery-dialog" class="lightbox" aria-label="Screenshot viewer">
@@ -431,6 +274,4 @@
     </div>
   </dialog>
 
-  <script src="assets/site.js"></script>
-</body>
-</html>
+<?php oxyPublicFooter(); ?>

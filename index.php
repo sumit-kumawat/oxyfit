@@ -85,11 +85,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
 
-  <button type="button" id="crm-fab" class="" title="CRM — New Enquiry" onclick="openCrmFromFab()">
-    <span class="material-symbols-outlined">handshake</span>
-    <span>CRM — New Enquiry</span>
-  </button>
-
   <!-- ========================================== -->
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
   <!-- ========================================== -->
@@ -292,7 +287,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div id="sidebar-logo-box" class="sidebar-logo-slot shrink-0<?= $brand['sidebarShowLogo'] ? ' flex' : ' hidden' ?><?= !empty($brand['sidebarLogoIconOnly']) ? ' logo-display-icon' : ' logo-display-full' ?>">
               <img id="nav-logo" src="<?= $esc($brand['sidebarLogoUrl']) ?>" alt="<?= $esc($brand['sidebarTitle']) ?>" class="object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
-            <div id="sidebar-title-group" class="min-w-0<?= ($brand['sidebarShowTitle'] || $brand['sidebarShowSubtitle']) ? '' : ' hidden' ?>">
+            <div id="sidebar-title-group" class="min-w-0<?= (($brand['sidebarShowTitle'] || $brand['sidebarShowSubtitle']) && !($brand['sidebarShowLogo'] && empty($brand['sidebarLogoIconOnly']))) ? '' : ' hidden' ?>">
               <h1 id="sidebar-title-row" class="font-semibold text-[14px] tracking-tight text-slate-900 items-center gap-1.5 group-hover:text-red-600 transition truncate<?= $brand['sidebarShowTitle'] ? ' flex' : ' hidden' ?>">
                 <span id="nav-app-title" class="truncate"><?= $esc($brand['sidebarTitle']) ?></span>
                 <span id="app-version-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 font-semibold shrink-0">v<?= htmlspecialchars(APP_VERSION) ?></span>
@@ -3072,20 +3067,20 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <!-- Area 6.2b: Manual Payment Verification Queue (UPI / Bank Transfer) -->
           <div id="admin-sec-orders" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
+            <div class="border-b border-slate-100 pb-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="min-w-0">
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">fact_check</span><span>Payment Verification Queue</span></h3>
                 <p class="text-xs text-slate-500">Review member-submitted UPI and bank transfer payments. Approving records the fee receipt and updates dues instantly.</p>
               </div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-2 lg:shrink-0">
+                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
                   <option value="all" selected>All Status</option>
                   <option value="pending">Pending Verification</option>
                   <option value="paid">Approved</option>
                   <option value="failed">Rejected</option>
                   <option value="expired">Expired</option>
                 </select>
-                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
                   <option value="all" selected>All Providers</option>
                   <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
                   <option value="upi">UPI Only</option>
@@ -3093,7 +3088,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <option value="bank_transfer">Bank Transfer Only</option>
                   <option value="gateway">Online Gateway</option>
                 </select>
-                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
+                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
               </div>
             </div>
             <div class="table-scroll-container border border-slate-200 rounded-xl">

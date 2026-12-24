@@ -27,7 +27,8 @@
     if (u.indexOf('..') !== -1) return '';
     if (/^https?:\/\//i.test(u)) return u;
     if (u.startsWith('/') && !u.startsWith('//')) return u;
-    if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return u;
+    // App-relative assets live one level above /public.
+    if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return '../' + u;
     return '';
   }
 

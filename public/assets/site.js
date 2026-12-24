@@ -183,11 +183,11 @@
     const query = 'plan=' + encodeURIComponent(plan.id || '') + '&cycle=' + encodeURIComponent(plan.id || '');
     actions.appendChild(el('a', {
       class: 'btn btn-primary btn-block',
-      href: 'contact.html?type=subscription&' + query
+      href: 'support.php?type=subscription&' + query
     }, [icon('mail'), document.createTextNode('Enquire')]));
     actions.appendChild(el('a', {
       class: 'btn btn-secondary btn-block',
-      href: 'contact.html?type=demo&' + query
+      href: 'support.php?type=demo&' + query
     }, [icon('calendar_month'), document.createTextNode('Request a demo')]));
     card.appendChild(actions);
 
@@ -756,7 +756,7 @@
         el('span', null, [
           el('strong', null, 'Selected plan: '),
           document.createTextNode(summary + ' '),
-          el('a', { href: 'pricing.html', class: 'card-link', style: 'margin-top:0;display:inline-flex' }, 'Compare plans')
+          el('a', { href: 'pricing.php', class: 'card-link', style: 'margin-top:0;display:inline-flex' }, 'Compare plans')
         ])
       );
       noticeMount.hidden = false;
@@ -1049,7 +1049,7 @@
       if (u.indexOf('..') !== -1) return '';
       if (/^https?:\/\//i.test(u)) return u;
       if (u.startsWith('/') && !u.startsWith('//')) return u;
-      if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return u;
+      if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return '../' + u;
       return '';
     }
     fetch('/api/public/branding', { credentials: 'same-origin', cache: 'no-store' })
@@ -1095,10 +1095,10 @@
    * ACTIVE PAGE NAV LINK
    * ================================================================ */
   function markActivePage() {
-    const page = location.pathname.split('/').pop() || 'index.html';
+    const page = location.pathname.split('/').pop() || 'index.php';
     document.querySelectorAll('.nav-link[href], .mega-item[href]').forEach(function (a) {
       const href = (a.getAttribute('href') || '').split('?')[0].split('#')[0];
-      if (href === page || (page === '' && href === 'index.html')) {
+      if (href === page || (page === '' && href === 'index.php')) {
         a.setAttribute('aria-current', 'page');
         a.classList.add('is-active');
       }
@@ -1106,7 +1106,7 @@
     /* Mobile nav */
     document.querySelectorAll('.mobile-nav a[href]').forEach(function (a) {
       const href = (a.getAttribute('href') || '').split('?')[0];
-      if (href === page || (page === '' && href === 'index.html')) {
+      if (href === page || (page === '' && href === 'index.php')) {
         a.setAttribute('aria-current', 'page');
       }
     });

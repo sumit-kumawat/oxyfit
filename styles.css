@@ -143,7 +143,7 @@ h1, h2, h3, h4, strong, b {
    Uses CSS variables so uploaded/URL branding can override the default gradient.
    Do NOT use !important on background-image — inline styles and JS must win. */
 #view-login {
-  --login-bg-image: none;
+  --login-bg-image: url('assets/login-bg.jpg');
   background-color: #0f172a;
   background-image:
     linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.70) 50%, rgba(15, 23, 42, 0.88) 100%),
@@ -1447,33 +1447,6 @@ tr.oxy-row-highlight {
 }
 @media (prefers-reduced-motion: reduce) {
   #oxy-inline-busy { animation: none; opacity: 0.7; }
-}
-
-/* CRM FAB */
-#crm-fab {
-  position: fixed;
-  right: 1.25rem;
-  bottom: 5.5rem;
-  z-index: 90;
-  display: none;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.7rem 1rem;
-  border-radius: 999px;
-  background: #0f172a;
-  color: #fff;
-  font-size: 0.78rem;
-  font-weight: 700;
-  box-shadow: 0 12px 28px rgba(15,23,42,0.25);
-  border: 1px solid rgba(255,255,255,0.08);
-}
-#crm-fab.is-visible { display: inline-flex; }
-/* Keep the last table rows / row-action menus clear of the floating CRM button */
-body.has-crm-fab #app-main-scroll { padding-bottom: 4.5rem; }
-body.has-crm-fab .table-scroll-container { padding-bottom: 3.5rem; }
-#crm-fab .material-symbols-outlined { font-size: 1.15rem; color: #f87171; }
-@media (min-width: 768px) {
-  #crm-fab { bottom: 1.5rem; }
 }
 
 /* Sidebar logo — no card, no border; keep within header height */

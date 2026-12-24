@@ -2948,8 +2948,28 @@ function handleCoreRoutes($path, $method) {
     if ($path === '/admin/versions') {
         if ($method === 'GET') {
             $user = requireAuth();
-            $history = $db->query("SELECT * FROM version_history ORDER BY releasedAt DESC LIMIT 50")->fetchAll();
             $latestUpdate = getLatestReleaseUpdateInfo($db);
+            // Releases deployed as files (ZIP / git pull) never pass through POST, so record the running build once.
+            try {
+                $hasCurrent = $db->prepare("SELECT 1 FROM version_history WHERE version = ? LIMIT 1");
+                $hasCurrent->execute([APP_VERSION]);
+                if (!$hasCurrent->fetchColumn()) {
+                    $notesMeta = json_decode((string)@file_get_contents(__DIR__ . '/../../config/release_notes.json'), true);
+                    $notesMatch = is_array($notesMeta) && (string)($notesMeta['version'] ?? '') === APP_VERSION;
+                    $insertVerb = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
+                    $db->prepare("{$insertVerb} INTO version_history (id, version, title, notes, releasedBy, releasedAt) VALUES (?, ?, ?, ?, ?, ?)")->execute([
+                        'ver_' . str_replace('.', '_', APP_VERSION),
+                        APP_VERSION,
+                        $notesMatch ? (string)($notesMeta['title'] ?? '') : 'Deployed release',
+                        $notesMatch ? implode("\n", array_map('strval', (array)($notesMeta['updates'] ?? []))) : '',
+                        'system',
+                        $notesMatch && !empty($notesMeta['releasedAt']) ? date('c', strtotime((string)$notesMeta['releasedAt'])) : date('c'),
+                    ]);
+                }
+            } catch (Throwable $e) {
+                error_log('[versions] could not record running build: ' . $e->getMessage());
+            }
+            $history = $db->query("SELECT * FROM version_history ORDER BY releasedAt DESC LIMIT 50")->fetchAll();
             jsonResponse([
                 'success' => true,
                 'currentVersion' => APP_VERSION,

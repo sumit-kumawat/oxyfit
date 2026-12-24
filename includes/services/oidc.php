@@ -26,7 +26,9 @@ function oidcGetProviderConfig(?PDO $db = null): array {
     $clientSecretEnc = (string)($cfg['oidc_client_secret'] ?? '');
     $clientSecret = $clientSecretEnc !== '' ? oxyfitDecryptSecret($clientSecretEnc) : '';
     $redirectUri = trim((string)($cfg['oidc_redirect_uri'] ?? ''));
-    if ($redirectUri === '' && function_exists('oxyfit_site_url')) {
+    $storedHost = strtolower((string)parse_url($redirectUri, PHP_URL_HOST));
+    // A saved loopback URL is a leftover from local setup; it is never valid once the site moves.
+    if (($redirectUri === '' || in_array($storedHost, ['localhost', '127.0.0.1', '::1', '[::1]'], true)) && function_exists('oxyfit_site_url')) {
         $redirectUri = rtrim(oxyfit_site_url(), '/') . '/api/auth/oidc/callback';
     }
     return [
@@ -50,8 +52,8 @@ function oidcSaveProviderConfig(PDO $db, array $input, array $actor = []): array
     $label = trim((string)($input['providerLabel'] ?? $input['oidcProviderLabel'] ?? 'OpenID Connect'));
     $scopes = trim((string)($input['scopes'] ?? $input['oidcScopes'] ?? 'openid email profile'));
     $redirect = trim((string)($input['redirectUri'] ?? $input['oidcRedirectUri'] ?? ''));
-    if ($redirect === '' && function_exists('oxyfit_site_url')) {
-        $redirect = rtrim(oxyfit_site_url(), '/') . '/api/auth/oidc/callback';
+    if (function_exists('oxyfit_site_url') && $redirect === rtrim(oxyfit_site_url(), '/') . '/api/auth/oidc/callback') {
+        $redirect = '';
     }
 
     $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);

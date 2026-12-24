@@ -2280,7 +2280,6 @@ function applyRolePermissions() {
   const isRoot = isSuperAdminRole(role);
   const isTenantAdm = isTenantAdminRole(role);
   const isMember = isMemberPortalRole(role);
-  refreshCrmFabVisibility();
   applyBusinessCategoryUi();
 
   const opsNav = document.getElementById('operational-sidebar-nav');
@@ -2420,7 +2419,6 @@ function applyRolePermissions() {
   });
 
   refreshMobileMoreSheet();
-  refreshCrmFabVisibility();
   // Keep tablet collapse tooltips in sync after permission changes.
   const sidebar = document.getElementById('desktop-sidebar');
   if (sidebar?.classList.contains('sidebar-collapsed')) applySidebarCollapsed(true);
@@ -2881,7 +2879,9 @@ function updateDynamicBrandingUI() {
   if (navLogo) { navLogo.src = sidebarLogo; navLogo.alt = sidebarTitle; }
   toggleEl(document.getElementById('sidebar-logo-box'), sidebarShowLogo, 'flex', 'hidden');
   toggleEl(document.getElementById('sidebar-title-row'), sidebarShowTitle, 'flex', 'hidden');
-  toggleEl(document.getElementById('sidebar-title-group'), sidebarShowTitle || sidebarShowSubtitle, null, 'hidden');
+  // A full (wordmark) logo already carries the brand name; a title beside it only truncates.
+  const sidebarFullLogoShown = sidebarShowLogo && !sidebarLogoIconOnly;
+  toggleEl(document.getElementById('sidebar-title-group'), !sidebarFullLogoShown && (sidebarShowTitle || sidebarShowSubtitle), null, 'hidden');
   toggleEl(document.getElementById('nav-app-subtitle'), sidebarShowSubtitle && sidebarSubtitle !== '', null, 'hidden');
 
   // Mobile header (separate controls)
@@ -3162,35 +3162,6 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
   if (document.getElementById('mobile-more-sheet')?.classList.contains('is-open')) {
     refreshMobileMoreSheet();
   }
-}
-
-window.openCrmFromFab = function () {
-  if (isMemberPortalRole(appState.userRole)) {
-    showToast('CRM Enquiries are not available on the member portal.');
-    return;
-  }
-  if (!canUserAccessModule('enquiries', 'view') && !isSuperAdminRole(appState.userRole) && !isTenantAdminRole(appState.userRole)) {
-    showToast('You do not have permission to open CRM Enquiries.');
-    return;
-  }
-  switchTab('enquiries');
-  if (canUserAccessModule('enquiries', 'create') || isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
-    setTimeout(() => openEnquiryCreateModal(), 120);
-  }
-};
-
-function refreshCrmFabVisibility() {
-  const fab = document.getElementById('crm-fab');
-  if (!fab) return;
-  const role = appState.userRole;
-  const canCreate = canUserAccessModule('enquiries', 'create')
-    || isSuperAdminRole(role)
-    || isTenantAdminRole(role);
-  const show = appState.isAuthenticated
-    && !isMemberPortalRole(role)
-    && canCreate;
-  fab.classList.toggle('is-visible', show);
-  document.body.classList.toggle('has-crm-fab', show);
 }
 
 function switchTab(tabId, pushHistory = true) {
@@ -13170,7 +13141,6 @@ function applyBusinessCategoryUi() {
     if (lab) lab.textContent = `Enable new ${admission.toLowerCase()} applications`;
   }
 
-  refreshCrmFabVisibility();
   applyLiveLogoDisplayClasses();
 }
 
