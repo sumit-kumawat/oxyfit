@@ -144,7 +144,7 @@ function handleCoreRoutes($path, $method) {
             jsonError('403 Forbidden. Cross-institution switch denied.', 403);
         }
         if ($targetBranch === '') {
-            $targetBranch = $user['branchId'] ?? 'HQ';
+            $targetBranch = $user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
         }
         if ($targetBranch !== 'all') {
             assertBranchAccess($user, $targetBranch, $targetInst);
@@ -739,7 +739,7 @@ function handleCoreRoutes($path, $method) {
                     $insStmt = $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, emergName, emergPhone, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                     foreach ($body['students'] as $s) {
                         if (!is_array($s)) continue;
-                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $reqSid = trim((string)($s['studentId'] ?? ''));
@@ -812,7 +812,7 @@ function handleCoreRoutes($path, $method) {
                     $attIdLookup = $tx->prepare("SELECT id FROM attendance WHERE institutionId = ? AND id = ? LIMIT 1");
                     foreach ($body['attendance'] as $a) {
                         if (!is_array($a)) continue;
-                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $date = trim((string)($a['date'] ?? date('Y-m-d')));
@@ -882,7 +882,7 @@ function handleCoreRoutes($path, $method) {
                         if ($invId === '') continue;
                         $finChk->execute([$instId, $invId, $invId]);
                         if ($finChk->fetch()) continue;
-                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? 'HQ')));
+                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
                         if ($brId === '') $brId = 'HQ';
                         $guardBranch($brId);
                         $studentId = trim((string)($f['studentId'] ?? ''));
@@ -1538,8 +1538,8 @@ function handleCoreRoutes($path, $method) {
             }
         }
 
-        $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? 'HQ')));
-        $branchId = $rawBranchId !== '' ? oxyfitCanonicalBranchCode($db, $instId, $rawBranchId) : 'HQ';
+        $rawBranchId = trim((string)($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))));
+        $branchId = $rawBranchId !== '' ? oxyfitCanonicalBranchCode($db, $instId, $rawBranchId) : oxyfitResolveDefaultBranchId($db, $instId);
         $rawBranchIds = (!empty($body['branchIds']) && is_array($body['branchIds'])) ? $body['branchIds'] : [$branchId];
         $branchIds = [];
         foreach ($rawBranchIds as $bid) {
@@ -2026,7 +2026,7 @@ function handleCoreRoutes($path, $method) {
         $actorName = (string)($user['name'] ?? $user['username'] ?? '');
         $actorRole = normalizeRoleKey($user['role'] ?? '');
         $targetInstId = $target['institutionId'];
-        $targetBranchId = $target['branchId'] ?? 'HQ';
+        $targetBranchId = $target['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
         $toStatus = $isApprove ? 'approved' : 'rejected';
         $action = $isApprove ? 'approved' : 'rejected';
 
@@ -2256,7 +2256,7 @@ function handleCoreRoutes($path, $method) {
 
         $mailRes = dispatchAutomatedEmail([
             'institutionId' => $target['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'),
-            'branchId' => $target['branchId'] ?? ($user['branchId'] ?? 'HQ'),
+            'branchId' => $target['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
             'category' => 'password_reset',
             'targetEmail' => $email,
             'targetName' => $target['name'] ?? $target['username'],
@@ -2297,7 +2297,7 @@ function handleCoreRoutes($path, $method) {
         $stmt = $db->prepare("SELECT * FROM users WHERE staffId = ? OR id = ?");
         $stmt->execute([$staffId, $staffId]);
         $staffRow = $stmt->fetch();
-        $brId = $staffRow['branchId'] ?? ($body['branchId'] ?? ($user['branchId'] ?? 'HQ'));
+        $brId = $staffRow['branchId'] ?? ($body['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
         $instId = $staffRow['institutionId'] ?? ($user['institutionId'] ?? 'inst_default');
         assertBranchAccess($user, $brId, $instId);
 
@@ -2344,13 +2344,111 @@ function handleCoreRoutes($path, $method) {
             return $u;
         }, $uStmt->fetchAll());
 
+        $customRoles = function_exists('getCustomRoles') ? getCustomRoles($db, $instId) : [];
+        $editableRoles = function_exists('getEditableRbacRoleKeys')
+            ? getEditableRbacRoleKeys($db, $instId, isRootUser($user))
+            : ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+        $roleLabels = [];
+        foreach ($editableRoles as $rk) {
+            $roleLabels[$rk] = roleDisplayLabel($rk);
+        }
+        foreach ($customRoles as $cr) {
+            $roleLabels[$cr['roleKey']] = $cr['label'];
+        }
+
         jsonResponse([
             'success' => true,
             'institutionId' => $instId,
             'globalMatrix' => $global,
             'effectiveMatrix' => $effective,
-            'userOverrides' => $userOverrides
+            'userOverrides' => $userOverrides,
+            'customRoles' => $customRoles,
+            'editableRoles' => $editableRoles,
+            'roleLabels' => $roleLabels
         ]);
+    }
+
+    if ($path === '/rbac-policy/custom-role' && $method === 'POST') {
+        $user = requireAuth();
+        $isRoot = isRootUser($user);
+        $isAdm = isTenantAdmin($user['role']);
+        if (!$isRoot && !$isAdm && !hasPermission($user, 'rbac', 'configure') && !hasPermission($user, 'rbac', 'manage')) {
+            jsonError('403 Forbidden. Missing permission to create custom roles.', 403);
+        }
+        $body = getJsonBody();
+        $label = trim((string)($body['label'] ?? ''));
+        $baseRole = normalizeRoleKey($body['baseRole'] ?? 'viewer');
+        $rawKey = strtolower(trim((string)($body['roleKey'] ?? '')));
+        if ($label === '' || strlen($label) < 2) {
+            jsonError('Custom role label is required (min 2 characters).');
+        }
+        if (!in_array($baseRole, ['global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'], true)) {
+            jsonError('Base role must be a subordinate system role (not root/admin).');
+        }
+        if ($rawKey === '') {
+            $slug = preg_replace('/[^a-z0-9]+/', '_', strtolower($label));
+            $slug = trim((string)$slug, '_');
+            $rawKey = 'custom_' . substr($slug !== '' ? $slug : 'role', 0, 32);
+        }
+        if (strpos($rawKey, 'custom_') !== 0) {
+            $rawKey = 'custom_' . preg_replace('/[^a-z0-9_]/', '', $rawKey);
+        }
+        if (!isCustomRoleKey($rawKey)) {
+            jsonError('Invalid custom role key. Use custom_lowercase_slug (2–40 chars after prefix).');
+        }
+        $instId = $isRoot ? trim((string)($body['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'))) : ($user['institutionId'] ?? 'inst_default');
+        if ($instId === '' || $instId === 'global') $instId = $user['institutionId'] ?? 'inst_default';
+
+        $exists = $db->prepare("SELECT id FROM custom_roles WHERE institutionId = ? AND roleKey = ? LIMIT 1");
+        $exists->execute([$instId, $rawKey]);
+        if ($exists->fetchColumn()) {
+            jsonError("Custom role '{$rawKey}' already exists for this organisation.", 409);
+        }
+
+        $now = date('c');
+        $id = 'crole_' . bin2hex(random_bytes(8));
+        $db->prepare("INSERT INTO custom_roles (id, institutionId, roleKey, label, baseRole, status, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)")
+           ->execute([$id, $instId, $rawKey, $label, $baseRole, $user['username'] ?? $user['id'], $now, $now]);
+
+        $matrix = getGranularRbacMatrix($db, $instId);
+        $seedPerms = $matrix[$baseRole] ?? [];
+        $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $replacePrefix = $driver === 'mysql' ? 'REPLACE INTO' : 'INSERT OR REPLACE INTO';
+        $db->prepare("{$replacePrefix} rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
+           ->execute(["rbac_{$instId}_{$rawKey}", $instId, $rawKey, json_encode($seedPerms), $user['username'] ?? 'system', $now]);
+
+        logAudit('rbac', 'custom_role_created', 'custom_role', $id, "Created custom role {$label} ({$rawKey}) from {$baseRole}.", ['roleKey' => $rawKey, 'baseRole' => $baseRole], $user);
+        jsonResponse([
+            'success' => true,
+            'customRole' => ['id' => $id, 'roleKey' => $rawKey, 'label' => $label, 'baseRole' => $baseRole, 'institutionId' => $instId],
+            'effectiveMatrix' => getGranularRbacMatrix($db, $instId),
+            'message' => "Custom role '{$label}' created."
+        ]);
+    }
+
+    if ($path === '/rbac-policy/custom-role' && $method === 'DELETE') {
+        $user = requireAuth();
+        $isRoot = isRootUser($user);
+        $isAdm = isTenantAdmin($user['role']);
+        if (!$isRoot && !$isAdm && !hasPermission($user, 'rbac', 'configure')) {
+            jsonError('403 Forbidden. Missing permission to delete custom roles.', 403);
+        }
+        $body = getJsonBody();
+        $roleKey = strtolower(trim((string)($body['roleKey'] ?? '')));
+        if (!isCustomRoleKey($roleKey)) {
+            jsonError('Only custom_* roles can be deleted.');
+        }
+        $instId = $isRoot ? trim((string)($body['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'))) : ($user['institutionId'] ?? 'inst_default');
+        $inUse = $db->prepare("SELECT COUNT(*) FROM users WHERE institutionId = ? AND LOWER(role) = ?");
+        $inUse->execute([$instId, $roleKey]);
+        if ((int)$inUse->fetchColumn() > 0) {
+            jsonError('Cannot delete a custom role while users are assigned to it. Reassign users first.', 409);
+        }
+        $db->prepare("UPDATE custom_roles SET status = 'archived', updatedAt = ? WHERE institutionId = ? AND roleKey = ?")
+           ->execute([date('c'), $instId, $roleKey]);
+        $db->prepare("DELETE FROM rbac_policies WHERE institutionId = ? AND role = ?")->execute([$instId, $roleKey]);
+        logAudit('rbac', 'custom_role_archived', 'custom_role', $roleKey, "Archived custom role {$roleKey}.", [], $user);
+        jsonResponse(['success' => true, 'message' => 'Custom role archived.']);
     }
 
     if ($path === '/rbac-policy/toggle' && $method === 'POST') {

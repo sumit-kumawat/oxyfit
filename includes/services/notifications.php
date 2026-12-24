@@ -3,6 +3,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 require_once __DIR__ . '/smtp.php';
 require_once __DIR__ . '/whatsapp.php';
 
@@ -67,7 +68,7 @@ function getMessageTemplate(PDO $db, $institutionId, $code) {
 
 function dispatchCentralNotification(PDO $db, array $opts) {
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? 'HQ';
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
     $eventCode = trim((string)($opts['eventCode'] ?? 'general'));
     $recipientType = $opts['recipientType'] ?? 'student';
     $recipientName = trim((string)($opts['recipientName'] ?? 'Recipient'));

@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 require_once __DIR__ . '/../business_categories.php';
 
 function generateEnquiryId($institutionId = 'inst_default', $branchId = 'HQ') {
@@ -20,7 +21,7 @@ function generateEnquiryId($institutionId = 'inst_default', $branchId = 'HQ') {
 function createEnquiry(PDO $db, array $data, array $actor = []) {
     $now = date('c');
     $instId = trim((string)($data['institutionId'] ?? ($actor['institutionId'] ?? 'inst_default'))) ?: 'inst_default';
-    $branchId = trim((string)($data['branchId'] ?? ($actor['branchId'] ?? 'HQ'))) ?: 'HQ';
+    $branchId = oxyfitNormalizeBranchId($db, $data['branchId'] ?? ($actor['branchId'] ?? ''), $instId);
     $name = trim((string)($data['name'] ?? ''));
     if ($name === '') {
         throw new InvalidArgumentException('Enquiry name is required.');
@@ -167,7 +168,7 @@ function addEnquiryActivity(PDO $db, array $data, array $actor = []) {
         $id,
         $data['enquiryId'],
         $data['institutionId'] ?? 'inst_default',
-        $data['branchId'] ?? 'HQ',
+        $data['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
         $data['activityType'] ?? 'note',
         $data['statusFrom'] ?? null,
         $data['statusTo'] ?? null,

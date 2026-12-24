@@ -392,7 +392,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
               <span class="truncate">Multi-Branch Management</span>
             </a>
-            <a href="#" data-tab="admin-settings" data-admin-sec="branding" id="nav-admin-branding-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+            <a href="#" data-tab="admin-settings" data-admin-sec="branding" id="nav-admin-branding-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">palette</span>
               <span class="truncate">Core Branding & Config</span>
             </a>
@@ -556,7 +556,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               class="header-control-pill px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 flex items-center gap-1.5 transition shadow-sm">
               <span class="material-symbols-outlined text-lg text-slate-700">account_circle</span>
               <span class="text-xs font-mono font-semibold hidden xl:inline" id="header-user-display">admin</span>
-              <span id="header-role-badge" class="role-badge role-admin">Admin</span>
+              <span id="header-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'ROOT' : 'Admin' ?></span>
               <span class="material-symbols-outlined text-sm text-slate-400">arrow_drop_down</span>
             </button>
 
@@ -565,7 +565,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="px-4 py-2 border-b border-slate-100">
                 <div class="font-semibold text-slate-900" id="dropdown-user-name">OxyFit Administrator</div>
                 <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.app</div>
-                <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge role-admin">Admin</span></div>
+                <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'ROOT' : 'Admin' ?></span></div>
               </div>
               <a href="#" id="menu-view-profile" class="flex items-center gap-2.5 px-4 py-2.5 text-slate-700 hover:bg-slate-50 font-medium">
                 <span class="material-symbols-outlined text-red-600 text-base">person</span>
@@ -678,59 +678,14 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
         </div>
 
-        <!-- Single financial breakdown (complements KPI cards — not a duplicate income strip) -->
-        <div id="admin-finance-breakdown" class="financial-sensitive-ui hidden rounded-xl bg-white border border-slate-200 shadow-sm p-4 space-y-4">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <h3 class="text-sm font-bold text-slate-800">Fee status &amp; verified payments</h3>
-              <p class="text-[11px] text-slate-500">Breakdown of upcoming / advance / due / paid memberships plus verified receipt history (KPI cards above show totals only)</p>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700">Verified only</span>
-          </div>
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div class="p-3 rounded-lg bg-sky-50 border border-sky-100">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-sky-700">Upcoming Fees</p>
-              <p id="adm-fin-upcoming" class="text-lg font-bold text-sky-800">₹0</p>
-              <p id="adm-fin-upcoming-sub" class="text-[10px] text-sky-700/80">0 upcoming admissions</p>
-            </div>
-            <div class="p-3 rounded-lg bg-violet-50 border border-violet-100">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-violet-700">Advance Payments</p>
-              <p id="adm-fin-advance" class="text-lg font-bold text-violet-800">₹0</p>
-              <p id="adm-fin-advance-sub" class="text-[10px] text-violet-700/80">0 students in advance</p>
-            </div>
-            <div class="p-3 rounded-lg bg-amber-50 border border-amber-100">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-amber-700">Pending Dues</p>
-              <p id="adm-fin-due" class="text-lg font-bold text-amber-800">₹0</p>
-              <p id="adm-fin-due-sub" class="text-[10px] text-amber-700/80">0 students due</p>
-            </div>
-            <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-100">
-              <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">Verified Received</p>
-              <p id="adm-fin-paid" class="text-lg font-bold text-emerald-800">₹0</p>
-              <p id="adm-fin-paid-sub" class="text-[10px] text-emerald-700/80">0 fully paid students</p>
-            </div>
-          </div>
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <h4 class="text-xs font-bold text-slate-700">Payment History (verified transactions)</h4>
-              <span id="adm-fin-history-count" class="text-[10px] text-slate-500"></span>
-            </div>
-            <div class="table-scroll-container max-h-64 rounded-lg border border-slate-100">
-              <table class="oxy-data-table text-left">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Student</th>
-                    <th>Category</th>
-                    <th>Method</th>
-                    <th>Reference</th>
-                    <th class="text-right">Amount</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody id="adm-fin-history-body" class="divide-y divide-slate-100"></tbody>
-              </table>
-            </div>
-          </div>
+        <!-- Fee/payment detail lives in Financials — dashboard keeps a single KPI strip only. -->
+        <div id="admin-finance-breakdown" class="hidden" aria-hidden="true">
+          <span id="adm-fin-upcoming"></span><span id="adm-fin-upcoming-sub"></span>
+          <span id="adm-fin-advance"></span><span id="adm-fin-advance-sub"></span>
+          <span id="adm-fin-due"></span><span id="adm-fin-due-sub"></span>
+          <span id="adm-fin-paid"></span><span id="adm-fin-paid-sub"></span>
+          <span id="adm-fin-history-count"></span>
+          <tbody id="adm-fin-history-body" class="hidden"></tbody>
         </div>
       </div>
 
@@ -1762,7 +1717,12 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <!-- Member Profile Card at Right (Consistent with Header/Staff Profile Card) -->
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
               <div class="flex items-center gap-3.5 border-b border-slate-100 pb-3">
-                <img id="mp-avatar" src="assets/user.jpg" alt="Member" class="w-14 h-14 rounded-xl object-cover border border-red-500 bg-white shrink-0" />
+                <div class="relative shrink-0">
+                  <img id="mp-avatar" src="assets/user.jpg" alt="Member" class="w-14 h-14 rounded-xl object-cover border border-red-500 bg-white" />
+                  <button type="button" id="mp-avatar-upi-btn" class="hidden absolute -bottom-1 -right-1 w-7 h-7 rounded-lg border border-indigo-200 bg-white shadow-sm overflow-hidden p-0.5" title="UPI payment QR" onclick="openMemberAvatarUpiQr()">
+                    <img id="mp-avatar-upi-thumb" src="" alt="UPI QR" class="w-full h-full object-contain" />
+                  </button>
+                </div>
                 <div class="min-w-0">
                   <h3 id="mp-name" class="text-base font-semibold text-slate-900 truncate">Member Name</h3>
                   <div id="mp-code" class="font-mono text-xs text-red-600">-</div>
@@ -2021,8 +1981,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
           </div>
 
-          <!-- Area 1: Branding & Config (Global or Tenant-Specific) -->
-          <div id="admin-sec-branding" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+          <!-- Area 1: Branding & Config (ROOT only — hidden from Admin) -->
+          <div id="admin-sec-branding" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600">tune</span>
@@ -2553,6 +2513,35 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <select id="rbac-copy-from-role" class="bg-white border border-slate-300 text-xs font-semibold min-w-[140px]"></select>
                   <button type="button" onclick="rbacCopyPermissionsFromRole()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Apply copy</button>
                 </label>
+              </div>
+              <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div class="text-xs font-bold text-slate-900 uppercase tracking-wider">Dynamic custom roles</div>
+                    <p class="text-[11px] text-slate-500">Create tenant-specific roles cloned from a base template, then toggle permissions below.</p>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label class="text-[10px] font-semibold text-slate-600 block mb-1" for="rbac-custom-label">Role label</label>
+                    <input type="text" id="rbac-custom-label" placeholder="e.g. Front Desk Lead" class="w-full text-xs" />
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-semibold text-slate-600 block mb-1" for="rbac-custom-base">Clone from</label>
+                    <select id="rbac-custom-base" class="w-full text-xs font-semibold">
+                      <option value="receptionist">Receptionist</option>
+                      <option value="instructor">Instructor</option>
+                      <option value="viewer">Viewer</option>
+                      <option value="branch_manager">Branch Manager</option>
+                      <option value="global_manager">Global Manager</option>
+                      <option value="member">Member</option>
+                    </select>
+                  </div>
+                  <div class="flex items-end">
+                    <button type="button" onclick="createCustomRbacRole()" class="w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Create custom role</button>
+                  </div>
+                </div>
+                <div id="rbac-custom-roles-list" class="flex flex-wrap gap-1.5"></div>
               </div>
               <div id="rbac-effective-preview" class="text-[11px] text-slate-500"></div>
               <div id="rbac-full-permissions-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
@@ -3281,40 +3270,46 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
           </div>
 
-          <!-- Area 6.6: Controlled Platform Version & Releases (Root User Only) -->
-          <div id="admin-sec-versions" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+          <!-- Area 6.6: Compact platform version history (Root only) -->
+          <div id="admin-sec-versions" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-slate-700">new_releases</span>
-                  <span>Centralised Version & Release Management</span>
+                  <span>Platform Version</span>
                 </h3>
-                <p class="text-[11px] text-slate-500">Single source of truth for platform version & controlled release changelog (never auto-bumped on page loads).</p>
+                <p class="text-[11px] text-slate-500">Current build and optional release notes. Not required for day-to-day operations.</p>
               </div>
               <span class="px-3 py-1 bg-slate-900 text-white font-mono text-xs font-extrabold rounded-full" id="ver-current-badge">v<?= htmlspecialchars(APP_VERSION) ?></span>
             </div>
 
-            <form id="version-release-form" class="root-only-nav bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <details class="root-only-nav group rounded-xl border border-slate-200 bg-slate-50 open:bg-white">
+              <summary class="cursor-pointer list-none px-4 py-3 text-xs font-semibold text-slate-700 flex items-center justify-between gap-2">
+                <span>Publish a controlled release</span>
+                <span class="material-symbols-outlined text-base text-slate-400 group-open:rotate-180 transition">expand_more</span>
+              </summary>
+              <form id="version-release-form" class="px-4 pb-4 space-y-3 text-xs border-t border-slate-100 pt-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Increment Type</label>
+                    <select id="ver-bump-type" class="w-full font-bold">
+                      <option value="patch">Patch (→ v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'patch')) ?>)</option>
+                      <option value="minor">Minor (→ v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'minor')) ?>)</option>
+                      <option value="major">Major (→ v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'major')) ?>)</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="font-semibold text-slate-700 block mb-1">Release Title *</label>
+                    <input type="text" id="ver-release-title" required placeholder="e.g. Stability &amp; payment fixes" class="w-full" />
+                  </div>
+                </div>
                 <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Increment Type</label>
-                  <select id="ver-bump-type" class="w-full font-bold">
-                    <option value="patch">Patch Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'patch')) ?>)</option>
-                    <option value="minor">Minor Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'minor')) ?>)</option>
-                    <option value="major">Major Release (v<?= htmlspecialchars(APP_VERSION) ?> → v<?= htmlspecialchars(incrementSemanticVersion(APP_VERSION, 'major')) ?>)</option>
-                  </select>
+                  <label class="font-semibold text-slate-700 block mb-1">Release Notes</label>
+                  <textarea id="ver-release-notes" rows="2" placeholder="Summary of changes..." class="w-full"></textarea>
                 </div>
-                <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Release Title *</label>
-                  <input type="text" id="ver-release-title" required placeholder="e.g. Multi-Tenant WhatsApp & Workflow Release" class="w-full" />
-                </div>
-              </div>
-              <div>
-                <label class="font-semibold text-slate-700 block mb-1">Release Notes</label>
-                <textarea id="ver-release-notes" rows="2" placeholder="Summary of changes..." class="w-full"></textarea>
-              </div>
-              <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow">Publish Controlled Version Release</button>
-            </form>
+                <button type="submit" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow">Publish Release</button>
+              </form>
+            </details>
 
             <div class="overflow-x-auto border border-slate-200 rounded-xl">
               <table class="w-full text-left text-xs">
@@ -3938,7 +3933,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div><label class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="usr-email" required placeholder="e.g. vikram@academy.com" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Password *</label><input type="password" id="usr-password" required placeholder="Minimum 6 chars" class="w-full" /></div>
         <div id="usr-institution-wrapper" class="hidden"><label class="font-semibold text-slate-700 block mb-1">Assigned Tenant</label><select id="usr-institution" class="w-full font-semibold"></select></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Primary Branch *</label><select id="usr-branch" class="w-full font-semibold"><option value="HQ">Main HQ Dojo</option></select></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Primary Branch *</label><select id="usr-branch" class="w-full font-semibold"><option value="">Select branch</option></select></div>
         <div class="sm:col-span-2">
           <label class="font-semibold text-slate-700 block mb-1">Assign System Role *</label>
           <select id="usr-role" onchange="window.updateCreateUserRoleHints()" class="w-full font-semibold">
@@ -4044,7 +4039,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <option value="custom">Custom Application Form</option>
           </select>
         </div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="cf-branch" class="w-full font-semibold"><option value="HQ">Main HQ Dojo</option></select></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="cf-branch" class="w-full font-semibold"><option value="">Select branch</option></select></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Link Expiration Date/Time</label><input type="datetime-local" id="cf-expires" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Max Submissions (0 = Unlimited)</label><input type="number" id="cf-max" min="0" value="0" class="w-full" /></div>
         <div>
@@ -4238,7 +4233,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div><label class="font-semibold text-slate-700 block mb-1">Membership Plan</label><select id="edit-student-plan" class="w-full"><option value="Monthly Plan">Monthly Plan</option><option value="Quarterly Plan (3 Months)">Quarterly Plan (3 Months)</option><option value="Half-Yearly Plan (6 Months)">Half-Yearly Plan (6 Months)</option><option value="Annual Plan (12 Months)">Annual Plan (12 Months)</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Monthly Fee (₹)</label><input type="number" id="edit-student-monthly-fee" class="w-full font-mono font-bold" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Account Status</label><select id="edit-student-status" class="w-full font-bold"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="edit-student-branch" required class="w-full font-bold"><option value="HQ">HQ Dojo</option></select></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="edit-student-branch" required class="w-full font-bold"><option value="">Select branch</option></select></div>
           <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Photo URL</label><input type="url" id="edit-student-avatar" class="w-full" /></div>
         </div>
         <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">

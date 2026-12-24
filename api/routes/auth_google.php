@@ -350,7 +350,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
 
         $dto = sanitizeUserDto($userRow, $db);
         $token = 'gx_' . bin2hex(random_bytes(24));
-        saveTokenInDb($token, $dto, (string)($userRow['institutionId'] ?? 'inst_default'), (string)($userRow['branchId'] ?? 'HQ'));
+        saveTokenInDb($token, $dto, (string)($userRow['institutionId'] ?? 'inst_default'), (string)($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
 
         // Short-lived one-time exchange code (random, independent of the session
         // bearer token). The redirect URL never carries the usable session token;
@@ -364,7 +364,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             $db->prepare($sql)->execute([
                 $marker,
                 (string)($userRow['institutionId'] ?? 'inst_default'),
-                (string)($userRow['branchId'] ?? 'HQ'),
+                (string)($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
                 json_encode(['gx_session' => $token]),
                 $ip,
                 'google-oauth',
@@ -598,7 +598,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         $userRow = $created['userRow'];
         $autoSignedUp = !empty($created['autoSignedUp']);
         $instId = (string)($userRow['institutionId'] ?? 'inst_default');
-        $branchId = (string)($userRow['branchId'] ?? 'HQ');
+        $branchId = (string)($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
 
         $dto = sanitizeUserDto($userRow, $db, 'all', $instId);
         $dto['linkedStudentId'] = $userRow['linkedStudentId'] ?? null;
@@ -732,7 +732,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         }
         $dto = sanitizeUserDto($userRow, $db, 'all', $userRow['institutionId'] ?? 'inst_default');
         $token = 'ox_' . bin2hex(random_bytes(24));
-        saveTokenInDb($token, $dto, $dto['institutionId'], $dto['activeBranchId'] ?? 'HQ');
+        saveTokenInDb($token, $dto, $dto['institutionId'], $dto['activeBranchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), $userRow['id']]);
         $_SESSION['user'] = $dto;
         $_SESSION['token'] = $token;

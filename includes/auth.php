@@ -4,12 +4,14 @@
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/services/identifiers.php';
 require_once __DIR__ . '/security_policy.php';
 require_once __DIR__ . '/localhost_dev.php';
 
-// Canonical OxyFit role model: exactly 8 roles.
+// Canonical OxyFit role model: 8 system roles + optional tenant custom_* roles (dynamic RBAC).
 const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
 const OXYFIT_ASSIGNABLE_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+const OXYFIT_CUSTOM_ROLE_PATTERN = '/^custom_[a-z0-9_]{2,40}$/';
 
 // Map legacy/removed role keys onto the canonical 8-role model so older rows keep working.
 function normalizeRoleKey($role) {
@@ -27,12 +29,20 @@ function normalizeRoleKey($role) {
     return $map[$r] ?? $r;
 }
 
+function isCustomRoleKey($role) {
+    return (bool)preg_match(OXYFIT_CUSTOM_ROLE_PATTERN, strtolower(trim((string)$role)));
+}
+
 function isValidRoleKey($role) {
-    return in_array(strtolower(trim((string)$role)), OXYFIT_ROLES, true);
+    $r = strtolower(trim((string)$role));
+    if (in_array($r, OXYFIT_ROLES, true)) return true;
+    return isCustomRoleKey($r);
 }
 
 function isAssignableRoleKey($role) {
-    return in_array(strtolower(trim((string)$role)), OXYFIT_ASSIGNABLE_ROLES, true);
+    $r = strtolower(trim((string)$role));
+    if (in_array($r, OXYFIT_ASSIGNABLE_ROLES, true)) return true;
+    return isCustomRoleKey($r);
 }
 
 function roleDisplayLabel($role) {
@@ -47,7 +57,56 @@ function roleDisplayLabel($role) {
         'viewer' => 'VIEWER',
         'member' => 'MEMBER',
     ];
-    return $labels[$r] ?? strtoupper($r);
+    if (isset($labels[$r])) return $labels[$r];
+    if (isCustomRoleKey($r)) {
+        $cached = $GLOBALS['_oxyfit_custom_role_labels'][$r] ?? null;
+        if (is_string($cached) && $cached !== '') return strtoupper($cached);
+        return strtoupper(str_replace('_', ' ', preg_replace('/^custom_/', '', $r)));
+    }
+    return strtoupper($r);
+}
+
+/**
+ * Load active custom roles for an institution (and optional global scope).
+ * @return array<int, array{roleKey:string,label:string,baseRole:string,institutionId:string}>
+ */
+function getCustomRoles(PDO $db, $institutionId = 'inst_default') {
+    $instId = trim((string)$institutionId) ?: 'inst_default';
+    try {
+        $stmt = $db->prepare("SELECT roleKey, label, baseRole, institutionId, status FROM custom_roles WHERE status = 'active' AND (institutionId = ? OR institutionId = 'global') ORDER BY label ASC");
+        $stmt->execute([$instId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return [];
+    }
+    $out = [];
+    $labels = [];
+    foreach ($rows as $row) {
+        $key = strtolower(trim((string)($row['roleKey'] ?? '')));
+        if (!isCustomRoleKey($key)) continue;
+        $label = trim((string)($row['label'] ?? '')) ?: $key;
+        $base = normalizeRoleKey($row['baseRole'] ?? 'viewer');
+        if (!in_array($base, OXYFIT_ASSIGNABLE_ROLES, true) || $base === 'admin') $base = 'viewer';
+        $out[] = [
+            'roleKey' => $key,
+            'label' => $label,
+            'baseRole' => $base,
+            'institutionId' => (string)($row['institutionId'] ?? $instId),
+        ];
+        $labels[$key] = $label;
+    }
+    $GLOBALS['_oxyfit_custom_role_labels'] = array_merge($GLOBALS['_oxyfit_custom_role_labels'] ?? [], $labels);
+    return $out;
+}
+
+function getEditableRbacRoleKeys(PDO $db, $institutionId = 'inst_default', $includeAdmin = true) {
+    $keys = $includeAdmin
+        ? ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member']
+        : ['global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+    foreach (getCustomRoles($db, $institutionId) as $cr) {
+        if (!in_array($cr['roleKey'], $keys, true)) $keys[] = $cr['roleKey'];
+    }
+    return $keys;
 }
 
 function isRootUser($roleOrUser) {
@@ -243,7 +302,7 @@ function oxyfitCanonicalBranchCode(PDO $db, $institutionId, $identifier) {
  */
 function oxyfitBranchAliasesForUser(PDO $db, array $user) {
     $instId = (string)($user['institutionId'] ?? 'inst_default');
-    $raw = $user['branchIds'] ?? [$user['branchId'] ?? 'HQ'];
+    $raw = $user['branchIds'] ?? [$user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)];
     if (is_string($raw)) {
         $decoded = json_decode($raw, true);
         $raw = is_array($decoded) ? $decoded : [$raw];
@@ -251,7 +310,7 @@ function oxyfitBranchAliasesForUser(PDO $db, array $user) {
     if (!is_array($raw)) $raw = [];
     if (in_array('*', $raw, true)) return ['*'];
     $raw = array_values(array_unique(array_filter(array_map(static fn($v) => trim((string)$v), $raw), static fn($v) => $v !== '')));
-    if (empty($raw)) $raw = ['HQ'];
+    if (empty($raw)) $raw = [oxyfitResolveDefaultBranchId($db, $instId)];
 
     static $cache = [];
     $key = $instId . '|' . implode(',', $raw);
@@ -409,6 +468,14 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
         return $global;
     }
     $effective = $global;
+    // Ensure custom roles appear in the effective matrix even before first toggle.
+    foreach (getCustomRoles($db, $institutionId) as $cr) {
+        $key = $cr['roleKey'];
+        if (!isset($effective[$key])) {
+            $base = $cr['baseRole'] ?? 'viewer';
+            $effective[$key] = $global[$base] ?? [];
+        }
+    }
     try {
         $stmt = $db->prepare("SELECT role, permissionsJson FROM rbac_policies WHERE institutionId = ?");
         $stmt->execute([$institutionId]);
@@ -417,8 +484,15 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
             if (!isValidRoleKey($roleKey)) continue;
             $decoded = json_decode($r['permissionsJson'] ?? '{}', true);
             if (is_array($decoded)) {
-                // Tenant rows are always clamped to the root-defined role ceiling.
+                // Custom roles inherit ceiling from their base system role; system roles use self ceiling.
                 $ceiling = $global[$roleKey] ?? [];
+                if (isCustomRoleKey($roleKey)) {
+                    $base = 'viewer';
+                    foreach (getCustomRoles($db, $institutionId) as $cr) {
+                        if ($cr['roleKey'] === $roleKey) { $base = $cr['baseRole']; break; }
+                    }
+                    $ceiling = $global[$base] ?? $global['admin'] ?? [];
+                }
                 $effective[$roleKey] = clampTenantRolePermissions($decoded, $ceiling);
             }
         }
@@ -429,19 +503,18 @@ function getGranularRbacMatrix(PDO $db, $institutionId = 'global') {
 function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null, $activeInstitutionId = null) {
     $role = normalizeRoleKey($userRow['role'] ?? 'receptionist');
     if (!isValidRoleKey($role)) $role = 'viewer';
-    $branchIds = $db ? getUserBranchIds($db, $userRow) : [$userRow['branchId'] ?? 'HQ'];
-    $rawPerms = is_string($userRow['permissions'] ?? null)
-        ? (json_decode($userRow['permissions'], true) ?: [])
-        : ($userRow['permissions'] ?? []);
-
     $instId = $userRow['institutionId'] ?? 'inst_default';
     if (isSuperAdminRole($role) && $activeInstitutionId) {
         $instId = $activeInstitutionId;
     }
+    $branchIds = $db ? getUserBranchIds($db, $userRow) : [$userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)];
+    $rawPerms = is_string($userRow['permissions'] ?? null)
+        ? (json_decode($userRow['permissions'], true) ?: [])
+        : ($userRow['permissions'] ?? []);
 
     $resolvedBranch = $db
-        ? oxyfitCanonicalBranchCode($db, $instId, $userRow['branchId'] ?? ($branchIds[0] ?? 'HQ'))
-        : ($userRow['branchId'] ?? ($branchIds[0] ?? 'HQ'));
+        ? oxyfitCanonicalBranchCode($db, $instId, $userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)))
+        : ($userRow['branchId'] ?? ($branchIds[0] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)));
     if ($activeBranchId) {
         $activeCanonical = ($activeBranchId === 'all' || $activeBranchId === '*')
             ? $activeBranchId
@@ -503,7 +576,7 @@ function sanitizeUserDto(array $userRow, ?PDO $db = null, $activeBranchId = null
         'phone' => $userRow['phone'] ?? '',
         'role' => $role,
         'roleLabel' => roleDisplayLabel($role),
-        'branchId' => $db ? oxyfitCanonicalBranchCode($db, (string)($userRow['institutionId'] ?? 'inst_default'), $userRow['branchId'] ?? 'HQ') : ($userRow['branchId'] ?? 'HQ'),
+        'branchId' => $db ? oxyfitCanonicalBranchCode($db, (string)($userRow['institutionId'] ?? 'inst_default'), $userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)) : ($userRow['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)),
         'branchIds' => $branchIds,
         'activeBranchId' => $resolvedBranch,
         'designation' => $userRow['designation'] ?? '',
@@ -667,7 +740,7 @@ function getCurrentUser() {
             };
             // Revalidate stored session branch and any header branch against live permissions
             if ($sessionBranch !== '' && $sessionBranch !== 'all' && !$isBranchAllowed($sessionBranch)) {
-                $sessionBranch = $liveBranch !== '' ? $liveBranch : 'HQ';
+                $sessionBranch = $liveBranch !== '' ? $liveBranch : oxyfitResolveDefaultBranchId($db, $liveInstitution);
             } elseif ($sessionBranch !== '' && $sessionBranch !== 'all') {
                 $sessionBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, $sessionBranch);
             }
@@ -693,7 +766,7 @@ function getCurrentUser() {
             }
         }
 
-        $activeBranch = $headerBranch ?: ($sessionBranch !== '' ? $sessionBranch : ((string)($liveUser['branchId'] ?? '') ?: 'HQ'));
+        $activeBranch = $headerBranch ?: ($sessionBranch !== '' ? $sessionBranch : ((string)($liveUser['branchId'] ?? '') ?: oxyfitResolveDefaultBranchId($db, $liveInstitution)));
         if ($activeBranch !== 'all' && $activeBranch !== '*') {
             $activeBranch = oxyfitCanonicalBranchCode($db, $liveInstitution, $activeBranch);
         }
@@ -1041,7 +1114,7 @@ function getScopedBranchIds(array $user, ?PDO $db = null) {
     if (isRootUser($role) || isTenantAdmin($role)) {
         return null; // Unrestricted across branches within active institution
     }
-    $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? 'HQ'];
+    $branchIds = $user['branchIds'] ?? [$user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null)];
     if (is_string($branchIds)) {
         $decoded = json_decode($branchIds, true);
         $branchIds = is_array($decoded) ? $decoded : [$branchIds];
@@ -1205,7 +1278,7 @@ function supportTicketLogEvent($db, array $ticket, $action, $fromLevel, $toLevel
             generateUuid('tktev'),
             $ticket['ticketId'] ?? '',
             $ticket['institutionId'] ?? 'inst_default',
-            $ticket['branchId'] ?? 'HQ',
+            $ticket['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId ?? null),
             (string)$action,
             (int)$fromLevel,
             (int)$toLevel,

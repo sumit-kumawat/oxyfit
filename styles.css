@@ -719,14 +719,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* Legacy alias: tenant_admin normalises to admin at login — keep visual parity. */
 .role-tenant_admin { background-color: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
-/* Independent Scroll Containers & Sticky Table Headers */
+/* Independent Scroll Containers & Sticky Table Headers — no horizontal side-scroll on desktop */
 .table-scroll-container {
   max-height: clamp(320px, 58vh, 760px);
   width: 100%;
   max-width: 100%;
   border-radius: 12px;
   overflow-y: auto;
-  overflow-x: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -734,6 +734,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .oxy-data-table,
 .std-data-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.75rem;
@@ -752,20 +753,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 0.65rem 0.9rem;
+  padding: 0.55rem 0.65rem;
   border-bottom: 1px solid #e2e8f0;
-  white-space: nowrap;
-  min-width: 5.5rem;
+  white-space: normal;
+  word-break: break-word;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .oxy-data-table tbody td,
 .std-data-table tbody td,
 .table-scroll-container table tbody td {
-  padding: 0.7rem 0.9rem;
+  padding: 0.6rem 0.65rem;
   vertical-align: middle;
   border-bottom: 1px solid #f1f5f9;
   color: #0f172a;
-  max-width: 18rem;
+  max-width: none;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .oxy-data-table .cell-truncate,
@@ -773,7 +779,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 14rem;
+  max-width: 100%;
+}
+
+@media (max-width: 639px) {
+  .table-scroll-container {
+    overflow-x: auto;
+  }
+  .table-scroll-container table,
+  .oxy-data-table,
+  .std-data-table {
+    table-layout: auto;
+    min-width: 100%;
+  }
 }
 
 .oxy-table-toolbar {
@@ -924,12 +942,27 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   animation: modalSlideIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Prefer wider professional forms on desktop without forcing inner scroll. */
+/* Professional wider form popups — reduce cramped max-w-md/lg and prefer less scroll. */
+.modal-box.max-w-md {
+  width: min(96vw, 36rem) !important;
+  max-width: 36rem !important;
+}
+.modal-box.max-w-lg {
+  width: min(96vw, 42rem) !important;
+  max-width: 42rem !important;
+}
 .modal-box.modal-lg,
 .modal-box.max-w-2xl,
 .modal-box.max-w-3xl,
-.modal-box.max-w-4xl {
-  width: min(96vw, 56rem);
+.modal-box.max-w-4xl,
+.modal-box.max-w-5xl {
+  width: min(96vw, 58rem) !important;
+  max-width: 58rem !important;
+}
+@media (min-width: 768px) {
+  .modal-box {
+    max-height: min(92dvh, 820px);
+  }
 }
 
 .modal-box form .form-section,
@@ -1250,4 +1283,9 @@ body.mobile-sheet-open {
 .table-scroll-container,
 .overflow-x-auto {
   max-width: 100%;
+}
+@media (min-width: 640px) {
+  .overflow-x-auto:not(.allow-x-scroll) {
+    overflow-x: hidden;
+  }
 }

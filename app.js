@@ -3,9 +3,30 @@
  * Complete Multi-Tenant, Multi-Branch, RBAC, Financial Ledger, Comms & Audit Engine
  */
 
+/** Resolve institution default branch from live branch list (Ecosystem-aware). */
+function oxyfitDefaultBranchId() {
+  const list = Array.isArray(appState.branches) ? appState.branches : [];
+  const preferred = list.find(b => Number(b.isDefault) === 1)
+    || list.find(b => String(b.code || b.id || '').toUpperCase() === 'HQ')
+    || list[0];
+  if (preferred) {
+    const code = String(preferred.code || preferred.id || '').trim();
+    if (code) return code;
+  }
+  const fromUser = appState.currentUser?.branchId || appState.config?.defaultBranchId || appState.activeBranchId;
+  const raw = String(fromUser || '').trim();
+  if (raw && raw.toLowerCase() !== 'all') return raw;
+  return 'HQ';
+}
+function oxyfitBranchOrDefault(branchId) {
+  const raw = String(branchId || '').trim();
+  if (!raw || raw.toLowerCase() === 'all' || raw === '*') return oxyfitDefaultBranchId();
+  return raw;
+}
+
 let appState = {
   activeTab: 'dashboard',
-  activeAdminSec: 'branding',
+  activeAdminSec: 'users',
   activeMemberSec: 'profile',
   activeLogsTab: 'overview',
   activeStudentDetailTab: 'profile',
@@ -883,10 +904,8 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     // Admin is strictly scoped to System Administration (Operations Console & Root Core are hidden deeply)
     if (tabId === 'admin-dashboard') return true;
     if (tabId === 'admin-settings') {
-      // Branding is available to tenant Admin for white-label (org logo, category, terminology).
-      // Root-only platform controls remain gated by .root-only-nav inside the branding section.
-      // system-health API is tenant-scoped for Admin/GM; only platform-wide ROOT panels stay root-only here
-      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
+      // Core Branding & Config is ROOT-only. Tenant Admin uses Bank/UPI and gateway sections for payments.
+      const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -928,7 +947,7 @@ function getPermittedBranches() {
   const role = normalizeRoleKey(appState.userRole);
   const canSeeAll = isTenantAdminRole(appState.userRole) || role === 'global_manager';
   if (canSeeAll) return branches;
-  const rawBranches = appState.currentUser?.branchIds || [appState.currentUser?.branchId || 'HQ'];
+  const rawBranches = appState.currentUser?.branchIds || [appState.currentUser?.branchId || oxyfitDefaultBranchId()];
   const userBranches = (Array.isArray(rawBranches) ? rawBranches : [rawBranches]).map(v => String(v).trim()).filter(Boolean);
   if (userBranches.includes('*')) return branches;
   return branches.filter(b => userBranches.includes(String(b.id)) || userBranches.includes(String(b.code || b.id)));
@@ -950,7 +969,7 @@ function populateContextSwitchers() {
         const code = b.code || b.id;
         return `<option value="${escHtml(code)}" ${appState.activeBranchId === code ? 'selected' : ''}>${escHtml(b.name)} (${escHtml(code)})</option>`;
       }).join('');
-      branchSel.innerHTML = html || '<option value="HQ">Main HQ Dojo (HQ)</option>';
+      branchSel.innerHTML = html || `<option value="${escHtml(oxyfitDefaultBranchId())}">Default branch (${escHtml(oxyfitDefaultBranchId())})</option>`;
     }
   }
 
@@ -1282,7 +1301,7 @@ function renderSearchSuggestions(query, dropdownEl) {
       html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-sky-600 uppercase mb-1">Portal Users</div>`;
       html += uMatches.map(u => `
         <div onclick="clearGlobalSearch(); switchAdminSection('users');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center justify-between gap-2">
-          <div><div class="font-bold text-slate-900">${escHtml(u.name || u.username)}</div><div class="text-[10px] text-slate-500 font-mono">@${escHtml(u.username)} • ${escHtml(u.branchId || 'HQ')}</div></div>
+          <div><div class="font-bold text-slate-900">${escHtml(u.name || u.username)}</div><div class="text-[10px] text-slate-500 font-mono">@${escHtml(u.username)} • ${escHtml(oxyfitBranchOrDefault(u.branchId))}</div></div>
           <span class="role-badge role-${escHtml(u.role)}">${escHtml(String(u.role || '').toUpperCase())}</span>
         </div>
       `).join('') + `</div>`;
@@ -1303,7 +1322,7 @@ function renderSearchSuggestions(query, dropdownEl) {
           <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
           <div class="flex-1 overflow-hidden">
             <div class="font-bold text-slate-900 truncate">${escHtml(s.name)}</div>
-            <div class="text-[10px] text-slate-500 font-mono">${escHtml(s.studentId)} • ${escHtml(s.branchId || 'HQ')}</div>
+            <div class="text-[10px] text-slate-500 font-mono">${escHtml(s.studentId)} • ${escHtml(oxyfitBranchOrDefault(s.branchId))}</div>
           </div>
         </div>
       `).join('') + `</div>`;
@@ -3404,7 +3423,7 @@ function renderAttendance() {
 
   const filtered = (appState.students || []).filter(s => {
     if (beltFilter !== 'all' && s.belt !== beltFilter) return false;
-    if (branchFilter !== 'all' && (s.branchId || 'HQ') !== branchFilter) return false;
+    if (branchFilter !== 'all' && oxyfitBranchOrDefault(s.branchId) !== branchFilter) return false;
     if (query && !(s.name || '').toLowerCase().includes(query) && !(s.studentId || '').toLowerCase().includes(query)) return false;
     return true;
   });
@@ -3427,7 +3446,7 @@ function renderAttendance() {
         </td>
         <td class="py-3.5 px-6 font-mono font-bold text-slate-900 text-xs">${escHtml(s.studentId)}</td>
         <td class="py-3.5 px-6">
-          <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 font-mono text-[10px] rounded-full font-bold mr-1">${escHtml(s.branchId || 'HQ')}</span>
+          <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 font-mono text-[10px] rounded-full font-bold mr-1">${escHtml(oxyfitBranchOrDefault(s.branchId))}</span>
           <span class="belt-badge ${getBeltClass(s.belt)}">${escHtml(s.belt)}</span>
         </td>
         <td class="py-3.5 px-6"><span class="status-badge status-${escHtml(curr)}">${escHtml(curr)}</span></td>
@@ -3492,7 +3511,7 @@ window.setStudentStatus = async function (idStr, status, targetDate) {
   if (existing) {
     existing.status = status;
   } else {
-    appState.attendance.unshift({ id: Date.now(), studentId: student.studentId, studentName: student.name, branchId: student.branchId || 'HQ', date: dateStr, time: new Date().toLocaleTimeString(), status });
+    appState.attendance.unshift({ id: Date.now(), studentId: student.studentId, studentName: student.name, branchId: student.branchId || oxyfitDefaultBranchId(), date: dateStr, time: new Date().toLocaleTimeString(), status });
   }
   if (dateStr === getTodayDateStr()) student.status = status;
 
@@ -3512,7 +3531,7 @@ window.setStudentStatus = async function (idStr, status, targetDate) {
 async function markBulkAttendance(status) {
   const dateStr = document.getElementById('attendance-date')?.value || getTodayDateStr();
   const branchFilter = document.getElementById('attendance-branch-filter')?.value || 'all';
-  const targets = (appState.students || []).filter(s => s.accountStatus !== 'inactive' && (branchFilter === 'all' || (s.branchId || 'HQ') === branchFilter));
+  const targets = (appState.students || []).filter(s => s.accountStatus !== 'inactive' && (branchFilter === 'all' || oxyfitBranchOrDefault(s.branchId) === branchFilter));
   const canEdit = canUserAccessModule('attendance', 'edit');
   const existingByStudent = new Map();
   (appState.attendance || []).forEach(a => {
@@ -3599,7 +3618,7 @@ function renderStaffAttendance() {
           ${isAdminRow ? '<span class="ml-1.5 px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">STICKY ADMIN</span>' : ''}
         </td>
         <td class="py-3 px-6"><span class="font-mono text-blue-600 font-semibold">${escHtml(stfId)}</span> • <span class="role-badge role-${escHtml(u.role)}">${escHtml((u.role || '').toUpperCase())}</span></td>
-        <td class="py-3 px-6 font-mono text-xs">${escHtml(u.branchId || 'HQ')}</td>
+        <td class="py-3 px-6 font-mono text-xs">${escHtml(oxyfitBranchOrDefault(u.branchId))}</td>
         <td class="py-3 px-6"><span class="status-badge ${isAdminRow ? 'status-unmarked' : `status-${escHtml(st)}`}">${isAdminRow ? 'ADMIN EXEMPT' : escHtml(st)}</span></td>
         <td class="py-3 px-6 font-mono text-slate-500">${isAdminRow ? '—' : escHtml(rec?.time || '-')}</td>
         <td class="py-3 px-6 text-right">
@@ -3834,7 +3853,7 @@ function updateStudentSelectionUI() {
 window.bulkChangeStudentBranch = async function () {
   if (selectedStudentIds.size === 0) return;
   const branchOptions = (appState.branches || []).map(b => ({ value: b.code || b.id, label: `${b.name} (${b.code || b.id})` }));
-  if (branchOptions.length === 0) branchOptions.push({ value: 'HQ', label: 'Main HQ Dojo (HQ)' });
+  if (branchOptions.length === 0) branchOptions.push({ value: oxyfitDefaultBranchId(), label: `Default branch (${oxyfitDefaultBranchId()})` });
 
   const result = await showCustomPrompt({
     title: 'Move Selected Students to Branch',
@@ -3866,7 +3885,7 @@ function exportStudentsToCSV(list) {
   const headers = ['Student ID', 'Name', 'Belt Rank', 'Gender', 'DOB', 'Phone', 'Email', 'Branch', 'Monthly Fee', 'Join Date', 'Status'];
   const csvRows = [headers.join(',')];
   rows.forEach(s => {
-    const vals = [s.studentId, s.name, s.belt, s.gender, s.dob, s.phone || s.contactPhone, s.email || s.contactEmail, s.branchId || 'HQ', s.monthlyFee || 2500, s.joinDate, s.accountStatus || 'active'];
+    const vals = [s.studentId, s.name, s.belt, s.gender, s.dob, s.phone || s.contactPhone, s.email || s.contactEmail, s.branchId || oxyfitDefaultBranchId(), s.monthlyFee || 2500, s.joinDate, s.accountStatus || 'active'];
     csvRows.push(vals.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
   });
   const blob = new Blob(["\uFEFF" + csvRows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -3915,7 +3934,7 @@ function renderDirectory() {
 
   let filtered = (appState.students || []).filter(s => {
     if (selectedBelt !== 'all' && s.belt !== selectedBelt) return false;
-    if (selectedBranch !== 'all' && (s.branchId || 'HQ') !== selectedBranch) return false;
+    if (selectedBranch !== 'all' && oxyfitBranchOrDefault(s.branchId) !== selectedBranch) return false;
     if (selectedStatus === 'active' && s.accountStatus === 'inactive') return false;
     if (selectedStatus === 'inactive' && s.accountStatus !== 'inactive') return false;
     if (query) {
@@ -3960,7 +3979,7 @@ function renderDirectory() {
             </div>
           </td>
           <td class="py-3 px-3 sm:px-4">
-            <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 font-mono text-[10px] rounded-full font-bold mr-1">${escHtml(s.branchId || 'HQ')}</span>
+            <span class="px-1.5 py-0.5 bg-slate-100 text-slate-700 font-mono text-[10px] rounded-full font-bold mr-1">${escHtml(oxyfitBranchOrDefault(s.branchId))}</span>
             <span class="belt-badge ${getBeltClass(s.belt)} text-[10px]">${escHtml(s.belt)}</span>
           </td>
           <td class="py-3 px-3 sm:px-4 text-xs text-slate-600 hidden md:table-cell">
@@ -4116,7 +4135,7 @@ window.openStudentDetailsModal = async function (studentIdStr) {
       name: student.name,
       avatar: student.avatar || DEFAULT_AVATAR,
       badgeHtml: `<span class="belt-badge ${getBeltClass(student.belt)}">${escHtml(student.belt)}</span>`,
-      branchId: student.branchId || 'HQ',
+      branchId: student.branchId || oxyfitDefaultBranchId(),
       institutionId: student.institutionId || appState.activeInstitutionId,
       qrSrc: qr
     });
@@ -4224,8 +4243,8 @@ window.openEditStudentModal = function (idStr) {
   if (brSel) {
     const permitted = getPermittedBranches();
     const list = permitted.length ? permitted : (appState.branches || []);
-    brSel.innerHTML = list.map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)} (${escHtml(b.code || b.id)})</option>`).join('') || '<option value="HQ">HQ</option>';
-    const targetBranch = student.branchId || 'HQ';
+    brSel.innerHTML = list.map(b => `<option value="${escHtml(b.code || b.id)}">${escHtml(b.name)} (${escHtml(b.code || b.id)})</option>`).join('') || `<option value="${oxyfitDefaultBranchId()}">HQ</option>`;
+    const targetBranch = student.branchId || oxyfitDefaultBranchId();
     const matchedOpt = Array.from(brSel.options).find(o => o.value === String(targetBranch));
     if (matchedOpt) {
       brSel.value = matchedOpt.value;
@@ -4270,7 +4289,7 @@ function getInstitutionBranding(institutionId, branchId) {
     logoIconOnly: idCardLogoIconOnly,
     accentColor: (br && /^#[0-9a-fA-F]{6}$/.test(String(br.accentColor || '')) ? br.accentColor : '') || (/^#[0-9a-fA-F]{6}$/.test(String(cfg.primaryColor || '')) ? cfg.primaryColor : '#d90429'),
     branchName: br && br.name ? br.name : '',
-    branchCode: br ? (br.code || br.id) : (branchId || 'HQ'),
+    branchCode: br ? (br.code || br.id) : (branchId || oxyfitDefaultBranchId()),
     branchAddress: address,
     showBranch: b('idCardShowBranch', true),
     showContact: b('idCardShowContact', true),
@@ -4282,7 +4301,7 @@ function getInstitutionBranding(institutionId, branchId) {
 }
 
 function getBranchLabel(branchId) {
-  const code = branchId || 'HQ';
+  const code = branchId || oxyfitDefaultBranchId();
   const br = findBranchRecord(code);
   return br && br.name ? `${br.name} (${br.code || code})` : code;
 }
@@ -4347,7 +4366,7 @@ function collectIdCardEntries() {
   const entries = [];
   if (typeFilter === 'all' || typeFilter === 'student') {
     (appState.students || []).forEach(s => {
-      if (br !== 'all' && (s.branchId || 'HQ') !== br) return;
+      if (br !== 'all' && oxyfitBranchOrDefault(s.branchId) !== br) return;
       if (q && !(s.name || '').toLowerCase().includes(q) && !(s.studentId || '').toLowerCase().includes(q)) return;
       entries.push({
         recordId: s.id,
@@ -4356,7 +4375,7 @@ function collectIdCardEntries() {
         name: s.name,
         avatar: s.avatar || DEFAULT_AVATAR,
         badgeHtml: `<span class="belt-badge ${getBeltClass(s.belt)}">${escHtml(s.belt)}</span>`,
-        branchId: s.branchId || 'HQ',
+        branchId: s.branchId || oxyfitDefaultBranchId(),
         institutionId: s.institutionId || appState.activeInstitutionId
       });
     });
@@ -4364,7 +4383,7 @@ function collectIdCardEntries() {
   if (typeFilter === 'all' || typeFilter === 'staff') {
     (appState.users || []).filter(u => !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && u.status !== 'retired').forEach(u => {
       const code = u.staffId || u.username;
-      if (br !== 'all' && (u.branchId || 'HQ') !== br && (u.branchId || '') !== 'all') return;
+      if (br !== 'all' && oxyfitBranchOrDefault(u.branchId) !== br && (u.branchId || '') !== 'all') return;
       if (q && !(u.name || '').toLowerCase().includes(q) && !(code || '').toLowerCase().includes(q)) return;
       entries.push({
         recordId: u.id,
@@ -4373,7 +4392,7 @@ function collectIdCardEntries() {
         name: u.name,
         avatar: u.avatar || DEFAULT_AVATAR,
         badgeHtml: `<span class="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-medium rounded-[12px] border border-slate-200 uppercase">${escHtml(u.designation || u.role || 'Staff')}</span>`,
-        branchId: u.branchId || 'HQ',
+        branchId: u.branchId || oxyfitDefaultBranchId(),
         institutionId: u.institutionId || appState.activeInstitutionId
       });
     });
@@ -4447,14 +4466,14 @@ window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
   let person = null;
   let code = '';
   let roleOrBelt = '';
-  let branch = 'HQ';
+  let branch = oxyfitDefaultBranchId();
   let instId = appState.activeInstitutionId;
   if (cardType === 'staff') {
     person = (appState.users || []).find(u => String(u.id) === String(recordIdStr) || String(u.staffId || u.username) === String(recordIdStr));
     if (person) {
       code = person.staffId || person.username;
       roleOrBelt = person.designation || (person.role || 'Staff').toUpperCase();
-      branch = person.branchId || 'HQ';
+      branch = person.branchId || oxyfitDefaultBranchId();
       instId = person.institutionId || instId;
     }
   } else {
@@ -4462,7 +4481,7 @@ window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
     if (person) {
       code = person.studentId;
       roleOrBelt = person.belt;
-      branch = person.branchId || 'HQ';
+      branch = person.branchId || oxyfitDefaultBranchId();
       instId = person.institutionId || instId;
     }
   }
@@ -4566,7 +4585,7 @@ function renderFinancials() {
     <tr class="hover:bg-slate-50">
       <td class="py-3.5 px-6 font-mono font-bold text-slate-900">${escHtml(f.invoiceId || f.id)}</td>
       <td class="py-3.5 px-6 font-bold text-slate-900">${escHtml(f.studentName)}</td>
-      <td class="py-3.5 px-6 text-xs">${escHtml(f.category || 'Tuition Fee')} • <span class="font-mono font-bold">${escHtml(f.branchId || 'HQ')}</span></td>
+      <td class="py-3.5 px-6 text-xs">${escHtml(f.category || 'Tuition Fee')} • <span class="font-mono font-bold">${escHtml(oxyfitBranchOrDefault(f.branchId))}</span></td>
       <td class="py-3.5 px-6 text-slate-500">₹${Number(f.origAmount || f.amount || 0).toLocaleString('en-IN')}</td>
       <td class="py-3.5 px-6 text-red-600 font-bold">- ₹${Number(f.discount || 0).toLocaleString('en-IN')}</td>
       <td class="py-3.5 px-6 font-extrabold text-emerald-700">₹${Number(f.finalPaid ?? f.amount ?? 0).toLocaleString('en-IN')}</td>
@@ -4659,7 +4678,7 @@ window.openReceiptModal = function (invoiceId) {
         </div>
         <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between">
           <div><span class="text-[10px] text-slate-400 uppercase font-bold">Billed To</span><div class="font-extrabold text-sm">${escHtml(inv.studentName)}</div><div class="font-mono text-red-600">${escHtml(inv.studentId)}</div></div>
-          <div class="text-right"><span class="text-[10px] text-slate-400 uppercase font-bold">Method & Branch</span><div class="font-bold">${escHtml(inv.paymentMethod)}</div><div class="font-mono">${escHtml(inv.branchId || 'HQ')}</div></div>
+          <div class="text-right"><span class="text-[10px] text-slate-400 uppercase font-bold">Method & Branch</span><div class="font-bold">${escHtml(inv.paymentMethod)}</div><div class="font-mono">${escHtml(oxyfitBranchOrDefault(inv.branchId))}</div></div>
         </div>
         <div class="flex justify-between font-extrabold text-sm border-t border-slate-200 pt-3">
           <span>Total Amount Received (${escHtml(inv.category || 'Tuition Fee')})</span>
@@ -4720,7 +4739,7 @@ function renderExpenses() {
 
   const filtered = (appState.expenses || []).filter(e => {
     if (cat !== 'all' && e.category !== cat) return false;
-    if (br !== 'all' && (e.branchId || 'HQ') !== br) return false;
+    if (br !== 'all' && oxyfitBranchOrDefault(e.branchId) !== br) return false;
     if (query && !(e.vendor || '').toLowerCase().includes(query) && !(e.description || '').toLowerCase().includes(query) && !(e.expenseId || e.id || '').toLowerCase().includes(query)) return false;
     return true;
   });
@@ -4736,7 +4755,7 @@ function renderExpenses() {
       <td class="py-3 px-6 font-mono font-bold">${escHtml(e.expenseId || e.id)}</td>
       <td class="py-3 px-6"><span class="px-2 py-0.5 bg-amber-50 text-amber-800 font-bold text-[10px] rounded-full border border-amber-200">${escHtml(e.category)}</span></td>
       <td class="py-3 px-6 font-semibold">${escHtml(e.vendor || 'Payee')}</td>
-      <td class="py-3 px-6 font-mono text-xs">${escHtml(e.branchId || 'HQ')}</td>
+      <td class="py-3 px-6 font-mono text-xs">${escHtml(oxyfitBranchOrDefault(e.branchId))}</td>
       <td class="py-3 px-6 font-mono">${escHtml(e.date || '')}</td>
       <td class="py-3 px-6 font-mono font-bold text-red-600">₹${Number(e.amount || 0).toLocaleString('en-IN')}</td>
       <td class="py-3 px-6"><span class="status-badge status-${escHtml(e.approvalStatus || 'approved')}">${escHtml(e.approvalStatus || 'approved')}</span></td>
@@ -4761,7 +4780,7 @@ function renderVendors() {
       <td class="py-2.5 px-4 font-bold text-slate-900">${escHtml(v.name)}</td>
       <td class="py-2.5 px-4">${escHtml(v.category)}</td>
       <td class="py-2.5 px-4 font-mono text-xs">${escHtml(v.phone || '')} ${v.email ? '• ' + escHtml(v.email) : ''}</td>
-      <td class="py-2.5 px-4 font-mono">${escHtml(v.branchId || 'HQ')}</td>
+      <td class="py-2.5 px-4 font-mono">${escHtml(oxyfitBranchOrDefault(v.branchId))}</td>
       <td class="py-2.5 px-4 text-right"><button onclick="deleteVendor('${escHtml(v.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Delete</button></td>
     </tr>
   `).join('');
@@ -4778,7 +4797,7 @@ window.openAddVendorModal = async function () {
       { name: 'category', label: 'Category', type: 'select', options: ['Equipment', 'Utilities', 'Maintenance', 'Marketing', 'General'], value: 'Equipment' },
       { name: 'phone', label: 'Phone' },
       { name: 'email', label: 'Email' },
-      { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: 'HQ', label: 'HQ' }], value: 'HQ' }
+      { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: oxyfitDefaultBranchId(), label: oxyfitDefaultBranchId() }], value: oxyfitDefaultBranchId() }
     ]
   });
   if (!result) return;
@@ -4804,7 +4823,7 @@ window.openAddExpenseModal = async function () {
       { name: 'vendor', label: 'Payee / Vendor Name', value: 'Dojo Supplies', required: true },
       { name: 'amount', label: 'Amount (₹)', type: 'number', value: '1500', required: true },
       { name: 'category', label: 'Category', type: 'select', options: ['Utilities', 'Equipment', 'Salaries', 'Marketing', 'Maintenance', 'Misc'], value: 'Utilities' },
-      { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: 'HQ', label: 'HQ' }], value: 'HQ' },
+      { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: oxyfitDefaultBranchId(), label: oxyfitDefaultBranchId() }], value: oxyfitDefaultBranchId() },
       { name: 'description', label: 'Description', value: 'Operational expense' }
     ]
   });
@@ -4957,10 +4976,10 @@ function renderBranches() {
   container.innerHTML = branches.map((b, idx) => {
     const code = b.code || b.id;
     const isTopDefault = idx === 0 || Number(b.isDefault) === 1 || branches.length === 1;
-    const bStudents = (appState.students || []).filter(s => (s.branchId || 'HQ') === code || (s.branchId || 'HQ') === b.id);
-    const bStaff = (appState.users || []).filter(u => (u.branchId || 'HQ') === code || (u.branchId || 'HQ') === b.id);
-    const rev = (appState.financials || []).filter(f => (f.branchId || 'HQ') === code).reduce((s, f) => s + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-    const exp = (appState.expenses || []).filter(e => (e.branchId || 'HQ') === code).reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+    const bStudents = (appState.students || []).filter(s => oxyfitBranchOrDefault(s.branchId) === code || oxyfitBranchOrDefault(s.branchId) === b.id);
+    const bStaff = (appState.users || []).filter(u => oxyfitBranchOrDefault(u.branchId) === code || oxyfitBranchOrDefault(u.branchId) === b.id);
+    const rev = (appState.financials || []).filter(f => oxyfitBranchOrDefault(f.branchId) === code).reduce((s, f) => s + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+    const exp = (appState.expenses || []).filter(e => oxyfitBranchOrDefault(e.branchId) === code).reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
 
     return `
       <div ${canReorder ? `draggable="true" ondragstart="handleBranchDragStart(event, '${escHtml(b.id)}')" ondragend="handleBranchDragEnd(event)" ondragover="handleBranchDragOver(event)" ondragleave="handleBranchDragLeave(event)" ondrop="handleBranchDrop(event, '${escHtml(b.id)}', 'tenant')"` : ''}
@@ -5528,7 +5547,7 @@ function renderPendingAdmissionsList() {
           <img class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0" src="${escHtml(a.avatar || DEFAULT_AVATAR)}" alt=""/>
           <div class="overflow-hidden flex-1">
             <div class="font-bold text-xs text-slate-900 truncate">${escHtml(a.name)}</div>
-            <div class="text-[10px] text-slate-500 font-mono">${escHtml(a.applicationId || a.id)} • ${escHtml(a.branchId || 'HQ')}</div>
+            <div class="text-[10px] text-slate-500 font-mono">${escHtml(a.applicationId || a.id)} • ${escHtml(oxyfitBranchOrDefault(a.branchId))}</div>
             <span class="status-badge status-${escHtml(a.status || 'pending')} text-[9px]">${escHtml(a.status || 'pending')}</span>
           </div>
         </div>
@@ -5551,7 +5570,7 @@ window.selectAdmissionForReview = function (admissionId) {
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
       <div class="flex items-center gap-3">
         <img src="${escHtml(a.avatar || DEFAULT_AVATAR)}" class="w-14 h-14 rounded-full object-cover border-2 border-red-500" alt=""/>
-        <div><h3 class="font-extrabold text-base">${escHtml(a.name)}</h3><div class="font-mono text-xs text-red-600">${escHtml(a.applicationId || a.id)} • Branch: ${escHtml(a.branchId || 'HQ')}</div></div>
+        <div><h3 class="font-extrabold text-base">${escHtml(a.name)}</h3><div class="font-mono text-xs text-red-600">${escHtml(a.applicationId || a.id)} • Branch: ${escHtml(oxyfitBranchOrDefault(a.branchId))}</div></div>
       </div>
       <span class="status-badge status-${escHtml(a.status || 'pending')}">${escHtml(a.status || 'pending')}</span>
     </div>
@@ -5681,7 +5700,7 @@ function setupBeltExamAndCustomFormsHandlers() {
     const payload = {
       title: document.getElementById('cf-title').value.trim(),
       formType: document.getElementById('cf-type').value,
-      branchId: document.getElementById('cf-branch').value || 'HQ',
+      branchId: document.getElementById('cf-branch').value || oxyfitDefaultBranchId(),
       expiresAt: document.getElementById('cf-expires').value || '',
       maxSubmissions: parseInt(document.getElementById('cf-max').value || '0', 10),
       accessMode: document.getElementById('cf-access').value,
@@ -5825,7 +5844,7 @@ window.renderBeltExamApplications = function () {
     <tr class="hover:bg-slate-50">
       <td class="py-3 px-4 font-mono font-bold">${escHtml(app.examAppId || app.id)}</td>
       <td class="py-3 px-4"><strong>${escHtml(app.candidateName)}</strong><div class="font-mono text-[10px] text-slate-400">${escHtml(app.studentId)}</div></td>
-      <td class="py-3 px-4 font-mono text-xs">${escHtml(app.dojoBranch || 'HQ')}</td>
+      <td class="py-3 px-4 font-mono text-xs">${escHtml(oxyfitBranchOrDefault(app.dojoBranch))}</td>
       <td class="py-3 px-4">${escHtml(app.currentBelt)}</td>
       <td class="py-3 px-4 font-bold text-red-600">${escHtml(app.targetBelt)}</td>
       <td class="py-3 px-4 font-mono">${escHtml((app.submittedAt || app.createdAt || '').split('T')[0])}</td>
@@ -5922,7 +5941,7 @@ function renderManagerUsers() {
     const urole = normalizeRoleKey(u.role);
     if (!isRoot && (uname === 'root' || urole === 'root')) return false;
     if (roleF !== 'all' && urole !== normalizeRoleKey(roleF)) return false;
-    if (brF !== 'all' && (u.branchId || 'HQ') !== brF) return false;
+    if (brF !== 'all' && oxyfitBranchOrDefault(u.branchId) !== brF) return false;
     if (stF !== 'all' && (u.status || 'active') !== stF) return false;
     if (q && !(u.name || '').toLowerCase().includes(q) && !(u.username || '').toLowerCase().includes(q) && !(u.staffId || '').toLowerCase().includes(q)) return false;
     return true;
@@ -5965,7 +5984,7 @@ function renderManagerUsers() {
         </td>
         <td class="py-3 px-5"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
         <td class="py-3 px-5 text-xs">
-          <span class="font-mono font-semibold text-slate-800">${escHtml(u.branchId || 'HQ')}</span>
+          <span class="font-mono font-semibold text-slate-800">${escHtml(oxyfitBranchOrDefault(u.branchId))}</span>
           ${u.designation ? `<div class="text-[10px] text-slate-500">${escHtml(u.designation)}</div>` : ''}
         </td>
         <td class="py-3 px-5 font-mono font-semibold text-slate-800">₹${Number(u.monthlySalary || 0).toLocaleString('en-IN')}</td>
@@ -6053,7 +6072,7 @@ function renderAdminUsersTable() {
         </td>
         <td class="py-2.5 px-4 font-mono text-blue-600 font-semibold">${escHtml(u.staffId || '-')}</td>
         <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
-        <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || 'HQ']).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
+        <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || oxyfitDefaultBranchId()]).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
         <td class="py-2.5 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
         <td class="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
           <button onclick="openStaffProfileModal('${escHtml(u.id)}')" class="px-2 py-1 bg-blue-50 text-blue-600 font-medium text-[10px] rounded-[12px]">Profile</button>
@@ -6149,7 +6168,7 @@ async function loadMemberApprovalsSection(status) {
       const email = escHtml(m.email || '—');
       const phone = escHtml(m.phone || '—');
       const roleLabel = escHtml(m.roleLabel || 'Member');
-      const branches = Array.isArray(m.branchIds) && m.branchIds.length ? m.branchIds.filter(Boolean).join(', ') : (m.branchId || 'HQ');
+      const branches = Array.isArray(m.branchIds) && m.branchIds.length ? m.branchIds.filter(Boolean).join(', ') : oxyfitBranchOrDefault(m.branchId);
       const created = m.createdAt ? String(m.createdAt).replace('T', ' ').slice(0, 16) : '—';
       let statusMeta = '';
       if (st === 'approved' && (m.approvedByName || m.approvedAt)) {
@@ -6744,7 +6763,7 @@ window.openStaffProfileModal = function (staffId) {
   document.getElementById('sp-header-id').textContent = staff.staffId || staff.username;
   document.getElementById('sp-overview-designation').textContent = staff.designation || 'Staff';
   document.getElementById('sp-overview-department').textContent = staff.department || 'Operations';
-  document.getElementById('sp-overview-branch').textContent = staff.branchId || 'HQ';
+  document.getElementById('sp-overview-branch').textContent = staff.branchId || oxyfitDefaultBranchId();
   document.getElementById('sp-overview-joining').textContent = staff.joiningDate || 'N/A';
   document.getElementById('sp-overview-username').textContent = staff.username;
   document.getElementById('sp-overview-email').textContent = staff.email || '';
@@ -6811,7 +6830,8 @@ function setupStaffInvoiceFormHandler() {
 
 // Dedicated RBAC Policy Page Logic (Full Meaningful Names + Single-Click Instant Persistence + 2s White Tooltip)
 const RBAC_MODULES = ['dashboard', 'branches', 'users', 'rbac', 'students', 'members', 'attendance', 'schedules', 'batches', 'idcards', 'applications', 'enquiries', 'exams', 'financials', 'expenses', 'ledger', 'equipment', 'communications', 'workflows', 'support', 'reports', 'audit_logs', 'settings'];
-const RBAC_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+const RBAC_SYSTEM_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
+let RBAC_ROLES = RBAC_SYSTEM_ROLES.slice();
 const RBAC_ACTIONS = [
   'view', 'create', 'edit', 'delete', 'approve', 'reject', 'verify',
   'export', 'import', 'print', 'download', 'configure', 'manage',
@@ -6918,19 +6938,45 @@ const RBAC_PERMISSION_GROUPS = [
     items: [
       { mod: 'financials', act: 'view', label: 'View Financial Records' },
       { mod: 'financials', act: 'create', label: 'Record Fee Payments' },
+      { mod: 'financials', act: 'edit', label: 'Edit Financial Records' },
       { mod: 'financials', act: 'manage', label: 'Manage Financial Records' },
       { mod: 'financials', act: 'verify', label: 'Verify Manual Payments' },
+      { mod: 'financials', act: 'approve', label: 'Approve Fee Adjustments' },
       { mod: 'financials', act: 'refund', label: 'Process Refunds' },
       { mod: 'financials', act: 'reconcile', label: 'Reconcile Transactions' },
       { mod: 'financials', act: 'export', label: 'Export Financial Records' },
       { mod: 'financials', act: 'print', label: 'Print Receipts & Statements' },
+      { mod: 'payments', act: 'view', label: 'View Payment Gateways & Orders' },
+      { mod: 'payments', act: 'create', label: 'Initiate Member Payments' },
+      { mod: 'payments', act: 'manage', label: 'Manage Payment Settings' },
+      { mod: 'payments', act: 'configure', label: 'Configure Gateways & Bank Details' },
+      { mod: 'membership', act: 'view', label: 'View Membership Portal Data' },
+      { mod: 'membership', act: 'manage', label: 'Manage Membership Plans' },
       { mod: 'expenses', act: 'view', label: 'View Expenses & Vendors' },
       { mod: 'expenses', act: 'create', label: 'Submit Expense Requests' },
+      { mod: 'expenses', act: 'edit', label: 'Edit Expense Entries' },
       { mod: 'expenses', act: 'approve', label: 'Approve Operational Expenses' },
+      { mod: 'expenses', act: 'manage', label: 'Manage Expense Catalog' },
       { mod: 'ledger', act: 'view', label: 'View Financial Ledger' },
+      { mod: 'ledger', act: 'export', label: 'Export Ledger' },
       { mod: 'reports', act: 'view', label: 'View Financial Reports' },
       { mod: 'reports', act: 'export', label: 'Export Financial Reports' },
       { mod: 'reports', act: 'download', label: 'Download Report Files' }
+    ]
+  },
+  {
+    group: 'Platform Settings & Assets',
+    icon: 'tune',
+    items: [
+      { mod: 'dashboard', act: 'view', label: 'View Operations Dashboard' },
+      { mod: 'settings', act: 'view', label: 'View Tenant Settings' },
+      { mod: 'settings', act: 'configure', label: 'Configure Tenant Settings' },
+      { mod: 'equipment', act: 'view', label: 'View Equipment Assets' },
+      { mod: 'equipment', act: 'create', label: 'Add Equipment Assets' },
+      { mod: 'equipment', act: 'edit', label: 'Edit Equipment Assets' },
+      { mod: 'equipment', act: 'manage', label: 'Manage Equipment Inventory' },
+      { mod: 'members', act: 'view', label: 'View Members Module' },
+      { mod: 'members', act: 'manage', label: 'Manage Members Module' }
     ]
   },
   {
@@ -6958,11 +7004,12 @@ const RBAC_PERMISSION_GROUPS = [
 
 function getDefaultRbacRoleForEditor() {
   const isRoot = isSuperAdminRole(appState.userRole);
+  const editable = RBAC_ROLES.filter(r => isRoot || r !== 'admin');
   if (!appState._activeRbacRole) {
     appState._activeRbacRole = isRoot ? 'admin' : 'global_manager';
   }
-  if (!isRoot && !RBAC_ROLES.includes(appState._activeRbacRole)) {
-    appState._activeRbacRole = 'global_manager';
+  if (!editable.includes(appState._activeRbacRole)) {
+    appState._activeRbacRole = editable[0] || 'viewer';
   }
   return appState._activeRbacRole;
 }
@@ -6988,6 +7035,13 @@ window.selectRbacRole = function (roleKey) {
   renderRbacPolicyMatrix();
 };
 
+function rbacRoleLabel(roleKey) {
+  return (appState._rbacRoleLabels && appState._rbacRoleLabels[roleKey])
+    || RBAC_ROLE_LABELS[roleKey]
+    || OXYFIT_ROLE_LABELS[roleKey]
+    || String(roleKey || '').replace(/^custom_/, '').replace(/_/g, ' ').toUpperCase();
+}
+
 async function loadRbacPolicyPage() {
   const res = await apiFetch('/api/rbac-policy');
   const data = await res.json().catch(() => ({}));
@@ -6995,9 +7049,71 @@ async function loadRbacPolicyPage() {
     appState.rbacGlobal = data.globalMatrix || {};
     appState.rbacEffective = data.effectiveMatrix || {};
     appState._rbacUserOverrides = data.userOverrides || [];
+    appState._customRoles = data.customRoles || [];
+    appState._rbacRoleLabels = Object.assign({}, RBAC_ROLE_LABELS, data.roleLabels || {});
+    const fromApi = Array.isArray(data.editableRoles) ? data.editableRoles.filter(Boolean) : [];
+    const customKeys = (data.customRoles || []).map(r => r.roleKey).filter(Boolean);
+    RBAC_ROLES = Array.from(new Set([
+      ...RBAC_SYSTEM_ROLES,
+      ...fromApi,
+      ...customKeys
+    ]));
   }
   renderRbacPolicyMatrix();
 }
+
+window.createCustomRbacRole = async function () {
+  const label = document.getElementById('rbac-custom-label')?.value.trim() || '';
+  const baseRole = document.getElementById('rbac-custom-base')?.value || 'viewer';
+  if (label.length < 2) {
+    showToast('Enter a custom role label (min 2 characters).');
+    return;
+  }
+  const res = await apiFetch('/api/rbac-policy/custom-role', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      label,
+      baseRole,
+      institutionId: appState.activeInstitutionId || undefined
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    showLightbox({ title: 'Custom role failed', message: data.error || 'Could not create custom role.', type: 'error' });
+    return;
+  }
+  if (data.effectiveMatrix) appState.rbacEffective = data.effectiveMatrix;
+  if (data.customRole?.roleKey) {
+    appState._activeRbacRole = data.customRole.roleKey;
+    document.getElementById('rbac-custom-label').value = '';
+  }
+  showToast(data.message || 'Custom role created.');
+  await loadRbacPolicyPage();
+};
+
+window.archiveCustomRbacRole = async function (roleKey) {
+  const ok = await showCustomConfirm({
+    title: 'Archive custom role',
+    message: `Archive ${rbacRoleLabel(roleKey)}? Users must be reassigned first.`,
+    confirmText: 'Archive',
+    type: 'warning'
+  });
+  if (!ok) return;
+  const res = await apiFetch('/api/rbac-policy/custom-role', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roleKey, institutionId: appState.activeInstitutionId || undefined })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    showLightbox({ title: 'Archive failed', message: data.error || 'Could not archive role.', type: 'error' });
+    return;
+  }
+  if (appState._activeRbacRole === roleKey) appState._activeRbacRole = 'viewer';
+  showToast(data.message || 'Custom role archived.');
+  await loadRbacPolicyPage();
+};
 
 function renderRbacPolicyMatrix() {
   const listEl = document.getElementById('rbac-full-permissions-list');
@@ -7015,34 +7131,48 @@ function renderRbacPolicyMatrix() {
 
   const roleSelect = document.getElementById('rbac-active-role-select');
   if (roleSelect) {
-    roleSelect.innerHTML = editableRoles.map(r => `<option value="${escHtml(r)}" ${r === activeRole ? 'selected' : ''}>${escHtml(RBAC_ROLE_LABELS[r] || r)}</option>`).join('');
+    roleSelect.innerHTML = editableRoles.map(r => `<option value="${escHtml(r)}" ${r === activeRole ? 'selected' : ''}>${escHtml(rbacRoleLabel(r))}</option>`).join('');
   }
   const copyFrom = document.getElementById('rbac-copy-from-role');
   if (copyFrom) {
     copyFrom.innerHTML = editableRoles
       .filter(r => r !== activeRole)
-      .map(r => `<option value="${escHtml(r)}">${escHtml(RBAC_ROLE_LABELS[r] || r)}</option>`)
+      .map(r => `<option value="${escHtml(r)}">${escHtml(rbacRoleLabel(r))}</option>`)
       .join('');
   }
   const roleTabs = document.getElementById('rbac-role-selector-tabs');
   if (roleTabs) {
-    roleTabs.innerHTML = editableRoles.map(r => `
+    roleTabs.innerHTML = editableRoles.map(r => {
+      const isCustom = String(r).startsWith('custom_');
+      const badgeCls = isCustom ? 'role-viewer' : `role-${escHtml(r)}`;
+      return `
       <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${r === activeRole ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
-        <span class="role-badge role-${escHtml(r)} mr-1">${escHtml((RBAC_ROLE_LABELS[r] || r).charAt(0))}</span>
-        ${escHtml(RBAC_ROLE_LABELS[r] || r)}
-      </button>
-    `).join('');
+        <span class="role-badge ${badgeCls} mr-1">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
+        ${escHtml(rbacRoleLabel(r))}
+      </button>`;
+    }).join('');
+  }
+  const customList = document.getElementById('rbac-custom-roles-list');
+  if (customList) {
+    const customs = appState._customRoles || [];
+    customList.innerHTML = customs.length
+      ? customs.map(cr => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-900 text-[11px] font-semibold">
+          ${escHtml(cr.label || cr.roleKey)}
+          <button type="button" class="text-indigo-600 hover:text-red-600" title="Archive" onclick="archiveCustomRbacRole('${escHtml(cr.roleKey)}')">×</button>
+        </span>`).join('')
+      : '<span class="text-[11px] text-slate-400">No custom roles yet.</span>';
   }
   const previewEl = document.getElementById('rbac-effective-preview');
   if (previewEl) {
-    previewEl.textContent = `Effective grants for ${RBAC_ROLE_LABELS[activeRole] || activeRole}: ${countRbacRoleGrants(activeRole)} permissions (role matrix + inheritance ceiling).`;
+    previewEl.textContent = `Effective grants for ${rbacRoleLabel(activeRole)}: ${countRbacRoleGrants(activeRole)} permissions (role matrix + inheritance ceiling).`;
   }
 
   const summaryEl = document.getElementById('rbac-summary-cards');
   if (summaryEl) {
     const totalGrants = countRbacRoleGrants(activeRole);
     summaryEl.innerHTML = `
-      <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl"><div class="text-[10px] font-semibold text-slate-500 uppercase">Selected Role</div><strong class="text-base text-slate-900">${escHtml(RBAC_ROLE_LABELS[activeRole] || activeRole)}</strong></div>
+      <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl"><div class="text-[10px] font-semibold text-slate-500 uppercase">Selected Role</div><strong class="text-base text-slate-900">${escHtml(rbacRoleLabel(activeRole))}</strong></div>
       <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl"><div class="text-[10px] font-semibold text-emerald-700 uppercase">Active Role Grants</div><strong id="rbac-active-grants-count" class="text-base text-emerald-900">${totalGrants} Permissions</strong></div>
     `;
   }
@@ -8140,7 +8270,7 @@ window.loadSystemLogsTab = async function (tabKey) {
     return `
       <tr class="hover:bg-slate-50">
         <td class="py-2 px-3 font-mono text-[10px] text-slate-500 whitespace-nowrap">${escHtml(l.timestamp)}${l.timezone ? `<div class="text-[9px] text-slate-400">${escHtml(l.timezone)}</div>` : ''}</td>
-        <td class="py-2 px-3 font-semibold">${actorLine}${idLine}<div class="text-[10px] font-medium text-slate-500">${escHtml(String(l.actorRole || '').toUpperCase())} · ${escHtml(l.branchId || 'HQ')}</div></td>
+        <td class="py-2 px-3 font-semibold">${actorLine}${idLine}<div class="text-[10px] font-medium text-slate-500">${escHtml(String(l.actorRole || '').toUpperCase())} · ${escHtml(oxyfitBranchOrDefault(l.branchId))}</div></td>
         <td class="py-2 px-3 font-mono text-[10px] text-slate-700">${escHtml(l.category)}</td>
         <td class="py-2 px-3 text-slate-800">${escHtml(l.summary)}${l.entityId ? `<div class="text-[10px] font-mono text-slate-400">${escHtml(l.entityType || 'record')}: ${escHtml(l.entityId)}</div>` : ''}</td>
         <td class="py-2 px-3"><span class="status-badge ${stBadge}">${escHtml(st || 'success')}</span></td>
@@ -8161,7 +8291,7 @@ window.inspectSystemLogEntry = function (idx) {
   const actorName = item.actorName || '—';
   showLightbox({
     title: `${item.category} (${String(item.status || '').toUpperCase()})`,
-    message: `${item.summary}\n\nUsername: @${actorUser}\nUser ID: ${actorId}\nName: ${actorName}\nRole: ${item.actorRole || 'system'}\nTenant: ${item.institutionId || '—'} · Branch: ${item.branchId || 'HQ'}\nTime: ${item.timestamp}${item.timezone ? ' (' + item.timezone + ')' : ''}\nIP: ${item.ipAddress || '—'}\nDetails: ${item.details || '{}'}`,
+    message: `${item.summary}\n\nUsername: @${actorUser}\nUser ID: ${actorId}\nName: ${actorName}\nRole: ${item.actorRole || 'system'}\nTenant: ${item.institutionId || '—'} · Branch: ${item.branchId || oxyfitDefaultBranchId()}\nTime: ${item.timestamp}${item.timezone ? ' (' + item.timezone + ')' : ''}\nIP: ${item.ipAddress || '—'}\nDetails: ${item.details || '{}'}`,
     type: (item.status === 'failed' || item.status === 'failure') ? 'warning' : 'info'
   });
 };
@@ -8326,7 +8456,7 @@ window.openIndividualNotificationModal = function (targetType = 'student', targe
   const metaEl = document.getElementById('ind-notif-target-meta');
   if (subEl) subEl.textContent = targetType === 'student' ? 'Direct student/parent notification via WhatsApp & Email' : 'Direct staff/user notification via WhatsApp & Email';
   if (nameEl) nameEl.textContent = item.name || item.username || 'Recipient';
-  if (metaEl) metaEl.textContent = targetType === 'student' ? `${item.studentId || ''} • Branch: ${item.branchId || 'HQ'}` : `@${item.username || ''} • Role: ${roleDisplayLabel(item.role || 'instructor')}`;
+  if (metaEl) metaEl.textContent = targetType === 'student' ? `${item.studentId || ''} • Branch: ${item.branchId || oxyfitDefaultBranchId()}` : `@${item.username || ''} • Role: ${roleDisplayLabel(item.role || 'instructor')}`;
   document.getElementById('ind-notif-phone').value = item.phone || item.contactPhone || '';
   document.getElementById('ind-notif-email').value = item.email || item.contactEmail || '';
   document.getElementById('ind-notif-message').value = '';
@@ -8384,7 +8514,7 @@ window.loadGlobalNotificationsHistory = async function () {
           </div>
           <div class="text-[11px] text-slate-700">${escHtml(n.messageText || n.subject || '')}</div>
           ${n.lastError ? `<div class="text-[10px] text-red-600 font-semibold">${escHtml(n.lastError)}</div>` : ''}
-          <div class="text-[10px] text-slate-400 font-mono">${escHtml(n.createdAt)} • Branch: ${escHtml(n.branchId || 'HQ')}</div>
+          <div class="text-[10px] text-slate-400 font-mono">${escHtml(n.createdAt)} • Branch: ${escHtml(oxyfitBranchOrDefault(n.branchId))}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="toggleNotificationRead('${escHtml(n.id)}', ${isUnread ? 'true' : 'false'})" class="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg text-[10px] font-semibold">
@@ -8775,7 +8905,7 @@ function setupFormsAndCalculators() {
       body: JSON.stringify({
         studentId: student.studentId,
         studentName: student.name,
-        branchId: student.branchId || 'HQ',
+        branchId: student.branchId || oxyfitDefaultBranchId(),
         feeType: document.getElementById('pay-fee-type').value,
         origAmount: parseFloat(payOrig.value || 2500),
         discount: parseFloat(payDisc.value || 0),
@@ -8833,7 +8963,7 @@ function setupAdminSettingsForms() {
         password: form.querySelector(isAdd ? '#new-staff-password' : '#usr-password').value,
         role: form.querySelector(isAdd ? '#new-staff-role' : '#usr-role').value,
         institutionId: isSuperAdminRole(appState.userRole) ? (document.getElementById('usr-institution')?.value || appState.activeInstitutionId) : appState.activeInstitutionId,
-        branchId: form.querySelector(isAdd ? '#new-staff-branch' : '#usr-branch')?.value || 'HQ',
+        branchId: form.querySelector(isAdd ? '#new-staff-branch' : '#usr-branch')?.value || oxyfitDefaultBranchId(),
         designation: form.querySelector('#new-staff-designation')?.value.trim() || '',
         department: form.querySelector('#new-staff-department')?.value.trim() || 'Operations',
         joiningDate: form.querySelector('#new-staff-joining')?.value || getTodayDateStr(),
@@ -9106,7 +9236,7 @@ function setupCsvImportExportHandlers() {
   document.getElementById('btn-confirm-csv-import')?.addEventListener('click', async () => {
     const valid = pendingCsvImportRecords.filter(r => r.isValid);
     let count = 0;
-    const br = appState.activeBranchId !== 'all' ? appState.activeBranchId : (appState.currentUser?.branchId || 'HQ');
+    const br = appState.activeBranchId !== 'all' ? appState.activeBranchId : oxyfitBranchOrDefault(appState.currentUser?.branchId);
     for (const r of valid) {
       const parts = r.name.split(' ');
       const res = await apiFetch('/api/students', {
@@ -9337,7 +9467,7 @@ function buildSupportTicketSummary(t, events) {
     `Requester: ${t.requesterName || '-'}${t.requesterRole ? ` (${String(t.requesterRole).replace(/_/g, ' ')})` : ''}`,
     `Category: ${t.category || 'General'}`,
     `Priority: ${String(t.priority || 'medium').toUpperCase()}`,
-    `Branch: ${t.branchId || 'HQ'}`,
+    `Branch: ${t.branchId || oxyfitDefaultBranchId()}`,
     `Status: ${String(t.status || 'open').replace(/_/g, ' ').toUpperCase()}`,
     `Escalation Tier: L${level} · ${getSupportTicketTierLabel(level)}${t.escalatedBy ? ` (escalated by ${t.escalatedBy})` : ''}`,
     `Details: ${t.description || '-'}`,
@@ -9403,7 +9533,7 @@ function renderSupportTicketsTable(scope = 'ops') {
       <td class="py-3 px-4 font-mono font-semibold text-red-600">${escHtml(t.ticketId || t.id)}</td>
       <td class="py-3 px-4">
         <div class="text-slate-800 font-medium">${escHtml(t.requesterName || '')}</div>
-        <div class="text-[10px] font-mono text-slate-400">${escHtml(t.studentId || t.branchId || 'HQ')}</div>
+        <div class="text-[10px] font-mono text-slate-400">${escHtml(t.studentId || t.branchId || oxyfitDefaultBranchId())}</div>
       </td>
       <td class="py-3 px-4">
         <div class="font-medium text-slate-900">${escHtml(t.subject)}</div>
@@ -9525,7 +9655,7 @@ window.filterSupportTicketPersonOptions = function () {
   (appState.users || []).filter(u => !isSuperAdminRole(u.role) && String(u.status || 'active') !== 'retired').forEach(u => {
     const code = u.staffId || u.username;
     const instTag = isRoot && u.institutionId ? ` (${u.institutionId})` : '';
-    const label = `[Staff: ${(u.role || '').replace('_', ' ').toUpperCase()}] ${u.name} (${code}) • ${u.branchId || 'HQ'}${instTag}`;
+    const label = `[Staff: ${(u.role || '').replace('_', ' ').toUpperCase()}] ${u.name} (${code}) • ${u.branchId || oxyfitDefaultBranchId()}${instTag}`;
     if (!q || u.name.toLowerCase().includes(q) || code.toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q)) {
       options.push(`<option value="staff:${escHtml(u.id)}">${escHtml(label)}</option>`);
     }
@@ -9534,7 +9664,7 @@ window.filterSupportTicketPersonOptions = function () {
   if (canPickAny || (appState.students || []).length > 0) {
     (appState.students || []).forEach(s => {
       const instTag = isRoot && s.institutionId ? ` (${s.institutionId})` : '';
-      const label = `[Candidate] ${s.name} (${s.studentId}) • ${s.branchId || 'HQ'}${instTag}`;
+      const label = `[Candidate] ${s.name} (${s.studentId}) • ${s.branchId || oxyfitDefaultBranchId()}${instTag}`;
       if (!q || s.name.toLowerCase().includes(q) || s.studentId.toLowerCase().includes(q)) {
         options.push(`<option value="student:${escHtml(s.studentId)}">${escHtml(label)}</option>`);
       }
@@ -9857,7 +9987,7 @@ function renderBugTrackerSection() {
         <div class="text-[10px] text-slate-500">${escHtml(r.reporterPhone || '')}</div>
         <div class="mt-1 flex flex-wrap gap-1">
           <span class="px-1.5 py-0.5 text-[10px] rounded border bg-slate-100 text-slate-700 border-slate-200 uppercase">${roleLabel}</span>
-          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-slate-50 text-slate-600 border-slate-200">${escHtml(r.branchId || 'HQ')}</span>
+          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-slate-50 text-slate-600 border-slate-200">${escHtml(oxyfitBranchOrDefault(r.branchId))}</span>
         </div>
       </td>
       <td class="py-3 px-3 max-w-[420px]">
@@ -10429,7 +10559,7 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
         <div class="text-[10px] text-slate-400">Student: <span class="font-mono">${escHtml(o.studentId || '—')}</span></div>
         <div class="text-[10px] text-slate-400">Member: <span class="font-mono">${escHtml(o.userId || '—')}</span></div>
       </td>
-      <td class="py-3 px-4"><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(o.branchId || 'HQ')}</span></td>
+      <td class="py-3 px-4"><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(o.branchId))}</span></td>
       <td class="py-3 px-4"><div class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</div><div class="text-[10px] text-slate-400">${escHtml(o.paymentMethod || '')}</div></td>
       <td class="py-3 px-4">${fmtAmount(o)}</td>
       <td class="py-3 px-4">
@@ -10600,7 +10730,24 @@ function oxyfitIsValidUpiVpa(vpa) {
   return /^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,63}$/.test(v);
 }
 
-window.renderAdminUpiPreview = function () {
+function oxyfitQrToDataUrl(text, size = 160) {
+  const lib = (typeof QRCode !== 'undefined' && QRCode) || (typeof qrcode !== 'undefined' && qrcode) || null;
+  if (lib && typeof lib.toDataURL === 'function') {
+    return lib.toDataURL(text, { width: size, margin: 1, errorCorrectionLevel: 'M' });
+  }
+  if (lib && typeof lib.toCanvas === 'function') {
+    return new Promise((resolve, reject) => {
+      const canvas = document.createElement('canvas');
+      lib.toCanvas(canvas, text, { width: size, margin: 1, errorCorrectionLevel: 'M' }, (err) => {
+        if (err) reject(err);
+        else resolve(canvas.toDataURL('image/png'));
+      });
+    });
+  }
+  return Promise.reject(new Error('QR library unavailable'));
+}
+
+function renderAdminUpiPreview() {
   const getV = (id) => document.getElementById(id)?.value.trim() || '';
   const upiIdRaw = getV('bank-upi-id');
   const upiId = upiIdRaw.toLowerCase();
@@ -10651,39 +10798,39 @@ window.renderAdminUpiPreview = function () {
     }
   }
   const disabledNote = document.getElementById('bank-upi-preview-disabled');
-  if (disabledNote) disabledNote.classList.toggle('hidden', enabled && vpaValid);
+  if (disabledNote) disabledNote.classList.toggle('hidden', enabled);
 
   const qr = document.getElementById('bank-upi-preview-qr');
   if (!qr) return;
   if (!upiId || !vpaValid) {
     qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center max-w-[9rem]">Enter a valid UPI ID (VPA) to preview QR</div>';
-    return;
-  }
-  if (typeof QRCode === 'undefined' || typeof QRCode.toDataURL !== 'function') {
-    qr.innerHTML = '<div class="text-[11px] text-amber-700 p-2 text-center">QR library not loaded — refresh the page</div>';
+    qr.dataset.previewToken = '';
     return;
   }
   const params = new URLSearchParams();
   params.set('pa', upiId);
   params.set('pn', payeeName || brandName || appState.config?.appTitle || 'OxyFit');
   params.set('cu', 'INR');
-  const sampleAmt = getV('bank-upi-preview-amount') || '1.00';
-  if (sampleAmt) params.set('am', Number(sampleAmt).toFixed(2));
-  const tn = branchLabel || brandName;
-  if (tn) params.set('tn', tn.slice(0, 50));
+  const sampleAmt = parseFloat(getV('bank-upi-preview-amount') || '1') || 1;
+  params.set('am', sampleAmt.toFixed(2));
+  const tn = (branchLabel || brandName || '').slice(0, 50);
+  if (tn) params.set('tn', tn);
   const sampleUrl = `upi://pay?${params.toString()}`;
   const token = `${upiId}|${params.get('pn')}|${params.get('am')}|${tn}`;
   if (qr.dataset.previewToken === token && qr.querySelector('img')) return;
   qr.dataset.previewToken = token;
-  QRCode.toDataURL(sampleUrl, { width: 160, margin: 1, errorCorrectionLevel: 'M' })
+  qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center">Generating QR…</div>';
+  oxyfitQrToDataUrl(sampleUrl, 160)
     .then(url => {
       if (qr.dataset.previewToken !== token) return;
-      qr.innerHTML = `<img src="${url}" class="w-36 h-36" width="144" height="144" alt="UPI QR preview for ${escHtml(upiId)}">`;
+      qr.innerHTML = `<img src="${url}" class="w-36 h-36" width="144" height="144" alt="UPI QR preview">`;
     })
     .catch(() => {
-      qr.innerHTML = '<div class="text-[11px] text-red-600 p-2 text-center">Could not generate QR preview</div>';
+      if (qr.dataset.previewToken !== token) return;
+      qr.innerHTML = '<div class="text-[11px] text-amber-700 p-2 text-center">QR library not ready — save details and refresh, or re-enter VPA</div>';
     });
-};
+}
+window.renderAdminUpiPreview = renderAdminUpiPreview;
 
 async function loadMemberPortal() {
   try {
@@ -10700,7 +10847,7 @@ async function loadMemberPortal() {
     setText('mp-code', code);
     setText('mp-rank', prof.belt || (prof.role || 'Member').toUpperCase());
     setText('mp-inst', prof.institutionName || appState.config?.appTitle || 'OxyFit');
-    setText('mp-branch', prof.branchId || 'HQ');
+    setText('mp-branch', prof.branchId || oxyfitDefaultBranchId());
     setText('mp-plan', prof.membershipPlan || (prof.accountStatus || 'ACTIVE').toUpperCase());
     setText('mp-attendance', String(prof.attendanceDays ?? 0));
     setText('mp-join-date', prof.joinDate || '-');
@@ -10789,6 +10936,21 @@ async function loadMemberPortal() {
     appState.memberPaymentGateway = gw;
     appState.memberBankDetails = bank;
     renderMemberPayModePanels();
+    // Always refresh avatar UPI QR thumb from branch/org bank branding when VPA exists.
+    if (bank.upiId && !(bank.upiEnabled === false || Number(bank.upiEnabled) === 0)) {
+      const params = new URLSearchParams();
+      params.set('pa', String(bank.upiId).toLowerCase());
+      params.set('pn', bank.upiPayeeName || bank.upiBrandName || bank.bankAccountName || appState.config?.appTitle || 'OxyFit');
+      params.set('cu', 'INR');
+      const tn = bank.upiBranchLabel || bank.upiBrandName || '';
+      if (tn) params.set('tn', String(tn).slice(0, 50));
+      const upiUrl = `upi://pay?${params.toString()}`;
+      oxyfitQrToDataUrl(upiUrl, 96)
+        .then(url => updateMemberAvatarUpiThumb(url, upiUrl))
+        .catch(() => updateMemberAvatarUpiThumb(bank.upiLogoUrl || appState.config?.logoUrl || '', upiUrl));
+    } else {
+      updateMemberAvatarUpiThumb('', '');
+    }
     if (!approvalRestricted && appState.activeMemberSec === 'fees' && appState.memberUpiOrder && (appState.memberUpiOrder.serverStatus || 'pending') === 'pending') {
       startMemberUpiStatusPolling(appState.memberUpiOrder.orderId);
     }
@@ -10890,7 +11052,7 @@ async function loadMemberPortal() {
       const logs = data.attendanceLogs || [];
       attTbody.innerHTML = logs.length === 0
         ? '<tr><td colspan="4" class="py-4 text-center text-slate-400 text-xs">No attendance logs recorded yet.</td></tr>'
-        : logs.map(a => `<tr><td class="py-2 px-3 font-mono">${escHtml(a.date || '')}</td><td class="py-2 px-3 font-mono text-slate-500">${escHtml(a.time || '-')}</td><td class="py-2 px-3">${escHtml(a.branchId || 'HQ')}</td><td class="py-2 px-3"><span class="status-badge ${a.status === 'absent' ? 'status-inactive' : 'status-active'}">${escHtml((a.status || 'present').toUpperCase())}</span></td></tr>`).join('');
+        : logs.map(a => `<tr><td class="py-2 px-3 font-mono">${escHtml(a.date || '')}</td><td class="py-2 px-3 font-mono text-slate-500">${escHtml(a.time || '-')}</td><td class="py-2 px-3">${escHtml(oxyfitBranchOrDefault(a.branchId))}</td><td class="py-2 px-3"><span class="status-badge ${a.status === 'absent' ? 'status-inactive' : 'status-active'}">${escHtml((a.status || 'present').toUpperCase())}</span></td></tr>`).join('');
     }
 
     // Member Training Schedule
@@ -11195,12 +11357,64 @@ window.renderUpiQrCode = function () {
   }
 
   const canvas = document.getElementById('mp-upi-qr-canvas');
-  if (canvas && typeof QRCode !== 'undefined') {
+  if (canvas) {
     canvas.innerHTML = '';
-    QRCode.toDataURL(upiUrl, { width: 180, margin: 1, errorCorrectionLevel: 'M' })
-      .then(url => { const img = document.createElement('img'); img.src = url; img.className = 'w-44 h-44'; canvas.appendChild(img); })
-      .catch(() => { canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Scan with any UPI app to pay ₹${amount || '—'} to <strong>${payeeName}</strong></div>`; });
+    oxyfitQrToDataUrl(upiUrl, 180)
+      .then(url => {
+        const img = document.createElement('img');
+        img.src = url;
+        img.className = 'w-44 h-44';
+        canvas.appendChild(img);
+        updateMemberAvatarUpiThumb(url, upiUrl);
+      })
+      .catch(() => {
+        canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Scan with any UPI app to pay ₹${amount || '—'} to <strong>${payeeName}</strong></div>`;
+        updateMemberAvatarUpiThumb('', upiUrl);
+      });
+  } else {
+    updateMemberAvatarUpiThumb('', upiUrl);
   }
+};
+
+function updateMemberAvatarUpiThumb(dataUrl, upiUrl) {
+  const btn = document.getElementById('mp-avatar-upi-btn');
+  const thumb = document.getElementById('mp-avatar-upi-thumb');
+  const bank = appState.memberBankDetails || {};
+  const brandingLogo = bank.upiLogoUrl || appState.memberPlatformBranding?.logo || appState.config?.logoUrl || '';
+  if (!btn || !thumb) return;
+  if (!bank.upiId || bank.upiEnabled === false || Number(bank.upiEnabled) === 0) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.classList.remove('hidden');
+  appState._memberAvatarUpiUrl = upiUrl || '';
+  if (dataUrl) {
+    thumb.src = dataUrl;
+  } else if (brandingLogo) {
+    thumb.src = brandingLogo;
+  }
+}
+
+window.openMemberAvatarUpiQr = function () {
+  const bank = appState.memberBankDetails || {};
+  if (!bank.upiId) {
+    showToast('UPI is not configured for your branch yet.');
+    return;
+  }
+  // Jump to fees + show UPI QR panel
+  const feesLink = document.querySelector('[data-member-sec="fees"]');
+  if (feesLink) feesLink.click();
+  const upiRadio = document.getElementById('mp-pay-mode-upi');
+  if (upiRadio) {
+    upiRadio.checked = true;
+    upiRadio.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const box = document.getElementById('mp-upi-qr-box');
+  if (box) {
+    box.classList.remove('hidden');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  renderUpiQrCode();
 };
 
 function stopMemberUpiStatusPolling() {
@@ -12278,7 +12492,7 @@ async function submitNewEnquiry(ev) {
     interest: document.getElementById('enq-new-interest')?.value?.trim(),
     source: document.getElementById('enq-new-source')?.value || 'walk_in',
     notes: document.getElementById('enq-new-notes')?.value?.trim(),
-    branchId: appState.activeBranchId === 'all' ? (appState.currentUser?.branchId || 'HQ') : appState.activeBranchId
+    branchId: appState.activeBranchId === 'all' ? oxyfitBranchOrDefault(appState.currentUser?.branchId) : appState.activeBranchId
   };
   const { data, error } = await fetchWithRetry('/api/enquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (error || !data?.success) { showToast(error || data?.error || 'Create failed', 'error'); return false; }

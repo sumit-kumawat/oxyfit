@@ -87,6 +87,8 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE TABLE IF NOT EXISTS equipment_assets (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, category TEXT DEFAULT 'General', assetCode TEXT, quantity INTEGER DEFAULT 1, conditionStatus TEXT DEFAULT 'good', notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS facilities (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, facilityType TEXT DEFAULT 'General', capacity INTEGER DEFAULT 0, notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS rbac_policy_history (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, changedBy TEXT, changeSummary TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS custom_roles (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', roleKey TEXT NOT NULL, label TEXT NOT NULL, baseRole TEXT NOT NULL DEFAULT 'viewer', status TEXT NOT NULL DEFAULT 'active', createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_custom_roles_inst_key ON custom_roles (institutionId, roleKey)",
             "CREATE TABLE IF NOT EXISTS password_history (id TEXT PRIMARY KEY, userId TEXT NOT NULL, passwordHash TEXT NOT NULL, createdAt TEXT NOT NULL)",
             "CREATE INDEX IF NOT EXISTS idx_password_history_user ON password_history (userId, createdAt)",
             "CREATE TABLE IF NOT EXISTS mfa_challenges (id TEXT PRIMARY KEY, userId TEXT NOT NULL, payloadJson TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL)"
@@ -320,7 +322,7 @@ function runDatabaseMigrations(PDO $pdo) {
         error_log('[Migration Cron Secret] ' . $cronEncErr->getMessage());
     }
 
-    // Security tables (password history + short-lived MFA challenges) — both drivers.
+    // Security + dynamic RBAC tables (MySQL) — SQLite counterparts created above.
     $securityDdls = $driver === 'mysql' ? [
         "CREATE TABLE IF NOT EXISTS `password_history` (
             `id` VARCHAR(80) NOT NULL PRIMARY KEY,
@@ -337,7 +339,22 @@ function runDatabaseMigrations(PDO $pdo) {
             `createdAt` VARCHAR(100) NOT NULL,
             INDEX `idx_mfa_challenges_user` (`userId`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-    ] : [];
+        "CREATE TABLE IF NOT EXISTS `custom_roles` (
+            `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+            `institutionId` VARCHAR(80) NOT NULL DEFAULT 'inst_default',
+            `roleKey` VARCHAR(64) NOT NULL,
+            `label` VARCHAR(120) NOT NULL,
+            `baseRole` VARCHAR(40) NOT NULL DEFAULT 'viewer',
+            `status` VARCHAR(20) NOT NULL DEFAULT 'active',
+            `createdBy` VARCHAR(100) NULL,
+            `createdAt` VARCHAR(100) NOT NULL,
+            `updatedAt` VARCHAR(100) NULL,
+            UNIQUE KEY `uniq_custom_roles_inst_key` (`institutionId`, `roleKey`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    ] : [
+        "CREATE TABLE IF NOT EXISTS custom_roles (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', roleKey TEXT NOT NULL, label TEXT NOT NULL, baseRole TEXT NOT NULL DEFAULT 'viewer', status TEXT NOT NULL DEFAULT 'active', createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uniq_custom_roles_inst_key ON custom_roles (institutionId, roleKey)",
+    ];
     foreach ($securityDdls as $ddl) {
         try {
             $pdo->exec($ddl);
@@ -480,7 +497,8 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'batch_members' => ['id', 'institutionId', 'batchId', 'studentId'],
         'equipment_assets' => ['id', 'institutionId', 'branchId', 'name', 'status'],
         'facilities' => ['id', 'institutionId', 'branchId', 'name', 'status'],
-        'rbac_policy_history' => ['id', 'institutionId', 'role', 'permissionsJson', 'createdAt']
+        'rbac_policy_history' => ['id', 'institutionId', 'role', 'permissionsJson', 'createdAt'],
+        'custom_roles' => ['id', 'institutionId', 'roleKey', 'label', 'baseRole', 'status', 'createdAt']
     ];
 
     $existingTables = [];

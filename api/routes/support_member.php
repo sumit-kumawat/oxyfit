@@ -22,7 +22,7 @@ function oxyfitResolveMemberPayer(PDO $db, array $user): array {
         $student = $sStmt->fetch() ?: null;
     }
     $studentId = $student['studentId'] ?? ($linkedId !== '' ? $linkedId : ($user['staffId'] ?? $user['username'] ?? ''));
-    $branchId = $student['branchId'] ?? ($user['branchId'] ?? 'HQ');
+    $branchId = $student['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
     $studentName = $student['name'] ?? ($user['name'] ?? $user['username'] ?? 'Member');
     $email = trim((string)($student['email'] ?? ($user['email'] ?? '')));
     $phone = trim((string)($student['phone'] ?? ($user['phone'] ?? '')));
@@ -157,7 +157,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             }
 
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = $user['branchId'] ?? 'HQ';
+            $branchId = $user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
             $relatedType = strtolower(trim((string)($body['relatedType'] ?? '')));
             $relatedId = trim((string)($body['relatedId'] ?? $body['studentId'] ?? $body['staffId'] ?? ''));
 
@@ -700,7 +700,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
 
         $instInfo = oxyfitLoadInstitutionPaymentInfo($db, $instId);
-        $mBranchForPay = $student['branchId'] ?? ($user['branchId'] ?? 'HQ');
+        $mBranchForPay = $student['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         require_once __DIR__ . '/../../includes/services/branch_payments.php';
         $effectivePay = oxyfitResolveEffectivePaymentConfig($db, $instId, $mBranchForPay);
 
@@ -720,7 +720,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             $attendanceLogs = $alStmt->fetchAll();
         }
 
-        $mBranch = $student['branchId'] ?? ($user['branchId'] ?? 'HQ');
+        $mBranch = $student['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         $schStmt = $db->prepare("SELECT id, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName FROM training_schedules WHERE institutionId = ? AND isActive = 1 AND (branchId = 'all' OR branchId = ?) ORDER BY sortOrder ASC, startTime ASC");
         $schStmt->execute([$instId, $mBranch]);
         $schedules = $schStmt->fetchAll();
@@ -1670,7 +1670,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     throw new RuntimeException('Payment order is not pending.');
                 }
 
-                $branchId = $fresh['branchId'] ?? 'HQ';
+                $branchId = $fresh['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
                 $studentId = $fresh['studentId'] ?? '';
                 $invoiceId = ($fresh['invoiceId'] ?? '') !== '' ? $fresh['invoiceId'] : generateInvoiceNo($studentId, $branchId, $orderInst);
                 $notes = "Manual {$paymentMethod} payment approved by {$actorName} (order {$orderId})"
@@ -1787,7 +1787,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             $id = generateUuid('bug');
             $now = date('c');
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = $user['activeBranchId'] ?? ($user['branchId'] ?? 'HQ');
+            $branchId = $user['activeBranchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
             $reporterName = $user['name'] ?? ($user['username'] ?? '');
             $reporterEmail = $user['email'] ?? '';
             $reporterRole = normalizeRoleKey($user['role'] ?? '');

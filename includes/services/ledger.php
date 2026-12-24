@@ -3,10 +3,11 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 
 function postLedgerEntry(PDO $db, array $opts) {
     $institutionId = trim((string)($opts['institutionId'] ?? 'inst_default')) ?: 'inst_default';
-    $branchId = trim((string)($opts['branchId'] ?? 'HQ')) ?: 'HQ';
+    $branchId = oxyfitNormalizeBranchId($db, $opts['branchId'] ?? '', $institutionId);
     $referenceKey = isset($opts['referenceKey']) ? trim((string)$opts['referenceKey']) : null;
     if ($referenceKey === '') $referenceKey = null;
 
@@ -76,7 +77,7 @@ function postLedgerEntry(PDO $db, array $opts) {
 function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
     return dbRunInTransaction(function (PDO $db) use ($opts, $actor) {
         $institutionId = $opts['institutionId'] ?? ($actor['institutionId'] ?? 'inst_default');
-        $branchId = $opts['branchId'] ?? ($actor['branchId'] ?? 'HQ');
+        $branchId = oxyfitNormalizeBranchId($db, $opts['branchId'] ?? ($actor['branchId'] ?? ''), $institutionId);
         $studentId = trim((string)($opts['studentId'] ?? ''));
         $studentName = trim((string)($opts['studentName'] ?? 'Student'));
 
@@ -236,7 +237,7 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
 function recordExpenseTransaction(array $opts, ?array $actor = null) {
     return dbRunInTransaction(function (PDO $db) use ($opts, $actor) {
         $institutionId = $opts['institutionId'] ?? ($actor['institutionId'] ?? 'inst_default');
-        $branchId = $opts['branchId'] ?? ($actor['branchId'] ?? 'HQ');
+        $branchId = oxyfitNormalizeBranchId($db, $opts['branchId'] ?? ($actor['branchId'] ?? ''), $institutionId);
         // Never trust client-supplied row IDs for expenses (prevents REPLACE overwrite / IDOR).
         $id = generateUuid('exp');
         $expenseId = generateExpenseId($branchId, $institutionId);
@@ -315,7 +316,7 @@ function recordExpenseTransaction(array $opts, ?array $actor = null) {
 function recordSalaryTransaction(array $opts, ?array $actor = null) {
     return dbRunInTransaction(function (PDO $db) use ($opts, $actor) {
         $institutionId = $opts['institutionId'] ?? ($actor['institutionId'] ?? 'inst_default');
-        $branchId = $opts['branchId'] ?? ($actor['branchId'] ?? 'HQ');
+        $branchId = oxyfitNormalizeBranchId($db, $opts['branchId'] ?? ($actor['branchId'] ?? ''), $institutionId);
         $staffId = trim((string)($opts['staffId'] ?? ''));
         $staffName = trim((string)($opts['staffName'] ?? 'Staff Member'));
         $month = trim((string)($opts['month'] ?? date('F Y')));

@@ -3,6 +3,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 
 function getWhatsAppProvidersMetadata() {
     // Only two supported integration options (product policy):
@@ -543,7 +544,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
 
 function dispatchWhatsAppMessage(PDO $db, array $opts) {
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? 'HQ';
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
     $recipientName = trim((string)($opts['recipientName'] ?? 'Athlete'));
     $recipientPhone = normalizeWhatsAppPhone($opts['recipientPhone'] ?? '');
     $category = $opts['category'] ?? 'general';

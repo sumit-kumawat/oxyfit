@@ -322,8 +322,15 @@ function resolveBranchSerialCode(?PDO $db, $branchId = 'HQ', $institutionId = 'i
     $bPrefix = $cfg['branchPrefix'] ?? 'B';
     $bDigits = (int)($cfg['branchDigits'] ?? 3);
     $cleanBranch = trim((string)$branchId);
-    if ($cleanBranch === '' || strcasecmp($cleanBranch, 'all') === 0 || strcasecmp($cleanBranch, 'HQ') === 0) {
-        return $bPrefix . str_pad('1', $bDigits, '0', STR_PAD_LEFT);
+    if ($cleanBranch === '' || strcasecmp($cleanBranch, 'all') === 0) {
+        if (!function_exists('oxyfitResolveDefaultBranchId')) {
+            require_once __DIR__ . '/services/identifiers.php';
+        }
+        if (function_exists('oxyfitResolveDefaultBranchId')) {
+            $cleanBranch = oxyfitResolveDefaultBranchId($db, $institutionId);
+        } else {
+            $cleanBranch = 'HQ';
+        }
     }
     $db = $db ?: getDB();
     if ($db) {
@@ -370,7 +377,7 @@ function generateFormattedEcosystemId(?PDO $db, $entityKey, $branchId = 'HQ', $i
     $db = $db ?: getDB();
     $cfg = getEcosystemIdConfig($db);
     $org = $cfg['orgPrefix'] ?? 'OXYFIT';
-    $branchSeg = resolveBranchSerialCode($db, $branchId ?: 'HQ', $institutionId ?: 'inst_default', $cfg);
+    $branchSeg = resolveBranchSerialCode($db, $branchId, $institutionId ?: 'inst_default', $cfg);
     $entCode = $cfg['entities'][$entityKey] ?? strtoupper(substr($entityKey, 0, 3));
     $dateSeg = buildEcosystemDateSegment($cfg['dateFormat'] ?? 'YYYYMM');
     $seqDigits = max(2, min(6, (int)($cfg['seqDigits'] ?? 3)));
@@ -556,7 +563,7 @@ function resolveAuditActorSnapshot(?array $actor, ?PDO $db = null): array {
         'name' => trim((string)($actor['name'] ?? '')),
         'role' => trim((string)($actor['role'] ?? 'system')) ?: 'system',
         'institutionId' => $actor['institutionId'] ?? 'inst_default',
-        'branchId' => $actor['activeBranchId'] ?? ($actor['branchId'] ?? 'HQ'),
+        'branchId' => $actor['activeBranchId'] ?? ($actor['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
     ];
     if (!$db || empty($snapshot['id'])) {
         return $snapshot;
@@ -590,7 +597,7 @@ function logAudit($module, $action, $entityType, $entityId, $summary, $details =
     $id = generateUuid('aud');
     $snap = resolveAuditActorSnapshot(is_array($actor) ? $actor : null, $db);
     $instId = $institutionId ?: ($snap['institutionId'] ?? 'inst_default');
-    $brId = $branchId ?: ($snap['branchId'] ?? 'HQ');
+    $brId = $branchId ?: ($snap['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
     $actorId = $snap['id'];
     $actorUsername = $snap['username'] ?? 'system';
     $actorName = $snap['name'] ?? '';

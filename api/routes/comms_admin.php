@@ -174,7 +174,7 @@ function handleCommsAdminRoutes($path, $method) {
         $body = getJsonBody();
         $res = dispatchAutomatedEmail([
             'institutionId' => $user['institutionId'] ?? 'inst_default',
-            'branchId' => $user['activeBranchId'] === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId'],
+            'branchId' => $user['activeBranchId'] === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))) : $user['activeBranchId'],
             'category' => $body['category'] ?? 'general_notice',
             'targetEmail' => $body['to'] ?? ($body['targetEmail'] ?? ''),
             'targetName' => $body['targetName'] ?? 'Athlete',
@@ -413,7 +413,7 @@ function handleCommsAdminRoutes($path, $method) {
         $user = requirePermission('communications', 'create');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
-        $branchId = $body['branchId'] ?? ($user['activeBranchId'] === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId']);
+        $branchId = $body['branchId'] ?? ($user['activeBranchId'] === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))) : $user['activeBranchId']);
 
         $res = dispatchWhatsAppMessage($db, [
             'institutionId' => $instId,
@@ -580,7 +580,7 @@ function handleCommsAdminRoutes($path, $method) {
         $user = requirePermission('communications', 'create');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
-        $branchId = trim($body['branchId'] ?? ($user['activeBranchId'] === 'all' ? ($user['branchId'] ?? 'HQ') : $user['activeBranchId']));
+        $branchId = trim($body['branchId'] ?? ($user['activeBranchId'] === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))) : $user['activeBranchId']));
 
         $recipientName = trim((string)($body['recipientName'] ?? 'Recipient'));
         $recipientPhone = trim((string)($body['recipientPhone'] ?? ''));
@@ -693,7 +693,7 @@ function handleCommsAdminRoutes($path, $method) {
             $dispatched++;
             $res = dispatchCentralNotification($db, [
                 'institutionId' => $instId,
-                'branchId' => $t['branchId'] ?: ($user['branchId'] ?? 'HQ'),
+                'branchId' => $t['branchId'] ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
                 'eventCode' => $body['eventCode'] ?? $templateCode,
                 'recipientType' => 'student',
                 'recipientName' => $t['name'] ?? 'Student',

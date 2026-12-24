@@ -3,6 +3,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 
 function getEffectiveSmtpProfile(PDO $db, $institutionId = 'inst_default', $branchId = null) {
     // 1. Branch-specific active profile
@@ -234,7 +235,7 @@ function renderBrandedEmailHtml($subject, $subtitle, $recipientName, $contentHtm
 function dispatchAutomatedEmail(array $opts) {
     $db = getDB();
     $institutionId = $opts['institutionId'] ?? 'inst_default';
-    $branchId = $opts['branchId'] ?? 'HQ';
+    $branchId = $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
     $category = $opts['category'] ?? 'general';
     $targetEmail = trim((string)($opts['targetEmail'] ?? ''));
     $targetName = trim((string)($opts['targetName'] ?? 'Athlete'));

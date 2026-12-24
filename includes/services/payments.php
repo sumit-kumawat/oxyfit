@@ -3,6 +3,7 @@
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
+require_once __DIR__ . '/identifiers.php';
 require_once __DIR__ . '/ledger.php';
 
 // ==========================================================================
@@ -728,7 +729,7 @@ function oxyfitCreatePaymentOrder(PDO $db, array $opts): array {
     $stmt->execute([
         ':id' => $orderId,
         ':institutionId' => $opts['institutionId'] ?? 'inst_default',
-        ':branchId' => $opts['branchId'] ?? 'HQ',
+        ':branchId' => $opts['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
         ':userId' => $opts['userId'] ?? null,
         ':studentId' => $opts['studentId'] ?? null,
         ':studentName' => $opts['studentName'] ?? '',
@@ -811,7 +812,7 @@ function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?arr
     }
 
     $instId = $order['institutionId'] ?? 'inst_default';
-    $branchId = $order['branchId'] ?? 'HQ';
+    $branchId = $order['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null));
     $studentId = $order['studentId'] ?? '';
     $studentName = $order['studentName'] ?? '';
     $txnId = $verified['transactionId'] ?? ($order['providerOrderId'] ?? '');

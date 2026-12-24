@@ -22,7 +22,7 @@ function handleFinanceRoutes($path, $method) {
             $user = requirePermission('financials', 'create');
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
+            $branchId = oxyfitNormalizeBranchId($db, $body['branchId'] ?? ($user['branchId'] ?? ''), $instId);
             $studentId = trim((string)($body['studentId'] ?? ''));
 
             $date = trim((string)($body['date'] ?? ''));
@@ -119,7 +119,7 @@ function handleFinanceRoutes($path, $method) {
         if (!$invRow) {
             jsonError('Receipt/invoice not found.', 404);
         }
-        assertBranchAccess($user, $invRow['branchId'] ?? ($user['branchId'] ?? 'HQ'), $instId);
+        assertBranchAccess($user, $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))), $instId);
 
         $studentRow = null;
         $invStudentId = trim((string)($invRow['studentId'] ?? ''));
@@ -148,7 +148,7 @@ function handleFinanceRoutes($path, $method) {
 
         $res = dispatchAutomatedEmail([
             'institutionId' => $instId,
-            'branchId' => $invRow['branchId'] ?? ($user['branchId'] ?? 'HQ'),
+            'branchId' => $invRow['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))),
             'category' => 'receipt',
             'targetEmail' => $email,
             'targetName' => $name,
@@ -198,7 +198,7 @@ function handleFinanceRoutes($path, $method) {
             if ($existing) {
                 $targetInstId = $existing['institutionId'];
                 assertBranchAccess($user, $existing['branchId'] ?? '', $targetInstId);
-                $branchId = trim((string)($body['branchId'] ?? '')) ?: ($existing['branchId'] ?? 'HQ');
+                $branchId = trim((string)($body['branchId'] ?? '')) ?: ($existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
                 assertBranchAccess($user, $branchId, $targetInstId);
                 $db->prepare("UPDATE vendors SET branchId = ?, name = ?, category = ?, phone = ?, email = ?, gstNumber = ?, address = ?, status = ? WHERE id = ? AND institutionId = ?")
                    ->execute([
@@ -216,7 +216,7 @@ function handleFinanceRoutes($path, $method) {
                 $id = $existing['id'];
                 logAudit('expenses', 'vendor_saved', 'vendor', $id, "Updated vendor '{$name}'.", [], $user, $targetInstId, $branchId);
             } else {
-                $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
+                $branchId = oxyfitNormalizeBranchId($db, $body['branchId'] ?? ($user['branchId'] ?? ''), $instId);
                 assertBranchAccess($user, $branchId, $instId);
                 $id = $providedId !== '' ? $providedId : generateUuid('vnd');
                 $db->prepare("INSERT INTO vendors (id, institutionId, branchId, name, category, phone, email, gstNumber, address, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -272,7 +272,7 @@ function handleFinanceRoutes($path, $method) {
             $user = requirePermission('expenses', 'create');
             $body = getJsonBody();
             $instId = $user['institutionId'] ?? 'inst_default';
-            $branchId = trim($body['branchId'] ?? ($user['branchId'] ?? 'HQ')) ?: 'HQ';
+            $branchId = oxyfitNormalizeBranchId($db, $body['branchId'] ?? ($user['branchId'] ?? ''), $instId);
             assertBranchAccess($user, $branchId, $instId);
 
             $date = trim((string)($body['date'] ?? ''));

@@ -79,7 +79,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $now = date('c');
 
         if ($method === 'POST') {
-            $branchInput = trim((string)($body['branchId'] ?? '')) ?: ($user['branchId'] ?? 'HQ');
+            $branchInput = trim((string)($body['branchId'] ?? '')) ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
             // Accept either branch id or code from the UI and store the canonical code.
             $branchId = oxyfitCanonicalBranchCode($db, $instId, $branchInput);
             assertBranchAccess($user, $branchId, $instId);
@@ -214,7 +214,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
             $newBranchRaw = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
                 ? trim((string)$body['branchId'])
-                : ($existing['branchId'] ?? ($user['branchId'] ?? 'HQ'));
+                : ($existing['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
             $newBranchId = oxyfitCanonicalBranchCode($db, $instId, $newBranchRaw);
             assertBranchAccess($user, $newBranchId, $instId);
 
@@ -334,7 +334,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         if (!$existing) jsonError('Student not found.', 404);
 
         $db->prepare("DELETE FROM students WHERE id = ?")->execute([$existing['id']]);
-        logAudit('students', 'student_deleted', 'student', $existing['studentId'], "Root permanently deleted student {$existing['name']} ({$existing['studentId']}).", [], $user, $existing['institutionId'] ?? 'inst_default', $existing['branchId'] ?? 'HQ');
+        logAudit('students', 'student_deleted', 'student', $existing['studentId'], "Root permanently deleted student {$existing['name']} ({$existing['studentId']}).", [], $user, $existing['institutionId'] ?? 'inst_default', $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         jsonResponse(['success' => true, 'message' => 'Student permanently deleted.']);
     }
 
@@ -425,7 +425,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $studentId = (string)$student['studentId'];
         $name = trim((string)($student['name'] ?? '')) ?: 'Athlete';
         $belt = trim((string)($student['belt'] ?? '')) ?: 'White Belt';
-        $branchId = (string)($student['branchId'] ?: ($user['branchId'] ?? 'HQ'));
+        $branchId = (string)($student['branchId'] ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
 
         $recipientRaw = trim((string)($body['targetEmail'] ?? $body['email'] ?? ''));
         if ($recipientRaw !== '') {
@@ -556,7 +556,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, 1000.0);
         if ($regFee === false) jsonError('Registration fee must be a valid non-negative number.');
         $totalInitial = $monthlyFee + $regFee;
-        $branchId = oxyfitCanonicalBranchCode($db, $instId, $admission['branchId'] ?? ($user['branchId'] ?? 'HQ'));
+        $branchId = oxyfitCanonicalBranchCode($db, $instId, $admission['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
         $admissionDate = oxyfitResolveAdmissionDate($admission['admissionDate'] ?? '', false);
         if (array_key_exists('admissionDate', $body) || array_key_exists('joinDate', $body)) {
             $admissionDate = oxyfitResolveAdmissionDate($body, false);
@@ -697,12 +697,12 @@ function handleStudentsAttendanceRoutes($path, $method) {
         }
 
         $appRef = $admission['applicationId'] ?? $admissionId;
-        logActivity('Admission Rejected', "Admission #{$appRef} rejected by {$user['name']}.", 'enrollment', $user['name'], '', $instId, $admission['branchId'] ?? 'HQ', $user['id']);
-        logAudit('applications', 'admission_rejected', 'pending_admission', $appRef, "Rejected admission #{$appRef}: {$reason}", [], $user, $instId, $admission['branchId'] ?? 'HQ');
+        logActivity('Admission Rejected', "Admission #{$appRef} rejected by {$user['name']}.", 'enrollment', $user['name'], '', $instId, $admission['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)), $user['id']);
+        logAudit('applications', 'admission_rejected', 'pending_admission', $appRef, "Rejected admission #{$appRef}: {$reason}", [], $user, $instId, $admission['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         try {
             triggerWorkflowEvent($db, 'admission_rejected', [
                 'institutionId' => $instId,
-                'branchId' => $admission['branchId'] ?? 'HQ',
+                'branchId' => $admission['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
                 'entityId' => $appRef,
                 'recipientName' => $admission['parentName'] ?: $admission['name'],
                 'recipientPhone' => $admission['phone'] ?? '',
@@ -779,7 +779,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             if ($stRow) {
                 triggerWorkflowEvent($db, 'exam_notification', [
                     'institutionId' => $instId,
-                    'branchId' => $exam['dojoBranch'] ?? 'HQ',
+                    'branchId' => $exam['dojoBranch'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)),
                     'entityId' => $exam['examAppId'] . ':approved',
                     'recipientName' => $stRow['name'],
                     'recipientPhone' => $stRow['phone'] ?? '',
@@ -828,7 +828,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             jsonError('Could not reject this belt exam application. Please try again.', 500);
         }
 
-        logAudit('exams', 'belt_exam_rejected', 'belt_exam', $exam['examAppId'], "Rejected belt exam application #{$exam['examAppId']}.", [], $user, $instId, $exam['dojoBranch'] ?? 'HQ');
+        logAudit('exams', 'belt_exam_rejected', 'belt_exam', $exam['examAppId'], "Rejected belt exam application #{$exam['examAppId']}.", [], $user, $instId, $exam['dojoBranch'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         jsonResponse(['success' => true, 'message' => 'Belt exam application rejected.']);
     }
 
@@ -843,7 +843,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         if (!$exam) jsonError('Belt exam application not found.', 404);
         assertBranchAccess($user, $exam['dojoBranch'], $instId);
         $db->prepare("DELETE FROM belt_exams WHERE id = ? AND institutionId = ?")->execute([$exam['id'], $instId]);
-        logAudit('exams', 'belt_exam_deleted', 'belt_exam', $exam['examAppId'], "Deleted belt exam application #{$exam['examAppId']} ({$exam['candidateName']}).", [], $user, $instId, $exam['dojoBranch'] ?? 'HQ');
+        logAudit('exams', 'belt_exam_deleted', 'belt_exam', $exam['examAppId'], "Deleted belt exam application #{$exam['examAppId']} ({$exam['candidateName']}).", [], $user, $instId, $exam['dojoBranch'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         jsonResponse(['success' => true, 'message' => 'Belt exam application deleted.']);
     }
 
@@ -882,7 +882,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $formInstId = ($existing && isRootUser($user)) ? ($existing['institutionId'] ?: $instId) : $instId;
             $branchId = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
                 ? trim((string)$body['branchId'])
-                : ($existing ? ($existing['branchId'] ?: ($user['branchId'] ?? 'HQ')) : ($user['branchId'] ?? 'HQ'));
+                : ($existing ? ($existing['branchId'] ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)))) : ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))));
             if ($branchId === '') $branchId = 'HQ';
             assertBranchAccess($user, $branchId, $formInstId);
 
@@ -993,7 +993,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             }
             assertBranchAccess($user, $row['branchId'], $row['institutionId']);
             $db->prepare("DELETE FROM application_forms WHERE id = ? AND institutionId = ?")->execute([$id, $row['institutionId']]);
-            logAudit('applications', 'form_deleted', 'application_form', $id, "Deleted application form '{$row['title']}' (slug: {$row['slug']}).", [], $user, $row['institutionId'] ?: $instId, $row['branchId'] ?? 'HQ');
+            logAudit('applications', 'form_deleted', 'application_form', $id, "Deleted application form '{$row['title']}' (slug: {$row['slug']}).", [], $user, $row['institutionId'] ?: $instId, $row['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
             jsonResponse(['success' => true, 'message' => 'Application form deleted.']);
         }
     }
@@ -1019,12 +1019,12 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $cStmt->execute([$id, $instId]);
         $row = $cStmt->fetch();
         if (!$row) jsonError('Application not found.', 404);
-        assertBranchAccess($user, $row['branchId'] ?? 'HQ', $instId);
+        assertBranchAccess($user, $row['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)), $instId);
 
         $db->prepare("UPDATE custom_applications SET status = ?, reviewedBy = ?, reviewedAt = ?, reviewNotes = ? WHERE id = ? AND institutionId = ?")
            ->execute([$status, $user['username'], date('c'), trim((string)($body['reviewNotes'] ?? '')), $id, $instId]);
         $appRef = $row['applicationId'] ?? $id;
-        logAudit('applications', 'custom_app_reviewed', 'custom_application', $appRef, "Marked custom application {$appRef} as {$status}.", [], $user, $instId, $row['branchId'] ?? 'HQ');
+        logAudit('applications', 'custom_app_reviewed', 'custom_application', $appRef, "Marked custom application {$appRef} as {$status}.", [], $user, $instId, $row['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
         jsonResponse(['success' => true, 'message' => "Application marked as {$status}."]);
     }
 
@@ -1059,7 +1059,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $sStmt->execute([$studentId, $studentId, $instId]);
             $student = $sStmt->fetch();
             if (!$student) jsonError('Student not found.', 404);
-            $branchId = $student['branchId'] ?? ($user['branchId'] ?? 'HQ');
+            $branchId = $student['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
             assertBranchAccess($user, $branchId, $instId);
 
             $now = date('c');
@@ -1175,7 +1175,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             if (isProtectedPrivilegedAccount(['username' => $targetUname, 'role' => $targetRole])) {
                 jsonError('403 Forbidden. Admin and Root accounts are exempt from Staff Attendance marking.', 403);
             }
-            $branchId = $staff['branchId'] ?? ($user['branchId'] ?? 'HQ');
+            $branchId = $staff['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)));
             assertBranchAccess($user, $branchId, $instId);
 
             $now = date('c');
@@ -1233,7 +1233,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
         $activeBranch = $user['activeBranchId'] ?? 'all';
-        $fallbackBranch = $activeBranch === 'all' ? ($user['branchId'] ?? 'HQ') : $activeBranch;
+        $fallbackBranch = $activeBranch === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null))) : $activeBranch;
 
         $studentKey = trim((string)($body['studentId'] ?? ''));
         $name = '';
@@ -1329,7 +1329,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             }
         }
 
-        logActivity('Holiday Notice Dispatched', "Holiday notice for {$holidayName} on {$date} queued for {$queued} athletes.", 'system', $user['name'], '', $instId, $user['branchId'] ?? 'HQ', $user['id']);
+        logActivity('Holiday Notice Dispatched', "Holiday notice for {$holidayName} on {$date} queued for {$queued} athletes.", 'system', $user['name'], '', $instId, $user['branchId'] ?? oxyfitResolveDefaultBranchId($db ?? (function_exists('getDB') ? getDB() : null), $instId ?? ($institutionId ?? null)), $user['id']);
         jsonResponse(['success' => true, 'queued' => $queued, 'message' => "Holiday notices queued for {$queued} active athletes."]);
     }
 
