@@ -2870,8 +2870,17 @@ function handleCoreRoutes($path, $method) {
             }
 
             $verFile = __DIR__ . '/../../version.txt';
+            $notesFile = __DIR__ . '/../../config/release_notes.json';
+            $verDir = dirname($verFile);
+            $notesDir = dirname($notesFile);
+            if ((file_exists($verFile) && !is_writable($verFile)) || (!file_exists($verFile) && !is_writable($verDir))) {
+                jsonError('version.txt is not writable by the web process. Fix file permissions before publishing a release.', 500);
+            }
+            if ((file_exists($notesFile) && !is_writable($notesFile)) || (!file_exists($notesFile) && !is_writable($notesDir))) {
+                jsonError('config/release_notes.json is not writable by the web process. Fix file permissions before publishing a release.', 500);
+            }
             if (@file_put_contents($verFile, $newVersion . "\n") === false) {
-                jsonError('Unable to write version.txt.');
+                jsonError('Unable to write version.txt after writability check. Check hosting permissions.', 500);
             }
             $now = date('c');
             saveReleaseNotesMetadata($newVersion, $title, $points);

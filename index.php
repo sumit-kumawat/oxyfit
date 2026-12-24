@@ -638,7 +638,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
             <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
-            <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Tuition &amp; Fees</p>
+            <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Lifetime verified income</p>
           </div>
 
           <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card" role="button" tabindex="0" onclick="openDashboardDetail('expenses')" onkeydown="if(event.key==='Enter')openDashboardDetail('expenses')">

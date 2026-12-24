@@ -629,6 +629,28 @@ function seedDefaultSystemData(PDO $pdo) {
     } else {
         try {
             $pdo->exec("UPDATE branches SET serialCode = 'B001' WHERE (id = 'HQ' OR UPPER(code) = 'HQ') AND (serialCode IS NULL OR serialCode = '')");
+            // Back-fill stable serialCode for every branch still missing one (per institution order).
+            try {
+                $idCfg = function_exists('getEcosystemIdConfig') ? getEcosystemIdConfig($pdo) : ['branchPrefix' => 'B', 'branchDigits' => 3];
+                $bPrefix = (string)($idCfg['branchPrefix'] ?? 'B');
+                $bDigits = max(1, min(5, (int)($idCfg['branchDigits'] ?? 3)));
+                $instForSerial = $pdo->query("SELECT DISTINCT institutionId FROM branches")->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($instForSerial as $serialInst) {
+                    $listStmt = $pdo->prepare("SELECT id, serialCode FROM branches WHERE institutionId = ? ORDER BY CASE WHEN UPPER(code) = 'HQ' OR id = 'HQ' THEN 0 ELSE 1 END ASC, COALESCE(sortOrder, 999) ASC, createdAt ASC, id ASC");
+                    $listStmt->execute([$serialInst]);
+                    $idx = 0;
+                    foreach ($listStmt->fetchAll(PDO::FETCH_ASSOC) as $brRow) {
+                        $idx++;
+                        if (!empty($brRow['serialCode'])) {
+                            continue;
+                        }
+                        $serial = $bPrefix . str_pad((string)$idx, $bDigits, '0', STR_PAD_LEFT);
+                        $pdo->prepare("UPDATE branches SET serialCode = ? WHERE id = ?")->execute([$serial, $brRow['id']]);
+                    }
+                }
+            } catch (Throwable $serialFillErr) {
+                error_log('[Migration serialCode backfill] ' . $serialFillErr->getMessage());
+            }
             // Ensure top branch per institution is always marked default when none is marked or single branch exists
             $instIds = $pdo->query("SELECT DISTINCT institutionId FROM branches")->fetchAll(PDO::FETCH_COLUMN);
             foreach ($instIds as $bInst) {

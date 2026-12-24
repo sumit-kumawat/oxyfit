@@ -712,9 +712,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .role-tenant_admin { background-color: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
 .role-manager, .role-global_manager { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
 .role-branch_manager { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+.role-instructor { background-color: #ffedd5; color: #9a3412; border-color: #fdba74; }
 .role-receptionist, .role-staff { background-color: #d1fae5; color: #065f46; border-color: #6ee7b7; }
 .role-member, .role-student, .role-candidate { background-color: #cffafe; color: #155e75; border-color: #67e8f9; }
 .role-viewer { background-color: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+/* Legacy alias: tenant_admin normalises to admin at login — keep visual parity. */
+.role-tenant_admin { background-color: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
 /* Independent Scroll Containers & Sticky Table Headers */
 .table-scroll-container {
@@ -728,7 +731,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .table-scroll-container table,
-.oxy-data-table {
+.oxy-data-table,
+.std-data-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -737,6 +741,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .oxy-data-table thead th,
+.std-data-table thead th,
 .table-scroll-container table thead th {
   position: sticky;
   top: 0;
@@ -754,6 +759,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .oxy-data-table tbody td,
+.std-data-table tbody td,
 .table-scroll-container table tbody td {
   padding: 0.7rem 0.9rem;
   vertical-align: middle;
