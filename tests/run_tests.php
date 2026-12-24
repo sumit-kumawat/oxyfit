@@ -102,8 +102,12 @@ function assertTrue($cond, $name, $detail = '') {
 echo "=== Running OxyFit Manager Automated Test Suite ===\n";
 
 // 1. Public Routes & HTML Portals
+$expectedAppVersion = trim((string)@file_get_contents($rootDir . '/version.txt')) ?: '0.0.0';
 $r = httpReq('GET', '/api/version');
-assertTrue($r['code'] === 200 && !empty($r['json']['buildId']) && ($r['json']['version'] ?? '') === '1.4.6', 'Public /api/version returns buildId and central version 1.4.6');
+assertTrue(
+    $r['code'] === 200 && !empty($r['json']['buildId']) && ($r['json']['version'] ?? '') === $expectedAppVersion,
+    'Public /api/version returns buildId and central version ' . $expectedAppVersion
+);
 
 $r = httpReq('GET', '/api/public/form-config');
 assertTrue($r['code'] === 200 && !empty($r['json']['branches']), 'Public /api/public/form-config returns active branches');
@@ -111,8 +115,13 @@ assertTrue($r['code'] === 200 && !empty($r['json']['branches']), 'Public /api/pu
 $rAdmHtml = httpReq('GET', '/admission');
 assertTrue($rAdmHtml['code'] === 200 && (strpos($rAdmHtml['raw'], 'Join OxyFit') !== false || strpos($rAdmHtml['raw'], 'Join <span data-pb-name>') !== false), 'Public /admission page renders cleanly');
 
+// Default martial_arts category enables exams; gym/yoga categories keep the portal gated off.
 $rExamHtml = httpReq('GET', '/belt-exam');
-assertTrue(($r['json']['beltExamEnabled'] ?? true) === false && $rExamHtml['code'] === 403, 'Belt Exam Portal starts hidden & blocked (403) until enabled by Admin/Manager');
+$beltStartsEnabled = (($r['json']['beltExamEnabled'] ?? false) === true);
+assertTrue(
+    ($beltStartsEnabled && $rExamHtml['code'] === 200) || (!$beltStartsEnabled && $rExamHtml['code'] === 403),
+    'Belt Exam Portal gate matches form-config (enabled portal 200 / disabled portal 403)'
+);
 
 // 2. Authentication Security & Root vs Default Admin Provisioning
 $rBad = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => 'admin']);
@@ -543,8 +552,9 @@ $betaList = httpReq('GET', '/api/students', null, $betaToken)['json']['students'
 $betaIds = array_column($betaList, 'studentId');
 assertTrue(!in_array($northStudentId, $betaIds, true) && in_array($rBetaStd['json']['studentId'], $betaIds, true), 'Tenant DB isolation: inst_beta never sees inst_default students');
 
+// White-label: Tenant Admin may update their own institution branding (isolated); platform-wide /admin/config stays Root-only.
 $rTenantBrand = httpReq('POST', '/api/tenant/branding', ['appSubtitle' => 'Beta Academy Portal', 'whatsappSignature' => 'Beta Team'], $betaToken);
-assertTrue($rTenantBrand['code'] === 403, 'Tenant Admin blocked (403) from Branding & Application Configuration (Root-only)');
+assertTrue($rTenantBrand['code'] === 200, 'Tenant Admin updates own organisation branding (white-label isolation)');
 
 $rTenantBank = httpReq('POST', '/api/tenant/bank-details', [
     'institutionId' => 'inst_beta',
@@ -566,7 +576,14 @@ assertTrue($rUserAct['code'] === 200 && isset($rUserAct['json']['history']), 'De
 
 // WhatsApp providers comparison, templates, notifications failure tracking & workflows
 $rWaInfo = httpReq('GET', '/api/whatsapp/providers-info', null, $betaToken);
-assertTrue($rWaInfo['code'] === 200 && count($rWaInfo['json']['providers'] ?? []) >= 3, 'WhatsApp providers comparison separates free QR vs official/paid providers');
+$waProviderIds = array_column($rWaInfo['json']['providers'] ?? [], 'id');
+assertTrue(
+    $rWaInfo['code'] === 200 &&
+    count($waProviderIds) === 2 &&
+    in_array('meta_cloud_api', $waProviderIds, true) &&
+    in_array('whatsapp_web_qr', $waProviderIds, true),
+    'WhatsApp providers comparison exposes Meta Cloud API and WhatsApp Web QR only'
+);
 
 $rMsgTmpl = httpReq('POST', '/api/message-templates', [
     'code' => 'fee_overdue', 'name' => 'Beta Overdue Reminder', 'channel' => 'both',
@@ -677,12 +694,12 @@ assertTrue(
 // WhatsApp QR pairing is available to Root as well (no 403); bridge URL validation rejects private hosts
 require_once __DIR__ . '/../includes/services/whatsapp.php';
 $rRootWaInfo = httpReq('GET', '/api/whatsapp/providers-info', null, $rootToken);
-$rRootWaQrAllowed = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_experimental'], $rootToken);
-$rRootWaQrBadUrl = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_experimental', 'apiBaseUrl' => 'http://10.0.0.5:3001'], $rootToken);
-$rRootWaBadUrlCfg = httpReq('POST', '/api/whatsapp/config', ['provider' => 'whatsapp_web_experimental', 'apiBaseUrl' => 'http://192.168.1.10:3001'], $rootToken);
+$rRootWaQrAllowed = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_qr'], $rootToken);
+$rRootWaQrBadUrl = httpReq('POST', '/api/whatsapp/qr', ['provider' => 'whatsapp_web_qr', 'apiBaseUrl' => 'http://10.0.0.5:3001'], $rootToken);
+$rRootWaBadUrlCfg = httpReq('POST', '/api/whatsapp/config', ['provider' => 'whatsapp_web_qr', 'apiBaseUrl' => 'http://192.168.1.10:3001'], $rootToken);
 assertTrue(
     $rRootWaInfo['code'] === 200 &&
-    in_array('whatsapp_web_experimental', array_column($rRootWaInfo['json']['providers'] ?? [], 'id'), true) &&
+    in_array('whatsapp_web_qr', array_column($rRootWaInfo['json']['providers'] ?? [], 'id'), true) &&
     $rRootWaQrAllowed['code'] !== 403 && $rRootWaQrAllowed['code'] !== 401 &&
     $rRootWaQrBadUrl['code'] === 400 &&
     $rRootWaBadUrlCfg['code'] === 400 &&
@@ -981,6 +998,8 @@ assertTrue(
 
 $origVerContent = @file_get_contents(__DIR__ . '/../version.txt');
 $origNotesContent = @file_get_contents(__DIR__ . '/../config/release_notes.json');
+$currentVer = trim((string)($origVerContent !== false ? $origVerContent : $expectedAppVersion));
+$expectedNextVer = incrementSemanticVersion($currentVer, 'patch');
 $rVerFeed = httpReq('GET', '/api/version');
 $rRelPub = httpReq('POST', '/api/admin/versions', [
     'bumpType' => 'patch',
@@ -994,8 +1013,8 @@ assertTrue(
     $rVerFeed['code'] === 200 &&
     is_array($rVerFeed['json']['updates'] ?? null) &&
     $rRelPub['code'] === 200 &&
-    ($rRelPub['json']['version'] ?? '') === '1.4.7' &&
-    ($rVerFeedAfter['json']['version'] ?? '') === '1.4.7' &&
+    ($rRelPub['json']['version'] ?? '') === $expectedNextVer &&
+    ($rVerFeedAfter['json']['version'] ?? '') === $expectedNextVer &&
     in_array('Fixed attendance lock', $rVerFeedAfter['json']['updates'] ?? [], true),
     'Version release updates central version cleanly and exposes concise dynamic bullet updates on /api/version'
 );
