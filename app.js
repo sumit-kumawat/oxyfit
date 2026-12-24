@@ -40,17 +40,17 @@ let appState = {
   enquiries: [],
   enquiryPipeline: null,
   config: {
-    appTitle: 'OxyFit Manager',
-    appSubtitle: 'Where Champions Are Made',
+    appTitle: 'OxyFit',
+    appSubtitle: '',
     appVersion: '',
     logoUrl: 'assets/oxyfit-icon.png',
     faviconUrl: 'assets/oxyfit-icon.png',
-    regFee: 1000,
-    monthlyFee: 2500,
-    quarterlyFee: 7000,
-    halfYearlyFee: 13000,
-    uniformFee: 2500,
-    receiptHeader: 'OXYFIT',
+    regFee: 0,
+    monthlyFee: 0,
+    quarterlyFee: 0,
+    halfYearlyFee: 0,
+    uniformFee: 0,
+    receiptHeader: '',
     receiptFooter: '',
     whatsappSignature: '',
     primaryColor: '#d90429',
@@ -612,7 +612,6 @@ async function initApp() {
     setupAdminProfileDropdown,
     setupResetPasswordModal,
     setupUserProfileModal,
-    setupManagerSecurityModal,
     setupStudentDetailsModal,
     setupActivityLogsModal,
     setupLightboxSystem,
@@ -1927,8 +1926,8 @@ function setupPasswordResetHandlers() {
       if (errEl) { errEl.textContent = 'Reset token is missing. Please open the link from your email again.'; errEl.classList.remove('hidden'); }
       return;
     }
-    if (newPass.length < 8) {
-      if (errEl) { errEl.textContent = 'Password must be at least 8 characters long.'; errEl.classList.remove('hidden'); }
+    if (newPass.length < 6) {
+      if (errEl) { errEl.textContent = 'Password must be at least 6 characters long.'; errEl.classList.remove('hidden'); }
       return;
     }
     if (newPass !== confirmPass) {
@@ -2453,8 +2452,8 @@ function setupResetPasswordModal() {
       showLightbox({ title: 'Password Mismatch', message: 'New password and confirmation do not match.', type: 'warning' });
       return;
     }
-    if (newPass.length < 8) {
-      showLightbox({ title: 'Weak Password', message: 'Password must be at least 8 characters long.', type: 'warning' });
+    if (newPass.length < 6) {
+      showLightbox({ title: 'Weak Password', message: 'Password must be at least 6 characters long.', type: 'warning' });
       return;
     }
     const res = await apiFetch('/api/auth/change-password', {
@@ -2519,35 +2518,9 @@ function openUserProfileModal() {
   pushModalStack('user-profile-modal');
 }
 
-function setupManagerSecurityModal() {
-  document.getElementById('close-mgr-verify-modal')?.addEventListener('click', () => closeSpecificModal('manager-verify-modal'));
-  document.getElementById('btn-cancel-mgr-verify')?.addEventListener('click', () => closeSpecificModal('manager-verify-modal'));
-  document.getElementById('mgr-verify-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const pass = document.getElementById('mgr-verify-password').value;
-    const res = await fetch(getApiUrl('/api/login'), {
-      method: 'POST',
-      headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
-      body: JSON.stringify({ username: appState.currentUser.username, password: pass })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.success) {
-      sessionStorage.setItem('oxyfit_manager_verified', 'true');
-      closeSpecificModal('manager-verify-modal');
-      switchTab('manager-users');
-    } else {
-      document.getElementById('mgr-verify-error')?.classList.remove('hidden');
-    }
-  });
-}
-
 function handleManagerUserManagementClick() {
   if (isSuperAdminRole(appState.userRole)) { switchAdminSection('users'); return; }
-  if (sessionStorage.getItem('oxyfit_manager_verified') === 'true') { switchTab('manager-users'); return; }
-  document.getElementById('mgr-verify-error')?.classList.add('hidden');
-  document.getElementById('mgr-verify-password').value = '';
-  pushModalStack('manager-verify-modal');
+  switchTab('manager-users');
 }
 
 // ==========================================
@@ -2666,8 +2639,12 @@ function showLightbox(opts = {}) {
     if (iconBox) iconBox.className = `w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${ib}`;
     if (confirmBtn) confirmBtn.className = `px-5 py-2.5 text-white rounded-lg shadow transition font-bold text-xs flex items-center gap-1.5 ${cb}`;
 
+    // Content that brings its own form controls supplies its own submit/cancel buttons.
+    const hideActions = opts.hideActions ?? /<form[\s>]/i.test(html);
+    document.getElementById('lb-actions')?.classList.toggle('hidden', !!hideActions);
+
     modal.classList.remove('hidden');
-    setTimeout(() => fc?.querySelector('input, select, textarea')?.focus(), 50);
+    setTimeout(() => (fc?.querySelector('input, select, textarea') || msgEl?.querySelector('input, select, textarea'))?.focus(), 50);
   });
 }
 
@@ -2697,6 +2674,7 @@ function applyLoadedData(data) {
   if (!data) return;
   if (data.config) appState.config = { ...appState.config, ...data.config };
   if (data.config?.terminology) appState.terminology = data.config.terminology;
+  if (data.config?.currency) appState.currency = data.config.currency;
   if (data.config?.businessCategory) appState.businessCategory = data.config.businessCategory;
   if (data.currentUser) {
     appState.currentUser = data.currentUser;
@@ -3582,9 +3560,25 @@ function isValidYmdDate(v) {
  *  - admission date today/past => paid (paid == expected), due (paid < expected), advance (paid > expected)
  * Prefers backend-computed fee fields (feeStatusKey/feeDueAmount/feeAdvanceAmount/feeExpectedAmount/feePaidAmount).
  */
+/** Money in the organisation's configured currency and locale. */
+function formatMoney(amount) {
+  const currency = appState.currency || appState.config?.currency || 'INR';
+  const locale = appState.config?.locale || 'en-IN';
+  const n = Number(amount) || 0;
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
+  } catch (e) {
+    return `${currency} ${n.toLocaleString(locale)}`;
+  }
+}
+
+function orgMonthlyFee() {
+  return parseFloat(appState.config?.monthlyFee) || 0;
+}
+
 function getStudentFeeStatus(student) {
   const today = getTodayDateStr();
-  const expected = parseFloat(student.feeExpectedAmount) || parseFloat(student.monthlyFee) || 2500;
+  const expected = parseFloat(student.feeExpectedAmount) || parseFloat(student.monthlyFee) || orgMonthlyFee();
   const backendKey = String(student.feeStatusKey || '').toLowerCase();
   if (['upcoming', 'paid', 'due', 'advance'].includes(backendKey)) {
     return {
@@ -4096,10 +4090,10 @@ window.bulkChangeStudentBranch = async function () {
 function exportStudentsToCSV(list) {
   const rows = (list || appState.students || []);
   if (rows.length === 0) { showToast('No students to export.'); return; }
-  const headers = ['Member ID', 'Name', 'Belt Rank', 'Gender', 'DOB', 'Phone', 'Email', 'Branch', 'Monthly Fee', 'Join Date', 'Status'];
+  const headers = ['Member ID', 'Name', tTerm('level', 'Level'), 'Gender', 'DOB', 'Phone', 'Email', 'Branch', 'Monthly Fee', 'Join Date', 'Status'];
   const csvRows = [headers.join(',')];
   rows.forEach(s => {
-    const vals = [s.studentId, s.name, s.belt, s.gender, s.dob, s.phone || s.contactPhone, s.email || s.contactEmail, s.branchId || oxyfitDefaultBranchId(), s.monthlyFee || 2500, s.joinDate, s.accountStatus || 'active'];
+    const vals = [s.studentId, s.name, s.belt, s.gender, s.dob, s.phone || s.contactPhone, s.email || s.contactEmail, s.branchId || oxyfitDefaultBranchId(), s.monthlyFee || orgMonthlyFee(), s.joinDate, s.accountStatus || 'active'];
     csvRows.push(vals.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
   });
   const blob = new Blob(["\uFEFF" + csvRows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -4324,7 +4318,7 @@ window.openStudentDetailsModal = async function (studentIdStr) {
   document.getElementById('sd-emerg-phone').textContent = student.emergPhone || 'N/A';
 
   document.getElementById('sd-tab-btn-fees')?.classList.toggle('hidden', !canUserAccessModule('financials', 'view'));
-  document.getElementById('sd-plan-fee').textContent = `₹${Number(student.monthlyFee || 2500).toLocaleString('en-IN')}`;
+  document.getElementById('sd-plan-fee').textContent = `₹${Number(student.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`;
   const sInvoices = (appState.financials || []).filter(f => String(f.studentId) === String(student.studentId));
   const totalPaid = sInvoices.reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
   document.getElementById('sd-total-paid').textContent = `₹${totalPaid.toLocaleString('en-IN')}`;
@@ -4456,7 +4450,7 @@ window.openEditStudentModal = function (idStr) {
   document.getElementById('edit-student-state').value = student.state || '';
   document.getElementById('edit-student-pincode').value = student.pincode || '';
   document.getElementById('edit-student-plan').value = student.membershipPlan || 'Monthly Plan';
-  document.getElementById('edit-student-monthly-fee').value = student.monthlyFee || 2500;
+  document.getElementById('edit-student-monthly-fee').value = student.monthlyFee || orgMonthlyFee();
   document.getElementById('edit-student-status').value = student.accountStatus || 'active';
   document.getElementById('edit-student-avatar').value = student.avatar || '';
   const brSel = document.getElementById('edit-student-branch');
@@ -5651,7 +5645,7 @@ window.openAssignInstitutionAdminModal = async function (institutionId) {
     fields: [
       { name: 'name', label: 'Full Name', required: true },
       { name: 'email', label: 'Email Address', type: 'email', required: true },
-      { name: 'password', label: 'Temporary Password (min 8 chars)', type: 'password', required: true }
+      { name: 'password', label: 'Temporary Password (min. 6 characters)', type: 'password', required: true }
     ]
   });
   if (!resPrompt) return;
@@ -5734,7 +5728,7 @@ window.copyAdmissionUrl = function () {
 window.copyBeltExamUrl = function () {
   const url = document.getElementById('belt-exam-url-display')?.value || `${window.location.origin}/belt-exam`;
   navigator.clipboard?.writeText(url);
-  showToast('Public Belt Exam URL copied.');
+  showToast(`Public ${tTerm('exam', 'Exam')} URL copied.`);
 };
 
 function setupAdmissionsHandlers() {
@@ -5811,7 +5805,7 @@ window.selectAdmissionForReview = function (admissionId) {
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
       <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
         <div><strong>DOB / Gender:</strong> ${escHtml(a.dob || 'N/A')} / ${escHtml(a.gender || 'N/A')}</div>
-        <div><strong>Belt:</strong> ${escHtml(a.belt || 'White Belt')}</div>
+        <div><strong>${escHtml(tTerm('level', 'Level'))}:</strong> ${escHtml(a.belt || getMemberLevelOptions()[0] || '')}</div>
         <div><strong>Plan:</strong> ${escHtml(a.membershipPlan || 'Monthly')}</div>
       </div>
       <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
@@ -5829,8 +5823,8 @@ window.selectAdmissionForReview = function (admissionId) {
     ${a.status === 'pending' && canUserAccessModule('applications', 'approve') ? `
       <div class="p-4 bg-white border border-slate-200 rounded-xl space-y-3 text-xs">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><label class="font-bold block mb-1">Confirm Belt</label><select id="adm-confirm-belt" class="w-full"><option value="White Belt">White Belt</option><option value="Yellow Belt">Yellow Belt</option><option value="Orange Belt">Orange Belt</option><option value="Green Belt">Green Belt</option><option value="Blue Belt">Blue Belt</option><option value="Black Belt">Black Belt</option></select></div>
-          <div><label class="font-bold block mb-1">Monthly Fee (₹)</label><input type="number" id="adm-confirm-fee" value="2500" class="w-full font-mono font-bold" /></div>
+          <div><label class="font-bold block mb-1">Confirm ${escHtml(tTerm('level', 'Level'))}</label><select id="adm-confirm-belt" class="w-full">${getMemberLevelOptions().map(v => `<option value="${escHtml(v)}"${v === a.belt ? ' selected' : ''}>${escHtml(v)}</option>`).join('')}</select></div>
+          <div><label class="font-bold block mb-1">Monthly Fee</label><input type="number" id="adm-confirm-fee" value="${escHtml(String(orgMonthlyFee() || ""))}" class="w-full font-mono font-bold" /></div>
         </div>
         <div class="flex justify-between gap-2">
           <button onclick="rejectAdmission('${escHtml(a.id)}')" class="px-4 py-2 bg-slate-100 text-red-600 font-bold rounded-xl">Reject</button>
@@ -5858,8 +5852,8 @@ window.previewAdmissionDoc = function (admissionId, docId) {
 window.approveAdmission = async function (admissionId) {
   const ok = await showCustomConfirm({ title: 'Approve Admission', message: 'Approve this applicant and generate their active student record & initial fee invoice?', confirmText: 'Approve Admission', type: 'info' });
   if (!ok) return;
-  const assignedBelt = document.getElementById('adm-confirm-belt')?.value || 'White Belt';
-  const monthlyFee = parseInt(document.getElementById('adm-confirm-fee')?.value || 2500, 10);
+  const assignedBelt = document.getElementById('adm-confirm-belt')?.value || getMemberLevelOptions()[0] || '';
+  const monthlyFee = parseInt(document.getElementById('adm-confirm-fee')?.value || orgMonthlyFee(), 10);
   const res = await apiFetch('/api/admissions/approve', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5917,12 +5911,12 @@ function setupBeltExamAndCustomFormsHandlers() {
         appState.config.beltExamExpiry = expiry;
         updateDynamicBrandingUI();
         syncLoginBeltExamLinkVisibility();
-        showToast('Belt Exam configuration saved.');
+        showToast(`${tTerm('exam', 'Exam')} configuration saved.`);
       } else {
-        showLightbox({ title: 'Save Failed', message: data.error || 'Belt Exam configuration could not be saved.', type: 'error' });
+        showLightbox({ title: 'Save Failed', message: data.error || `${tTerm('exam', 'Exam')} configuration could not be saved.`, type: 'error' });
       }
     } catch (err) {
-      showLightbox({ title: 'Save Failed', message: 'Network error — Belt Exam configuration was not saved.', type: 'error' });
+      showLightbox({ title: 'Save Failed', message: `Network error — ${tTerm('exam', 'Exam')} configuration was not saved.`, type: 'error' });
     } finally {
       form.dataset.busy = '0';
       if (submitBtn) submitBtn.disabled = false;
@@ -5975,7 +5969,7 @@ window.toggleBeltExamActivation = async function (enabled) {
   if (chk) chk.dataset.pending = '1';
   try {
     const ok = await showCustomConfirm({
-      title: enabled ? 'Activate Belt Exam Portal' : 'Deactivate Belt Exam Portal',
+      title: `${enabled ? 'Activate' : 'Deactivate'} ${tTerm('exam', 'Exam')} Portal`,
       message: enabled ? 'Enable public access and login visibility for /belt-exam?' : 'Disable and block public access to /belt-exam?',
       confirmText: enabled ? 'Activate' : 'Deactivate',
       type: enabled ? 'info' : 'warning'
@@ -5997,14 +5991,14 @@ window.toggleBeltExamActivation = async function (enabled) {
       if (chk) chk.dataset.confirmed = enabled ? '1' : '0';
       updateDynamicBrandingUI();
       syncLoginBeltExamLinkVisibility();
-      showToast(`Belt Exam Portal ${enabled ? 'activated' : 'deactivated'}.`);
+      showToast(`${tTerm('exam', 'Exam')} Portal ${enabled ? 'activated' : 'deactivated'}.`);
     } else {
       if (chk) chk.checked = previous;
-      showLightbox({ title: 'Belt Exam Update Failed', message: data.error || 'Could not update Belt Exam Portal access.', type: 'error' });
+      showLightbox({ title: 'Update Failed', message: data.error || `Could not update ${tTerm('exam', 'Exam')} Portal access.`, type: 'error' });
     }
   } catch (err) {
     if (chk) chk.checked = previous;
-    showLightbox({ title: 'Belt Exam Update Failed', message: 'Network error — Belt Exam Portal access was not changed.', type: 'error' });
+    showLightbox({ title: 'Update Failed', message: `Network error — ${tTerm('exam', 'Exam')} Portal access was not changed.`, type: 'error' });
   } finally {
     if (chk) {
       chk.dataset.pending = '0';
@@ -6071,7 +6065,7 @@ window.renderBeltExamApplications = function () {
     if (q && !(e.candidateName || '').toLowerCase().includes(q) && !(e.studentId || '').toLowerCase().includes(q)) return false;
     return true;
   });
-  if (filtered.length === 0) { tbody.innerHTML = renderEmptyStateRow(8, 'military_tech', 'No Belt Exam Applications', 'Submitted grading applications appear here.'); return; }
+  if (filtered.length === 0) { tbody.innerHTML = renderEmptyStateRow(8, 'military_tech', `No ${tTerm('exam', 'Exam')} Applications`, 'Submitted applications appear here.'); return; }
 
   const canApprove = canUserAccessModule('exams', 'approve');
   tbody.innerHTML = filtered.map(app => `
@@ -6097,7 +6091,7 @@ window.renderBeltExamApplications = function () {
 };
 
 window.approveBeltExamApplication = async function (examId) {
-  const ok = await showCustomConfirm({ title: 'Approve Belt Exam', message: 'Approve candidate grading exam application and record promotion?', confirmText: 'Approve', type: 'info' });
+  const ok = await showCustomConfirm({ title: `Approve ${tTerm('exam', 'Exam')}`, message: 'Approve this application and record the promotion?', confirmText: 'Approve', type: 'info' });
   if (!ok) return;
   const res = await apiFetch('/api/belt-exams/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examId }) });
   const data = await res.json();
@@ -6105,14 +6099,14 @@ window.approveBeltExamApplication = async function (examId) {
 };
 
 window.rejectBeltExamApplication = async function (examId) {
-  const ok = await showCustomConfirm({ title: 'Reject Belt Exam', message: 'Reject this belt exam application?', confirmText: 'Reject', type: 'warning' });
+  const ok = await showCustomConfirm({ title: `Reject ${tTerm('exam', 'Exam')}`, message: 'Reject this application?', confirmText: 'Reject', type: 'warning' });
   if (!ok) return;
   const res = await apiFetch('/api/belt-exams/reject', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examId }) });
   if (res.ok) { await loadDatabase(); renderAllViews(); showToast('Application rejected.'); }
 };
 
 window.deleteBeltExamApplication = async function (examId) {
-  const ok = await showCustomConfirm({ title: 'Delete Belt Exam Application', message: 'Permanently delete this belt exam application?', confirmText: 'Delete', type: 'warning' });
+  const ok = await showCustomConfirm({ title: `Delete ${tTerm('exam', 'Exam')} Application`, message: 'Permanently delete this application?', confirmText: 'Delete', type: 'warning' });
   if (!ok) return;
   const res = await apiFetch(`/api/belt-exams?id=${encodeURIComponent(examId)}`, { method: 'DELETE' });
   if (res.ok) { await loadDatabase(); renderAllViews(); showToast('Deleted.'); }
@@ -6865,7 +6859,7 @@ const OXYFIT_MODULE_LABELS = {
   schedules: 'Schedules',
   idcards: 'ID Cards',
   applications: 'Applications',
-  exams: 'Belt Exams',
+  exams: 'Exams & Assessments',
   financials: 'Financials',
   expenses: 'Expenses',
   ledger: 'Ledger',
@@ -8886,7 +8880,7 @@ window.onIndividualEventPresetChange = function () {
     fee_overdue: 'Friendly reminder: please clear your pending tuition fee balance at the earliest.',
     admission_approved: 'Congratulations! Your admission application status has been updated to APPROVED.',
     attendance_absent: 'Attendance update: you were marked absent in today’s session.',
-    exam_notification: 'Reminder: Upcoming Belt Examination schedule is published.',
+    exam_notification: 'Reminder: The upcoming examination schedule has been published.',
     announcement: ''
   };
   if (!msgEl.value.trim() || Object.values(defaults).includes(msgEl.value.trim())) {
@@ -8914,13 +8908,15 @@ function populateRegistrationPlans() {
   const sel = document.getElementById('new-student-plan');
   if (!sel) return;
   const cfg = appState.config || {};
-  const plans = [['monthlyFee', 'Monthly Plan'], ['quarterlyFee', 'Quarterly Plan'], ['halfYearlyFee', 'Half-Yearly Plan'], ['yearlyFee', 'Yearly Plan']]
-    .map(([key, label]) => [label, parseInt(cfg[key], 10) || 0])
+  const plans = [['monthlyFee', 'Monthly', 1], ['quarterlyFee', 'Quarterly', 3], ['halfYearlyFee', 'Half-Yearly', 6], ['yearlyFee', 'Yearly', 12]]
+    .map(([key, label, months]) => [label, parseInt(cfg[key], 10) || 0, months])
     .filter(([, fee]) => fee > 0);
-  if (!plans.length) return;
   const idx = Math.max(0, sel.selectedIndex);
-  sel.innerHTML = plans.map(([label, fee]) => `<option value="${fee}">${escHtml(label)} (₹${fee.toLocaleString('en-IN')})</option>`).join('');
-  sel.selectedIndex = Math.min(idx, plans.length - 1);
+  sel.innerHTML = plans.length
+    ? plans.map(([label, fee, months]) => `<option value="${fee}" data-plan="${escHtml(label)}" data-months="${months}">${escHtml(label)} Plan (${formatMoney(fee)})</option>`).join('')
+    : '<option value="0" data-plan="Monthly" data-months="1">No plans configured</option>';
+  sel.selectedIndex = Math.min(idx, Math.max(0, plans.length - 1));
+  if (typeof window.updateRegCalc === 'function') window.updateRegCalc();
 }
 
 /** Rebuild level / belt dropdowns from the business category, keeping any value already in use. */
@@ -9106,6 +9102,8 @@ function refreshNewStudentBranchOptions() {
 function setupFormsAndCalculators() {
   document.querySelectorAll('.open-add-student-modal').forEach(b => b.addEventListener('click', () => {
     refreshNewStudentBranchOptions();
+    populateRegistrationPlans();
+    if (typeof window.updateRegCalc === 'function') window.updateRegCalc();
     pushModalStack('add-student-modal');
   }));
   document.getElementById('close-add-student-modal')?.addEventListener('click', () => closeSpecificModal('add-student-modal'));
@@ -9119,15 +9117,22 @@ function setupFormsAndCalculators() {
   const discIn = document.getElementById('new-student-discount');
   const unifChk = document.getElementById('new-student-uniform-check');
   const updateRegCalc = () => {
-    const plan = parseInt(planSel?.value || 2500, 10);
+    const plan = parseInt(planSel?.value || orgMonthlyFee(), 10) || 0;
     const disc = Math.min(plan, Math.max(0, parseInt(discIn?.value || 0, 10) || 0));
-    const reg = parseInt(appState.config.regFee || 1000, 10);
-    const unif = unifChk?.checked ? parseInt(appState.config.uniformFee || 2500, 10) : 0;
-    document.getElementById('calc-reg-display').textContent = `₹${reg.toLocaleString('en-IN')}`;
-    document.getElementById('calc-orig').textContent = `₹${plan.toLocaleString('en-IN')}`;
-    document.getElementById('calc-disc').textContent = `- ₹${disc.toLocaleString('en-IN')}`;
-    document.getElementById('calc-final').textContent = `₹${(plan + reg + unif - disc).toLocaleString('en-IN')}`;
+    const reg = parseInt(appState.config.regFee || 0, 10) || 0;
+    const kitFee = parseInt(appState.config.uniformFee || 0, 10) || 0;
+    const unif = unifChk?.checked ? kitFee : 0;
+    document.getElementById('new-student-kit-row')?.classList.toggle('hidden', kitFee <= 0);
+    document.getElementById('calc-uniform-row')?.classList.toggle('hidden', unif <= 0);
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('calc-kit-label', `+ ${formatMoney(kitFee)}`);
+    setT('calc-kit', `+ ${formatMoney(unif)}`);
+    setT('calc-reg-display', formatMoney(reg));
+    setT('calc-orig', formatMoney(plan));
+    setT('calc-disc', `- ${formatMoney(disc)}`);
+    setT('calc-final', formatMoney(plan + reg + unif - disc));
   };
+  window.updateRegCalc = updateRegCalc;
   planSel?.addEventListener('change', updateRegCalc);
   discIn?.addEventListener('input', updateRegCalc);
   unifChk?.addEventListener('change', updateRegCalc);
@@ -9143,10 +9148,10 @@ function setupFormsAndCalculators() {
       showLightbox({ title: 'Invalid Email', message: 'Please enter a valid email address.', type: 'warning' });
       return;
     }
-    const plan = parseInt(planSel?.value || 2500, 10);
+    const plan = parseInt(planSel?.value || orgMonthlyFee(), 10);
     const disc = Math.max(0, parseInt(discIn?.value || 0, 10) || 0);
-    const reg = parseInt(appState.config.regFee || 1000, 10);
-    const unif = unifChk?.checked ? parseInt(appState.config.uniformFee || 2500, 10) : 0;
+    const reg = parseInt(appState.config.regFee || 0, 10);
+    const unif = unifChk?.checked ? parseInt(appState.config.uniformFee || 0, 10) : 0;
     const total = plan + reg + unif - disc;
 
     const res = await apiFetch('/api/students', {
@@ -9170,7 +9175,8 @@ function setupFormsAndCalculators() {
         emergName: document.getElementById('new-student-emerg-name').value.trim(),
         emergPhone: document.getElementById('new-student-emerg-phone').value.trim(),
         avatar: currentPhotoBase64 || DEFAULT_AVATAR,
-        monthlyFee: plan,
+        membershipPlan: planSel?.selectedOptions?.[0]?.dataset.plan || 'Monthly',
+        monthlyFee: Math.round((plan / Math.max(1, parseInt(planSel?.selectedOptions?.[0]?.dataset.months || '1', 10))) * 100) / 100,
         origAmount: plan + reg + unif,
         discount: disc,
         initialFeePaid: total
@@ -9219,7 +9225,7 @@ function setupFormsAndCalculators() {
         city: document.getElementById('edit-student-city').value.trim(),
         state: document.getElementById('edit-student-state').value.trim(),
         pincode: document.getElementById('edit-student-pincode').value.trim(),
-        monthlyFee: parseFloat(document.getElementById('edit-student-monthly-fee').value || 2500),
+        monthlyFee: parseFloat(document.getElementById('edit-student-monthly-fee').value || 0),
         accountStatus: document.getElementById('edit-student-status').value,
         branchId: document.getElementById('edit-student-branch').value,
         avatar: document.getElementById('edit-student-avatar').value.trim()
@@ -9260,7 +9266,7 @@ function setupFormsAndCalculators() {
         studentName: student.name,
         branchId: student.branchId || oxyfitDefaultBranchId(),
         feeType: document.getElementById('pay-fee-type').value,
-        origAmount: parseFloat(payOrig.value || 2500),
+        origAmount: parseFloat(payOrig.value || 0),
         discount: parseFloat(payDisc.value || 0),
         paymentMethod: document.getElementById('pay-method').value,
         transactionRef: document.getElementById('pay-txn-ref').value.trim()
@@ -9320,7 +9326,7 @@ function setupAdminSettingsForms() {
         designation: form.querySelector('#new-staff-designation')?.value.trim() || '',
         department: form.querySelector('#new-staff-department')?.value.trim() || 'Operations',
         joiningDate: form.querySelector('#new-staff-joining')?.value || getTodayDateStr(),
-        monthlySalary: parseFloat(form.querySelector('#new-staff-salary')?.value || 25000)
+        monthlySalary: parseFloat(form.querySelector('#new-staff-salary')?.value || 0)
       };
       const res = await apiFetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json();
@@ -9551,8 +9557,8 @@ window.selectPaymentStudent = function (id) {
   document.getElementById('pay-student-selected-id').value = s.id;
   document.getElementById('pay-student-select').value = s.id;
   document.getElementById('pay-student-search-input').value = `${s.name} (${s.studentId})`;
-  document.getElementById('pay-orig-amount').value = s.monthlyFee || 2500;
-  document.getElementById('pay-final-amount').textContent = `₹${Number(s.monthlyFee || 2500).toLocaleString('en-IN')}`;
+  document.getElementById('pay-orig-amount').value = s.monthlyFee || orgMonthlyFee();
+  document.getElementById('pay-final-amount').textContent = `₹${Number(s.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`;
   document.getElementById('pay-student-suggestions-dropdown')?.classList.add('hidden');
 };
 
@@ -9571,7 +9577,7 @@ function setupCsvImportExportHandlers() {
         const name = cols[0] || '';
         const phone = cols[1] || '';
         const email = cols[2] || '';
-        const belt = cols[3] || 'White Belt';
+        const belt = cols[3] || getMemberLevelOptions()[0] || '';
         const isValid = name.length >= 2 && phone.length >= 10;
         return { isValid, name, phone, email, belt, gender: cols[4] || 'Male', dob: cols[5] || '', error: isValid ? 'Ready' : 'Name & 10-digit phone required' };
       });
@@ -10488,7 +10494,7 @@ async function loadSecurityPolicySection() {
     const p = data.policy || {};
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
-    setVal('sec-min-length', p.minLength ?? 8);
+    setVal('sec-min-length', p.minLength ?? 6);
     setVal('sec-root-min-length', p.rootMinLength ?? 12);
     setVal('sec-history', p.historyCount ?? 3);
     setVal('sec-root-history', p.rootHistoryCount ?? 5);
@@ -10521,7 +10527,7 @@ function setupSecurityPolicyHandlers() {
       return;
     }
     const policy = {
-      minLength: Number(document.getElementById('sec-min-length')?.value || 8),
+      minLength: Number(document.getElementById('sec-min-length')?.value || 6),
       rootMinLength: Number(document.getElementById('sec-root-min-length')?.value || 12),
       historyCount: Number(document.getElementById('sec-history')?.value || 3),
       rootHistoryCount: Number(document.getElementById('sec-root-history')?.value || 5),
@@ -11261,7 +11267,7 @@ async function loadMemberPortal() {
     setText('mp-plan', prof.membershipPlan || (prof.accountStatus || 'ACTIVE').toUpperCase());
     setText('mp-attendance', String(prof.attendanceDays ?? 0));
     setText('mp-join-date', prof.joinDate || '-');
-    setText('mp-fee', `₹${Number(prof.monthlyFee || 2500).toLocaleString('en-IN')}`);
+    setText('mp-fee', `₹${Number(prof.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`);
 
     // Server-computed dues / dynamic payable amount
     const dues = data.dues || null;
@@ -11272,7 +11278,7 @@ async function loadMemberPortal() {
       if (dues && Number(dues.payable) > 0 && !appState.memberAmountTouched) {
         amtInput.value = Number(dues.payable);
       } else if (!amtInput.value) {
-        amtInput.value = prof.monthlyFee || 2500;
+        amtInput.value = prof.monthlyFee || orgMonthlyFee();
       }
     }
     appState.memberPlatformBranding = {
@@ -12927,7 +12933,10 @@ function openEnquiryCreateModal() {
           <div class="sm:col-span-2"><label for="enq-new-notes" class="font-semibold">Notes</label><textarea id="enq-new-notes" rows="2" class="${inputCls}"></textarea></div>
         </fieldset>
         <div id="enq-new-duplicate" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800"></div>
-        <div class="flex justify-end"><button type="submit" id="enq-new-submit" class="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold">Register Enquiry</button></div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeLightbox()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold">Cancel</button>
+          <button type="submit" id="enq-new-submit" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">Save Enquiry</button>
+        </div>
       </form>`
   });
 }

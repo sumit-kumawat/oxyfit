@@ -12,7 +12,7 @@ require_once __DIR__ . '/functions.php';
 
 function oxyfitDefaultPasswordPolicy(): array {
     return [
-        'minLength' => 8,
+        'minLength' => 6,
         'rootMinLength' => 12,
         'requireUpper' => true,
         'requireLower' => true,
@@ -82,7 +82,7 @@ function savePasswordPolicy(PDO $db, array $updates, array $actor = []): array {
         }
     }
     // Keep sane floors so policy cannot be weakened into a bypass.
-    $current['minLength'] = max(8, (int)$current['minLength']);
+    $current['minLength'] = max(6, (int)$current['minLength']);
     $current['rootMinLength'] = max($current['minLength'], (int)$current['rootMinLength']);
     $current['maxFailedAttempts'] = max(3, (int)$current['maxFailedAttempts']);
     $current['rootMaxFailedAttempts'] = max(3, (int)$current['rootMaxFailedAttempts']);

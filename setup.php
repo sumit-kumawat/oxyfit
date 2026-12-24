@@ -451,8 +451,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Please enter a valid ROOT Email address.';
     } elseif (strlen($rootPass) < 8) {
         $error = 'ROOT Password must be at least 8 characters long.';
-    } elseif ($adminPass !== '' && strlen($adminPass) < 8) {
-        $error = 'If provided, Default Admin Password must be at least 8 characters long.';
+    } elseif ($adminPass !== '' && strlen($adminPass) < 6) {
+        $error = 'If provided, Default Admin Password must be at least 6 characters long.';
     } elseif ($adminEmail !== '' && !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
         $error = 'Please enter a valid Default Admin email address.';
     } else {
@@ -1228,7 +1228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Password (Optional — if blank, a secure one-time password is auto-generated and shown only on the final step)</label>
-                <input type="password" name="admin_pass" id="admin_pass" value="" autocomplete="new-password" placeholder="Enter >= 8 chars, or leave blank to auto-generate" class="w-full font-mono" />
+                <input type="password" name="admin_pass" id="admin_pass" value="" autocomplete="new-password" placeholder="Min. 6 characters, or leave blank to auto-generate" class="w-full font-mono" />
               </div>
             </div>
 
@@ -1519,8 +1519,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         alert('ROOT Password must be at least 8 characters long.');
         return false;
       }
-      if (aPass !== '' && aPass.length < 8) {
-        alert('If entered, Default Admin Password must be at least 8 characters long.');
+      if (aPass !== '' && aPass.length < 6) {
+        alert('If entered, Default Admin Password must be at least 6 characters long.');
         return false;
       }
       return true;

@@ -22,7 +22,7 @@ function assertTrue($cond, $name) {
 }
 
 $policy = oxyfitDefaultPasswordPolicy();
-assertTrue($policy['minLength'] >= 8 && $policy['rootMinLength'] >= 12, 'Default policy floors');
+assertTrue($policy['minLength'] === 6 && $policy['rootMinLength'] >= 12, 'Default policy floors');
 
 $ok = validatePasswordAgainstPolicy('Pass@1234', ['forRoot' => false]);
 assertTrue(!empty($ok['valid']), 'Strong user password accepted');

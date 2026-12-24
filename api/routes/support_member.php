@@ -738,7 +738,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'institutionLogo' => $instInfo['logoUrl'] ?? 'assets/oxyfit-logo.png',
                 'belt' => $student['belt'] ?? 'Member',
                 'membershipPlan' => $student['membershipPlan'] ?? 'Standard',
-                'monthlyFee' => (float)($student['monthlyFee'] ?? 2500),
+                'monthlyFee' => (float)($student['monthlyFee'] ?? oxyfitDefaultMonthlyFee()),
                 'accountStatus' => $student['accountStatus'] ?? ($user['status'] ?? 'active'),
                 'joinDate' => $student['joinDate'] ?? ($user['joiningDate'] ?? ''),
                 'attendanceDays' => $attendanceCount,

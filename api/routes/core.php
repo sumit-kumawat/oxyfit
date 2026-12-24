@@ -430,6 +430,8 @@ function handleCoreRoutes($path, $method) {
             }
             $config['businessCategory'] = normalizeBusinessCategoryId(($activeInstObj['businessCategory'] ?? '') ?: ($decodedConfig['businessCategory'] ?? ''));
             $config['terminology'] = resolveInstitutionTerminology($activeInstObj ?: [], is_array($decodedConfig) ? $decodedConfig : []);
+            $config['currency'] = oxyfitSafeText(($activeInstObj['currency'] ?? '') ?: ($decodedConfig['currency'] ?? 'INR'), 10) ?: 'INR';
+            $config['locale'] = oxyfitSafeText(($activeInstObj['locale'] ?? '') ?: ($decodedConfig['locale'] ?? 'en-IN'), 20) ?: 'en-IN';
 
             $rbacGlobal = getGlobalRbacMatrix($db);
             $rbacEffective = getGranularRbacMatrix($db, $user['institutionId']);
@@ -597,7 +599,9 @@ function handleCoreRoutes($path, $method) {
             foreach ($ovStudents as $stRow) {
                 if (($stRow['accountStatus'] ?? 'active') !== 'inactive') {
                     $ovActiveStudents++;
-                    $paid = $paidByStudent[(string)$stRow['studentId']] ?? 0.0;
+                    // Same verified-receipt totals as the per-member fee status, whatever the viewer may see of finance.
+                    $sidKey = (string)$stRow['studentId'];
+                    $paid = isset($feePaidByStudent) ? ($feePaidByStudent[$sidKey] ?? 0.0) : ($paidByStudent[$sidKey] ?? 0.0);
                     $stStatus = oxyfitComputeStudentFeeStatus($stRow, $paid, $todayDate);
                     if ($stStatus['key'] === 'upcoming') {
                         $ovUpcomingStudents++;
@@ -781,7 +785,7 @@ function handleCoreRoutes($path, $method) {
                             $s['accountStatus'] ?? 'active',
                             $s['joinDate'] ?? date('Y-m-d'),
                             (int)($s['matHours'] ?? 0),
-                            (float)($s['monthlyFee'] ?? 2500),
+                            (float)($s['monthlyFee'] ?? oxyfitDefaultMonthlyFee()),
                             $s['status'] ?? 'present',
                             $s['membershipPlan'] ?? 'Monthly'
                         ];
@@ -884,57 +888,8 @@ function handleCoreRoutes($path, $method) {
                     }
                 }
 
-                // 4. Sync Financials if provided & not yet recorded
-                if (!empty($body['financials']) && is_array($body['financials']) && hasPermission($user, 'financials', 'create')) {
-                    $finChk = $tx->prepare("SELECT id FROM financials WHERE institutionId = ? AND (invoiceId = ? OR id = ?) LIMIT 1");
-                    $stuLookupFin = $tx->prepare("SELECT id, branchId, name FROM students WHERE institutionId = ? AND (studentId = ? OR id = ?) LIMIT 1");
-                    foreach ($body['financials'] as $f) {
-                        if (!is_array($f)) continue;
-                        $invId = trim((string)($f['invoiceId'] ?? $f['id'] ?? ''));
-                        if ($invId === '') continue;
-                        $finChk->execute([$instId, $invId, $invId]);
-                        if ($finChk->fetch()) continue;
-                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? '')));
-                        if ($brId === '') $brId = oxyfitResolveDefaultBranchId($tx, $instId);
-                        $guardBranch($brId);
-                        $studentId = trim((string)($f['studentId'] ?? ''));
-                        $studentName = trim((string)($f['studentName'] ?? ''));
-                        if ($studentId !== '') {
-                            $stuLookupFin->execute([$instId, $studentId, $studentId]);
-                            $stu = $stuLookupFin->fetch();
-                            if (!$stu) continue; // reject foreign/unknown students
-                            $stuBranch = (string)($stu['branchId'] ?? '');
-                            if ($stuBranch !== '' && $stuBranch !== $brId) continue;
-                            if ($studentName === '') $studentName = (string)($stu['name'] ?? 'Student');
-                        }
-                        $txnDate = trim((string)($f['date'] ?? ($f['dueDate'] ?? date('Y-m-d'))));
-                        $dueDate = trim((string)($f['dueDate'] ?? $txnDate));
-                        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $txnDate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueDate)) continue;
-                        $allowedStatus = ['Paid', 'Pending', 'Partial', 'Overdue', 'Refunded', 'Failed', 'paid', 'pending', 'partial', 'overdue', 'refunded', 'failed'];
-                        $statusVal = (string)($f['status'] ?? 'Paid');
-                        if (!in_array($statusVal, $allowedStatus, true)) $statusVal = 'Paid';
-                        try {
-                            recordFeePaymentTransaction([
-                                'id' => generateUuid('fin'),
-                                'invoiceId' => $invId,
-                                'institutionId' => $instId,
-                                'branchId' => $brId,
-                                'studentId' => $studentId,
-                                'studentName' => $studentName !== '' ? $studentName : 'Student',
-                                'origAmount' => (float)($f['origAmount'] ?? $f['amount'] ?? 0),
-                                'discount' => (float)($f['discount'] ?? 0),
-                                'finalPaid' => (float)($f['finalPaid'] ?? $f['amount'] ?? 0),
-                                'paymentMethod' => $f['paymentMethod'] ?? 'Cash',
-                                'date' => $txnDate,
-                                'dueDate' => $dueDate,
-                                'status' => $statusVal
-                            ], $user);
-                        } catch (Throwable $rowErr) {
-                            // Skip malformed/duplicate rows instead of aborting the whole sync.
-                            continue;
-                        }
-                    }
-                }
+                // 4. Payments are never accepted through bulk sync; they must go through
+                //    /financials so invoice numbers, amounts and verification stay server-controlled.
 
                 // 5. Sync Belt Exams statuses
                 if (!empty($body['beltExams']) && is_array($body['beltExams']) && hasPermission($user, 'exams', 'edit')) {

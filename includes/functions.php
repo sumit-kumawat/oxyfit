@@ -1275,13 +1275,31 @@ function oxyfitResolveAdmissionDate($input, $defaultToday = true) {
  * @param string|null $today Optional override date (YYYY-MM-DD).
  * @return array{key:string,label:string,dueAmount:float,advanceAmount:float,expected:float,paid:float,admissionDate:string,isUpcoming:bool}
  */
+/** Organisation's configured monthly fee (config `monthlyFee`), used when a member has none recorded. */
+function oxyfitDefaultMonthlyFee(): float {
+    static $fee = null;
+    if ($fee !== null) return $fee;
+    $fee = 0.0;
+    try {
+        $db = function_exists('getDB') ? getDB() : null;
+        if ($db) {
+            $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = 'monthlyFee' LIMIT 1");
+            $stmt->execute();
+            $fee = max(0.0, (float)($stmt->fetchColumn() ?: 0));
+        }
+    } catch (Throwable $e) {
+        $fee = 0.0;
+    }
+    return $fee;
+}
+
 function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = null) {
     $today = ($today && oxyfitIsValidYmdDate($today)) ? $today : date('Y-m-d');
     $admRaw = $student['admissionDate'] ?? $student['joinDate'] ?? '';
     $adm = oxyfitIsValidYmdDate($admRaw) ? trim((string)$admRaw) : $today;
 
-    $expected = (float)($student['monthlyFee'] ?? 0);
-    if ($expected <= 0) $expected = 2500.0;
+    $rawFee = $student['monthlyFee'] ?? null;
+    $expected = ($rawFee === null || $rawFee === '') ? oxyfitDefaultMonthlyFee() : max(0.0, (float)$rawFee);
     $paid = round((float)$paid, 2);
 
     if ($adm > $today) {
