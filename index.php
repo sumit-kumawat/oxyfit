@@ -753,16 +753,16 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500 font-medium">Applications To Verify</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-revenue-card" role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="stat-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Verified Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
             </div>
-            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700 income-sensitive-ui">₹0</h3>
+            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
             <p class="text-[11px] text-slate-500">Verified received payments</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardDetail('dues')" onkeydown="if(event.key==='Enter')openDashboardDetail('dues')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardDetail('dues')" onkeydown="if(event.key==='Enter')openDashboardDetail('dues')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Pending Dues</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>

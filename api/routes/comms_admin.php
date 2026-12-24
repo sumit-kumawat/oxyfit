@@ -318,7 +318,10 @@ function handleCommsAdminRoutes($path, $method) {
                 isset($body['consentRequired']) ? (!empty($body['consentRequired']) ? 1 : 0) : 1,
                 json_encode($body['notificationPrefs'] ?? []),
                 trim($body['qrPairingData'] ?? ''),
-                $body['connectionStatus'] ?? 'configured',
+                // Preserve live linked-session status unless the client explicitly clears/overrides it.
+                (isset($body['connectionStatus']) && trim((string)$body['connectionStatus']) !== '')
+                    ? trim((string)$body['connectionStatus'])
+                    : (string)($exWa['connectionStatus'] ?? 'configured'),
                 (string)($exWa['connectedDevice'] ?? ''),
                 (string)($exWa['connectedAccount'] ?? ''),
                 (string)($exWa['connectedPhone'] ?? ''),

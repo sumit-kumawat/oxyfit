@@ -12,8 +12,7 @@ function handleCrmRoutes($path, $method) {
 
     // GET /enquiries/pipeline — dashboard summary
     if ($path === '/enquiries/pipeline' && $method === 'GET') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'view');
+        $user = requirePermission('enquiries', 'view');
         $instId = $user['institutionId'] ?? 'inst_default';
         $branchId = trim((string)($_GET['branch'] ?? ($user['activeBranchId'] ?? $user['branchId'] ?? 'all')));
         if (!isRootUser($user) && !isTenantAdmin($user)) {
@@ -32,8 +31,7 @@ function handleCrmRoutes($path, $method) {
 
     // GET /enquiries
     if ($path === '/enquiries' && $method === 'GET') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'view');
+        $user = requirePermission('enquiries', 'view');
         $instId = $user['institutionId'] ?? 'inst_default';
         $branchId = trim((string)($_GET['branch'] ?? 'all'));
         if (!isRootUser($user) && !isTenantAdmin($user) && $branchId !== 'all') {
@@ -65,9 +63,9 @@ function handleCrmRoutes($path, $method) {
 
     // GET /enquiries/{id}
     if (preg_match('#^/enquiries/([A-Za-z0-9_-]+)$#', $path, $m) && $method === 'GET') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'view');
-        $enq = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $user = requirePermission('enquiries', 'view');
+        $instId = $user['institutionId'] ?? 'inst_default';
+        $enq = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$enq) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $enq['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         jsonResponse([
@@ -80,12 +78,12 @@ function handleCrmRoutes($path, $method) {
 
     // POST /enquiries
     if ($path === '/enquiries' && $method === 'POST') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'create');
+        $user = requirePermission('enquiries', 'create');
+        $instId = $user['institutionId'] ?? 'inst_default';
         $body = getJsonBody();
         $branchId = trim((string)($body['branchId'] ?? ($user['activeBranchId'] ?? $user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)))) ?: oxyfitResolveDefaultBranchId($db, $instId);
         assertBranchAccess($user, $branchId);
-        $body['institutionId'] = $user['institutionId'] ?? 'inst_default';
+        $body['institutionId'] = $instId;
         $body['branchId'] = $branchId;
         try {
             $enq = createEnquiry($db, $body, $user);
@@ -99,10 +97,10 @@ function handleCrmRoutes($path, $method) {
     // POST /enquiries/{id}/update  | PATCH /enquiries/{id}
     if ((preg_match('#^/enquiries/([A-Za-z0-9_-]+)/update$#', $path, $m) && $method === 'POST')
         || (preg_match('#^/enquiries/([A-Za-z0-9_-]+)$#', $path, $m) && in_array($method, ['PATCH', 'PUT'], true))) {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'edit');
+        $user = requirePermission('enquiries', 'edit');
+        $instId = $user['institutionId'] ?? 'inst_default';
         $body = getJsonBody();
-        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$existing) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         if (!empty($body['branchId'])) assertBranchAccess($user, $body['branchId']);
@@ -117,10 +115,10 @@ function handleCrmRoutes($path, $method) {
 
     // POST /enquiries/{id}/follow-up
     if (preg_match('#^/enquiries/([A-Za-z0-9_-]+)/follow-up$#', $path, $m) && $method === 'POST') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'edit');
+        $user = requirePermission('enquiries', 'edit');
+        $instId = $user['institutionId'] ?? 'inst_default';
         $body = getJsonBody();
-        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$existing) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $nextStatus = normalizeEnquiryStatus($body['status'] ?? ($existing['status'] === 'new' ? 'follow_up' : $existing['status']));
@@ -140,10 +138,10 @@ function handleCrmRoutes($path, $method) {
 
     // POST /enquiries/{id}/convert
     if (preg_match('#^/enquiries/([A-Za-z0-9_-]+)/convert$#', $path, $m) && $method === 'POST') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'approve');
+        $user = requirePermission('enquiries', 'approve');
+        $instId = $user['institutionId'] ?? 'inst_default';
         $body = getJsonBody();
-        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$existing) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         try {
@@ -157,10 +155,10 @@ function handleCrmRoutes($path, $method) {
 
     // POST /enquiries/{id}/lose
     if (preg_match('#^/enquiries/([A-Za-z0-9_-]+)/lose$#', $path, $m) && $method === 'POST') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'reject');
+        $user = requirePermission('enquiries', 'reject');
+        $instId = $user['institutionId'] ?? 'inst_default';
         $body = getJsonBody();
-        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$existing) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $enq = updateEnquiry($db, $existing['id'], [
@@ -174,9 +172,9 @@ function handleCrmRoutes($path, $method) {
 
     // DELETE /enquiries/{id}
     if (preg_match('#^/enquiries/([A-Za-z0-9_-]+)$#', $path, $m) && $method === 'DELETE') {
-        $user = requireAuth();
-        requirePermission($user, 'enquiries', 'delete');
-        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : ($user['institutionId'] ?? null));
+        $user = requirePermission('enquiries', 'delete');
+        $instId = $user['institutionId'] ?? 'inst_default';
+        $existing = getEnquiryById($db, $m[1], isRootUser($user) ? null : $instId);
         if (!$existing) jsonError('Enquiry not found.', 404);
         assertBranchAccess($user, $existing['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
         $db->prepare("DELETE FROM enquiry_activities WHERE enquiryId = ?")->execute([$existing['id']]);
