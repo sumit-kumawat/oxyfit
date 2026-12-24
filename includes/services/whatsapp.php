@@ -121,6 +121,11 @@ function whatsappCurlSslOptions($url) {
         : [];
 }
 
+// cURL option keys are integers: array_merge() would renumber them, so use key-preserving union.
+function whatsappCurlMerge(array $base, array $extra) {
+    return $base + $extra;
+}
+
 function normalizeBridgeOrigin($url) {
     if (!is_string($url) || $url === '' || !filter_var($url, FILTER_VALIDATE_URL)) return null;
     $p = parse_url($url);
@@ -290,7 +295,7 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
         $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
     }
     $ch = curl_init($baseUrl . '/qr?institutionId=' . urlencode($instId));
-    curl_setopt_array($ch, array_merge([
+    curl_setopt_array($ch, whatsappCurlMerge([
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 12,
         CURLOPT_HTTPHEADER => $headers
@@ -369,7 +374,7 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
             $headers[] = "Authorization: Bearer {$bridgeToken}";
         }
         $ch = curl_init($bridgeUrl . '/logout');
-        curl_setopt_array($ch, array_merge([
+        curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 4,
@@ -420,7 +425,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
 
         $url = 'https://graph.facebook.com/v19.0/' . rawurlencode($phoneNumberId) . '?fields=display_phone_number,verified_name,quality_rating';
         $ch = curl_init($url);
-        curl_setopt_array($ch, array_merge([
+        curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 10,
             CURLOPT_HTTPHEADER => ["Authorization: Bearer {$apiToken}"]
@@ -455,7 +460,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         $ch = curl_init($baseUrl . '/status?institutionId=' . urlencode($instId));
         $headers = ["X-Institution-Id: {$instId}"];
         if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
-        curl_setopt_array($ch, array_merge([CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_HTTPHEADER => $headers], whatsappCurlSslOptions($baseUrl)));
+        curl_setopt_array($ch, whatsappCurlMerge([CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_HTTPHEADER => $headers], whatsappCurlSslOptions($baseUrl)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlErr = curl_error($ch);
@@ -611,7 +616,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
         }
 
         $ch = curl_init($endpoint);
-        curl_setopt_array($ch, array_merge([
+        curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
@@ -641,7 +646,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
         if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
         $ch = curl_init($baseUrl . '/send');
-        curl_setopt_array($ch, array_merge([
+        curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,
@@ -673,7 +678,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
             $errMsg = 'Blocked unsafe or non-HTTPS BSP gateway URL.';
         } else {
         $ch = curl_init($baseUrl);
-        curl_setopt_array($ch, array_merge([
+        curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_POST => true,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 12,

@@ -20,6 +20,7 @@ $beltExamGate = getBeltExamGateStatus(getDB());
 $beltExamEnabled = !empty($beltExamGate['enabled']);
 $newAdmissionGate = getNewAdmissionGateStatus(getDB());
 $newAdmissionEnabled = !empty($newAdmissionGate['enabled']);
+$beltContactPhone = oxyfitSafeText(oxyfitLoadConfigMap(getDB())['contactPhone'] ?? '', 40);
 if (!$beltExamEnabled) {
     http_response_code(403);
 }
@@ -124,7 +125,7 @@ if (!$beltExamEnabled) {
       </div>
       <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-xs text-slate-500 space-y-1">
         <strong>Need Information regarding upcoming grading?</strong>
-        <p>Please contact your Dojo Chief Instructor or reach out to Administration at <strong class="text-slate-800">+91 70409 25257</strong>.</p>
+        <p>Please contact your Chief Instructor or reach out to Administration<?php if ($beltContactPhone !== ''): ?> at <strong class="text-slate-800"><?php echo htmlspecialchars($beltContactPhone, ENT_QUOTES, 'UTF-8'); ?></strong><?php endif; ?>.</p>
       </div>
       <div class="pt-2">
         <a href="/" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">

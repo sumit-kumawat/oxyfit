@@ -51,11 +51,11 @@ let appState = {
     halfYearlyFee: 13000,
     uniformFee: 2500,
     receiptHeader: 'OXYFIT',
-    receiptFooter: 'Thank you for training with OxyFit! For queries contact +917040925257.',
-    whatsappSignature: 'OxyFit',
+    receiptFooter: '',
+    whatsappSignature: '',
     primaryColor: '#d90429',
-    contactPhone: '+917040925257',
-    contactEmail: 'info@oxyfit.app',
+    contactPhone: '',
+    contactEmail: '',
     beltExamEnabled: 'false',
     beltExamLimit: '0',
     beltExamExpiry: ''
@@ -309,6 +309,9 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const fetchOpts = { ...options, headers: getAuthHeaders(options.headers || {}), signal: controller.signal };
   delete fetchOpts.timeout;
+  const method = String(options.method || 'GET').toUpperCase();
+  // Non-idempotent requests (payments, enquiries, approvals) must never be replayed automatically.
+  const isIdempotent = method === 'GET' || method === 'HEAD';
 
   try {
     const response = await fetch(getApiUrl(url), { ...fetchOpts, credentials: fetchOpts.credentials || 'same-origin', cache: 'no-store' });
@@ -317,17 +320,24 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
       if (hasServerDashboardShell() || appState.isAuthenticated) {
         handleSessionExpired();
       }
-      return { data: null, error: 'Session expired. Redirecting to sign in…' };
+      return { data: null, error: 'Session expired. Redirecting to sign in…', status: 401 };
     }
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error((data && data.error) || `HTTP ${response.status}`);
+      const httpErr = new Error((data && data.error) || `HTTP ${response.status}`);
+      httpErr.httpStatus = response.status;
+      httpErr.body = data;
+      throw httpErr;
     }
-    return { data, error: null };
+    return { data, error: null, status: response.status };
   } catch (err) {
     clearTimeout(timeoutId);
     if (_sessionExpiryRedirecting) return { data: null, error: 'Session expired.' };
-    if (retries > 0 && err.name !== 'AbortError') {
+    const retryable = isIdempotent && err.name !== 'AbortError' && (!err.httpStatus || err.httpStatus >= 500);
+    if (!retryable) {
+      return { data: null, error: err.message || 'Request failed', status: err.httpStatus || 0, errorData: err.body || null };
+    }
+    if (retries > 0) {
       await new Promise(res => setTimeout(res, delay));
       return fetchWithRetry(url, options, retries - 1, delay * 2);
     }
@@ -994,7 +1004,7 @@ function isMemberApprovalManagerRole(role) {
 function isTabAllowedForRole(tabId, role, adminSec = null) {
   const r = String(role || 'viewer').toLowerCase();
   if (isSuperAdminRole(r)) {
-    if (tabId === 'admin-dashboard') return true;
+    if (tabId === 'admin-dashboard' || tabId === 'enquiries') return true;
     if (tabId === 'admin-settings') {
       const removedFromRoot = ['institutions', 'fees', 'students'];
       return !adminSec || !removedFromRoot.includes(adminSec);
@@ -1006,7 +1016,7 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
   }
   if (isTenantAdminRole(r)) {
     // Admin is strictly scoped to System Administration (Operations Console & Root Core are hidden deeply)
-    if (tabId === 'admin-dashboard') return true;
+    if (tabId === 'admin-dashboard' || tabId === 'enquiries') return true;
     if (tabId === 'admin-settings') {
       // Core Branding & Config is ROOT-only. Tenant Admin uses Bank/UPI and gateway sections for payments.
       const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
@@ -1231,6 +1241,7 @@ function getVisibleModal() {
 
 function closeTopmostModal() {
   const topModal = getVisibleModal();
+  if (topModal && topModal.id === 'reset-password-modal' && appState.currentUser?.mustChangePassword) return;
   if (topModal) {
     topModal.classList.add('hidden');
     document.body.style.overflow = '';
@@ -1248,6 +1259,7 @@ function setupGlobalPopupDismissal() {
   document.addEventListener('click', (e) => {
     const backdrop = e.target.closest('.modal-backdrop-container');
     if (backdrop && e.target === backdrop && backdrop.getAttribute('data-dismissible') === 'true') {
+      if (backdrop.id === 'reset-password-modal' && appState.currentUser?.mustChangePassword) return;
       closeSpecificModal(backdrop);
     }
   });
@@ -1437,7 +1449,7 @@ function renderSearchSuggestions(query, dropdownEl) {
       `).join('') + `</div>`;
     }
     if (sMatches.length > 0) {
-      html += `<div class="px-3 pt-1 border-t border-slate-100"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">Student Roster</div>`;
+      html += `<div class="px-3 pt-1 border-t border-slate-100"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">${escHtml(tTerm('member', 'Member'))} Roster</div>`;
       html += sMatches.map(s => `
         <div onclick="selectSearchStudent('${escHtml(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
           <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
@@ -1480,7 +1492,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     `).join('') + `</div>`;
   }
   if (sMatches.length > 0) {
-    html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">Students</div>`;
+    html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">${escHtml(tTerm('member_plural', 'Members'))}</div>`;
     html += sMatches.map(s => `
       <div onclick="selectSearchStudent('${escHtml(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
         <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
@@ -2428,8 +2440,12 @@ function setupAdminProfileDropdown() {
 
 function setupResetPasswordModal() {
   const modal = document.getElementById('reset-password-modal');
-  document.getElementById('close-reset-pass-modal')?.addEventListener('click', () => modal?.classList.add('hidden'));
-  document.getElementById('btn-cancel-reset-pass')?.addEventListener('click', () => modal?.classList.add('hidden'));
+  const dismiss = () => {
+    if (appState.currentUser?.mustChangePassword) return;
+    closeSpecificModal(modal);
+  };
+  document.getElementById('close-reset-pass-modal')?.addEventListener('click', dismiss);
+  document.getElementById('btn-cancel-reset-pass')?.addEventListener('click', dismiss);
   document.getElementById('reset-password-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const oldPass = document.getElementById('reset-old-pass').value;
@@ -2439,8 +2455,8 @@ function setupResetPasswordModal() {
       showLightbox({ title: 'Password Mismatch', message: 'New password and confirmation do not match.', type: 'warning' });
       return;
     }
-    if (newPass.length < 6) {
-      showLightbox({ title: 'Weak Password', message: 'Password must be at least 6 characters long.', type: 'warning' });
+    if (newPass.length < 8) {
+      showLightbox({ title: 'Weak Password', message: 'Password must be at least 8 characters long.', type: 'warning' });
       return;
     }
     const res = await apiFetch('/api/auth/change-password', {
@@ -2451,7 +2467,9 @@ function setupResetPasswordModal() {
     const data = await res.json();
     if (res.ok && data.success) {
       if (appState.currentUser) appState.currentUser.mustChangePassword = false;
-      modal?.classList.add('hidden');
+      document.getElementById('close-reset-pass-modal')?.classList.remove('hidden');
+      document.getElementById('btn-cancel-reset-pass')?.classList.remove('hidden');
+      closeSpecificModal(modal);
       e.target.reset();
       showLightbox({ title: 'Password Updated', message: 'Your password has been updated securely.', type: 'success' });
     } else {
@@ -2462,6 +2480,9 @@ function setupResetPasswordModal() {
 
 function openResetPasswordModal() {
   document.getElementById('reset-password-form')?.reset();
+  const forced = !!appState.currentUser?.mustChangePassword;
+  document.getElementById('close-reset-pass-modal')?.classList.toggle('hidden', forced);
+  document.getElementById('btn-cancel-reset-pass')?.classList.toggle('hidden', forced);
   pushModalStack('reset-password-modal');
 }
 
@@ -3169,6 +3190,7 @@ function refreshCrmFabVisibility() {
     && !isMemberPortalRole(role)
     && canCreate;
   fab.classList.toggle('is-visible', show);
+  document.body.classList.toggle('has-crm-fab', show);
 }
 
 function switchTab(tabId, pushHistory = true) {
@@ -3548,10 +3570,14 @@ function renderDashboard() {
   const ovDash = appState.globalOverview;
   const monthKey = todayStr.slice(0, 7);
   const verifiedFinDash = (appState.financials || []).filter(isVerifiedPaidFinancial);
-  const totalRev = ovDash && typeof ovDash.revenueThisMonth === 'number'
-    ? ovDash.revenueThisMonth
-    : verifiedFinDash.filter(f => String(f.date || '').startsWith(monthKey)).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-  setT('stat-monthly-revenue', `₹${totalRev.toLocaleString('en-IN')}`);
+  if (canViewTotalIncome() && !ovDash?.incomeRestricted) {
+    const totalRev = ovDash && typeof ovDash.revenueThisMonth === 'number'
+      ? ovDash.revenueThisMonth
+      : verifiedFinDash.filter(f => String(f.date || '').startsWith(monthKey)).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+    setT('stat-monthly-revenue', `₹${totalRev.toLocaleString('en-IN')}`);
+  } else {
+    setT('stat-monthly-revenue', '—');
+  }
 
   let totalDues = 0;
   active.forEach(s => {
@@ -3911,7 +3937,7 @@ async function toggleCameraScanner() {
       startLiveQRFrameScanner();
     }
   } catch (err) {
-    if (statusText) statusText.textContent = 'Camera unavailable. Use manual Student ID input below.';
+    if (statusText) statusText.textContent = 'Camera unavailable. Use manual Member ID input below.';
     retryBtn?.classList.remove('hidden');
   }
 }
@@ -4070,7 +4096,7 @@ window.bulkChangeStudentBranch = async function () {
   if (branchOptions.length === 0) branchOptions.push({ value: oxyfitDefaultBranchId(), label: `Default branch (${oxyfitDefaultBranchId()})` });
 
   const result = await showCustomPrompt({
-    title: 'Move Selected Students to Branch',
+    title: 'Move Selected Members to Branch',
     message: `Select target branch for ${selectedStudentIds.size} selected student(s):`,
     confirmText: 'Update Branch',
     fields: [{ name: 'branchId', label: 'Target Branch', type: 'select', options: branchOptions, value: branchOptions[0].value, required: true }]
@@ -4096,7 +4122,7 @@ window.bulkChangeStudentBranch = async function () {
 function exportStudentsToCSV(list) {
   const rows = (list || appState.students || []);
   if (rows.length === 0) { showToast('No students to export.'); return; }
-  const headers = ['Student ID', 'Name', 'Belt Rank', 'Gender', 'DOB', 'Phone', 'Email', 'Branch', 'Monthly Fee', 'Join Date', 'Status'];
+  const headers = ['Member ID', 'Name', 'Belt Rank', 'Gender', 'DOB', 'Phone', 'Email', 'Branch', 'Monthly Fee', 'Join Date', 'Status'];
   const csvRows = [headers.join(',')];
   rows.forEach(s => {
     const vals = [s.studentId, s.name, s.belt, s.gender, s.dob, s.phone || s.contactPhone, s.email || s.contactEmail, s.branchId || oxyfitDefaultBranchId(), s.monthlyFee || 2500, s.joinDate, s.accountStatus || 'active'];
@@ -4175,7 +4201,7 @@ function renderDirectory() {
   const canDelete = canUserAccessModule('students', 'delete');
 
   if (pageItems.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(7, 'groups', 'No Registered Students Found', 'Register a new student or adjust your search filters.');
+    tbody.innerHTML = renderEmptyStateRow(7, 'groups', 'No Registered Members Found', 'Register a new student or adjust your search filters.');
   } else {
     tbody.innerHTML = pageItems.map(s => {
       const isInactive = s.accountStatus === 'inactive';
@@ -4379,7 +4405,7 @@ window.toggleStudentActive = async function (idStr) {
   if (student._busy) return;
   const nextStatus = student.accountStatus === 'inactive' ? 'active' : 'inactive';
   const ok = await showCustomConfirm({
-    title: nextStatus === 'inactive' ? 'Disable Student Account' : 'Enable Student Account',
+    title: nextStatus === 'inactive' ? 'Disable Member Account' : 'Enable Member Account',
     message: `Are you sure you want to ${nextStatus === 'inactive' ? 'disable' : 're-enable'} ${student.name} (${student.studentId})?`,
     confirmText: nextStatus === 'inactive' ? 'Disable' : 'Enable',
     type: nextStatus === 'inactive' ? 'warning' : 'info'
@@ -4399,10 +4425,10 @@ window.toggleStudentActive = async function (idStr) {
       openStudentDetailsModal(student.id);
       showToast(`Student status set to ${nextStatus.toUpperCase()}`);
     } else {
-      showLightbox({ title: 'Student Update Failed', message: data.error || 'Unable to update student account status.', type: 'error' });
+      showLightbox({ title: 'Member Update Failed', message: data.error || 'Unable to update student account status.', type: 'error' });
     }
   } catch (err) {
-    showLightbox({ title: 'Student Update Failed', message: 'Network error — student account status was not changed.', type: 'error' });
+    showLightbox({ title: 'Member Update Failed', message: 'Network error — student account status was not changed.', type: 'error' });
   } finally {
     student._busy = false;
   }
@@ -4415,7 +4441,7 @@ window.deleteStudent = async function (idStr) {
   }
   const student = appState.students.find(s => String(s.id) === String(idStr));
   if (!student) return;
-  const confirmed = await showCustomConfirm({ title: 'Delete Student Record', message: `Permanently delete ${student.name} (${student.studentId})?`, confirmText: 'Delete', type: 'warning' });
+  const confirmed = await showCustomConfirm({ title: 'Delete Member Record', message: `Permanently delete ${student.name} (${student.studentId})?`, confirmText: 'Delete', type: 'warning' });
   if (!confirmed) return;
 
   const res = await apiFetch(`/api/students?id=${encodeURIComponent(student.id)}`, { method: 'DELETE' });
@@ -5196,7 +5222,7 @@ function renderBranches() {
     const isTopDefault = idx === 0 || Number(b.isDefault) === 1 || branches.length === 1;
     const bStudents = (appState.students || []).filter(s => oxyfitBranchOrDefault(s.branchId) === code || oxyfitBranchOrDefault(s.branchId) === b.id);
     const bStaff = (appState.users || []).filter(u => oxyfitBranchOrDefault(u.branchId) === code || oxyfitBranchOrDefault(u.branchId) === b.id);
-    const rev = (appState.financials || []).filter(f => oxyfitBranchOrDefault(f.branchId) === code).reduce((s, f) => s + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+    const rev = (appState.financials || []).filter(f => isVerifiedPaidFinancial(f) && (oxyfitBranchOrDefault(f.branchId) === code || oxyfitBranchOrDefault(f.branchId) === b.id)).reduce((s, f) => s + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
     const exp = (appState.expenses || []).filter(e => oxyfitBranchOrDefault(e.branchId) === code).reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
 
     return `
@@ -5220,17 +5246,17 @@ function renderBranches() {
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
           <button onclick="openBranchStudentDirectory('${escHtml(code)}')" class="px-3 py-1.5 bg-red-50 border border-red-200 rounded-[12px] text-center hover:bg-red-100 transition">
-            <span class="text-[10px] font-medium text-red-700 block">Students</span>
+            <span class="text-[10px] font-medium text-red-700 block">${escHtml(tTerm('member_plural', 'Members'))}</span>
             <strong class="text-xs font-semibold text-red-900">${bStudents.length}</strong>
           </button>
           <div class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-[12px] text-center">
             <span class="text-[10px] font-medium text-slate-500 block">Staff</span>
             <strong class="text-xs font-semibold text-slate-900">${bStaff.length}</strong>
           </div>
-          <div class="px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-[12px] text-center">
-            <span class="text-[10px] font-medium text-emerald-700 block">Revenue</span>
+          ${canViewTotalIncome() ? `<div class="px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-[12px] text-center">
+            <span class="text-[10px] font-medium text-emerald-700 block">Verified Income</span>
             <strong class="text-xs font-mono font-semibold text-emerald-800">₹${rev.toLocaleString('en-IN')}</strong>
-          </div>
+          </div>` : ''}
           <div class="px-3 py-1.5 bg-rose-50 border border-rose-200 rounded-[12px] text-center">
             <span class="text-[10px] font-medium text-rose-700 block">Expenses</span>
             <strong class="text-xs font-mono font-semibold text-rose-800">₹${exp.toLocaleString('en-IN')}</strong>
@@ -5241,7 +5267,7 @@ function renderBranches() {
           ${canReorder && !isTopDefault && branches.length > 1 ? `<button onclick="setBranchAsDefaultTop('${escHtml(b.id)}', 'tenant')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold text-xs rounded-[12px]" title="Move to top as Default Branch">Set Default</button>` : ''}
           <button onclick="openBranchStudentDirectory('${escHtml(code)}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px]">Directory</button>
           ${canEdit ? `<button onclick="openEditBranchModal('${escHtml(b.id)}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-[12px] border border-slate-200">Edit</button>` : ''}
-          ${canDelete && code !== 'HQ' ? `<button onclick="openDeleteBranchModal('${escHtml(b.id)}')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-[12px] border border-red-200">Delete</button>` : ''}
+          ${canDelete && !isTopDefault ? `<button onclick="openDeleteBranchModal('${escHtml(b.id)}')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-[12px] border border-red-200">Delete</button>` : ''}
         </div>
       </div>
     `;
@@ -5430,12 +5456,10 @@ function renderRootBranchesSection() {
         <td class="py-3 px-4 text-slate-600">${escHtml(b.city || 'N/A')} ${b.phone ? '• ' + escHtml(b.phone) : ''}</td>
         <td class="py-3 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml((b.status || 'active').toUpperCase())}</span></td>
         <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-          ${code === 'HQ' && isTopDefault
-            ? `<span class="text-[11px] font-mono text-slate-400 px-1">HQ</span>`
-            : oxyfitRowActionsHtml([
+          ${oxyfitRowActionsHtml([
                 ...(!isTopDefault && list.length > 1 ? [{ icon: 'star', label: 'Set Default', onclick: `setBranchAsDefaultTop('${escHtml(b.id)}', 'root')` }] : []),
                 { icon: 'edit', label: 'Edit', onclick: `openEditRootBranchModal('${escHtml(b.id)}')` },
-                ...(code !== 'HQ' ? [
+                ...(!isTopDefault ? [
                   { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Enable' : 'Disable', onclick: `toggleRootBranchStatus('${escHtml(b.id)}', '${isInactive ? 'active' : 'inactive'}')` },
                   { icon: 'delete', label: 'Delete', onclick: `deleteRootBranch('${escHtml(b.id)}', '${escHtml(b.institutionId || 'inst_default')}')`, danger: true }
                 ] : [])
@@ -6852,7 +6876,7 @@ const OXYFIT_MODULE_LABELS = {
   branches: 'Branches',
   users: 'Staff Directory',
   rbac: 'RBAC Policy',
-  students: 'Students',
+  students: 'Members (Students)',
   attendance: 'Attendance',
   schedules: 'Schedules',
   idcards: 'ID Cards',
@@ -7619,7 +7643,7 @@ function renderAdminStudentsTable() {
   const tbody = document.getElementById('admin-students-table-body');
   if (!tbody) return;
   const students = appState.students || [];
-  if (students.length === 0) { tbody.innerHTML = renderEmptyStateRow(5, 'groups', 'No Students', 'Register students to populate the root roster.'); return; }
+  if (students.length === 0) { tbody.innerHTML = renderEmptyStateRow(5, 'groups', 'No Members', 'Register students to populate the root roster.'); return; }
   tbody.innerHTML = students.map(s => `
     <tr class="hover:bg-slate-50">
       <td class="py-2.5 px-4 font-mono font-bold text-red-600">${escHtml(s.studentId)}</td>
@@ -8396,13 +8420,13 @@ function renderExportsCenter() {
   const tbody = document.getElementById('exports-center-table-body');
   if (!tbody) return;
   const datasets = [
-    ['students', 'Student Directory', 'groups', 'Tenant & active branch scoped student roster'],
+    ['students', 'Member Directory', 'groups', 'Tenant & active branch scoped member roster'],
     ['staff', 'Staff Directory', 'badge', 'Branch-scoped non-reserved staff accounts'],
-    ['attendance', 'Student Attendance', 'fact_check', 'Daily check-ins and absence records'],
+    ['attendance', 'Member Attendance', 'fact_check', 'Daily check-ins and absence records'],
     ['staff_attendance', 'Staff Attendance', 'schedule', 'Instructor & executive attendance logs'],
     ['admissions', 'Admission Applications', 'how_to_reg', 'Submitted candidate admission applications'],
     ['belt_exams', 'Belt Exam Applications', 'military_tech', 'Grading candidate applications and statuses'],
-    ['financials', 'Fee Invoices', 'payments', 'Student fee invoices and receipts'],
+    ['financials', 'Fee Invoices', 'payments', 'Member fee invoices and receipts'],
     ['expenses', 'Operational Expenses', 'receipt_long', 'Branch expenditure vouchers and approvals'],
     ['ledger', 'Financial Ledger', 'balance', 'Credit/debit transaction audit entries'],
     ['branches', 'Branches Report', 'storefront', 'Branch metrics and configuration summary'],
@@ -8432,7 +8456,7 @@ const SYSTEM_LOG_TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'user_activity', label: 'User Activity' },
   { key: 'auth_login', label: 'Authentication & Login' },
-  { key: 'student_activity', label: 'Student Activity' },
+  { key: 'student_activity', label: 'Member Activity' },
   { key: 'staff_activity', label: 'Staff Activity' },
   { key: 'application_logs', label: 'Application Logs' },
   { key: 'financial_transactions', label: 'Financial Transactions' },
@@ -9128,7 +9152,7 @@ function setupFormsAndCalculators() {
       currentPhotoBase64 = '';
       await loadDatabase();
       await renderAllViews();
-      showLightbox({ title: 'Student Registered', message: data.message, type: 'success' });
+      showLightbox({ title: 'Member Registered', message: data.message, type: 'success' });
     } else {
       showLightbox({ title: 'Error', message: data.error || 'Registration failed.', type: 'error' });
     }
@@ -9173,7 +9197,7 @@ function setupFormsAndCalculators() {
       closeSpecificModal('edit-student-modal');
       await loadDatabase();
       await renderAllViews();
-      showToast('Student profile updated.');
+      showToast('Member profile updated.');
     } else {
       showLightbox({ title: 'Update Failed', message: data.error || 'Could not update student profile.', type: 'error' });
     }
@@ -9471,7 +9495,7 @@ function setupAdminSettingsForms() {
 function populatePaymentStudentDropdown() {
   const select = document.getElementById('pay-student-select');
   if (!select) return;
-  select.innerHTML = `<option value="">-- Choose Student --</option>` + (appState.students || []).map(s => `<option value="${escHtml(s.id)}">${escHtml(s.name)} (${escHtml(s.studentId)})</option>`).join('');
+  select.innerHTML = `<option value="">-- Choose Member --</option>` + (appState.students || []).map(s => `<option value="${escHtml(s.id)}">${escHtml(s.name)} (${escHtml(s.studentId)})</option>`).join('');
 }
 
 function setupPaymentStudentSearch() {
@@ -10633,7 +10657,8 @@ window.renderIdFormatPreview = function () {
     invoice: (document.getElementById('idfmt-ent-invoice')?.value || 'INV').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'INV',
     expense: (document.getElementById('idfmt-ent-expense')?.value || 'EXP').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'EXP',
     ledger: (document.getElementById('idfmt-ent-ledger')?.value || 'LED').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'LED',
-    salary: (document.getElementById('idfmt-ent-salary')?.value || 'SAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'SAL'
+    salary: (document.getElementById('idfmt-ent-salary')?.value || 'SAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'SAL',
+    enquiry: (document.getElementById('idfmt-ent-enquiry')?.value || 'ENQ').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'ENQ'
   };
 
   const liveEl = document.getElementById('idfmt-live-preview');
@@ -10655,7 +10680,7 @@ function loadAdminIdFormatsForm() {
   document.getElementById('idfmt-date-format').value = cfg.dateFormat || 'YYYYMM';
   document.getElementById('idfmt-seq-digits').value = cfg.seqDigits ?? 3;
   const ents = cfg.entities || {};
-  ['staff', 'student', 'ticket', 'admission', 'exam', 'invoice', 'expense', 'ledger', 'salary'].forEach(k => {
+  ['staff', 'student', 'ticket', 'admission', 'exam', 'invoice', 'expense', 'ledger', 'salary', 'enquiry'].forEach(k => {
     const el = document.getElementById(`idfmt-ent-${k}`);
     if (el && ents[k]) el.value = ents[k];
   });
@@ -12637,7 +12662,8 @@ function setupSupportAndMemberPortalHandlers() {
         invoice: document.getElementById('idfmt-ent-invoice')?.value.trim() || 'INV',
         expense: document.getElementById('idfmt-ent-expense')?.value.trim() || 'EXP',
         ledger: document.getElementById('idfmt-ent-ledger')?.value.trim() || 'LED',
-        salary: document.getElementById('idfmt-ent-salary')?.value.trim() || 'SAL'
+        salary: document.getElementById('idfmt-ent-salary')?.value.trim() || 'SAL',
+        enquiry: document.getElementById('idfmt-ent-enquiry')?.value.trim() || 'ENQ'
       }
     };
     const res = await apiFetch('/api/admin/id-formats', {
@@ -12828,44 +12854,91 @@ async function loseEnquiry(id) {
 }
 
 function openEnquiryCreateModal() {
+  const inputCls = 'w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5';
+  const staffOpts = (appState.users || [])
+    .filter(u => String(u.role || '').toLowerCase() !== 'member' && String(u.status || 'active').toLowerCase() === 'active')
+    .map(u => `<option value="${escHtml(u.id)}">${escHtml(u.name || u.username)} (${escHtml(u.role || '')})</option>`).join('');
   showLightbox({
     title: 'New Enquiry',
     type: 'info',
     wide: true,
     html: `
-      <form id="enq-create-form" class="space-y-3 text-left text-xs" onsubmit="return submitNewEnquiry(event)">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="sm:col-span-2"><label class="font-semibold">Name *</label><input required id="enq-new-name" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
-          <div><label class="font-semibold">Phone</label><input id="enq-new-phone" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
-          <div><label class="font-semibold">Email</label><input type="email" id="enq-new-email" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
-          <div class="sm:col-span-2"><label class="font-semibold">Interest / Programme</label><input id="enq-new-interest" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
-          <div><label class="font-semibold">Source</label>
-            <select id="enq-new-source" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5">
+      <form id="enq-create-form" class="space-y-4 text-left text-xs" onsubmit="return submitNewEnquiry(event)">
+        <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <legend class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Contact</legend>
+          <div class="sm:col-span-2"><label for="enq-new-name" class="font-semibold">Name *</label><input required id="enq-new-name" autocomplete="name" class="${inputCls}" /></div>
+          <div><label for="enq-new-phone" class="font-semibold">Phone</label><input id="enq-new-phone" type="tel" autocomplete="tel" class="${inputCls}" placeholder="Phone or email is required" /></div>
+          <div><label for="enq-new-email" class="font-semibold">Email</label><input type="email" id="enq-new-email" autocomplete="email" class="${inputCls}" /></div>
+        </fieldset>
+        <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <legend class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Lead details</legend>
+          <div class="sm:col-span-2"><label for="enq-new-interest" class="font-semibold">Interested service / programme</label><input id="enq-new-interest" class="${inputCls}" /></div>
+          <div><label for="enq-new-source" class="font-semibold">Lead source</label>
+            <select id="enq-new-source" class="${inputCls}">
               <option value="walk_in">Walk-in</option><option value="phone">Phone</option><option value="website">Website</option>
               <option value="referral">Referral</option><option value="social">Social Media</option><option value="other">Other</option>
             </select>
           </div>
-          <div class="sm:col-span-2"><label class="font-semibold">Notes</label><textarea id="enq-new-notes" rows="2" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5"></textarea></div>
-        </div>
-        <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold">Register Enquiry</button></div>
+          <div><label for="enq-new-priority" class="font-semibold">Priority</label>
+            <select id="enq-new-priority" class="${inputCls}">
+              <option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option>
+            </select>
+          </div>
+          <div><label for="enq-new-assignee" class="font-semibold">Assign to</label>
+            <select id="enq-new-assignee" class="${inputCls}"><option value="">Unassigned</option>${staffOpts}</select>
+          </div>
+          <div><label for="enq-new-followup" class="font-semibold">Follow-up date</label><input type="datetime-local" id="enq-new-followup" class="${inputCls}" /></div>
+          <div class="sm:col-span-2"><label for="enq-new-notes" class="font-semibold">Notes</label><textarea id="enq-new-notes" rows="2" class="${inputCls}"></textarea></div>
+        </fieldset>
+        <div id="enq-new-duplicate" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800"></div>
+        <div class="flex justify-end"><button type="submit" id="enq-new-submit" class="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold">Register Enquiry</button></div>
       </form>`
   });
 }
 
 async function submitNewEnquiry(ev) {
   ev.preventDefault();
+  const form = document.getElementById('enq-create-form');
+  const submitBtn = document.getElementById('enq-new-submit');
+  if (form?.dataset.busy === '1') return false;
+  const val = (id) => document.getElementById(id)?.value?.trim() || '';
+  const followUp = val('enq-new-followup');
   const body = {
-    name: document.getElementById('enq-new-name')?.value?.trim(),
-    phone: document.getElementById('enq-new-phone')?.value?.trim(),
-    email: document.getElementById('enq-new-email')?.value?.trim(),
-    interest: document.getElementById('enq-new-interest')?.value?.trim(),
-    source: document.getElementById('enq-new-source')?.value || 'walk_in',
-    notes: document.getElementById('enq-new-notes')?.value?.trim(),
+    name: val('enq-new-name'),
+    phone: val('enq-new-phone'),
+    email: val('enq-new-email'),
+    interest: val('enq-new-interest'),
+    source: val('enq-new-source') || 'walk_in',
+    priority: val('enq-new-priority') || 'normal',
+    assignedTo: val('enq-new-assignee'),
+    nextFollowUpAt: followUp ? new Date(followUp).toISOString() : null,
+    notes: val('enq-new-notes'),
+    confirmDuplicate: form?.dataset.confirmDuplicate === '1',
     branchId: appState.activeBranchId === 'all' ? oxyfitBranchOrDefault(appState.currentUser?.branchId) : appState.activeBranchId
   };
-  const { data, error } = await fetchWithRetry('/api/enquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!body.phone && !body.email) {
+    showToast('Enter a phone number or email address.', 'error');
+    return false;
+  }
+  if (form) form.dataset.busy = '1';
+  if (submitBtn) submitBtn.disabled = true;
+  const { data, error, status, errorData } = await fetchWithRetry('/api/enquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (form) form.dataset.busy = '0';
+  if (submitBtn) submitBtn.disabled = false;
+  if (status === 409 && errorData?.duplicate) {
+    const box = document.getElementById('enq-new-duplicate');
+    if (box && form) {
+      box.innerHTML = `<div class="font-semibold mb-1">Possible duplicate — an open enquiry already exists:</div>`
+        + (errorData.duplicates || []).map(d => `<div>${escHtml(d.enquiryId || d.id)} · ${escHtml(d.name)} · ${escHtml(d.phone || d.email || '')} · ${escHtml(ENQUIRY_STATUS_LABELS[d.status] || d.status)}</div>`).join('')
+        + `<div class="mt-1">Submit again to register it anyway.</div>`;
+      box.classList.remove('hidden');
+      form.dataset.confirmDuplicate = '1';
+      if (submitBtn) submitBtn.textContent = 'Register Anyway';
+    }
+    return false;
+  }
   if (error || !data?.success) { showToast(error || data?.error || 'Create failed', 'error'); return false; }
-  showToast('Enquiry registered');
+  showToast(`Enquiry ${data.enquiry?.enquiryId || ''} registered`);
   closeLightbox?.();
   await loadEnquiries();
   return false;
@@ -12887,11 +12960,8 @@ function openDashboardDetail(kind) {
   /** @type {{cells:any[], href?:string, profileId?:string}[]} */
   let rowObjs = [];
 
-  const isVerified = (f) => {
-    const st = String(f.status || '').toUpperCase();
-    const vs = String(f.verificationStatus || 'verified').toLowerCase();
-    return (st === 'PAID' || st === 'VERIFIED' || st === 'COMPLETED') && vs !== 'pending' && vs !== 'rejected';
-  };
+  // Same rule as the server-side Total Income KPI so drill-down totals match the card exactly.
+  const isVerified = isVerifiedPaidFinancial;
 
   if (kind === 'members') {
     title = `${tTerm('member_plural', 'Members')}`;

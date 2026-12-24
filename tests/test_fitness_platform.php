@@ -7,6 +7,15 @@ error_reporting(E_ALL);
 ini_set('display_errors', '1');
 
 $root = dirname(__DIR__);
+// Always run against a throwaway database — never the installation's live data.
+$isolatedDb = sys_get_temp_dir() . '/oxyfit_platform_test_' . uniqid() . '.sqlite';
+putenv('DB_DRIVER=sqlite');
+putenv("SQLITE_FILE={$isolatedDb}");
+putenv('JSON_DB_FILE=' . sys_get_temp_dir() . '/oxyfit_no_json.json');
+putenv('OXYFIT_ENV=test');
+register_shutdown_function(function () use ($isolatedDb) {
+    foreach ([$isolatedDb, "{$isolatedDb}-wal", "{$isolatedDb}-shm"] as $f) @unlink($f);
+});
 require_once $root . '/includes/db.php';
 require_once $root . '/includes/business_categories.php';
 require_once $root . '/includes/services/crm.php';
@@ -66,6 +75,26 @@ $enq = createEnquiry($db, [
     'source' => 'walk_in'
 ], ['id' => 'test', 'name' => 'Tester', 'username' => 'tester', 'role' => 'admin']);
 assertTrue(!empty($enq['id']) && $enq['status'] === 'new', 'CRM enquiry created');
+
+$crmActor = ['id' => 'test', 'name' => 'Tester', 'username' => 'tester', 'role' => 'admin'];
+$dupBlocked = false;
+try {
+    createEnquiry($db, ['institutionId' => 'inst_default', 'branchId' => 'HQ', 'name' => 'Same Person', 'phone' => '07777777777'], $crmActor);
+} catch (EnquiryDuplicateException $e) {
+    $dupBlocked = count($e->duplicates) >= 1;
+}
+assertTrue($dupBlocked, 'CRM duplicate detection matches open enquiry by phone');
+$dupAllowed = createEnquiry($db, ['institutionId' => 'inst_default', 'branchId' => 'HQ', 'name' => 'Same Person', 'phone' => '07777777777', 'confirmDuplicate' => true], $crmActor);
+assertTrue(!empty($dupAllowed['id']), 'CRM duplicate can be registered after explicit confirmation');
+$noContact = false;
+try {
+    createEnquiry($db, ['institutionId' => 'inst_default', 'branchId' => 'HQ', 'name' => 'No Contact'], $crmActor);
+} catch (InvalidArgumentException $e) {
+    $noContact = true;
+}
+assertTrue($noContact, 'CRM enquiry requires phone or email');
+$spoofed = createEnquiry($db, ['institutionId' => 'inst_default', 'branchId' => 'HQ', 'name' => 'Spoof', 'email' => 'spoof@example.org', 'enquiryId' => 'HACKED-1'], $crmActor);
+assertTrue(($spoofed['enquiryId'] ?? '') !== 'HACKED-1', 'CRM enquiry number is server-generated');
 
 $pipe = enquiryPipelineSummary($db, 'inst_default', 'HQ');
 assertTrue(($pipe['new'] ?? 0) >= 1, 'Pipeline counts new enquiries');

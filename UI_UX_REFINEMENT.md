@@ -49,3 +49,29 @@ Date: 2026-12-24
 - WhatsApp QR still requires running `whatsapp-bridge` (or configured bridge URL/token)
 - Live payment gateways require provider credentials in Payment Gateway config
 - Public marketing site under `/public` is static and uses `/api/public/*` where configured
+
+## 1.5.3 — Stabilisation pass (2026-12-24)
+
+### Fixed
+- **CRM "Module 'enquiries' is not permitted for your role"**: ADMIN and ROOT can always open CRM. Viewer and Instructor gain read-only `enquiries:view` through a one-time migration (`migration_crm_readonly_roles_v1`). The migration only adds the permission where it is missing and never overwrites custom matrices.
+- **Enquiry IDs**: `generateEnquiryId()` passed shifted arguments and always fell back to a random ID. It now uses the Ecosystem format (`enquiry` entity, default `ENQ`), which can be configured in ID Format settings.
+- **WhatsApp Web QR "A server error occurred"**: `array_merge()` renumbered integer cURL option keys. These are now merged with a key-preserving union.
+- **Hardcoded `HQ`**: sync, application-form, contact-form and branch delete/disable paths resolve the institution's default branch instead of the literal `HQ`.
+- **Fresh install**: seeding aborted because `logAudit()` needed the identifiers service. `includes/db.php` now loads it.
+- **Tests**: `tests/test_fitness_platform.php` previously wrote to the live database. It now runs on an isolated temp SQLite file.
+
+### Security
+- The forced first-login password change is enforced server-side. All non-GET API calls return `403 password_change_required` until the password is changed, and the client modal cannot be dismissed.
+- Localhost-only default accounts: requests carrying proxy-forwarding headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP` and others) are never treated as local.
+- Total Income: `/api/db` strips revenue and income breakdowns for roles that may not view income (only ROOT, ADMIN, Global Manager, Branch Manager, or `financials:view_income` can). The dashboard shows "—" instead.
+
+### CRM
+- The New Enquiry form has contact and lead sections, priority, assignee, and a follow-up date. Phone or email is required.
+- Duplicate detection: open enquiries are matched on the last 10 phone digits or the email. The API returns `409` with the matches, and the user can choose **Register Anyway**.
+- Page and table padding leave room for the CRM floating action button.
+
+### White-label and UI
+- "Student" is replaced by "Member" in visible labels, using `data-term` where a label is contextual. The admission table keeps "Member (Student)".
+- Fresh installs start with blank contact, address and receipt-footer branding, and a neutral "Main Branch" name. Branch serials follow the Ecosystem branch prefix and digit settings.
+- Login keyboard order is Username, Password, Remember, Sign in, alternative sign-in, then Forgot password, which is reachable by keyboard.
+- The sidebar logo uses the full width without a card.

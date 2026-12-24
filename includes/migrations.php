@@ -563,11 +563,11 @@ function seedDefaultSystemData(PDO $pdo) {
             'inst_default',
             'OxyFit',
             'OXYFIT',
-            'info@oxyfit.app',
-            '+91 70409 25257',
-            'Central Honbu Dojo',
-            'Jaipur',
-            'Rajasthan',
+            '',
+            '',
+            '',
+            '',
+            '',
             'assets/oxyfit-logo.png',
             '#d90429',
             'enterprise',
@@ -632,13 +632,13 @@ function seedDefaultSystemData(PDO $pdo) {
         $stmt->execute([
             'HQ',
             'inst_default',
-            'Main HQ Dojo',
+            'Main Branch',
             'HQ',
-            'Jaipur',
-            'Rajasthan',
-            'Central Dojo',
-            '+91 70409 25257',
-            'hq@oxyfit.app',
+            '',
+            '',
+            '',
+            '',
+            '',
             'B001',
             'active',
             $now,
@@ -646,7 +646,6 @@ function seedDefaultSystemData(PDO $pdo) {
         ]);
     } else {
         try {
-            $pdo->exec("UPDATE branches SET serialCode = 'B001' WHERE (id = 'HQ' OR UPPER(code) = 'HQ') AND (serialCode IS NULL OR serialCode = '')");
             // Back-fill stable serialCode for every branch still missing one (per institution order).
             try {
                 $idCfg = function_exists('getEcosystemIdConfig') ? getEcosystemIdConfig($pdo) : ['branchPrefix' => 'B', 'branchDigits' => 3];
@@ -1023,6 +1022,45 @@ function seedDefaultSystemData(PDO $pdo) {
         error_log('[Migration RBAC 7c Error] ' . $e->getMessage());
     }
 
+    // 7d. One-time additive CRM upgrade: installs created before the CRM module never had an
+    // `enquiries` entry for read-only roles. Grant the documented read-only default once; the
+    // marker prevents re-granting after ROOT deliberately removes it.
+    try {
+        $markerStmt = $pdo->prepare("SELECT COUNT(*) FROM config WHERE `key` = 'migration_crm_readonly_roles_v1'");
+        $markerStmt->execute();
+        if ((int)$markerStmt->fetchColumn() === 0) {
+            $crmReadOnlyRoles = ['viewer', 'instructor'];
+            $roleRows = $pdo->query("SELECT id, role, permissionsJson FROM rbac_policies")->fetchAll(PDO::FETCH_ASSOC);
+            $updPolicy = $pdo->prepare("UPDATE rbac_policies SET permissionsJson = ?, updatedBy = 'system', updatedAt = ? WHERE id = ?");
+            foreach ($roleRows as $row) {
+                $roleKey = strtolower(trim((string)($row['role'] ?? '')));
+                if (!in_array($roleKey, $crmReadOnlyRoles, true)) continue;
+                $perms = json_decode((string)($row['permissionsJson'] ?? ''), true);
+                if (!is_array($perms) || array_key_exists('enquiries', $perms)) continue;
+                $perms['enquiries'] = ['view'];
+                $updPolicy->execute([json_encode($perms), $now, $row['id']]);
+            }
+            $sel = $pdo->prepare("SELECT `value` FROM config WHERE `key` = 'rbac_granular_matrix'");
+            $sel->execute();
+            $matrix = json_decode((string)$sel->fetchColumn(), true);
+            if (is_array($matrix)) {
+                $changed = false;
+                foreach ($crmReadOnlyRoles as $roleKey) {
+                    if (isset($matrix[$roleKey]) && is_array($matrix[$roleKey]) && !array_key_exists('enquiries', $matrix[$roleKey])) {
+                        $matrix[$roleKey]['enquiries'] = ['view'];
+                        $changed = true;
+                    }
+                }
+                if ($changed) {
+                    $pdo->prepare("UPDATE config SET `value` = ? WHERE `key` = 'rbac_granular_matrix'")->execute([json_encode($matrix)]);
+                }
+            }
+            $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('migration_crm_readonly_roles_v1', ?)")->execute([$now]);
+        }
+    } catch (Throwable $e) {
+        error_log('[Migration RBAC 7d Error] ' . $e->getMessage());
+    }
+
     // 7b. Seed default Training Schedule slots
     $schedCount = (int)$pdo->query("SELECT COUNT(*) FROM training_schedules")->fetchColumn();
     if ($schedCount === 0) {
@@ -1140,9 +1178,9 @@ function importLegacyJsonIntoSql(PDO $pdo, array $raw) {
         foreach ($raw['branches'] as $b) {
             $stmt->execute([
                 $b['id'] ?? $b['code'] ?? 'HQ',
-                $b['name'] ?? 'Main HQ Dojo',
+                $b['name'] ?? 'Main Branch',
                 $b['code'] ?? $b['id'] ?? 'HQ',
-                $b['city'] ?? 'Jaipur',
+                $b['city'] ?? '',
                 $b['address'] ?? '',
                 $b['phone'] ?? '',
                 $b['status'] ?? 'active',

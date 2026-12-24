@@ -1096,6 +1096,16 @@ assertTrue(
 // Canonical 8-role model, root/admin ordering, password reset links & self-service reset flow
 // Re-use the fresh Admin session (the previous token was revoked by Root's password reset above)
 $adminToken = $rAdminLoginNewOk['json']['token'] ?? $adminToken;
+// A Root-issued password is temporary: the server blocks every write until the owner rotates it.
+$rAdminBlockedBeforeRotate = httpReq('POST', '/api/enquiries', ['name' => 'Blocked Lead', 'phone' => '9000000099'], $adminToken);
+$rAdminRotate = httpReq('POST', '/api/auth/change-password', ['currentPassword' => 'RootUpdatedAdm#789', 'newPassword' => 'Tenant!Rotated#2026x'], $adminToken);
+assertTrue(
+    !empty($rAdminLoginNewOk['json']['user']['mustChangePassword']) &&
+    $rAdminBlockedBeforeRotate['code'] === 403 &&
+    ($rAdminBlockedBeforeRotate['json']['code'] ?? '') === 'password_change_required' &&
+    $rAdminRotate['code'] === 200,
+    'Root-reset password forces a change: writes are blocked server-side (403) until the user rotates it'
+);
 $adminListAfter = httpReq('GET', '/api/staff', null, $adminToken);
 $adminFirstRow = $adminListAfter['json']['users'][0] ?? [];
 assertTrue(
@@ -2665,8 +2675,8 @@ assertTrue(
 );
 
 // G. Critical security: no dashboard splash before login (server-side gate, revocation, no-store)
-// The Admin password was rotated earlier in this suite via Root's reset-password call.
-$secAdminCurrentPass = 'RootUpdatedAdm#789';
+// The Admin password was reset by Root and then rotated by the Admin earlier in this suite.
+$secAdminCurrentPass = 'Tenant!Rotated#2026x';
 $secRootLogin = httpReq('POST', '/api/login', ['username' => 'root', 'password' => $testRootPass]);
 $secAdminLogin = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => $secAdminCurrentPass]);
 $secRootToken = (string)($secRootLogin['json']['token'] ?? '');
@@ -2952,16 +2962,21 @@ $oidcReject = oidcVerifyIdToken($badJwt, [
 assertTrue($oidcReject === null, 'OIDC rejects ID tokens with wrong issuer/audience (untrusted claims)');
 
 $loginIdx = (string)file_get_contents($rootDir . '/index.php');
+$posUser = strpos($loginIdx, 'id="login-username"');
+$posPass = strpos($loginIdx, 'id="login-password"');
+$posRemember = strpos($loginIdx, 'id="login-remember"');
+$posSubmit = strpos($loginIdx, 'id="btn-login-submit"');
+$posOidc = strpos($loginIdx, 'id="btn-oidc-login"');
+$posForgot = strpos($loginIdx, 'id="link-forgot-password"');
+$forgotTag = $posForgot !== false ? substr($loginIdx, $posForgot, (int)strpos($loginIdx, '>', $posForgot) - $posForgot) : '';
 assertTrue(
-    strpos($loginIdx, 'id="login-username"') !== false &&
-    strpos($loginIdx, 'id="login-password"') !== false &&
-    strpos($loginIdx, 'id="login-remember"') !== false &&
-    strpos($loginIdx, 'id="btn-login-submit"') !== false &&
-    strpos($loginIdx, 'id="link-forgot-password"') !== false &&
-    strpos($loginIdx, 'tabindex="-1"') !== false &&
-    strpos($loginIdx, 'id="btn-oidc-login"') !== false &&
+    $posUser !== false && $posPass !== false && $posRemember !== false && $posSubmit !== false &&
+    $posOidc !== false && $posForgot !== false &&
+    $posUser < $posPass && $posPass < $posRemember && $posRemember < $posSubmit &&
+    $posSubmit < $posOidc && $posOidc < $posForgot &&
+    strpos($forgotTag, 'tabindex="-1"') === false &&
     strpos($loginIdx, 'cfg-oidc-enabled') !== false,
-    'Login markup: logical fields, Remember Me, Forgot Password outside primary tab order, OIDC button + admin form present'
+    'Login markup: Username → Password → Remember → Sign In → alternative auth → Forgot Password (keyboard reachable, last)'
 );
 
 $auditFn = (string)file_get_contents($rootDir . '/includes/functions.php');

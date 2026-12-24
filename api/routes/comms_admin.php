@@ -1501,7 +1501,7 @@ function handleCommsAdminRoutes($path, $method) {
                     } catch (Throwable $e) {}
                 }
                 $tx->exec("DELETE FROM users WHERE LOWER(username) NOT IN ('root', 'admin')");
-                $tx->exec("DELETE FROM branches WHERE id != 'HQ'");
+                $tx->exec("DELETE FROM branches WHERE NOT (institutionId = 'inst_default' AND (isDefault = 1 OR id = 'HQ'))");
                 $tx->exec("DELETE FROM institutions WHERE id != 'inst_default'");
                 $tx->exec("DELETE FROM config");
                 if ($currentToken) {

@@ -1043,8 +1043,9 @@ function handlePublicRoutes($path, $method) {
         if (strlen($message) < 10) jsonError('Please provide a few more details in your message (at least 10 characters).');
         if (!$db) jsonError('Database unavailable.', 503);
 
-        $instId = 'inst_default';
-        $branchId = 'HQ';
+        // Product-website leads belong to the platform operator's own organisation.
+        $instId = oxyfitDefaultInstitutionId();
+        $branchId = oxyfitResolveDefaultBranchId($db, $instId);
         $safePhone = $phoneDigits !== '' ? ('+' . $phoneDigits) : '';
         $descriptionLines = [
             'Website Enquiry Type: ' . $typeLabel,
@@ -1075,6 +1076,7 @@ function handlePublicRoutes($path, $method) {
                     'interest' => trim($typeLabel . ($plan !== '' ? (' / ' . $plan) : '') . ($subject !== '' ? (' — ' . $subject) : '')),
                     'status' => 'new',
                     'notes' => $message,
+                    'confirmDuplicate' => true,
                     'custom' => ['plan' => $plan, 'billingCycle' => $cycle, 'subject' => $subject]
                 ], ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website']);
                 $ticketId = $enq['enquiryId'] ?? ($enq['id'] ?? '');

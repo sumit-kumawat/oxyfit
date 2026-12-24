@@ -38,6 +38,14 @@ function oxyfitIsLocalDevelopmentEnvironment(): bool {
         return false;
     }
 
+    // Behind a same-host reverse proxy REMOTE_ADDR is loopback and Host is client-controlled,
+    // so any forwarding header means the real client may be remote.
+    foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_X_FORWARDED_HOST', 'HTTP_CF_CONNECTING_IP', 'HTTP_TRUE_CLIENT_IP'] as $proxyHeader) {
+        if (!empty($_SERVER[$proxyHeader])) {
+            return false;
+        }
+    }
+
     $httpHost = (string)($_SERVER['HTTP_HOST'] ?? '');
     $serverName = (string)($_SERVER['SERVER_NAME'] ?? '');
     $serverAddr = (string)($_SERVER['SERVER_ADDR'] ?? '');

@@ -89,8 +89,13 @@ function handleCrmRoutes($path, $method) {
             $enq = createEnquiry($db, $body, $user);
             logAudit('enquiries', 'created', 'enquiry', $enq['id'], "Enquiry {$enq['enquiryId']} created for {$enq['name']}.", $body, $user);
             jsonResponse(['success' => true, 'enquiry' => $enq], 201);
-        } catch (Throwable $e) {
+        } catch (EnquiryDuplicateException $e) {
+            jsonResponse(['success' => false, 'error' => $e->getMessage(), 'duplicate' => true, 'duplicates' => $e->duplicates], 409);
+        } catch (InvalidArgumentException $e) {
             jsonError($e->getMessage(), 400);
+        } catch (Throwable $e) {
+            error_log('[CRM create] ' . $e->getMessage());
+            jsonError('Could not register the enquiry. Please try again.', 500);
         }
     }
 

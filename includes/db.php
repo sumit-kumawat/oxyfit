@@ -9,6 +9,7 @@ require_once __DIR__ . '/migrations.php';
 // require_once keeps the db<->functions cycle safe: all files only define functions
 // at include time; getDB()/migrations execute after every include has completed.
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/services/identifiers.php';
 
 function getDbLastError() {
     global $__oxyfit_db_last_error;

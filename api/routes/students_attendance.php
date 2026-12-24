@@ -883,7 +883,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $branchId = (array_key_exists('branchId', $body) && trim((string)$body['branchId']) !== '')
                 ? trim((string)$body['branchId'])
                 : ($existing ? ($existing['branchId'] ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))) : ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)));
-            if ($branchId === '') $branchId = 'HQ';
+            if ($branchId === '') $branchId = oxyfitResolveDefaultBranchId($db, $formInstId);
             assertBranchAccess($user, $branchId, $formInstId);
 
             $title = array_key_exists('title', $body)

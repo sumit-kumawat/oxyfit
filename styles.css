@@ -1468,6 +1468,9 @@ tr.oxy-row-highlight {
   border: 1px solid rgba(255,255,255,0.08);
 }
 #crm-fab.is-visible { display: inline-flex; }
+/* Keep the last table rows / row-action menus clear of the floating CRM button */
+body.has-crm-fab #app-main-scroll { padding-bottom: 4.5rem; }
+body.has-crm-fab .table-scroll-container { padding-bottom: 3.5rem; }
 #crm-fab .material-symbols-outlined { font-size: 1.15rem; color: #f87171; }
 @media (min-width: 768px) {
   #crm-fab { bottom: 1.5rem; }
@@ -1482,21 +1485,24 @@ tr.oxy-row-highlight {
   border-radius: 0 !important;
   align-items: center;
   justify-content: flex-start;
-  max-height: 2.25rem;
+  max-height: 3.25rem;
   overflow: hidden;
 }
+/* Full logo: use the whole header slot (wordmark width), aspect ratio preserved */
 .sidebar-logo-slot.logo-display-full {
-  width: auto !important;
-  max-width: 7.5rem !important;
-  height: 2.25rem !important;
+  flex: 1 1 auto;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 3.25rem !important;
   min-height: 0 !important;
 }
 .sidebar-logo-slot.logo-display-full img {
   width: auto !important;
   height: 100% !important;
-  max-height: 2.25rem !important;
-  max-width: 7.5rem !important;
+  max-height: 3.25rem !important;
+  max-width: 100% !important;
   object-fit: contain !important;
+  object-position: left center;
 }
 .sidebar-logo-slot.logo-display-icon {
   width: 2rem !important;

@@ -1100,6 +1100,18 @@ function hasPermission(array $user, $module, $action = 'view') {
     return false;
 }
 
+/**
+ * Aggregate income (Total Income, revenue trends, income by method) is restricted to
+ * ROOT, tenant Admin, Global Manager and Branch Manager, or roles explicitly granted
+ * financials:view_income. Must match canViewTotalIncome() in app.js.
+ */
+function oxyfitCanViewTotalIncome(array $user) {
+    if (isRootUser($user) || isTenantAdmin($user['role'] ?? '')) return true;
+    $role = normalizeRoleKey($user['role'] ?? '');
+    if (in_array($role, ['global_manager', 'branch_manager'], true)) return true;
+    return hasPermission($user, 'financials', 'view_income');
+}
+
 function requirePermission($module, $action = 'view') {
     $user = requireAuth();
     if (!hasPermission($user, $module, $action)) {

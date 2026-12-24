@@ -249,7 +249,8 @@ function getDefaultEcosystemIdConfig() {
             'invoice' => 'INV',
             'expense' => 'EXP',
             'ledger' => 'LED',
-            'salary' => 'SAL'
+            'salary' => 'SAL',
+            'enquiry' => 'ENQ'
         ]
     ];
 }
@@ -392,7 +393,8 @@ function generateFormattedEcosystemId(?PDO $db, $entityKey, $branchId = 'HQ', $i
         'invoice' => ['financials', 'invoiceId'],
         'expense' => ['expenses', 'expenseId'],
         'ledger' => ['financial_ledger', 'entryNo'],
-        'salary' => ['staff_salaries', 'invoiceId']
+        'salary' => ['staff_salaries', 'invoiceId'],
+        'enquiry' => ['enquiries', 'enquiryId']
     ];
 
     $maxSeq = 0;

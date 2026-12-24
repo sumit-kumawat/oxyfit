@@ -9,13 +9,42 @@ require_once __DIR__ . '/../functions.php';
 require_once __DIR__ . '/identifiers.php';
 require_once __DIR__ . '/../business_categories.php';
 
-function generateEnquiryId($institutionId = 'inst_default', $branchId = 'HQ') {
-    if (function_exists('generateFormattedEcosystemId')) {
-        try {
-            return generateFormattedEcosystemId('ticket', $branchId, $institutionId);
-        } catch (Throwable $e) {}
+function generateEnquiryId(PDO $db, $institutionId, $branchId) {
+    try {
+        return generateFormattedEcosystemId($db, 'enquiry', $branchId, $institutionId);
+    } catch (Throwable $e) {
+        error_log('[CRM] Ecosystem enquiry ID generation failed: ' . $e->getMessage());
     }
     return 'ENQ' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+}
+
+class EnquiryDuplicateException extends RuntimeException {
+    public array $duplicates;
+    public function __construct(array $duplicates) {
+        parent::__construct('An open enquiry already exists for this phone number or email.');
+        $this->duplicates = $duplicates;
+    }
+}
+
+/**
+ * Open (not converted/lost) enquiries in the same organisation matching the phone
+ * (last 10 digits) or email. Used to warn before registering a duplicate lead.
+ */
+function findDuplicateEnquiries(PDO $db, $institutionId, $phone, $email) {
+    $digits = substr(preg_replace('/\D+/', '', (string)$phone), -10);
+    $email = strtolower(trim((string)$email));
+    if ($digits === '' && $email === '') return [];
+    $stmt = $db->prepare("SELECT id, enquiryId, name, phone, email, status, branchId, createdAt FROM enquiries WHERE institutionId = ? AND status NOT IN ('converted', 'lost')");
+    $stmt->execute([$institutionId]);
+    $matches = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $rowDigits = substr(preg_replace('/\D+/', '', (string)$row['phone']), -10);
+        $phoneHit = $digits !== '' && strlen($digits) >= 7 && $rowDigits === $digits;
+        $emailHit = $email !== '' && strtolower(trim((string)$row['email'])) === $email;
+        if ($phoneHit || $emailHit) $matches[] = $row;
+        if (count($matches) >= 5) break;
+    }
+    return $matches;
 }
 
 function createEnquiry(PDO $db, array $data, array $actor = []) {
@@ -26,17 +55,40 @@ function createEnquiry(PDO $db, array $data, array $actor = []) {
     if ($name === '') {
         throw new InvalidArgumentException('Enquiry name is required.');
     }
+    $phone = trim((string)($data['phone'] ?? ''));
+    $email = strtolower(trim((string)($data['email'] ?? '')));
+    if ($phone === '' && $email === '') {
+        throw new InvalidArgumentException('Provide a phone number or email address for the enquiry.');
+    }
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException('Enter a valid email address.');
+    }
+    if ($phone !== '' && strlen(preg_replace('/\D+/', '', $phone)) < 7) {
+        throw new InvalidArgumentException('Enter a valid phone number.');
+    }
+    if (empty($data['confirmDuplicate'])) {
+        $dupes = findDuplicateEnquiries($db, $instId, $phone, $email);
+        if ($dupes) {
+            throw new EnquiryDuplicateException($dupes);
+        }
+    }
     $id = 'enq_' . bin2hex(random_bytes(8));
-    $enquiryId = trim((string)($data['enquiryId'] ?? '')) ?: generateEnquiryId($instId, $branchId);
+    // Enquiry numbers are Ecosystem identifiers: always server-generated, never client-supplied.
+    $enquiryId = generateEnquiryId($db, $instId, $branchId);
     $status = normalizeEnquiryStatus($data['status'] ?? 'new');
+    $priority = strtolower(trim((string)($data['priority'] ?? 'normal')));
+    if (!in_array($priority, ['low', 'normal', 'high', 'urgent'], true)) $priority = 'normal';
     $assignedTo = trim((string)($data['assignedTo'] ?? ''));
-    $assignedName = trim((string)($data['assignedName'] ?? ''));
-    if ($assignedTo !== '' && $assignedName === '') {
-        try {
-            $u = $db->prepare("SELECT name FROM users WHERE id = ? OR username = ? LIMIT 1");
-            $u->execute([$assignedTo, $assignedTo]);
-            $assignedName = (string)($u->fetchColumn() ?: '');
-        } catch (Throwable $e) {}
+    $assignedName = '';
+    if ($assignedTo !== '') {
+        $u = $db->prepare("SELECT id, name FROM users WHERE (id = ? OR username = ?) AND institutionId = ? AND role <> 'member' LIMIT 1");
+        $u->execute([$assignedTo, $assignedTo, $instId]);
+        $assignee = $u->fetch(PDO::FETCH_ASSOC);
+        if (!$assignee) {
+            throw new InvalidArgumentException('Assigned staff member was not found in this organisation.');
+        }
+        $assignedTo = (string)$assignee['id'];
+        $assignedName = (string)$assignee['name'];
     }
 
     $stmt = $db->prepare("INSERT INTO enquiries (id, enquiryId, institutionId, branchId, name, phone, email, source, interest, status, priority, assignedTo, assignedName, ownerUserId, nextFollowUpAt, notes, tagsJson, customJson, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -46,12 +98,12 @@ function createEnquiry(PDO $db, array $data, array $actor = []) {
         $instId,
         $branchId,
         $name,
-        trim((string)($data['phone'] ?? '')),
-        trim((string)($data['email'] ?? '')),
+        $phone,
+        $email,
         trim((string)($data['source'] ?? 'walk_in')) ?: 'walk_in',
         trim((string)($data['interest'] ?? '')),
         $status,
-        trim((string)($data['priority'] ?? 'normal')) ?: 'normal',
+        $priority,
         $assignedTo !== '' ? $assignedTo : null,
         $assignedName !== '' ? $assignedName : null,
         trim((string)($data['ownerUserId'] ?? ($actor['id'] ?? ''))) ?: null,

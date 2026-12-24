@@ -184,18 +184,18 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 <?php endif; ?>
 
         <div class="pt-1 text-center">
-          <button type="button" id="link-forgot-password" class="text-[11px] font-semibold text-red-600 hover:text-red-700 underline-offset-2 hover:underline" tabindex="-1">
+          <button type="button" id="link-forgot-password" class="text-[11px] font-semibold text-red-600 hover:text-red-700 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 rounded">
             Forgot password?
           </button>
         </div>
 
         <div id="login-public-links" class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center<?= ($showBeltExamLoginLink || $showNewAdmissionLoginLink) ? '' : ' hidden' ?>">
-          <a id="login-new-admission-link" href="/admission" tabindex="-1" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-new-admission-link" href="/admission" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">person_add</span>
             <span>New Admission</span>
           </a>
           <span id="login-belt-exam-sep" class="<?= ($showBeltExamLoginLink && $showNewAdmissionLoginLink) ? '' : 'hidden' ?> text-slate-300">|</span>
-          <a id="login-belt-exam-link" href="/belt-exam" tabindex="-1" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-belt-exam-link" href="/belt-exam" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
@@ -639,7 +639,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card" role="button" tabindex="0" onclick="openDashboardDetail('members')" onkeydown="if(event.key==='Enter')openDashboardDetail('members')">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Students</span>
+              <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider" data-term="member_plural">Members</span>
               <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
             </div>
             <h3 id="adm-kpi-total-students" class="text-2xl font-bold text-slate-900">0</h3>
@@ -657,7 +657,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Revenue</span>
+              <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
             <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
@@ -723,7 +723,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </button>
           <button data-perm="students:create" class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">person_add</span>
-            <span>Register Student</span>
+            <span>Register Member</span>
           </button>
         </div>
 
@@ -923,8 +923,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <table class="w-full text-left text-xs text-slate-700">
               <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
                 <tr>
-                  <th class="py-3.5 px-6">Student</th>
-                  <th class="py-3.5 px-6">Student ID</th>
+                  <th class="py-3.5 px-6" data-term="member">Member</th>
+                  <th class="py-3.5 px-6">Member ID</th>
                   <th class="py-3.5 px-6">Branch & Rank</th>
                   <th class="py-3.5 px-6">Status</th>
                   <th class="py-3.5 px-6 text-right">Actions</th>
@@ -1063,7 +1063,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <input type="file" id="students-csv-file-input" accept=".csv" class="hidden" />
           <button id="btn-import-students-csv" data-perm="students:create" type="button" class="action-btn-write px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
             <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-blue-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
-            <span>Import Students (CSV)</span>
+            <span>Import Members (CSV)</span>
           </button>
           <button id="btn-export-students-csv" type="button" class="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 font-medium text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5">
             <svg viewBox="0 0 24 24" class="w-4 h-4 fill-none stroke-emerald-600 shrink-0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1075,14 +1075,14 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </button>
           <button data-perm="students:create" class="open-add-student-modal action-btn-write px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium text-xs rounded-xl shadow transition flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">person_add</span>
-            <span>+ Add Student</span>
+            <span>+ Add Member</span>
           </button>
         </div>
 
         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col lg:flex-row items-center gap-3">
           <div class="relative flex-1 w-full">
             <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-            <input type="text" id="dir-search-input" placeholder="Search by athlete name, Student ID, phone, email..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
+            <input type="text" id="dir-search-input" placeholder="Search by member name, Member ID, phone, email..." class="input-with-icon w-full pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium" />
           </div>
           <div class="flex items-center gap-2 w-full lg:w-auto flex-wrap">
             <select id="dir-belt-filter" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
@@ -1107,7 +1107,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <select id="dir-sort-select" onchange="renderDirectory()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
               <option value="newest">Sort: Newest</option>
               <option value="name_asc">Name (A-Z)</option>
-              <option value="id_asc">Student ID</option>
+              <option value="id_asc">Member ID</option>
               <option value="belt">Belt Rank</option>
             </select>
           </div>
@@ -1116,7 +1116,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div id="student-bulk-actions-bar" class="hidden bg-slate-900 text-white p-3.5 rounded-xl border border-slate-800 flex items-center justify-between gap-3 text-xs font-bold shadow-lg">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-sm text-red-500">check_box</span>
-            <span id="selected-students-count" class="font-extrabold text-white">0 Students Selected</span>
+            <span id="selected-students-count" class="font-extrabold text-white">0 Members Selected</span>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
             <button type="button" data-perm="students:edit" onclick="bulkChangeStudentBranch()" class="action-btn-write px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1">
@@ -1139,7 +1139,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <th class="py-3 px-3 sm:px-4 w-10 text-center">
                     <input type="checkbox" id="select-all-students-checkbox" onchange="toggleSelectAllStudents(this)" class="oxy-check cursor-pointer" aria-label="Select all students" />
                   </th>
-                  <th class="py-3 px-3 sm:px-4">Student ID</th>
+                  <th class="py-3 px-3 sm:px-4">Member ID</th>
                   <th class="py-3 px-3 sm:px-4">Athlete Name</th>
                   <th class="py-3 px-3 sm:px-4">Branch & Belt</th>
                   <th class="py-3 px-3 sm:px-4 hidden md:table-cell">Contact</th>
@@ -1165,8 +1165,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
             <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
-              <option value="all">All (Students &amp; Staff)</option>
-              <option value="student">Students Only</option>
+              <option value="all">All (Members &amp; Staff)</option>
+              <option value="student">Members Only</option>
               <option value="staff">Staff Only</option>
             </select>
             <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-xl w-full sm:w-auto sm:min-w-[150px]">
@@ -1275,7 +1275,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <thead class="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] border-b border-slate-200">
                 <tr>
                   <th class="py-3.5 px-6">Invoice #</th>
-                  <th class="py-3.5 px-6">Student Name</th>
+                  <th class="py-3.5 px-6">Member Name</th>
                   <th class="py-3.5 px-6">Category &amp; Branch</th>
                   <th class="py-3.5 px-6">Original Fee</th>
                   <th class="py-3.5 px-6">Discount</th>
@@ -1622,7 +1622,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <tr>
                     <th class="py-3 px-4">Ref ID</th>
-                    <th class="py-3 px-4">Student Candidate</th>
+                    <th class="py-3 px-4">Member Candidate</th>
                     <th class="py-3 px-4">Branch</th>
                     <th class="py-3 px-4">Current Belt</th>
                     <th class="py-3 px-4">Target Belt</th>
@@ -2155,11 +2155,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Contact Phone</label>
-                  <input type="text" id="cfg-contact-phone" class="w-full" maxlength="40" placeholder="+917040925257" />
+                  <input type="text" id="cfg-contact-phone" class="w-full" maxlength="40" placeholder="e.g. +91 98765 43210" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Contact Email</label>
-                  <input type="text" id="cfg-contact-email" class="w-full" maxlength="160" placeholder="info@oxyfit.app" />
+                  <input type="text" id="cfg-contact-email" class="w-full" maxlength="160" placeholder="e.g. contact@yourbusiness.com" />
                 </div>
                 <div class="sm:col-span-2">
                   <label class="font-semibold text-slate-700 block mb-1">Legal / Copyright Copy (footer, max 20000 chars)</label>
@@ -2495,6 +2495,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div><label class="text-slate-600 block mb-0.5">Expense</label><input type="text" id="idfmt-ent-expense" value="" placeholder="EXP" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
                   <div><label class="text-slate-600 block mb-0.5">Ledger</label><input type="text" id="idfmt-ent-ledger" value="" placeholder="LED" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
                   <div><label class="text-slate-600 block mb-0.5">Salary</label><input type="text" id="idfmt-ent-salary" value="" placeholder="SAL" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
+                  <div><label class="text-slate-600 block mb-0.5">CRM Enquiry</label><input type="text" id="idfmt-ent-enquiry" value="" placeholder="ENQ" oninput="renderIdFormatPreview()" class="w-full font-mono uppercase" /></div>
                 </div>
                 <div id="idfmt-sample-badges" class="flex flex-wrap gap-2 text-[10px] font-mono text-slate-600"></div>
                 <div class="flex justify-end">
@@ -3100,7 +3101,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <thead>
                   <tr>
                     <th>Order ID</th>
-                    <th>Member &amp; Student</th>
+                    <th>Member (Student)</th>
                     <th>Branch</th>
                     <th>Method</th>
                     <th>Amount</th>
@@ -3510,7 +3511,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="p-4 bg-red-50 border border-red-200 rounded-xl space-y-2 text-red-900">
                 <strong class="block font-semibold">What will be permanently destroyed:</strong>
                 <ul class="list-disc pl-5 space-y-1 text-red-800">
-                  <li>All Students, Attendance Records, Pending Admissions, Belt Exams, &amp; Custom Forms</li>
+                  <li>All Members, Attendance Records, Pending Admissions, Belt Exams, &amp; Custom Forms</li>
                   <li>All Financials, Fee Receipts, Expenses, Vendors, Ledger Entries, &amp; Support Tickets</li>
                   <li>All Non-Reserved Staff / Manager / Member Users &amp; Extra Branches (preserving only single <code>root</code>, default <code>admin</code>, and primary <code>HQ</code> branch)</li>
                   <li>All SMTP, WhatsApp, Notification, Workflow, Audit &amp; Activity Logs</li>
@@ -3592,7 +3593,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </a>
         <a href="#" data-tab="directory" data-mob-tab="directory" class="flex flex-col items-center gap-1 p-1.5 rounded-xl text-slate-500 font-medium">
           <span class="material-symbols-outlined text-xl">school</span>
-          <span class="text-[10px]">Students</span>
+          <span class="text-[10px]" data-term="member_plural">Members</span>
         </a>
       </div>
       <div id="mobile-admin-bottom-links" class="hidden flex-1 min-w-0 flex items-center justify-around">
@@ -3732,8 +3733,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Target Audience *</label>
             <select id="gnt-bulk-audience" class="w-full font-semibold">
-              <option value="all_students">All Active Students</option>
-              <option value="fee_defaulters">Students with Pending / Overdue Fees</option>
+              <option value="all_students">All Active Members</option>
+              <option value="fee_defaulters">Members with Pending / Overdue Fees</option>
               <option value="exam_candidates">Belt Exam Candidates</option>
             </select>
           </div>
@@ -4066,7 +4067,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="p-3 bg-slate-100 border-b border-slate-200 flex items-center gap-1.5 text-xs font-bold overflow-x-auto shrink-0">
         <button data-log-filter="all" class="log-filter-btn px-3 py-1.5 rounded-xl bg-red-600 text-white">All Logs</button>
         <button data-log-filter="attendance" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Attendance</button>
-        <button data-log-filter="enrollment" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Students</button>
+        <button data-log-filter="enrollment" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600" data-term="member_plural">Members</button>
         <button data-log-filter="payment" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">Financials</button>
         <button data-log-filter="system" class="log-filter-btn px-3 py-1.5 rounded-xl bg-white text-slate-600">System</button>
       </div>
@@ -4085,7 +4086,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <img id="sd-header-photo" src="" alt="Student" class="w-14 h-14 rounded-full object-cover border-2 border-red-500 shadow" />
           <div>
             <div class="flex items-center gap-2">
-              <h3 class="font-extrabold text-lg text-slate-900" id="sd-header-name">Student Name</h3>
+              <h3 class="font-extrabold text-lg text-slate-900" id="sd-header-name">Member Name</h3>
               <span id="sd-header-belt" class="belt-badge text-[10px] py-0.5 px-2">Belt</span>
             </div>
             <div class="text-xs text-slate-500 font-mono flex items-center gap-2 mt-0.5">
@@ -4195,7 +4196,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3">
           <span class="material-symbols-outlined text-amber-600 text-2xl">edit_square</span>
-          <div><h3 class="font-extrabold text-base text-slate-900">Edit Student Profile</h3><p class="text-xs text-slate-500">Update athlete records</p></div>
+          <div><h3 class="font-extrabold text-base text-slate-900">Edit Member Profile</h3><p class="text-xs text-slate-500">Update member records</p></div>
         </div>
         <button id="close-edit-student-modal" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
@@ -4237,7 +4238,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
       <form id="reset-password-form" class="space-y-3.5 text-xs">
         <div><label class="font-semibold text-slate-700 block mb-1">Current Password *</label><input type="password" id="reset-old-pass" required class="w-full" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required placeholder="Minimum 6 characters" class="w-full" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required minlength="8" autocomplete="new-password" placeholder="Min. 8 chars with upper, lower, number & symbol" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Confirm New Password *</label><input type="password" id="reset-confirm-pass" required class="w-full" /></div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" id="btn-cancel-reset-pass" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
@@ -4368,7 +4369,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3.5">
           <div class="w-12 h-12 rounded-xl bg-red-50 border border-red-200 flex items-center justify-center text-red-600 shrink-0"><span class="material-symbols-outlined text-2xl">person_add</span></div>
-          <div><h3 class="font-extrabold text-lg text-slate-900">Register New Student</h3><p class="text-xs text-slate-500 font-medium">Create Athlete Profile & Generate Digital ID Card</p></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Register New Member</h3><p class="text-xs text-slate-500 font-medium">Create a member profile and digital ID card</p></div>
         </div>
         <button id="close-add-student-modal" class="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
@@ -4380,7 +4381,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-          <label class="font-semibold text-slate-800 block text-xs">Student Profile Photo</label>
+          <label class="font-semibold text-slate-800 block text-xs">Member Profile Photo</label>
           <div class="flex items-center gap-4">
             <div class="w-16 h-16 rounded-full bg-white border border-slate-200 overflow-hidden shrink-0"><img id="photo-preview-img" src="assets/user.jpg" alt="Preview" class="w-full h-full object-cover" /></div>
             <div class="space-y-1.5 flex-1">
@@ -4470,7 +4471,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
       <form id="record-payment-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
         <div class="space-y-1.5 relative">
-          <label class="font-semibold text-slate-700 block mb-1">Search & Select Student *</label>
+          <label class="font-semibold text-slate-700 block mb-1">Search & Select Member *</label>
           <input type="text" id="pay-student-search-input" placeholder="Search student name or ID..." class="w-full" />
           <input type="hidden" id="pay-student-selected-id" />
           <div id="pay-student-suggestions-dropdown" class="hidden absolute left-0 right-0 top-16 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 max-h-56 overflow-y-auto text-xs space-y-1"></div>
@@ -4535,7 +4536,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div class="w-10 h-10 rounded-xl bg-red-100 border border-red-200 flex items-center justify-center text-red-600"><span class="material-symbols-outlined text-2xl">how_to_reg</span></div>
           <div>
             <h3 class="font-extrabold text-lg text-slate-900 flex items-center gap-2">
-              <span>Online Student Admissions</span>
+              <span>Online Member Admissions</span>
               <span id="adm-modal-count-badge" class="bg-red-600 text-white font-mono text-[10px] font-extrabold px-2 py-0.5 rounded-full">0 Pending</span>
             </h3>
             <p class="text-xs text-slate-500">Verification & Enrollment Approval Workflow</p>
@@ -4576,7 +4577,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-xl bg-blue-100 border border-blue-200 flex items-center justify-center text-blue-600"><span class="material-symbols-outlined text-2xl">table_view</span></div>
-          <div><h3 class="font-extrabold text-lg text-slate-900">Bulk Student CSV Import Verification</h3><p class="text-xs text-slate-500">Validate records before committing to database</p></div>
+          <div><h3 class="font-extrabold text-lg text-slate-900">Bulk Member CSV Import Verification</h3><p class="text-xs text-slate-500">Validate records before committing to database</p></div>
         </div>
         <button id="close-csv-modal" class="p-2 rounded-xl bg-slate-200/80 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
@@ -4597,7 +4598,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
       <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
         <button id="btn-cancel-csv-import" class="px-5 py-2.5 bg-white text-slate-700 font-bold text-xs rounded-xl border border-slate-200">Cancel</button>
-        <button id="btn-confirm-csv-import" class="px-6 py-2.5 bg-red-600 text-white font-extrabold text-xs rounded-xl shadow flex items-center gap-2"><span class="material-symbols-outlined text-base">cloud_upload</span><span id="btn-confirm-csv-label">Import Valid Students</span></button>
+        <button id="btn-confirm-csv-import" class="px-6 py-2.5 bg-red-600 text-white font-extrabold text-xs rounded-xl shadow flex items-center gap-2"><span class="material-symbols-outlined text-base">cloud_upload</span><span id="btn-confirm-csv-label">Import Valid Members</span></button>
       </div>
     </div>
   </div>
@@ -4614,7 +4615,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
       <form id="header-send-email-form" class="p-6 overflow-y-auto space-y-4 text-xs flex-1">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><label class="font-bold text-slate-700 block mb-1">Recipient Student *</label><select id="send-email-student-select" class="w-full font-bold"></select></div>
+          <div><label class="font-bold text-slate-700 block mb-1">Recipient Member *</label><select id="send-email-student-select" class="w-full font-bold"></select></div>
           <div><label class="font-bold text-slate-700 block mb-1">Template / Category *</label><select id="send-email-category-select" class="w-full font-bold"></select></div>
           <div><label class="font-bold text-slate-700 block mb-1">Recipient Name *</label><input type="text" id="send-email-target-name" required class="w-full" /></div>
           <div><label class="font-bold text-slate-700 block mb-1">Recipient Email *</label><input type="email" id="send-email-target-email" required class="w-full font-mono" /></div>

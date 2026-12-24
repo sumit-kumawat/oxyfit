@@ -204,6 +204,20 @@ if (!$isPublicApiPath && !getCurrentUser()) {
     jsonError('Unauthorized. Session expired or invalid token.', 401);
 }
 
+// Forced password change is enforced server-side: until the initial/reset password is replaced,
+// the session may read data but cannot perform any state-changing action.
+if (!$isPublicApiPath && !in_array($method, ['GET', 'HEAD'], true)) {
+    $gateUser = getCurrentUser();
+    $passwordChangePaths = ['/auth/change-password', '/logout', '/auth/step-up', '/login/mfa'];
+    if ($gateUser && !empty($gateUser['mustChangePassword']) && !in_array($path, $passwordChangePaths, true)) {
+        jsonResponse([
+            'success' => false,
+            'error' => 'You must change your password before making changes.',
+            'code' => 'password_change_required',
+        ], 403);
+    }
+}
+
 // Route Dispatch Pipeline
 require_once __DIR__ . '/routes/public.php';
 require_once __DIR__ . '/routes/core.php';

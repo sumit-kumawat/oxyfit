@@ -639,6 +639,12 @@ function handleCoreRoutes($path, $method) {
                 'incomeByDate' => $incomeByDate,
                 'incomeByMethod' => $incomeByMethod
             ];
+            if (!oxyfitCanViewTotalIncome($user)) {
+                foreach (['totalRevenue', 'revenueToday', 'revenueThisMonth', 'incomeByDate', 'incomeByMethod'] as $incomeKey) {
+                    unset($globalOverview[$incomeKey]);
+                }
+                $globalOverview['incomeRestricted'] = true;
+            }
 
             $schedules = [];
             try {
@@ -739,8 +745,8 @@ function handleCoreRoutes($path, $method) {
                     $insStmt = $tx->prepare("INSERT INTO students (id, institutionId, studentId, name, firstName, middleName, lastName, gender, dob, belt, phone, email, emergName, emergPhone, address, city, state, pincode, avatar, accountStatus, branchId, joinDate, matHours, monthlyFee, status, createdAt, updatedAt, membershipPlan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                     foreach ($body['students'] as $s) {
                         if (!is_array($s)) continue;
-                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
-                        if ($brId === '') $brId = 'HQ';
+                        $brId = trim((string)($s['branchId'] ?? ($user['branchId'] ?? '')));
+                        if ($brId === '') $brId = oxyfitResolveDefaultBranchId($tx, $instId);
                         $guardBranch($brId);
                         $reqSid = trim((string)($s['studentId'] ?? ''));
                         $reqId = trim((string)($s['id'] ?? ''));
@@ -812,8 +818,8 @@ function handleCoreRoutes($path, $method) {
                     $attIdLookup = $tx->prepare("SELECT id FROM attendance WHERE institutionId = ? AND id = ? LIMIT 1");
                     foreach ($body['attendance'] as $a) {
                         if (!is_array($a)) continue;
-                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
-                        if ($brId === '') $brId = 'HQ';
+                        $brId = trim((string)($a['branchId'] ?? ($user['branchId'] ?? '')));
+                        if ($brId === '') $brId = oxyfitResolveDefaultBranchId($tx, $instId);
                         $guardBranch($brId);
                         $date = trim((string)($a['date'] ?? date('Y-m-d')));
                         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) continue;
@@ -882,8 +888,8 @@ function handleCoreRoutes($path, $method) {
                         if ($invId === '') continue;
                         $finChk->execute([$instId, $invId, $invId]);
                         if ($finChk->fetch()) continue;
-                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId))));
-                        if ($brId === '') $brId = 'HQ';
+                        $brId = trim((string)($f['branchId'] ?? ($user['branchId'] ?? '')));
+                        if ($brId === '') $brId = oxyfitResolveDefaultBranchId($tx, $instId);
                         $guardBranch($brId);
                         $studentId = trim((string)($f['studentId'] ?? ''));
                         $studentName = trim((string)($f['studentName'] ?? ''));
@@ -1181,15 +1187,12 @@ function handleCoreRoutes($path, $method) {
 
             $serialCode = strtoupper(trim((string)($body['serialCode'] ?? ($existingRow['serialCode'] ?? ''))));
             if ($serialCode === '') {
-                if (strcasecmp($code, 'HQ') === 0 || strcasecmp($id, 'HQ') === 0) {
-                    $serialCode = 'B001';
-                } else {
-                    $cntBStmt = $db->prepare("SELECT COUNT(*) FROM branches WHERE institutionId = ?");
-                    $cntBStmt->execute([$instId]);
-                    $cntB = (int)$cntBStmt->fetchColumn();
-                    $idCfg = getEcosystemIdConfig($db);
-                    $serialCode = ($idCfg['branchPrefix'] ?? 'B') . str_pad((string)($cntB + 1), (int)($idCfg['branchDigits'] ?? 3), '0', STR_PAD_LEFT);
-                }
+                $idCfg = getEcosystemIdConfig($db);
+                $cntBStmt = $db->prepare("SELECT COUNT(*) FROM branches WHERE institutionId = ?");
+                $cntBStmt->execute([$instId]);
+                $branchCount = (int)$cntBStmt->fetchColumn();
+                $seq = !empty($existingRow['isDefault']) ? 1 : ($isUpdate ? max(1, $branchCount) : $branchCount + 1);
+                $serialCode = ($idCfg['branchPrefix'] ?? 'B') . str_pad((string)$seq, (int)($idCfg['branchDigits'] ?? 3), '0', STR_PAD_LEFT);
             }
             // Non-ROOT cannot rewrite serial identity either
             if ($isUpdate && !isRootUser($user)) {
@@ -1260,17 +1263,20 @@ function handleCoreRoutes($path, $method) {
         if ($method === 'DELETE') {
             $user = requireRoot();
             $id = trim($_GET['id'] ?? '');
-            if ($id === '' || $id === 'HQ') {
-                jsonError('Cannot delete primary HQ branch.');
+            if ($id === '') {
+                jsonError('Branch ID is required.');
             }
             $instId = trim($_GET['institutionId'] ?? '');
             $findStmt = $instId !== ''
-                ? $db->prepare("SELECT id, institutionId, code FROM branches WHERE id = ? AND institutionId = ?")
-                : $db->prepare("SELECT id, institutionId, code FROM branches WHERE id = ?");
+                ? $db->prepare("SELECT id, institutionId, code, isDefault FROM branches WHERE id = ? AND institutionId = ?")
+                : $db->prepare("SELECT id, institutionId, code, isDefault FROM branches WHERE id = ?");
             $findStmt->execute($instId !== '' ? [$id, $instId] : [$id]);
             $branchRow = $findStmt->fetch();
             if (!$branchRow) {
                 jsonError('Branch not found.', 404);
+            }
+            if ((int)($branchRow['isDefault'] ?? 0) === 1) {
+                jsonError('Cannot delete the organisation\'s default branch. Set another branch as default first.');
             }
             $remInst = $branchRow['institutionId'] ?: ($user['institutionId'] ?? 'inst_default');
             $branchCode = $branchRow['code'] ?: $branchRow['id'];
@@ -1386,8 +1392,8 @@ function handleCoreRoutes($path, $method) {
         $user = requireRoot();
         $body = getJsonBody();
         $id = trim((string)($body['id'] ?? $body['branchId'] ?? ''));
-        if ($id === '' || $id === 'HQ') {
-            jsonError('Cannot disable primary HQ branch.');
+        if ($id === '') {
+            jsonError('Branch ID is required.');
         }
         $status = strtolower(trim((string)($body['status'] ?? 'active'))) === 'inactive' ? 'inactive' : 'active';
         $instFilter = trim((string)($body['institutionId'] ?? ''));
@@ -1401,6 +1407,13 @@ function handleCoreRoutes($path, $method) {
         $branchTarget = $findStmt->fetch();
         if (!$branchTarget) {
             jsonError('Branch not found.', 404);
+        }
+        if ($status === 'inactive') {
+            $defChk = $db->prepare("SELECT isDefault FROM branches WHERE id = ? AND institutionId = ?");
+            $defChk->execute([$branchTarget['id'], $branchTarget['institutionId']]);
+            if ((int)$defChk->fetchColumn() === 1) {
+                jsonError('Cannot disable the organisation\'s default branch. Set another branch as default first.');
+            }
         }
         $db->prepare("UPDATE branches SET status = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
            ->execute([$status, date('c'), $branchTarget['id'], $branchTarget['institutionId']]);
