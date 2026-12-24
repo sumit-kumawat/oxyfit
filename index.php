@@ -2587,8 +2587,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <p class="text-xs text-slate-500">Review newly registered members before they gain access to portal features.</p>
                 </div>
               </div>
-              <button type="button" onclick="loadMemberApprovalsSection()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 inline-flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-sm">refresh</span>
+              <button type="button" onclick="loadMemberApprovalsSection()" class="oxy-btn-refresh">
+                <span class="material-symbols-outlined">refresh</span>
                 <span>Refresh</span>
               </button>
             </div>
@@ -2818,8 +2818,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-sm">campaign</span>
                   <span>Bulk Broadcast</span>
                 </button>
-                <button type="button" onclick="loadNotificationsCenter()" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center gap-1">
-                  <span class="material-symbols-outlined text-sm">refresh</span>
+                <button type="button" onclick="loadNotificationsCenter()" class="oxy-btn-refresh">
+                  <span class="material-symbols-outlined">refresh</span>
                   <span>Refresh</span>
                 </button>
               </div>
@@ -3116,11 +3116,12 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <option value="resolved">Resolved</option>
                   <option value="closed">Closed</option>
                 </select>
+                <button type="button" onclick="loadSupportTickets('admin')" class="oxy-btn-refresh"><span class="material-symbols-outlined">refresh</span>Refresh</button>
                 <button type="button" data-perm="support:create" onclick="openCreateSupportTicketModal('admin')" class="action-btn-write px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-xl shadow">+ Create Ticket</button>
               </div>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
-              <table class="w-full text-left text-xs">
+            <div class="table-scroll-container border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs oxy-data-table">
                 <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                   <tr>
                     <th class="py-2.5 px-4">Ticket ID</th>
@@ -3181,10 +3182,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-blue-600">outgoing_mail</span>
                   <span>Email Delivery Logs & Retry Console</span>
                 </h3>
+                <p class="text-xs text-slate-500">Outbound mail history with preview and one-click retry for failed deliveries.</p>
               </div>
               <div class="flex items-center gap-2">
-                <button type="button" onclick="loadAdminEmailLogs()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1">
-                  <span class="material-symbols-outlined text-sm">refresh</span>
+                <button type="button" onclick="loadAdminEmailLogs()" class="oxy-btn-refresh">
+                  <span class="material-symbols-outlined">refresh</span>
                   <span>Refresh</span>
                 </button>
                 <button type="button" onclick="clearAllEmailLogs()" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-xs rounded-xl flex items-center gap-1">
@@ -3336,8 +3338,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <p class="text-xs text-slate-500" id="logs-isolation-hint">Centralised audit, security, activity, communication & background job logs.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="loadSystemLogsTab(appState.activeLogsTab || 'overview')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-lg flex items-center gap-1">
-                  <span class="material-symbols-outlined text-sm">refresh</span>
+                <button type="button" onclick="loadSystemLogsTab(appState.activeLogsTab || 'overview')" class="oxy-btn-refresh">
+                  <span class="material-symbols-outlined">refresh</span>
                   <span>Refresh</span>
                 </button>
                 <button type="button" onclick="exportSystemLogs('csv')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg flex items-center gap-1">

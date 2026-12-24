@@ -4738,7 +4738,9 @@ function renderFinancials() {
       <td class="py-3.5 px-6 text-red-600 font-bold">- ₹${Number(f.discount || 0).toLocaleString('en-IN')}</td>
       <td class="py-3.5 px-6 font-extrabold text-emerald-700">₹${Number(f.finalPaid ?? f.amount ?? 0).toLocaleString('en-IN')}</td>
       <td class="py-3.5 px-6"><span class="status-badge status-paid">${escHtml(f.status || 'Paid')}</span></td>
-      <td class="py-3.5 px-6 text-right"><button onclick="openReceiptModal('${escHtml(f.id)}')" class="px-3 py-1 bg-red-50 text-red-600 border border-red-200 font-bold text-[10px] rounded-full">View Receipt</button></td>
+      <td class="py-3.5 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([{ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtml(f.id)}')` }])}
+      </td>
     </tr>
   `).join('');
 }
