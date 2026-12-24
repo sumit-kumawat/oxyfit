@@ -536,38 +536,104 @@ function logActivity($title, $subtitle, $type = 'system', $user = '', $action = 
     } catch (Throwable $e) {}
 }
 
+/**
+ * Resolve a durable actor identity snapshot from the users table when possible.
+ * Historical audits keep these snapshotted fields even if the account is later renamed.
+ */
+function resolveAuditActorSnapshot(?array $actor, ?PDO $db = null): array {
+    $snapshot = [
+        'id' => $actor['id'] ?? null,
+        'username' => trim((string)($actor['username'] ?? 'system')) ?: 'system',
+        'name' => trim((string)($actor['name'] ?? '')),
+        'role' => trim((string)($actor['role'] ?? 'system')) ?: 'system',
+        'institutionId' => $actor['institutionId'] ?? 'inst_default',
+        'branchId' => $actor['activeBranchId'] ?? ($actor['branchId'] ?? 'HQ'),
+    ];
+    if (!$db || empty($snapshot['id'])) {
+        return $snapshot;
+    }
+    try {
+        $stmt = $db->prepare("SELECT id, username, name, role, institutionId, branchId FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([(string)$snapshot['id']]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            $snapshot['id'] = $row['id'];
+            $snapshot['username'] = trim((string)($row['username'] ?? $snapshot['username'])) ?: $snapshot['username'];
+            $snapshot['name'] = trim((string)($row['name'] ?? $snapshot['name']));
+            $snapshot['role'] = trim((string)($row['role'] ?? $snapshot['role'])) ?: $snapshot['role'];
+            if (empty($actor['institutionId'])) {
+                $snapshot['institutionId'] = $row['institutionId'] ?? $snapshot['institutionId'];
+            }
+            if (empty($actor['activeBranchId']) && empty($actor['branchId'])) {
+                $snapshot['branchId'] = $row['branchId'] ?? $snapshot['branchId'];
+            }
+        }
+    } catch (Throwable $e) {
+        // Keep in-memory actor fields if the lookup fails.
+    }
+    return $snapshot;
+}
+
 // Comprehensive Audit Trail Logging
 function logAudit($module, $action, $entityType, $entityId, $summary, $details = [], $actor = null, $institutionId = null, $branchId = null) {
     $db = getDB();
     if (!$db) return;
     $id = generateUuid('aud');
-    $instId = $institutionId ?: ($actor['institutionId'] ?? 'inst_default');
-    $brId = $branchId ?: ($actor['activeBranchId'] ?? ($actor['branchId'] ?? 'HQ'));
-    $actorId = $actor['id'] ?? null;
-    $actorUsername = $actor['username'] ?? 'system';
-    $actorRole = $actor['role'] ?? 'system';
+    $snap = resolveAuditActorSnapshot(is_array($actor) ? $actor : null, $db);
+    $instId = $institutionId ?: ($snap['institutionId'] ?? 'inst_default');
+    $brId = $branchId ?: ($snap['branchId'] ?? 'HQ');
+    $actorId = $snap['id'];
+    $actorUsername = $snap['username'] ?? 'system';
+    $actorName = $snap['name'] ?? '';
+    $actorRole = $snap['role'] ?? 'system';
     $isPrivateRoot = (strtolower((string)$actorUsername) === 'root' || in_array(strtolower((string)$actorRole), ['root', 'super_admin'], true)) ? 1 : 0;
 
+    $detailsArr = is_array($details) ? $details : ['note' => (string)$details];
+    $status = strtolower(trim((string)($detailsArr['status'] ?? ($detailsArr['result'] ?? 'success'))));
+    if (!in_array($status, ['success', 'failure', 'failed', 'denied', 'pending', 'error'], true)) {
+        $status = 'success';
+    }
+    if (in_array($status, ['failed', 'denied', 'error'], true)) {
+        $status = 'failure';
+    }
+    $tz = date_default_timezone_get() ?: 'UTC';
+    $detailsArr['actorSnapshot'] = [
+        'userId' => $actorId,
+        'username' => $actorUsername,
+        'name' => $actorName,
+        'role' => $actorRole,
+        'institutionId' => $instId,
+        'branchId' => $brId,
+    ];
+    $detailsArr['timezone'] = $detailsArr['timezone'] ?? $tz;
+    $detailsArr['status'] = $status;
+    if (!isset($detailsArr['sessionId']) && !empty($_SESSION['token'])) {
+        $detailsArr['sessionId'] = substr(hash('sha256', (string)$_SESSION['token']), 0, 16);
+    }
+
     try {
-        $stmt = $db->prepare("INSERT INTO audit_logs (id, institutionId, branchId, actorUserId, actorUsername, actorRole, module, action, entityType, entityId, summary, detailsJson, ipAddress, userAgent, isPrivateRoot, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([
-            $id,
-            $instId,
-            $brId,
-            $actorId,
-            $actorUsername,
-            $actorRole,
-            $module,
-            $action,
-            $entityType,
-            (string)$entityId,
-            $summary,
-            json_encode($details),
-            getClientIp(),
-            getClientUserAgent(),
-            $isPrivateRoot,
-            date('c')
-        ]);
+        $cols = 'id, institutionId, branchId, actorUserId, actorUsername, actorRole, module, action, entityType, entityId, summary, detailsJson, ipAddress, userAgent, isPrivateRoot, createdAt';
+        $vals = [
+            $id, $instId, $brId, $actorId, $actorUsername, $actorRole,
+            $module, $action, $entityType, (string)$entityId, $summary,
+            json_encode($detailsArr, JSON_UNESCAPED_UNICODE),
+            getClientIp(), getClientUserAgent(), $isPrivateRoot, date('c')
+        ];
+        // Prefer enriched columns when migration has added them.
+        try {
+            $db->prepare("INSERT INTO audit_logs (id, institutionId, branchId, actorUserId, actorUsername, actorName, actorRole, module, action, entityType, entityId, summary, detailsJson, status, timezone, ipAddress, userAgent, isPrivateRoot, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                ->execute([
+                    $id, $instId, $brId, $actorId, $actorUsername, $actorName, $actorRole,
+                    $module, $action, $entityType, (string)$entityId, $summary,
+                    json_encode($detailsArr, JSON_UNESCAPED_UNICODE),
+                    $status, $tz, getClientIp(), getClientUserAgent(), $isPrivateRoot, date('c')
+                ]);
+            return;
+        } catch (Throwable $colErr) {
+            // Fall back to legacy schema.
+        }
+        $stmt = $db->prepare("INSERT INTO audit_logs ({$cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute($vals);
     } catch (Throwable $e) {
         error_log('[Audit Log Warning] ' . $e->getMessage());
     }
@@ -1416,6 +1482,15 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $googleClientSecretPlain = $googleClientSecretRaw !== '' ? oxyfitDecryptSecret($googleClientSecretRaw) : '';
     $googleLoginReady = $googleEnabled && $googleClientId !== '' && $googleClientSecretPlain !== '';
 
+    // Read OIDC flags from the already-loaded config map (avoid oidcGetProviderConfig → branding recursion).
+    $oidcIssuer = rtrim(trim((string)($cfg['oidc_issuer'] ?? '')), '/');
+    $oidcClientId = trim((string)($cfg['oidc_client_id'] ?? ''));
+    $oidcSecretEnc = (string)($cfg['oidc_client_secret'] ?? '');
+    $oidcSecretPlain = $oidcSecretEnc !== '' ? oxyfitDecryptSecret($oidcSecretEnc) : '';
+    $oidcFlag = filter_var($cfg['oidc_enabled'] ?? '0', FILTER_VALIDATE_BOOLEAN);
+    $oidcEnabled = $oidcFlag && $oidcIssuer !== '' && $oidcClientId !== '' && $oidcSecretPlain !== '';
+    $oidcProviderLabel = trim((string)($cfg['oidc_provider_label'] ?? 'OpenID Connect')) ?: 'OpenID Connect';
+
     $businessCategory = normalizeBusinessCategoryId($cfg['businessCategory'] ?? ($inst['businessCategory'] ?? 'martial_arts'));
     $terminology = resolveInstitutionTerminology($inst ?: [], $cfg);
     $enabledModules = resolveInstitutionEnabledModules($inst ?: [], $cfg);
@@ -1486,6 +1561,8 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'googleLoginConfigured' => $googleLoginReady,
         'googleClientId' => $googleLoginReady ? $googleClientId : '',
         'googleRedirectUri' => $siteUrl . '/api/auth/google/callback',
+        'oidcEnabled' => $oidcEnabled,
+        'oidcProviderLabel' => $oidcProviderLabel,
     ];
 
     if ($includeSecrets) {
@@ -1562,6 +1639,8 @@ function getPublicBrandingPayload(?PDO $db = null) {
         'googleOAuthEnabled' => $b['googleOAuthEnabled'],
         'googleClientId' => $b['googleClientId'],
         'googleRedirectUri' => $b['googleRedirectUri'],
+        'oidcEnabled' => !empty($b['oidcEnabled']),
+        'oidcProviderLabel' => $b['oidcProviderLabel'] ?? 'OpenID Connect',
     ];
 }
 

@@ -191,6 +191,7 @@ $publicExactPaths = [
     '/public/contact', '/public/enquiry',
     '/login', '/login/mfa', '/logout', '/verify-session',
     '/auth/google/start', '/auth/google/callback', '/auth/google/exchange', '/auth/google/signup',
+    '/auth/oidc/start', '/auth/oidc/callback', '/auth/oidc/exchange',
 ];
 $publicPrefixes = ['/public/verify-athlete', '/public/candidate-details'];
 $isPublicApiPath = in_array($path, $publicExactPaths, true) || $isPaymentCallbackPath;

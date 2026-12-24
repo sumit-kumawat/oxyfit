@@ -569,6 +569,7 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   `branchId` VARCHAR(50) DEFAULT 'HQ',
   `actorUserId` VARCHAR(50) NULL,
   `actorUsername` VARCHAR(100) NULL,
+  `actorName` VARCHAR(150) NULL,
   `actorRole` VARCHAR(50) NULL,
   `module` VARCHAR(80) NOT NULL,
   `action` VARCHAR(80) NOT NULL,
@@ -576,12 +577,15 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   `entityId` VARCHAR(80) NULL,
   `summary` TEXT NOT NULL,
   `detailsJson` LONGTEXT NULL,
+  `status` VARCHAR(20) DEFAULT 'success',
+  `timezone` VARCHAR(64) NULL,
   `ipAddress` VARCHAR(60) NULL,
   `userAgent` VARCHAR(255) NULL,
   `isPrivateRoot` TINYINT(1) DEFAULT 0,
   `createdAt` VARCHAR(100) NOT NULL,
   INDEX `idx_audit_inst_mod` (`institutionId`, `module`),
-  INDEX `idx_audit_created` (`createdAt`)
+  INDEX `idx_audit_created` (`createdAt`),
+  INDEX `idx_audit_actor` (`actorUsername`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `sessions` (

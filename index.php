@@ -33,6 +33,8 @@ $showNewAdmissionLoginLink = !empty($initialNewAdmissionGate['enabled']);
 $brand = getSiteBrandingConfig(getDB(), 'inst_default', false);
 $esc = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
+$oidcSignInEnabled = !empty($brand['oidcEnabled']);
+$oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect')) ?: 'OpenID Connect';
 ?>
 <!DOCTYPE html>
 <html class="light" lang="en">
@@ -112,27 +114,34 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
         <div id="login-reset-success" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center"></div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Username or Email</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="login-username">Username or Email</label>
           <input type="text" id="login-username" required autocomplete="username" placeholder="Enter your username"
             class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
         </div>
 
         <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="block text-xs font-semibold text-slate-700">Password</label>
-            <button type="button" id="link-forgot-password" class="text-[11px] font-semibold text-red-600 hover:text-red-700">Forgot password?</button>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="login-password">Password</label>
+          <div class="relative">
+            <input type="password" id="login-password" required autocomplete="current-password" placeholder="Enter your password"
+              class="w-full px-3.5 py-2.5 pr-11 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+            <button type="button" id="btn-toggle-login-password" class="absolute inset-y-0 right-0 px-3 text-slate-500 hover:text-slate-800" aria-label="Show password" title="Show password">
+              <span class="material-symbols-outlined text-base" id="icon-toggle-login-password">visibility</span>
+            </button>
           </div>
-          <input type="password" id="login-password" required autocomplete="current-password" placeholder="Enter your password"
-            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
         </div>
 
         <div id="login-mfa-wrap" class="hidden">
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Authentication code</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-1" for="login-mfa-code">Authentication code</label>
           <input type="text" id="login-mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit MFA code"
             class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
           <input type="hidden" id="login-mfa-token" value="" />
           <p class="mt-1 text-[11px] text-slate-500">Enter the code from your authenticator app.</p>
         </div>
+
+        <label class="flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="login-remember" class="oxy-check" />
+          <span class="text-xs font-medium text-slate-600">Remember me on this device</span>
+        </label>
 
         <button type="submit" id="btn-login-submit"
           class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
@@ -140,15 +149,16 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
           <span>Sign In to Portal</span>
         </button>
 
-<?php if ($googleSignInEnabled): ?>
-        <div class="pt-1">
+<?php if ($googleSignInEnabled || $oidcSignInEnabled): ?>
+        <div class="pt-1 space-y-2">
           <div class="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             <span class="flex-1 border-t border-slate-200"></span>
             <span>or</span>
             <span class="flex-1 border-t border-slate-200"></span>
           </div>
+<?php if ($googleSignInEnabled): ?>
           <button type="button" id="btn-google-login"
-            class="mt-3 w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+            class="w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-2">
             <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" aria-hidden="true">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
               <path fill="#34A853" d="M12 23c2.97 0 5.46-.99 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/>
@@ -157,16 +167,30 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             </svg>
             <span>Continue with Google</span>
           </button>
+<?php endif; ?>
+<?php if ($oidcSignInEnabled): ?>
+          <button type="button" id="btn-oidc-login"
+            class="w-full py-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-base text-indigo-600">fingerprint</span>
+            <span>Continue with <?= $esc($oidcSignInLabel) ?></span>
+          </button>
+<?php endif; ?>
         </div>
 <?php endif; ?>
 
+        <div class="pt-1 text-center">
+          <button type="button" id="link-forgot-password" class="text-[11px] font-semibold text-red-600 hover:text-red-700 underline-offset-2 hover:underline" tabindex="-1">
+            Forgot password?
+          </button>
+        </div>
+
         <div id="login-public-links" class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center<?= ($showBeltExamLoginLink || $showNewAdmissionLoginLink) ? '' : ' hidden' ?>">
-          <a id="login-new-admission-link" href="/admission" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-new-admission-link" href="/admission" tabindex="-1" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">person_add</span>
             <span>New Admission</span>
           </a>
           <span id="login-belt-exam-sep" class="<?= ($showBeltExamLoginLink && $showNewAdmissionLoginLink) ? '' : 'hidden' ?> text-slate-300">|</span>
-          <a id="login-belt-exam-link" href="/belt-exam" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-belt-exam-link" href="/belt-exam" tabindex="-1" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span>Belt Exam Portal</span>
           </a>
@@ -2383,6 +2407,48 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 <div class="flex items-center gap-2">
                   <span class="text-[10px] font-semibold text-slate-500 shrink-0">Redirect URI to register in Google Cloud Console:</span>
                   <code id="google-redirect-uri-display" class="font-mono text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 truncate"><?= $esc($brand['siteUrl']) ?>/api/auth/google/callback</code>
+                </div>
+              </div>
+
+              <div class="p-3.5 bg-indigo-50/60 border border-indigo-100 rounded-xl space-y-3">
+                <div class="text-[11px] font-semibold text-indigo-800 flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">hub</span>
+                  <span>Generic OIDC (Microsoft Entra ID &amp; compatible IdPs)</span>
+                </div>
+                <p class="text-[11px] text-slate-600">Uses authorization code + PKCE, discovery, state/nonce and ID-token validation. Never auto-provisions ROOT accounts.</p>
+                <div class="flex items-center gap-2">
+                  <input type="checkbox" id="cfg-oidc-enabled" class="oxy-check" />
+                  <label for="cfg-oidc-enabled" class="font-semibold text-slate-700 cursor-pointer">Enable generic OIDC provider</label>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="sm:col-span-2">
+                    <label class="font-semibold text-slate-700 block mb-1">Issuer URL</label>
+                    <input type="url" id="cfg-oidc-issuer" class="w-full font-mono" placeholder="https://login.microsoftonline.com/{tenant}/v2.0" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Client ID</label>
+                    <input type="text" id="cfg-oidc-client-id" class="w-full font-mono" placeholder="Application (client) ID" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Client Secret</label>
+                    <input type="password" id="cfg-oidc-client-secret" class="w-full font-mono" placeholder="••••••••" autocomplete="off" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Button label</label>
+                    <input type="text" id="cfg-oidc-label" class="w-full" placeholder="Sign in with Microsoft" maxlength="80" />
+                  </div>
+                  <div>
+                    <label class="font-semibold text-slate-700 block mb-1">Scopes</label>
+                    <input type="text" id="cfg-oidc-scopes" class="w-full font-mono" placeholder="openid email profile" />
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[10px] font-semibold text-slate-500 shrink-0">Redirect URI:</span>
+                  <code id="oidc-redirect-uri-display" class="font-mono text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 truncate"><?= $esc($brand['siteUrl']) ?>/api/auth/oidc/callback</code>
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700 block mb-1">Confirm ROOT password to save OIDC secrets</label>
+                  <input type="password" id="cfg-oidc-confirm-password" class="w-full" autocomplete="current-password" placeholder="Required when changing OIDC secrets" />
                 </div>
               </div>
               <div class="pt-2">

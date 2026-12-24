@@ -1,0 +1,144 @@
+<?php
+/**
+ * Secure localhost development detection for OxyFit.
+ *
+ * Default ROOT/ADMIN passwords (Adm1n@123) may ONLY be applied when this
+ * function returns true. Detection uses request host + server address —
+ * never a user-editable "I am local" flag alone.
+ */
+
+function oxyfitIsLoopbackHost(?string $host): bool {
+    $host = strtolower(trim((string)$host));
+    if ($host === '') {
+        return false;
+    }
+    // Strip port
+    if (strpos($host, ':') !== false && strpos($host, ']') === false) {
+        $host = explode(':', $host, 2)[0];
+    }
+    $host = trim($host, '[]');
+    if (in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+        return true;
+    }
+    // 127.0.0.0/8
+    if (preg_match('/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/', $host)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * True only when both the HTTP Host and the server bind address look like loopback,
+ * OR when running under PHP CLI built-in server bound to 127.0.0.1 / ::1.
+ */
+function oxyfitIsLocalDevelopmentEnvironment(): bool {
+    // Explicit production override — never treat as local.
+    $forceProd = strtolower(trim((string)(getenv('OXYFIT_ENV') ?: ($_ENV['OXYFIT_ENV'] ?? ''))));
+    if (in_array($forceProd, ['production', 'prod', 'staging', 'live'], true)) {
+        return false;
+    }
+
+    $httpHost = (string)($_SERVER['HTTP_HOST'] ?? '');
+    $serverName = (string)($_SERVER['SERVER_NAME'] ?? '');
+    $serverAddr = (string)($_SERVER['SERVER_ADDR'] ?? '');
+    $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+
+    $hostOk = oxyfitIsLoopbackHost($httpHost) || oxyfitIsLoopbackHost($serverName);
+    $addrOk = oxyfitIsLoopbackHost($serverAddr) || $serverAddr === '' || $serverAddr === '0.0.0.0';
+    // Built-in PHP server often reports SERVER_ADDR as empty; require remote also loopback.
+    $remoteOk = oxyfitIsLoopbackHost($remoteAddr) || php_sapi_name() === 'cli';
+
+    if ($hostOk && $addrOk && $remoteOk) {
+        return true;
+    }
+
+    // CLI / local tooling without HTTP context
+    if (php_sapi_name() === 'cli' && empty($_SERVER['HTTP_HOST'])) {
+        // Only allow when not marked production.
+        return $forceProd === '' || $forceProd === 'local' || $forceProd === 'development' || $forceProd === 'dev';
+    }
+
+    return false;
+}
+
+/** Well-known local-only bootstrap password — NEVER used outside localhost. */
+function oxyfitLocalDevDefaultPassword(): string {
+    return 'Adm1n@123';
+}
+
+/**
+ * Apply localhost-only default credentials for root/admin when:
+ * - Environment is confirmed local
+ * - Account exists
+ * - Account still has mustChangePassword OR was never given a custom password marker
+ *
+ * Returns notes for logging (never return the password to HTTP clients in production paths).
+ */
+function oxyfitEnsureLocalDevDefaultAccounts(PDO $pdo): array {
+    if (!oxyfitIsLocalDevelopmentEnvironment()) {
+        return ['applied' => false, 'reason' => 'not_localhost'];
+    }
+    // Explicit env credentials or test harness — never clobber with Adm1n@123.
+    $envFlag = strtolower(trim((string)(getenv('OXYFIT_ENV') ?: ($_ENV['OXYFIT_ENV'] ?? ''))));
+    if (in_array($envFlag, ['test', 'testing', 'ci'], true)) {
+        return ['applied' => false, 'reason' => 'test_env'];
+    }
+    $hasEnvRoot = (getenv('OXYFIT_ROOT_PASSWORD') !== false && trim((string)getenv('OXYFIT_ROOT_PASSWORD')) !== '')
+        || (!empty($_ENV['OXYFIT_ROOT_PASSWORD']));
+    $hasEnvAdmin = (getenv('OXYFIT_ADMIN_PASSWORD') !== false && trim((string)getenv('OXYFIT_ADMIN_PASSWORD')) !== '')
+        || (!empty($_ENV['OXYFIT_ADMIN_PASSWORD']));
+    if ($hasEnvRoot || $hasEnvAdmin) {
+        return ['applied' => false, 'reason' => 'env_credentials_present'];
+    }
+    if (!function_exists('oxyfitHashPassword')) {
+        require_once __DIR__ . '/security_policy.php';
+    }
+    $plain = oxyfitLocalDevDefaultPassword();
+    $now = date('c');
+    $applied = [];
+
+    foreach ([['root', 'root_0'], ['admin', '1']] as [$username, $fallbackId]) {
+        $stmt = $pdo->prepare("SELECT id, username, role, password, mustChangePassword, passwordChangedAt FROM users WHERE LOWER(username) = ? LIMIT 1");
+        $stmt->execute([$username]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            continue;
+        }
+        // Only set the well-known local password when:
+        // - account still requires a change, OR
+        // - marker is pending, OR
+        // - marker never applied and password was never rotated (fresh/legacy local bootstrap).
+        $must = (int)($row['mustChangePassword'] ?? 0) === 1;
+        $neverRotated = empty($row['passwordChangedAt']);
+        $markerKey = 'local_dev_default_' . $username;
+        $marker = '';
+        try {
+            $mStmt = $pdo->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
+            $mStmt->execute([$markerKey]);
+            $marker = (string)$mStmt->fetchColumn();
+        } catch (Throwable $e) {
+        }
+        if ($marker === 'applied') {
+            continue;
+        }
+        if (!$must && $marker !== 'pending' && !($marker === '' && $neverRotated)) {
+            continue;
+        }
+        $hash = oxyfitHashPassword($plain);
+        $pdo->prepare("UPDATE users SET password = ?, mustChangePassword = 1, passwordChangedAt = NULL, updatedAt = ? WHERE id = ?")
+            ->execute([$hash, $now, $row['id']]);
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $sql = $driver === 'mysql'
+            ? "INSERT INTO config (`key`, `value`) VALUES (?, 'applied') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+            : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, 'applied')";
+        $pdo->prepare($sql)->execute([$markerKey]);
+        $applied[] = $username;
+        if (function_exists('logAudit')) {
+            logAudit('security', 'local_dev_default_password', 'user', $row['id'], "Localhost-only default password applied for @{$username} (must change on next login).", ['status' => 'success', 'environment' => 'localhost'], [
+                'id' => $row['id'], 'username' => $username, 'role' => $row['role'] ?? $username, 'name' => $username
+            ]);
+        }
+    }
+
+    return ['applied' => !empty($applied), 'accounts' => $applied];
+}

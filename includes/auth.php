@@ -5,6 +5,7 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/security_policy.php';
+require_once __DIR__ . '/localhost_dev.php';
 
 // Canonical OxyFit role model: exactly 8 roles.
 const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
@@ -795,6 +796,16 @@ function authenticateUser($username, $password, $mfaCode = '') {
     if (in_array(strtolower((string)($user['status'] ?? 'active')), ['disabled', 'retired'], true)) {
         logAudit('auth', 'login_blocked', 'user', $user['id'], "Blocked login for {$user['status']} account '{$user['username']}'.", [], $user);
         return ['success' => false, 'error' => 'Your account is currently disabled or retired. Please contact the administrator.'];
+    }
+
+    // Block well-known localhost default password outside confirmed local environments.
+    if (!oxyfitIsLocalDevelopmentEnvironment()
+        && function_exists('oxyfitLocalDevDefaultPassword')
+        && hash_equals(oxyfitLocalDevDefaultPassword(), (string)$password)
+        && in_array(strtolower((string)$user['username']), ['root', 'admin'], true)
+    ) {
+        logAudit('auth', 'login_blocked', 'user', $user['id'], "Rejected localhost-default credential for '{$user['username']}' on non-local host.", ['status' => 'failure'], $user);
+        return ['success' => false, 'error' => 'Default development credentials are disabled on this server. Use your provisioned administrator password.'];
     }
 
     $storedPass = (string)($user['password'] ?? '');

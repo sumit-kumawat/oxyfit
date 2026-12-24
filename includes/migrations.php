@@ -248,6 +248,9 @@ function runDatabaseMigrations(PDO $pdo) {
         ['activity_logs', 'isPrivateRoot', 'TINYINT(1) DEFAULT 0'],
 
         ['audit_logs', 'isPrivateRoot', 'TINYINT(1) DEFAULT 0'],
+        ['audit_logs', 'actorName', 'VARCHAR(150) NULL'],
+        ['audit_logs', 'status', "VARCHAR(20) DEFAULT 'success'"],
+        ['audit_logs', 'timezone', 'VARCHAR(64) NULL'],
 
         ['notifications', 'isRead', 'TINYINT(1) DEFAULT 0'],
         ['notifications', 'readAt', 'VARCHAR(100) NULL'],

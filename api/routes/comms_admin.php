@@ -819,16 +819,21 @@ function handleCommsAdminRoutes($path, $method) {
         $reqInst = trim((string)($body['institutionId'] ?? ($_GET['institutionId'] ?? '')));
         $instId = $user['institutionId'] ?? 'inst_default';
         $cleared = 0;
+        $purgeAudit = !empty($body['purgeAudit']) || !empty($body['includeAudit']);
 
+        // Ordinary users may clear operational logs for their tenant; audit_logs are ROOT-only.
         if (isRootUser($user) && ($reqInst === 'all' || $reqInst === '')) {
             // Deep system-wide purge: every log/audit/delivery table, no per-institution filter.
-            $tables = ['activity_logs', 'audit_logs', 'email_logs', 'whatsapp_logs', 'notifications'];
+            $tables = ['activity_logs', 'email_logs', 'whatsapp_logs', 'notifications'];
+            if ($purgeAudit) {
+                $tables[] = 'audit_logs';
+            }
             foreach ($tables as $table) {
                 $db->prepare("DELETE FROM {$table}")->execute();
                 $cleared++;
             }
-            logAudit('audit_logs', 'all_logs_cleared', 'system', 'all', "Permanently purged all system logs across " . implode(', ', $tables) . " (deep clean).", ['tables' => $tables], $user);
-            jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => 'All system logs permanently purged (activity, audit, email, WhatsApp and notification logs).']);
+            logAudit('audit_logs', 'all_logs_cleared', 'system', 'all', "Permanently purged system logs across " . implode(', ', $tables) . " (deep clean).", ['tables' => $tables, 'purgeAudit' => $purgeAudit], $user);
+            jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => 'System logs permanently purged' . ($purgeAudit ? ' (including audit trail).' : ' (audit trail retained).')]);
         } else {
             $targetInst = isRootUser($user) && $reqInst !== '' ? $reqInst : $instId;
             $instWhere = " WHERE institutionId = ?";
@@ -841,13 +846,13 @@ function handleCommsAdminRoutes($path, $method) {
                 $cleared += $stmt->rowCount();
             }
             // Audit logs are immutable/compliance-sensitive and may only be purged by root.
-            if (isRootUser($user)) {
+            if (isRootUser($user) && $purgeAudit) {
                 $stmt = $db->prepare("DELETE FROM audit_logs WHERE institutionId = ?");
                 $stmt->execute([$targetInst]);
                 $cleared += $stmt->rowCount();
             }
-            logAudit('audit_logs', 'institution_logs_cleared', 'system', $targetInst, "Permanently purged all logs for institution {$targetInst} (activity, email, WhatsApp, notifications).", [], $user, $targetInst);
-            jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => "All logs for the target institution permanently purged ({$cleared} log entries removed)."]);
+            logAudit('audit_logs', 'institution_logs_cleared', 'system', $targetInst, "Permanently purged operational logs for institution {$targetInst}.", ['purgeAudit' => $purgeAudit && isRootUser($user)], $user, $targetInst);
+            jsonResponse(['success' => true, 'cleared' => $cleared, 'message' => "Logs for the target institution permanently purged ({$cleared} log entries removed)."]);
         }
     }
 
@@ -1048,12 +1053,44 @@ function handleCommsAdminRoutes($path, $method) {
             $stmt = $db->prepare("SELECT * FROM audit_logs WHERE {$w} ORDER BY createdAt DESC LIMIT 500");
             $stmt->execute($p);
             foreach ($stmt->fetchAll() as $r) {
+                $detailsDecoded = json_decode((string)($r['detailsJson'] ?? ''), true);
+                $statusFromRow = strtolower(trim((string)($r['status'] ?? '')));
+                if ($statusFromRow === '' && is_array($detailsDecoded)) {
+                    $statusFromRow = strtolower(trim((string)($detailsDecoded['status'] ?? '')));
+                }
+                if ($statusFromRow === '') {
+                    $statusFromRow = $normalizeAuditStatus($r['action'] ?? '');
+                }
+                $actorLabel = trim((string)($r['actorUsername'] ?? ''));
+                if ($actorLabel === '') {
+                    $actorLabel = 'system';
+                }
+                $actorName = trim((string)($r['actorName'] ?? ''));
+                if ($actorName === '' && is_array($detailsDecoded)) {
+                    $actorName = trim((string)(($detailsDecoded['actorSnapshot']['name'] ?? '')));
+                }
                 $rows[] = [
-                    'id' => $r['id'], 'timestamp' => $r['createdAt'], 'institutionId' => $r['institutionId'],
-                    'branchId' => $r['branchId'], 'actor' => $r['actorUsername'] ?: 'system',
-                    'actorRole' => $r['actorRole'] ?: 'system', 'category' => ($r['module'] ?? '') . ':' . ($r['action'] ?? ''),
-                    'summary' => $r['summary'] ?? '', 'status' => $normalizeAuditStatus($r['action'] ?? ''),
-                    'details' => $r['detailsJson'] ?: '{}', 'ipAddress' => $r['ipAddress'] ?: '-'
+                    'id' => $r['id'],
+                    'timestamp' => $r['createdAt'],
+                    'timezone' => $r['timezone'] ?? ($detailsDecoded['timezone'] ?? date_default_timezone_get()),
+                    'institutionId' => $r['institutionId'],
+                    'branchId' => $r['branchId'],
+                    'actorUserId' => $r['actorUserId'] ?? ($detailsDecoded['actorSnapshot']['userId'] ?? null),
+                    'actor' => $actorLabel,
+                    'actorUsername' => $actorLabel,
+                    'actorName' => $actorName,
+                    'actorDisplay' => $actorName !== '' ? ($actorName . ' (@' . $actorLabel . ')') : ('@' . $actorLabel),
+                    'actorRole' => $r['actorRole'] ?: 'system',
+                    'category' => ($r['module'] ?? '') . ':' . ($r['action'] ?? ''),
+                    'module' => $r['module'] ?? '',
+                    'action' => $r['action'] ?? '',
+                    'entityType' => $r['entityType'] ?? '',
+                    'entityId' => $r['entityId'] ?? '',
+                    'summary' => $r['summary'] ?? '',
+                    'status' => $statusFromRow,
+                    'details' => $r['detailsJson'] ?: '{}',
+                    'ipAddress' => $r['ipAddress'] ?: '-',
+                    'userAgent' => $r['userAgent'] ?? '',
                 ];
             }
             if ($tab === 'system_events' || $tab === 'overview') {

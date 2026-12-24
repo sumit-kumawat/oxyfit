@@ -225,15 +225,29 @@ function handleSessionExpired() {
   redirectToServerLogin('expired');
 }
 
+function isLoginRememberPreferred() {
+  try {
+    const el = document.getElementById('login-remember');
+    if (el) return !!el.checked;
+    return localStorage.getItem('oxyfit_remember') === '1';
+  } catch (e) {
+    return true;
+  }
+}
+
 function storeSessionTokenForReload(user, token) {
   try {
+    const remember = isLoginRememberPreferred();
+    try { localStorage.setItem('oxyfit_remember', remember ? '1' : '0'); } catch (e) {}
     if (token) {
-      localStorage.setItem('oxyfit_token', token);
       sessionStorage.setItem('oxyfit_token', token);
+      if (remember) localStorage.setItem('oxyfit_token', token);
+      else localStorage.removeItem('oxyfit_token');
     }
     if (user) {
-      localStorage.setItem('oxyfit_user', JSON.stringify(user));
       sessionStorage.setItem('oxyfit_user', JSON.stringify(user));
+      if (remember) localStorage.setItem('oxyfit_user', JSON.stringify(user));
+      else localStorage.removeItem('oxyfit_user');
     }
     sessionStorage.removeItem('oxyfit_reauth_guard');
   } catch (e) {}
@@ -1466,10 +1480,7 @@ function applyAuthenticatedSession(user, token, pushHistory) {
   appState.activeBranchId = 'all';
   appState.isAuthenticated = true;
 
-  localStorage.setItem('oxyfit_token', token);
-  localStorage.setItem('oxyfit_user', JSON.stringify(user));
-  sessionStorage.setItem('oxyfit_token', token);
-  sessionStorage.setItem('oxyfit_user', JSON.stringify(user));
+  storeSessionTokenForReload(user, token);
 
   const vLogin = document.getElementById('view-login');
   const aWrap = document.getElementById('app-wrapper');
@@ -1606,6 +1617,23 @@ window.doLogin = performLogin;
 
 function setupAuthHandlers() {
   document.getElementById('login-form')?.addEventListener('submit', window.handleLoginSubmit);
+  const rememberEl = document.getElementById('login-remember');
+  if (rememberEl) {
+    try { rememberEl.checked = localStorage.getItem('oxyfit_remember') !== '0'; } catch (e) { rememberEl.checked = true; }
+  }
+  document.getElementById('btn-toggle-login-password')?.addEventListener('click', () => {
+    const input = document.getElementById('login-password');
+    const icon = document.getElementById('icon-toggle-login-password');
+    const btn = document.getElementById('btn-toggle-login-password');
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    if (icon) icon.textContent = show ? 'visibility_off' : 'visibility';
+    if (btn) {
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.title = show ? 'Hide password' : 'Show password';
+    }
+  });
 }
 
 // ==========================================
@@ -1803,6 +1831,21 @@ function setupGoogleAuthHandlers() {
     }
   });
 
+  document.getElementById('btn-oidc-login')?.addEventListener('click', async () => {
+    loginErrEl()?.classList.add('hidden');
+    try {
+      const res = await fetch(getApiUrl('/api/auth/oidc/start'), { credentials: 'same-origin' });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.authUrl) {
+        window.location.href = data.authUrl;
+        return;
+      }
+      showLoginError((data && data.error) || 'OIDC sign-in is not available right now.');
+    } catch (e) {
+      showLoginError('Network error connecting to OIDC sign-in.');
+    }
+  });
+
   // Handle the return from the Google OAuth callback: /?google_code=... or ?google_error=...
   try {
     const params = new URLSearchParams(window.location.search || '');
@@ -1947,6 +1990,74 @@ function setupGoogleAuthHandlers() {
     }
   } catch (e) {
     console.warn('[Google Auth Boot]', e);
+  }
+
+  // Handle generic OIDC return: /?oidc_code=... or ?oidc_error=...
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    const oidcErr = params.get('oidc_error');
+    const oidcCode = params.get('oidc_code');
+    if (oidcErr) {
+      showLoginError(decodeURIComponent(oidcErr) === 'invalid_state'
+        ? 'OIDC sign-in could not be verified. Please try again.'
+        : ('OIDC sign-in failed: ' + decodeURIComponent(oidcErr)));
+      showLoginScreen();
+      const clean = new URLSearchParams(window.location.search);
+      clean.delete('oidc_error');
+      clean.delete('oidc_code');
+      window.history.replaceState(null, '', window.location.pathname + (clean.toString() ? '?' + clean : ''));
+    }
+    if (oidcCode) {
+      const hasStoredSession = !!(localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token'));
+      const clean = new URLSearchParams(window.location.search);
+      clean.delete('oidc_code');
+      clean.delete('oidc_error');
+      const cleanUrl = window.location.pathname + (clean.toString() ? '?' + clean : '');
+      if (hasStoredSession || appState.isAuthenticated) {
+        window.history.replaceState(null, '', cleanUrl);
+      } else {
+        (async () => {
+          let ok = false;
+          let msg = '';
+          let exData = null;
+          try {
+            const res = await fetch(getApiUrl('/api/auth/oidc/exchange'), {
+              method: 'POST',
+              headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+              credentials: 'same-origin',
+              cache: 'no-store',
+              body: JSON.stringify({ code: oidcCode })
+            });
+            exData = await res.json().catch(() => null);
+            if (res.ok && exData && exData.success && exData.token && exData.user) {
+              ok = true;
+            } else {
+              msg = (exData && exData.error) || 'OIDC sign-in did not complete. Please try again.';
+            }
+          } catch (e) {
+            msg = 'Network error completing OIDC sign-in.';
+          }
+          if (ok) {
+            if (!hasServerDashboardShell()) {
+              storeSessionTokenForReload(exData.user, exData.token);
+              try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
+              window.location.replace('/');
+              return;
+            }
+            window.history.replaceState(null, '', cleanUrl);
+            applyAuthenticatedSession(exData.user, exData.token, true);
+            await loadDatabase();
+            await renderAllViews();
+          } else {
+            window.history.replaceState(null, '', cleanUrl);
+            showLoginScreen();
+            showLoginError(msg);
+          }
+        })();
+      }
+    }
+  } catch (e) {
+    console.warn('[OIDC Auth Boot]', e);
   }
 }
 
@@ -2704,6 +2815,7 @@ function updateDynamicBrandingUI() {
     if (ocid && document.activeElement !== ocid) ocid.value = cfg.googleClientId || '';
     const osec = oel('cfg-google-client-secret');
     if (osec && document.activeElement !== osec) osec.value = googleSecretMasked;
+    // Generic OIDC fields are loaded from dedicated endpoint when ROOT opens the panel.
   }
   if (isSuperAdminRole(appState.userRole) && document.getElementById('admin-sec-branding')) {
     document.querySelectorAll('#admin-sec-branding .root-only-nav').forEach(el => el.classList.remove('hidden'));
@@ -2990,6 +3102,7 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'exports') renderExportsCenter();
   if (secName === 'logs') renderSystemLogsSection();
   if (secName === 'security') loadSecurityPolicySection();
+  if (secName === 'oidc') loadGenericOidcConfig();
   if (secName === 'danger') setDangerWipeStep(1);
 }
 
@@ -7909,14 +8022,22 @@ window.loadSystemLogsTab = async function (tabKey) {
   }
 
   tbody.innerHTML = _cachedSysLogs.map((l, idx) => {
-    const stBadge = l.status === 'failed' ? 'status-failed' : (l.status === 'pending' ? 'status-pending' : 'status-active');
+    const st = String(l.status || 'success').toLowerCase();
+    const stBadge = (st === 'failed' || st === 'failure') ? 'status-failed' : (st === 'pending' ? 'status-pending' : 'status-active');
+    const actorName = l.actorName || '';
+    const actorUser = l.actorUsername || l.actor || 'system';
+    const actorId = l.actorUserId || '';
+    const actorLine = actorName
+      ? `${escHtml(actorName)} <span class="font-mono text-[10px] text-slate-600">@${escHtml(actorUser)}</span>`
+      : `<span class="font-mono">@${escHtml(actorUser)}</span>`;
+    const idLine = actorId ? `<div class="text-[10px] font-mono text-slate-400">ID: ${escHtml(actorId)}</div>` : '';
     return `
       <tr class="hover:bg-slate-50">
-        <td class="py-2 px-3 font-mono text-[10px] text-slate-500 whitespace-nowrap">${escHtml(l.timestamp)}</td>
-        <td class="py-2 px-3 font-semibold">${escHtml(l.actor)} <span class="text-[10px] font-mono text-slate-400">(${escHtml(l.branchId || 'HQ')})</span></td>
+        <td class="py-2 px-3 font-mono text-[10px] text-slate-500 whitespace-nowrap">${escHtml(l.timestamp)}${l.timezone ? `<div class="text-[9px] text-slate-400">${escHtml(l.timezone)}</div>` : ''}</td>
+        <td class="py-2 px-3 font-semibold">${actorLine}${idLine}<div class="text-[10px] font-medium text-slate-500">${escHtml(String(l.actorRole || '').toUpperCase())} · ${escHtml(l.branchId || 'HQ')}</div></td>
         <td class="py-2 px-3 font-mono text-[10px] text-slate-700">${escHtml(l.category)}</td>
-        <td class="py-2 px-3 text-slate-800">${escHtml(l.summary)}</td>
-        <td class="py-2 px-3"><span class="status-badge ${stBadge}">${escHtml(l.status || 'success')}</span></td>
+        <td class="py-2 px-3 text-slate-800">${escHtml(l.summary)}${l.entityId ? `<div class="text-[10px] font-mono text-slate-400">${escHtml(l.entityType || 'record')}: ${escHtml(l.entityId)}</div>` : ''}</td>
+        <td class="py-2 px-3"><span class="status-badge ${stBadge}">${escHtml(st || 'success')}</span></td>
         <td class="py-2 px-3 text-right">
           <button type="button" onclick="inspectSystemLogEntry(${idx})" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-semibold">Inspect</button>
           <span class="font-mono text-[10px] text-slate-400 ml-1">${escHtml(l.ipAddress || '-')}</span>
@@ -7929,10 +8050,13 @@ window.loadSystemLogsTab = async function (tabKey) {
 window.inspectSystemLogEntry = function (idx) {
   const item = _cachedSysLogs[idx];
   if (!item) return;
+  const actorUser = item.actorUsername || item.actor || 'system';
+  const actorId = item.actorUserId || '—';
+  const actorName = item.actorName || '—';
   showLightbox({
     title: `${item.category} (${String(item.status || '').toUpperCase()})`,
-    message: `${item.summary}\n\nActor: ${item.actor} (${item.actorRole}) • Branch: ${item.branchId} • Time: ${item.timestamp}\nDetails: ${item.details || '{}'}`,
-    type: item.status === 'failed' ? 'warning' : 'info'
+    message: `${item.summary}\n\nUsername: @${actorUser}\nUser ID: ${actorId}\nName: ${actorName}\nRole: ${item.actorRole || 'system'}\nTenant: ${item.institutionId || '—'} · Branch: ${item.branchId || 'HQ'}\nTime: ${item.timestamp}${item.timezone ? ' (' + item.timezone + ')' : ''}\nIP: ${item.ipAddress || '—'}\nDetails: ${item.details || '{}'}`,
+    type: (item.status === 'failed' || item.status === 'failure') ? 'warning' : 'info'
   });
 };
 
@@ -8715,15 +8839,36 @@ function setupAdminSettingsForms() {
 
       const res = await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success !== false) {
+
+      const oidcBody = {
+        enabled: !!document.getElementById('cfg-oidc-enabled')?.checked,
+        issuer: v('cfg-oidc-issuer'),
+        clientId: v('cfg-oidc-client-id'),
+        providerLabel: v('cfg-oidc-label') || 'OpenID Connect',
+        scopes: v('cfg-oidc-scopes') || 'openid email profile',
+        confirmPassword: document.getElementById('cfg-oidc-confirm-password')?.value || ''
+      };
+      const oidcSecret = document.getElementById('cfg-oidc-client-secret')?.value.trim() || '';
+      if (oidcSecret && oidcSecret !== '••••••••') oidcBody.clientSecret = oidcSecret;
+      const oidcRes = await apiFetch('/api/admin/oidc-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(oidcBody)
+      });
+      const oidcData = await oidcRes.json().catch(() => ({}));
+
+      if (res.ok && data.success !== false && oidcRes.ok && oidcData.success !== false) {
         Object.assign(appState.config, cfg);
         if (secretVal && secretVal !== '••••••••') appState.config.googleClientSecret = '••••••••';
         else if (secretVal === '') appState.config.googleClientSecret = '';
         form.dataset.dirty = '0';
+        const confirmEl = document.getElementById('cfg-oidc-confirm-password');
+        if (confirmEl) confirmEl.value = '';
         updateDynamicBrandingUI();
         showToast('OIDC configuration saved.');
       } else {
-        showLightbox({ title: 'Configuration Error', message: data.error || `Failed to save OIDC configuration (HTTP ${res.status}).`, type: 'error' });
+        const err = data.error || oidcData.error || `Failed to save OIDC configuration (HTTP ${res.status}/${oidcRes.status}).`;
+        showLightbox({ title: 'Configuration Error', message: err, type: 'error' });
       }
       return;
     }
@@ -9717,6 +9862,27 @@ window.viewTicketScreenshot = function (ticketId) {
   if (titleEl) titleEl.textContent = `Ticket ${t.ticketId || t.id} — ${t.subject || ''}`;
   pushModalStack('ticket-screenshot-modal');
 };
+
+async function loadGenericOidcConfig() {
+  if (!isSuperAdminRole(appState.userRole)) return;
+  try {
+    const res = await apiFetch('/api/admin/oidc-config');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) return;
+    const o = data.oidc || {};
+    const setV = (id, val) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = val || ''; };
+    const en = document.getElementById('cfg-oidc-enabled');
+    if (en) en.checked = !!o.enabled;
+    setV('cfg-oidc-issuer', o.issuer || '');
+    setV('cfg-oidc-client-id', o.clientId || '');
+    setV('cfg-oidc-label', o.providerLabel || 'OpenID Connect');
+    setV('cfg-oidc-scopes', o.scopes || 'openid email profile');
+    const sec = document.getElementById('cfg-oidc-client-secret');
+    if (sec && document.activeElement !== sec) sec.value = o.clientSecretSet ? '••••••••' : '';
+    const redir = document.getElementById('oidc-redirect-uri-display');
+    if (redir && o.redirectUri) redir.textContent = o.redirectUri;
+  } catch (e) {}
+}
 
 async function loadSecurityPolicySection() {
   if (!isSuperAdminRole(appState.userRole)) return;

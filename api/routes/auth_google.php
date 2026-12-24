@@ -633,4 +633,130 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         ]);
         return;
     }
+
+    // ---------- Generic OIDC (Entra ID / other standards-compliant IdPs) ----------
+    require_once __DIR__ . '/../../includes/services/oidc.php';
+
+    if ($path === '/auth/oidc/start' && $method === 'GET') {
+        $db = getDB();
+        $provider = oidcGetProviderConfig($db);
+        if (empty($provider['enabled'])) {
+            jsonError('OIDC sign-in is not enabled.', 400);
+        }
+        $discovery = oidcDiscover($provider['issuer']);
+        if (!$discovery) {
+            jsonError('Unable to load OIDC discovery document from the configured issuer.', 502);
+        }
+        $pkce = oidcCreatePkce();
+        oidcSetStateCookie($pkce);
+        try {
+            $authUrl = oidcBuildAuthorizeUrl($provider, $discovery, $pkce);
+        } catch (Throwable $e) {
+            jsonError($e->getMessage(), 500);
+        }
+        logAudit('auth', 'oidc_start', 'oidc', $provider['issuer'], 'OIDC authorization started.', ['status' => 'success'], null);
+        jsonResponse(['success' => true, 'authUrl' => $authUrl, 'provider' => $provider['providerLabel']]);
+    }
+
+    if ($path === '/auth/oidc/callback' && $method === 'GET') {
+        $db = getDB();
+        $provider = oidcGetProviderConfig($db);
+        $cookie = oidcReadStateCookie();
+        oidcClearStateCookie();
+        $state = (string)($_GET['state'] ?? '');
+        $code = (string)($_GET['code'] ?? '');
+        $err = (string)($_GET['error'] ?? '');
+        if ($err !== '') {
+            logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC provider returned an error.', ['status' => 'failure', 'error' => $err], null);
+            header('Location: /?oidc_error=' . urlencode($err));
+            exit;
+        }
+        if ($code === '' || empty($cookie['state']) || !hash_equals((string)$cookie['state'], $state)) {
+            logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC state validation failed.', ['status' => 'failure'], null);
+            header('Location: /?oidc_error=invalid_state');
+            exit;
+        }
+        try {
+            $discovery = oidcDiscover($provider['issuer']);
+            if (!$discovery) {
+                throw new RuntimeException('discovery_failed');
+            }
+            $tokens = oidcExchangeCode($provider, $discovery, $code, (string)$cookie['verifier']);
+            $claims = oidcVerifyIdToken((string)$tokens['id_token'], $provider, $discovery, (string)$cookie['nonce']);
+            if (!$claims) {
+                throw new RuntimeException('invalid_id_token');
+            }
+            $resolved = oidcResolveOrProvisionUser($db, $claims);
+            if (empty($resolved['success'])) {
+                throw new RuntimeException($resolved['error'] ?? 'user_resolve_failed');
+            }
+            $userRow = $resolved['user'];
+            $exchange = bin2hex(random_bytes(24));
+            $payload = json_encode(['userId' => $userRow['id'], 'exp' => time() + 180]);
+            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+            $sql = $driver === 'mysql'
+                ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+                : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
+            $db->prepare($sql)->execute(['oidc_exchange_' . $exchange, $payload]);
+            logAudit('auth', 'oidc_callback_ok', 'user', $userRow['id'], "OIDC callback succeeded for @{$userRow['username']}.", ['status' => 'success'], $userRow);
+            header('Location: /?oidc_code=' . urlencode($exchange));
+            exit;
+        } catch (Throwable $e) {
+            logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC callback failed: ' . $e->getMessage(), ['status' => 'failure'], null);
+            header('Location: /?oidc_error=' . urlencode('login_failed'));
+            exit;
+        }
+    }
+
+    if ($path === '/auth/oidc/exchange' && $method === 'POST') {
+        $db = getDB();
+        $body = getJsonBody();
+        $code = trim((string)($body['code'] ?? ($body['oidc_code'] ?? '')));
+        if ($code === '' || !preg_match('/^[a-f0-9]{48}$/i', $code)) {
+            jsonError('Invalid OIDC exchange code.', 400);
+        }
+        $key = 'oidc_exchange_' . $code;
+        $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
+        $stmt->execute([$key]);
+        $raw = $stmt->fetchColumn();
+        $db->prepare("DELETE FROM config WHERE `key` = ?")->execute([$key]);
+        $payload = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($payload) || empty($payload['userId']) || (int)($payload['exp'] ?? 0) < time()) {
+            jsonError('OIDC exchange code expired or invalid.', 400);
+        }
+        $uStmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+        $uStmt->execute([$payload['userId']]);
+        $userRow = $uStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$userRow) {
+            jsonError('User account not found.', 404);
+        }
+        $dto = sanitizeUserDto($userRow, $db, 'all', $userRow['institutionId'] ?? 'inst_default');
+        $token = 'ox_' . bin2hex(random_bytes(24));
+        saveTokenInDb($token, $dto, $dto['institutionId'], $dto['activeBranchId'] ?? 'HQ');
+        $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), $userRow['id']]);
+        $_SESSION['user'] = $dto;
+        $_SESSION['token'] = $token;
+        @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options(min(time() + OXYFIT_SESSION_IDLE_SECONDS, time() + OXYFIT_SESSION_MAX_SECONDS)));
+        logAudit('auth', 'oidc_login_success', 'user', $dto['id'], "User @{$dto['username']} signed in via OIDC.", ['status' => 'success', 'role' => $dto['role']], $dto);
+        jsonResponse(['success' => true, 'token' => $token, 'user' => $dto]);
+    }
+
+    if ($path === '/admin/oidc-config') {
+        $user = requireRoot();
+        $db = getDB();
+        if ($method === 'GET') {
+            $cfg = oidcGetProviderConfig($db);
+            unset($cfg['clientSecret']);
+            jsonResponse(['success' => true, 'oidc' => $cfg]);
+        }
+        if ($method === 'POST') {
+            $body = getJsonBody();
+            if (function_exists('requireRootStepUp')) {
+                requireRootStepUp($body);
+            }
+            $saved = oidcSaveProviderConfig($db, $body, $user);
+            unset($saved['clientSecret']);
+            jsonResponse(['success' => true, 'oidc' => $saved, 'message' => 'OIDC configuration saved.']);
+        }
+    }
 }

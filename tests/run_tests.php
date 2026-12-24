@@ -10,8 +10,12 @@ $testRootPass = 'RootTest#' . bin2hex(random_bytes(4));
 $testAdminPass = 'AdminTest#' . bin2hex(random_bytes(4));
 putenv("DB_DRIVER=sqlite");
 putenv("SQLITE_FILE={$testDbFile}");
+putenv("OXYFIT_ENV=test");
 putenv("OXYFIT_ROOT_PASSWORD={$testRootPass}");
 putenv("OXYFIT_ADMIN_PASSWORD={$testAdminPass}");
+$_ENV['OXYFIT_ENV'] = 'test';
+$_ENV['OXYFIT_ROOT_PASSWORD'] = $testRootPass;
+$_ENV['OXYFIT_ADMIN_PASSWORD'] = $testAdminPass;
 
 $port = random_int(18000, 29000);
 $baseUrl = "http://127.0.0.1:{$port}";
@@ -19,7 +23,7 @@ $rootDir = realpath(__DIR__ . '/..');
 
 // Start PHP built-in server in background
 $cmd = sprintf(
-    'DB_DRIVER=sqlite SQLITE_FILE=%s JSON_DB_FILE=/tmp/oxyfit_no_json.json OXYFIT_ROOT_PASSWORD=%s OXYFIT_ADMIN_PASSWORD=%s php -S 127.0.0.1:%d -t %s %s > /tmp/oxyfit_test_server.log 2>&1 & echo $!',
+    'DB_DRIVER=sqlite SQLITE_FILE=%s JSON_DB_FILE=/tmp/oxyfit_no_json.json OXYFIT_ENV=test OXYFIT_ROOT_PASSWORD=%s OXYFIT_ADMIN_PASSWORD=%s php -S 127.0.0.1:%d -t %s %s > /tmp/oxyfit_test_server.log 2>&1 & echo $!',
     escapeshellarg($testDbFile),
     escapeshellarg($testRootPass),
     escapeshellarg($testAdminPass),
@@ -2927,6 +2931,78 @@ assertTrue(
 assertTrue(
     strpos($respIdxSrc, 'bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6') !== false,
     'Section 9 (login): login card padding adapts to small screens'
+);
+
+// ---------------------------------------------------------------------------
+// Auth / Audit / OIDC / Localhost-default hardening (source + behavioural)
+// ---------------------------------------------------------------------------
+require_once $rootDir . '/includes/services/oidc.php';
+$badJwt = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.' . rtrim(strtr(base64_encode(json_encode([
+    'iss' => 'https://evil.example',
+    'aud' => 'wrong-client',
+    'exp' => time() + 3600,
+    'nonce' => 'n1',
+    'email' => 'x@y.z',
+    'sub' => 'sub1'
+])), '+/', '-_'), '=') . '.fakesig';
+$oidcReject = oidcVerifyIdToken($badJwt, [
+    'issuer' => 'https://login.microsoftonline.com/tenant/v2.0',
+    'clientId' => 'real-client'
+], ['jwks_uri' => ''], 'n1');
+assertTrue($oidcReject === null, 'OIDC rejects ID tokens with wrong issuer/audience (untrusted claims)');
+
+$loginIdx = (string)file_get_contents($rootDir . '/index.php');
+assertTrue(
+    strpos($loginIdx, 'id="login-username"') !== false &&
+    strpos($loginIdx, 'id="login-password"') !== false &&
+    strpos($loginIdx, 'id="login-remember"') !== false &&
+    strpos($loginIdx, 'id="btn-login-submit"') !== false &&
+    strpos($loginIdx, 'id="link-forgot-password"') !== false &&
+    strpos($loginIdx, 'tabindex="-1"') !== false &&
+    strpos($loginIdx, 'id="btn-oidc-login"') !== false &&
+    strpos($loginIdx, 'cfg-oidc-enabled') !== false,
+    'Login markup: logical fields, Remember Me, Forgot Password outside primary tab order, OIDC button + admin form present'
+);
+
+$auditFn = (string)file_get_contents($rootDir . '/includes/functions.php');
+assertTrue(
+    strpos($auditFn, 'function resolveAuditActorSnapshot') !== false &&
+    strpos($auditFn, 'actorSnapshot') !== false &&
+    strpos($auditFn, 'actorName') !== false,
+    'Audit logger stores durable username/name/role snapshots resolved from the users table'
+);
+
+$localDevSrc = (string)file_get_contents($rootDir . '/includes/localhost_dev.php');
+assertTrue(
+    strpos($localDevSrc, 'function oxyfitIsLocalDevelopmentEnvironment') !== false &&
+    strpos($localDevSrc, 'Adm1n@123') !== false &&
+    strpos($localDevSrc, 'env_credentials_present') !== false &&
+    strpos($localDevSrc, 'mustChangePassword = 1') !== false,
+    'Localhost-only default ROOT/ADMIN passwords are gated by secure env detection and force password change'
+);
+
+$setupSrc = (string)file_get_contents($rootDir . '/setup.php');
+assertTrue(
+    strpos($setupSrc, "'customerInstall' => true") !== false &&
+    strpos($setupSrc, 'buildSetupRequirements') !== false &&
+    strpos($setupSrc, 'cURL Extension') !== false,
+    'Customer installation wizard never applies localhost defaults and checks hosting requirements including cURL'
+);
+
+$oidcRouteSrc = (string)file_get_contents($rootDir . '/api/routes/auth_google.php');
+assertTrue(
+    strpos($oidcRouteSrc, "/auth/oidc/start") !== false &&
+    strpos($oidcRouteSrc, "/auth/oidc/callback") !== false &&
+    strpos($oidcRouteSrc, "/auth/oidc/exchange") !== false &&
+    strpos($oidcRouteSrc, "/admin/oidc-config") !== false &&
+    strpos($oidcRouteSrc, 'oidcVerifyIdToken') !== false,
+    'OIDC authorization-code + PKCE routes and ROOT config endpoint are wired'
+);
+
+$rOidcStart = httpReq('GET', '/api/auth/oidc/start');
+assertTrue(
+    $rOidcStart['code'] === 400 || $rOidcStart['code'] === 502,
+    'OIDC start is rejected when no provider is configured (does not break password login)'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

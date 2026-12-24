@@ -2,6 +2,9 @@
 // OxyFit Manager - Secure Account Provisioning & Reserved Core Account Guard
 // Zero hardcoded plaintext passwords. Uses environment variables, setup wizard input,
 // or one-time cryptographically random bootstrap credentials requiring immediate rotation.
+// Exception: confirmed localhost-only may use oxyfitLocalDevDefaultPassword() with mustChangePassword=1.
+
+require_once __DIR__ . '/localhost_dev.php';
 
 function generateStrongInitialSecret($length = 16) {
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
@@ -37,8 +40,14 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
     $forceReset = !empty($opts['forceReset']);
 
     if (!$existingRoot) {
-        $rootPlain = $suppliedRootPass ?: generateStrongInitialSecret(18);
-        $rootMustChange = ($suppliedRootPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        $isLocal = oxyfitIsLocalDevelopmentEnvironment() && empty($opts['customerInstall']);
+        if ($suppliedRootPass === null && $isLocal) {
+            $rootPlain = oxyfitLocalDevDefaultPassword();
+            $rootMustChange = 1;
+        } else {
+            $rootPlain = $suppliedRootPass ?: generateStrongInitialSecret(18);
+            $rootMustChange = ($suppliedRootPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        }
         $rootEmail = trim((string)($opts['rootEmail'] ?? 'root@platform.local'));
         $rootName = trim((string)($opts['rootName'] ?? 'Platform Root Administrator'));
         $rootHash = password_hash($rootPlain, PASSWORD_BCRYPT, ['cost' => 12]);
@@ -57,8 +66,11 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
                 $rootMustChange
             ]);
 
-        if ($suppliedRootPass === null) {
+        if ($suppliedRootPass === null && !$isLocal) {
             $bootstrapNotes['root'] = $rootPlain;
+        }
+        if ($isLocal && function_exists('logAudit')) {
+            logAudit('security', 'local_dev_account_created', 'user', 'root_0', 'Localhost ROOT account created with default password (must change on login).', ['status' => 'success'], ['id' => 'root_0', 'username' => 'root', 'role' => 'root', 'name' => $rootName]);
         }
     } else {
         // Normalize reserved root attributes & enforce single root (keep account usable)
@@ -80,8 +92,14 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
     $suppliedAdminPass = !empty($opts['adminPassword']) ? (string)$opts['adminPassword'] : getEnvCredential('OXYFIT_ADMIN_PASSWORD');
 
     if (!$existingAdmin) {
-        $adminPlain = $suppliedAdminPass ?: generateStrongInitialSecret(16);
-        $adminMustChange = ($suppliedAdminPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        $isLocal = oxyfitIsLocalDevelopmentEnvironment() && empty($opts['customerInstall']);
+        if ($suppliedAdminPass === null && $isLocal) {
+            $adminPlain = oxyfitLocalDevDefaultPassword();
+            $adminMustChange = 1;
+        } else {
+            $adminPlain = $suppliedAdminPass ?: generateStrongInitialSecret(16);
+            $adminMustChange = ($suppliedAdminPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+        }
         $adminName = trim((string)($opts['adminName'] ?? 'OxyFit Administrator'));
         $adminEmail = trim((string)($opts['adminEmail'] ?? 'admin@oxyfit.app'));
         $adminHash = password_hash($adminPlain, PASSWORD_BCRYPT, ['cost' => 12]);
@@ -100,8 +118,11 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
                 $adminMustChange
             ]);
 
-        if ($suppliedAdminPass === null) {
+        if ($suppliedAdminPass === null && !$isLocal) {
             $bootstrapNotes['admin'] = $adminPlain;
+        }
+        if ($isLocal && function_exists('logAudit')) {
+            logAudit('security', 'local_dev_account_created', 'user', '1', 'Localhost ADMIN account created with default password (must change on login).', ['status' => 'success'], ['id' => '1', 'username' => 'admin', 'role' => 'admin', 'name' => $adminName]);
         }
     } else {
         $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, staffId = NULL, status = 'active', updatedAt = ? WHERE id = ?")
@@ -124,5 +145,10 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         ], JSON_PRETTY_PRINT);
         @file_put_contents($noticePath, $payload);
         @chmod($noticePath, 0600);
+    }
+
+    // Re-assert localhost defaults when accounts already exist but still require rotation.
+    if (empty($opts['customerInstall'])) {
+        oxyfitEnsureLocalDevDefaultAccounts($pdo);
     }
 }

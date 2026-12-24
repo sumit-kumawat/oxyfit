@@ -47,6 +47,12 @@ function buildSetupRequirements() {
             'current' => extension_loaded('openssl') ? 'Enabled' : 'Missing',
             'kind' => 'ext'
         ],
+        'curl' => [
+            'name' => 'cURL Extension (OIDC / payment gateways)',
+            'pass' => extension_loaded('curl'),
+            'current' => extension_loaded('curl') ? 'Enabled' : 'Missing',
+            'kind' => 'ext'
+        ],
         'root_writable' => [
             'name' => 'Application Root Writable',
             'pass' => is_writable(__DIR__),
@@ -635,6 +641,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Auto-provision admin password cleanly if left optional/blank during install
             $effectiveAdminPass = $adminPass !== '' ? $adminPass : generateStrongInitialSecret(14);
 
+            // Customer installs never receive localhost default passwords.
             ensureReservedAccounts($pdo, [
                 'rootPassword' => $rootPass,
                 'rootName' => $rootName ?: 'ROOT',
@@ -643,7 +650,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'adminName' => $adminName ?: 'OxyFit Administrator',
                 'adminEmail' => $adminEmail ?: 'admin@oxyfit.app',
                 'forceReset' => true,
-                'requireChange' => false
+                'requireChange' => true,
+                'customerInstall' => true,
             ]);
 
             // Apply organisation identity + business category (modules, terminology, fees)
