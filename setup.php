@@ -384,7 +384,7 @@ if ($installed && $force) {
     setup_require_root_or_deny();
 }
 if (!$force && $installed) {
-    header("Location: index.php");
+    header("Location: ./");
     exit;
 }
 
@@ -988,7 +988,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
 
           <div class="text-center pt-1">
-            <a href="index.php" class="inline-flex items-center gap-2 px-7 py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition">
+            <a href="./" class="inline-flex items-center gap-2 px-7 py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition">
               <span>Launch OxyFit</span>
               <span class="material-symbols-outlined text-sm">arrow_forward</span>
             </a>
@@ -1002,7 +1002,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               const body = new URLSearchParams();
               body.set('csrf_token', __OxyFit_SETUP_CSRF);
               body.set('format', format);
-              const res = await fetch('setup.php?action=download_backup', {
+              const res = await fetch('setup?action=download_backup', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -1423,7 +1423,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     async function attemptFixPermissions() {
       try {
-        const res = await fetch('setup.php?action=fix_perms');
+        const res = await fetch('setup?action=fix_perms');
         const data = await res.json();
         prerequisitesOk = Boolean(data.success);
         const list = document.getElementById('requirements-list');
@@ -1563,7 +1563,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       fd.append('sqlite_file', sqliteFile);
 
       try {
-        const res = await fetch('setup.php?action=test_db', { method: 'POST', body: fd });
+        const res = await fetch('setup?action=test_db', { method: 'POST', body: fd });
         const data = await res.json();
         if (data.success) {
           isDbTestedAndVerified = true;

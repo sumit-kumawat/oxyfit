@@ -2994,7 +2994,7 @@ assertTrue(
     strpos($secAppSrc, "event.persisted") !== false &&
     strpos($secAppSrc, "addEventListener('pageshow'") !== false &&
     strpos($secAppSrc, 'oxyfit_reauth_guard') !== false &&
-    strpos($secAppSrc, "window.location.replace('/')") !== false &&
+    strpos($secAppSrc, 'window.location.replace(appPath())') !== false &&
     strpos($secAppSrc, "credentials: 'same-origin'") !== false &&
     strpos($secAppSrc, "cache: 'no-store'") !== false,
     'Security (no splash): server-rendered auth gate, router default-deny and client bfcache/session-expiry hardening are wired end-to-end'
@@ -3213,6 +3213,42 @@ assertTrue(
     function_exists('oxyfitGenerateEntityId') &&
     oxyfitResolveDefaultBranchId(null, 'inst_default') !== '',
     'Central Ecosystem ID / context helpers are available'
+);
+
+// Clean URLs: no .php/.html in addresses; unknown paths are real 404s.
+$probeUrl = function (string $method, string $path) use ($baseUrl) {
+    $ch = curl_init($baseUrl . $path);
+    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 10]);
+    $raw = (string)curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $loc = preg_match('/^Location:\s*(\S+)/mi', $raw, $m) ? $m[1] : '';
+    return ['code' => $code, 'location' => $loc, 'body' => $raw];
+};
+$cleanChecks = [
+    ['/public/pricing.php', 301, '/public/pricing'],
+    ['/public/index.php', 301, '/public/'],
+    ['/public/contact.html', 301, '/public/support'],
+    ['/admission.php', 301, '/admission'],
+    ['/belt_exam.php', 301, '/belt-exam'],
+    ['/verify.php?id=X1', 301, '/verify?id=X1'],
+    ['/index.php', 301, '/'],
+];
+$cleanOk = true;
+foreach ($cleanChecks as [$p, $code, $loc]) {
+    $r = $probeUrl('GET', $p);
+    if ($r['code'] !== $code || $r['location'] !== $loc) { $cleanOk = false; echo "   clean-url mismatch: {$p} -> {$r['code']} {$r['location']}\n"; }
+}
+$pricingPage = $probeUrl('GET', '/public/pricing');
+$unknownPage = $probeUrl('GET', '/public/does-not-exist');
+$unknownRoot = $probeUrl('GET', '/no-such-page');
+$layoutPage = $probeUrl('GET', '/public/_layout');
+$publicLayoutSrc = (string)file_get_contents($rootDir . '/public/_layout.php');
+assertTrue(
+    $cleanOk &&
+    $pricingPage['code'] === 200 && strpos($pricingPage['body'], 'Pricing') !== false &&
+    $unknownPage['code'] === 404 && $unknownRoot['code'] === 404 && $layoutPage['code'] === 404 &&
+    !preg_match('/href="[a-z\-]+\.php/', $publicLayoutSrc),
+    'Clean URLs: .php/.html addresses redirect to extensionless pages, public pages resolve, unknown paths return 404'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

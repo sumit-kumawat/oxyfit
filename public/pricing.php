@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'pricing.php', 'active' => 'pricing', 'suffix' => 'Pricing', 'description' => 'OxyFit pricing: one plan with every feature, from ₹1,799 per month. Save with quarterly, half-yearly or yearly billing.']);
+oxyPublicHeader(['file' => 'pricing', 'active' => 'pricing', 'suffix' => 'Pricing', 'description' => 'OxyFit pricing: one plan with every feature, from ₹1,799 per month. Save with quarterly, half-yearly or yearly billing.']);
 $pricing = oxyPublicData('pricing');
 $plans = oxyPublicPlans();
 $features = oxyPublicData('features')['categories'] ?? [];
@@ -36,8 +36,8 @@ $jsonPlans = json_encode(['baseMonthly' => $pricing['baseMonthly'] ?? 0, 'plans'
           <div class="price-figure"><strong data-plan-price><?= oxyE(oxyMoney($popular['price'])) ?></strong><span data-plan-period><?= (int)$popular['months'] === 1 ? '/ month' : '/ ' . (int)$popular['months'] . ' months' ?></span></div>
           <p class="price-meta" data-plan-meta><?= (int)$popular['months'] === 1 ? 'Billed monthly.' : 'Works out to ' . oxyE(oxyMoney($popular['perMonth'])) . ' / month.' ?><?php if ($popular['saving'] > 0): ?> <span class="save">You save <?= oxyE(oxyMoney($popular['saving'])) ?>.</span><?php endif; ?></p>
           <p style="margin-top:6px;color:var(--muted);font-size:0.9rem" data-plan-summary><?= oxyE($popular['summary'] ?? '') ?></p>
-          <a href="demo.php?plan=<?= oxyE($popular['id']) ?>" class="btn btn-primary btn-lg" data-plan-cta>Get started</a>
-          <a href="support.php?type=subscription" class="btn btn-ghost" style="margin-top:10px">Talk to sales</a>
+          <a href="demo?plan=<?= oxyE($popular['id']) ?>" class="btn btn-primary btn-lg" data-plan-cta>Get started</a>
+          <a href="support?type=subscription" class="btn btn-ghost" style="margin-top:10px">Talk to sales</a>
           <p class="price-note"><?= oxyE($pricing['taxNote'] ?? '') ?></p>
 <?php endif; ?>
         </div>

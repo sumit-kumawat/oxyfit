@@ -34,12 +34,41 @@ DirectoryIndex index.php
     # Never allow PHP/script execution inside uploads (uploaded content only)
     RewriteRule ^uploads/.*\.(php[0-9]*|phtml|phar|pl|py|cgi|asp)$ - [F,L]
 
-    # Public website: old .html links -> PHP pages (target built from REQUEST_URI so sub-folders work)
-    RewriteRule ^public/_layout\.php$ - [R=404,L]
-    RewriteCond %{REQUEST_URI} ^(.*/)public/contact\.html$
-    RewriteRule ^public/contact\.html$ %1public/support.php [R=301,L,QSA]
-    RewriteCond %{REQUEST_URI} ^(.*/)public/([a-z\-]+)\.html$
-    RewriteRule ^public/[a-z\-]+\.html$ %1public/%2.php [R=301,L,QSA]
+    # ---- CLEAN URLS: addresses never show .php / .html ----
+    # Old links redirect (GET/HEAD only, so form posts keep working). THE_REQUEST holds the
+    # address the browser asked for, which stops the internal rewrites below from looping.
+    # Targets are built from REQUEST_URI so sub-folder installs keep their prefix.
+    RewriteRule ^public/_layout(\.php)?$ - [R=404,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/public/index\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)public/index\.(php|html)$
+    RewriteRule ^public/index\.(php|html)$ %1public/ [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/public/contact\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)public/contact\.(php|html)$
+    RewriteRule ^public/contact\.(php|html)$ %1public/support [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/public/[a-z\-]+\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)public/([a-z\-]+)\.(php|html)$
+    RewriteRule ^public/[a-z\-]+\.(php|html)$ %1public/%2 [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/belt_exam(\.php|\.html)?[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)belt_exam(\.php|\.html)?$
+    RewriteRule ^belt_exam(\.php|\.html)?$ %1belt-exam [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/(admission|verify|setup)\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)(admission|verify|setup)\.(php|html)$
+    RewriteRule ^(admission|verify|setup)\.(php|html)$ %1%2 [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/index\.php[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)index\.php$
+    RewriteRule ^index\.php$ %1 [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{REQUEST_URI} ^(.*/)(admission|verify|setup|belt-exam)/$
+    RewriteRule ^(admission|verify|setup|belt-exam)/$ %1%2 [R=301,L]
+    # Extensionless public website pages -> their PHP file
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^public/([a-z\-]+)$ public/$1.php [L]
 
     # Serve existing physical files / directories as-is
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -47,11 +76,10 @@ DirectoryIndex index.php
     RewriteRule ^ - [L]
 
     # Route public portals
-    RewriteRule ^admission/?$ admission.php [L,QSA]
-    RewriteRule ^belt-exam/?$ belt_exam.php [L,QSA]
-    RewriteRule ^belt_exam/?$ belt_exam.php [L,QSA]
-    RewriteRule ^verify/?$ verify.php [L,QSA]
-    RewriteRule ^setup/?$ setup.php [L,QSA]
+    RewriteRule ^admission$ admission.php [L,QSA]
+    RewriteRule ^belt-exam$ belt_exam.php [L,QSA]
+    RewriteRule ^verify$ verify.php [L,QSA]
+    RewriteRule ^setup$ setup.php [L,QSA]
 
     # Route all API calls to api/router.php
     RewriteCond %{REQUEST_FILENAME} !-f

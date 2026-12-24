@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'privacy.php', 'active' => 'company', 'suffix' => 'Privacy policy', 'description' => 'How OxyFit collects, uses and protects personal data.']);
+oxyPublicHeader(['file' => 'privacy', 'active' => 'company', 'suffix' => 'Privacy policy', 'description' => 'How OxyFit collects, uses and protects personal data.']);
 ?>
 <main id="main">
   <section class="page-hero">
@@ -54,7 +54,7 @@ oxyPublicHeader(['file' => 'privacy.php', 'active' => 'company', 'suffix' => 'Pr
       <p>We use only the cookies needed to keep you signed in and to protect forms from abuse. We do not use advertising or third-party tracking cookies.</p>
 
       <h2>9. Changes and contact</h2>
-      <p>We will post any changes on this page with a new date. Questions? Email <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>, call <?= OXY_PUBLIC_PHONE ?>, or use our <a href="support.php">contact form</a>.</p>
+      <p>We will post any changes on this page with a new date. Questions? Email <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>, call <?= OXY_PUBLIC_PHONE ?>, or use our <a href="support">contact form</a>.</p>
     </div>
   </section>
 </main>

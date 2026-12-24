@@ -12,9 +12,9 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/styles.css?v=<?= htmlspecialchars(APP_VERSION) ?>" />
+  <link rel="stylesheet" href="styles.css?v=<?= htmlspecialchars(APP_VERSION) ?>" />
   <script>window.OXYFIT_PAGE_SUFFIX = 'ID Verification';</script>
-  <script src="/assets/public-branding.js" defer></script>
+  <script src="assets/public-branding.js" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col items-center justify-center p-4">
   <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg overflow-hidden">
@@ -77,7 +77,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
     </div>
 
     <div class="p-3 bg-slate-50 border-t border-slate-200 text-center text-xs text-slate-500">
-      <a href="/" class="text-red-600 hover:underline font-medium">Return to Portal</a>
+      <a href="./" class="text-red-600 hover:underline font-medium">Return to Portal</a>
     </div>
   </div>
 
@@ -93,7 +93,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
         return;
       }
       try {
-        const res = await fetch('/api/public/verify-athlete?id=' + encodeURIComponent(id));
+        const res = await fetch('api/public/verify-athlete?id=' + encodeURIComponent(id));
         const data = await res.json();
         loadingEl.classList.add('hidden');
         const m = data.member || data.student;

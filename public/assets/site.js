@@ -159,7 +159,7 @@
       var badge = $('[data-plan-badge]', root);
       if (badge) { badge.textContent = p.badge || ''; badge.hidden = !p.badge; }
       var cta = $('[data-plan-cta]', root);
-      if (cta) cta.href = 'demo.php?plan=' + encodeURIComponent(p.id);
+      if (cta) cta.href = 'demo?plan=' + encodeURIComponent(p.id);
       $$('[data-plan-row]').forEach(function (r) { r.classList.toggle('is-current', r.getAttribute('data-plan-row') === p.id); });
       if (push && history.replaceState) {
         var u = new URL(location.href);

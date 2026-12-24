@@ -17,8 +17,8 @@ $highlight = array_slice($features, 0, 6);
         <h1>Run your <span class="rotator" data-rotator='["gym","studio","academy","sports club"]'><span class="rotator-word">gym</span></span><br>without the paperwork.</h1>
         <p class="hero-lede">OxyFit brings members, attendance, fees, payments, enquiries and WhatsApp into one simple system — for one branch or many.</p>
         <div class="hero-actions">
-          <a href="demo.php" class="btn btn-primary btn-lg"><span class="material-symbols-outlined">calendar_month</span> Book a free demo</a>
-          <a href="pricing.php" class="btn btn-ghost btn-lg">See pricing</a>
+          <a href="demo" class="btn btn-primary btn-lg"><span class="material-symbols-outlined">calendar_month</span> Book a free demo</a>
+          <a href="pricing" class="btn btn-ghost btn-lg">See pricing</a>
         </div>
         <ul class="hero-points" role="list">
           <li><span class="material-symbols-outlined">check_circle</span> Every feature in every plan</li>
@@ -42,7 +42,7 @@ $highlight = array_slice($features, 0, 6);
       <p>Built for every kind of membership business</p>
       <div class="biz-list">
 <?php foreach ($solutions as $s): ?>
-        <a href="solutions.php#<?= oxyE($s['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($s['icon']) ?></span><?= oxyE($s['title']) ?></a>
+        <a href="solutions#<?= oxyE($s['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($s['icon']) ?></span><?= oxyE($s['title']) ?></a>
 <?php endforeach; ?>
       </div>
     </div>
@@ -61,11 +61,11 @@ $highlight = array_slice($features, 0, 6);
           <div class="card-ico"><span class="material-symbols-outlined"><?= oxyE($c['icon']) ?></span></div>
           <h3><?= oxyE($c['title']) ?></h3>
           <p><?= oxyE($c['summary']) ?></p>
-          <a class="text-link" href="features.php#<?= oxyE($c['id']) ?>">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          <a class="text-link" href="features#<?= oxyE($c['id']) ?>">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
         </article>
 <?php endforeach; ?>
       </div>
-      <p style="text-align:center;margin-top:32px"><a href="features.php" class="btn btn-ghost">View all <?= (int)$featureCount ?> features</a></p>
+      <p style="text-align:center;margin-top:32px"><a href="features" class="btn btn-ghost">View all <?= (int)$featureCount ?> features</a></p>
     </div>
   </section>
 
@@ -100,7 +100,7 @@ $highlight = array_slice($features, 0, 6);
         <span class="eyebrow">Simple pricing</span>
         <h2 style="font-size:clamp(1.8rem,3vw,2.4rem);margin-top:10px">One plan. Every feature.</h2>
         <p style="margin-top:14px;color:var(--muted)">Start at <?= $monthly ? oxyE(oxyMoney($monthly['price'])) : '' ?> per month. Choose quarterly, half-yearly or yearly billing to save more.</p>
-        <a href="pricing.php" class="btn btn-primary" style="margin-top:22px">Compare billing options</a>
+        <a href="pricing" class="btn btn-primary" style="margin-top:22px">Compare billing options</a>
       </div>
       <ul class="ticks reveal" role="list" style="font-size:1rem">
 <?php foreach (oxyPublicData('pricing')['included'] ?? [] as $inc): ?>

@@ -71,7 +71,7 @@ button { font: inherit; cursor: pointer; }
 .nav-item.is-open > .mega { opacity: 1; visibility: visible; transform: translateY(0); transition: opacity 0.18s ease, transform 0.18s ease; pointer-events: auto; }
 .mega-inner { max-width: 1200px; margin: 0 auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 20px 20px; box-shadow: var(--shadow-lg); }
 .mega-product { display: grid; grid-template-columns: 1fr 280px; gap: 24px; }
-.mega-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.mega-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; align-content: start; }
 .mega-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mega-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .mega-link { display: flex; gap: 12px; padding: 12px; border-radius: 12px; transition: background 0.15s; }

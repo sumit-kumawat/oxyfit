@@ -14,57 +14,75 @@ if (strpos($uri, '/api/') === 0 || $uri === '/api') {
     exit;
 }
 
-if ($uri === '/admission' || $uri === '/admission/') {
-    require __DIR__ . '/admission.php';
+$isReadRequest = in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true);
+$queryString = (string)($_SERVER['QUERY_STRING'] ?? '');
+$redirectClean = function (string $target) use ($queryString) {
+    header('Location: ' . $target . ($queryString !== '' ? '?' . $queryString : ''), true, 301);
+    exit;
+};
+
+// Addresses never show .php / .html: old links redirect to the clean form.
+// Only GET/HEAD are redirected so form posts and API-style calls keep working.
+$cleanAliases = [
+    '/index.php' => '/',
+    '/admission.php' => '/admission', '/admission.html' => '/admission',
+    '/belt_exam.php' => '/belt-exam', '/belt_exam.html' => '/belt-exam', '/belt_exam' => '/belt-exam',
+    '/verify.php' => '/verify',
+    '/setup.php' => '/setup',
+];
+if ($isReadRequest && isset($cleanAliases[$uri])) {
+    $redirectClean($cleanAliases[$uri]);
+}
+
+$portalPages = ['/admission' => 'admission.php', '/belt-exam' => 'belt_exam.php', '/verify' => 'verify.php', '/setup' => 'setup.php'];
+$portalKey = rtrim($uri, '/');
+if ($isReadRequest && isset($portalPages[$portalKey]) && $portalKey !== $uri) {
+    $redirectClean($portalKey);
+}
+if (isset($portalPages[$portalKey]) || (!$isReadRequest && isset($cleanAliases[$uri]) && $uri !== '/index.php')) {
+    $file = $portalPages[$portalKey] ?? ltrim($uri, '/');
+    require __DIR__ . '/' . $file;
     exit;
 }
 
-if ($uri === '/belt-exam' || $uri === '/belt-exam/' || $uri === '/belt_exam') {
-    require __DIR__ . '/belt_exam.php';
-    exit;
-}
-
-if ($uri === '/verify' || $uri === '/verify/') {
-    require __DIR__ . '/verify.php';
-    exit;
-}
-
-if ($uri === '/setup' || $uri === '/setup/' || $uri === '/setup.php') {
-    require __DIR__ . '/setup.php';
-    exit;
-}
-
-// Public website (/public): PHP pages; old .html links redirect permanently.
+// Public website (/public): extensionless pages.
 if ($uri === '/public') {
-    header('Location: /public/', true, 301);
-    exit;
+    $redirectClean('/public/');
 }
-if (preg_match('#^/public/([a-z\-]+)\.html$#', $uri, $pubMatch)) {
-    $pubTarget = $pubMatch[1] === 'contact' ? 'support' : $pubMatch[1];
-    if (is_file(__DIR__ . '/public/' . $pubTarget . '.php')) {
-        $qs = (string)($_SERVER['QUERY_STRING'] ?? '');
-        header('Location: /public/' . $pubTarget . '.php' . ($qs !== '' ? '?' . $qs : ''), true, 301);
-        exit;
-    }
-}
-if ($uri === '/public/_layout.php') {
+if ($uri === '/public/_layout.php' || $uri === '/public/_layout') {
     http_response_code(404);
     exit;
 }
-if ($uri === '/public/' || $uri === '/public/index.php') {
-    chdir(__DIR__ . '/public');
-    require __DIR__ . '/public/index.php';
-    exit;
+if (preg_match('#^/public/([a-z\-]+)\.(php|html)$#', $uri, $pubMatch) && $isReadRequest) {
+    $pubTarget = $pubMatch[1] === 'contact' ? 'support' : $pubMatch[1];
+    $redirectClean($pubTarget === 'index' ? '/public/' : '/public/' . $pubTarget);
+}
+if ($uri === '/public/' || preg_match('#^/public/([a-z\-]+)/?$#', $uri, $pubMatch)) {
+    $pubPage = $uri === '/public/' ? 'index' : $pubMatch[1];
+    if (is_file(__DIR__ . '/public/' . $pubPage . '.php') && $pubPage[0] !== '_') {
+        chdir(__DIR__ . '/public');
+        require __DIR__ . '/public/' . $pubPage . '.php';
+        exit;
+    }
 }
 
 if ($uri !== '/' && file_exists(__DIR__ . $uri) && !is_dir(__DIR__ . $uri)) {
     return false;
 }
 
+if ($uri !== '/') {
+    http_response_code(404);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found</title>'
+        . '<style>body{font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:grid;place-items:center;min-height:100vh;margin:0}main{text-align:center;padding:24px}h1{font-size:22px;margin:0 0 8px}p{color:#64748b;margin:0 0 20px}a{display:inline-block;background:#d90429;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px}</style>'
+        . '</head><body><main><h1>Page not found</h1><p>The address you opened doesn&#39;t exist or has moved.</p><a href="/">Go to OxyFit</a></main></body></html>';
+    exit;
+}
+
 // 1st-Load Auto-Installer Redirect when deployed fresh on a server
 $isInstalled = file_exists(__DIR__ . '/config/installed.lock') && file_exists(__DIR__ . '/config/database.php') && filesize(__DIR__ . '/config/database.php') > 50;
 if (!$isInstalled) {
-    header('Location: /setup.php');
+    header('Location: /setup');
     exit;
 }
 

@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'terms.php', 'active' => 'company', 'suffix' => 'Terms of service', 'description' => 'The terms that apply to OxyFit subscriptions and use of the platform.']);
+oxyPublicHeader(['file' => 'terms', 'active' => 'company', 'suffix' => 'Terms of service', 'description' => 'The terms that apply to OxyFit subscriptions and use of the platform.']);
 $pricing = oxyPublicData('pricing');
 ?>
 <main id="main">
@@ -17,7 +17,7 @@ $pricing = oxyPublicData('pricing');
       <p class="updated">Last updated: December 2026</p>
 
       <h2>1. The service</h2>
-      <p>OxyFit is a hosted membership management platform. Every plan includes every feature; plans differ only in billing cycle and price, as shown on our <a href="pricing.php">pricing page</a>.</p>
+      <p>OxyFit is a hosted membership management platform. Every plan includes every feature; plans differ only in billing cycle and price, as shown on our <a href="pricing">pricing page</a>.</p>
 
       <h2>2. Accounts</h2>
       <p>The subscribing business is responsible for its users, for keeping passwords safe and for the accuracy of the data it enters. Administrators decide which staff and members get access and with which role.</p>
@@ -46,7 +46,7 @@ $pricing = oxyPublicData('pricing');
       <p>To the extent permitted by law, OxyFit is not liable for indirect or consequential losses, and our total liability is limited to the fees paid for the twelve months before the claim.</p>
 
       <h2>9. Contact</h2>
-      <p>Questions about these terms: <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a> or <a href="support.php">contact us</a>.</p>
+      <p>Questions about these terms: <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a> or <a href="support">contact us</a>.</p>
     </div>
   </section>
 </main>

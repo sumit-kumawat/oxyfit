@@ -129,7 +129,24 @@ function oxyfit_site_url() {
         $host = 'localhost';
     }
     $scheme = oxyfit_is_https() ? 'https' : 'http';
-    return $scheme . '://' . $host;
+    return $scheme . '://' . $host . oxyfit_base_path();
+}
+
+/** URL folder the app is installed in ("" at the web root, "/oxyfit" in a sub-folder). */
+function oxyfit_base_path(): string {
+    static $base = null;
+    if ($base !== null) return $base;
+    $base = '';
+    $scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    $scriptFile = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $root = realpath(dirname(__DIR__));
+    if ($scriptName === '' || !$scriptFile || !$root || strpos($scriptFile, $root) !== 0) return $base;
+    $rel = str_replace('\\', '/', substr($scriptFile, strlen($root)));
+    if ($rel !== '' && substr($scriptName, -strlen($rel)) === $rel) {
+        $candidate = rtrim(substr($scriptName, 0, -strlen($rel)), '/');
+        if (preg_match('#^(/[A-Za-z0-9._~\-]+)*$#', $candidate)) $base = $candidate;
+    }
+    return $base;
 }
 
 // Security & Session Settings

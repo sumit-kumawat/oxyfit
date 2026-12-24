@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'demo.php', 'active' => '', 'suffix' => 'Book a demo', 'description' => 'Book a free 30-minute OxyFit demo. See members, attendance, payments, CRM and WhatsApp working with your own setup.']);
+oxyPublicHeader(['file' => 'demo', 'active' => '', 'suffix' => 'Book a demo', 'description' => 'Book a free 30-minute OxyFit demo. See members, attendance, payments, CRM and WhatsApp working with your own setup.']);
 ?>
 <main id="main">
   <section class="page-hero">

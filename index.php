@@ -5,7 +5,7 @@ $lockFile = __DIR__ . '/config/installed.lock';
 $configFile = __DIR__ . '/config/database.php';
 
 if (!file_exists($lockFile) || !file_exists($configFile)) {
-    header("Location: setup.php");
+    header("Location: setup");
     exit;
 }
 
@@ -185,12 +185,12 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div id="login-public-links" class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-center gap-3 text-center<?= ($showBeltExamLoginLink || $showNewAdmissionLoginLink) ? '' : ' hidden' ?>">
-          <a id="login-new-admission-link" href="/admission" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-new-admission-link" href="admission" class="<?= $showNewAdmissionLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">person_add</span>
             <span>New Admission</span>
           </a>
           <span id="login-belt-exam-sep" class="<?= ($showBeltExamLoginLink && $showNewAdmissionLoginLink) ? '' : 'hidden' ?> text-slate-300">|</span>
-          <a id="login-belt-exam-link" href="/belt-exam" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
+          <a id="login-belt-exam-link" href="belt-exam" class="<?= $showBeltExamLoginLink ? '' : 'hidden' ?> text-xs font-semibold text-slate-700 hover:text-red-600 inline-flex items-center gap-1 p-1.5 rounded-xl hover:bg-slate-100 transition">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span data-term="exam" data-term-tpl="{term} Portal">Exam Portal</span>
           </a>
@@ -1456,7 +1456,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <span class="material-symbols-outlined text-red-600">link</span>
                 <h3 class="font-extrabold text-sm uppercase tracking-wider">Public Admission Application URL</h3>
               </div>
-              <a href="/admission" id="public-admission-open-link" target="_blank" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5">
+              <a href="admission" id="public-admission-open-link" target="_blank" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg shadow transition flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-sm">open_in_new</span>
                 <span>Open Public Portal</span>
               </a>
@@ -1504,7 +1504,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-amber-600">link</span>
                   <h3 class="font-extrabold text-sm uppercase tracking-wider">Public Exam URL</h3>
                 </div>
-                <a href="/belt-exam" target="_blank" class="px-3 py-1.5 bg-slate-900 text-white font-bold text-[11px] rounded-lg flex items-center gap-1">
+                <a href="belt-exam" target="_blank" class="px-3 py-1.5 bg-slate-900 text-white font-bold text-[11px] rounded-lg flex items-center gap-1">
                   <span class="material-symbols-outlined text-xs">open_in_new</span>
                   <span>Open</span>
                 </a>
@@ -1714,7 +1714,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <div class="flex items-center justify-between"><span class="text-slate-400">Portal Access:</span><strong id="mp-portal-access-status" class="text-emerald-700">Active</strong></div>
               </div>
               <div class="space-y-2">
-                <a id="mp-verify-link" href="/verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5">
+                <a id="mp-verify-link" href="verify" target="_blank" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl flex items-center justify-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">qr_code_2</span>
                   <span>View Public Verification Profile</span>
                 </a>
@@ -3023,14 +3023,14 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <p class="text-xs text-slate-500">Organisation defaults with optional per-branch payment overrides for member fees.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <select id="bank-config-branch" onchange="loadTenantBankDetails()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[180px]">
+                <select id="bank-config-branch" onchange="loadTenantBankDetails()" class="hidden" aria-hidden="true" tabindex="-1">
                   <option value="">Organisation defaults</option>
                 </select>
                 <button type="button" id="bank-revert-branch-btn" onclick="revertBranchPaymentOverrides()" class="hidden px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-xl">Revert branch</button>
                 <button type="button" onclick="loadTenantBankDetails()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
               </div>
             </div>
-            <div id="bank-branch-chips" class="flex flex-wrap gap-1.5"></div>
+            <div><p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Editing details for</p><div id="bank-branch-chips" class="oxy-scope-chips" role="group" aria-label="Choose organisation or branch"></div></div>
             <div id="bank-scope-banner" class="hidden text-[11px] px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900"></div>
             <form id="tenant-bank-details-form" class="space-y-4 text-xs">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3066,7 +3066,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                         <div id="bank-upi-preview-branch" class="text-[10px] text-slate-500 truncate">Branch label</div>
                       </div>
                     </div>
-                    <div id="bank-upi-preview-qr" class="mx-auto w-fit p-1.5 bg-white border border-slate-200 rounded-xl min-h-[9rem] flex items-center justify-center"></div>
+                    <div id="bank-upi-preview-qr" class="mx-auto w-fit p-1 bg-white border border-slate-200 rounded-xl min-h-[7.25rem] flex items-center justify-center"></div>
                     <div id="bank-upi-preview-error" class="text-[11px] text-center text-slate-500">Enter a UPI ID (VPA) to preview QR</div>
                     <div class="grid grid-cols-2 gap-2">
                       <div>

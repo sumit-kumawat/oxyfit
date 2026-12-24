@@ -7,8 +7,10 @@
 
 const OXY_PUBLIC_EMAIL = 'oxyfit@conzex.com';
 const OXY_PUBLIC_URL = 'https://oxyfit.conzex.com';
-const OXY_PUBLIC_PHONE = '+91 70409 25257';
-const OXY_PUBLIC_PHONE_E164 = '+917040925257';
+const OXY_PUBLIC_PHONE = '+91 80070 60308';
+const OXY_PUBLIC_PHONE_E164 = '+918007060308';
+const OXY_PUBLIC_WHATSAPP = 'https://wa.me/918007060308';
+const OXY_LOGIN_URL = 'https://oxyfit-demo.conzex.com/';
 
 function oxyPublicBranding(): array {
     static $brand = null;
@@ -89,7 +91,8 @@ function oxyPublicHeader(array $page): void {
     $favicon = oxyPublicAssetUrl((string)($b['faviconUrl'] ?? ($b['appIcon'] ?? '')), 'assets/img/oxyfit-icon.png');
     $color = preg_match('/^#[0-9a-fA-F]{3,8}$/', (string)($b['primaryColor'] ?? '')) ? $b['primaryColor'] : '#d90429';
     $active = (string)($page['active'] ?? '');
-    $canonical = OXY_PUBLIC_URL . '/public/' . (($page['file'] ?? '') === 'index.php' ? '' : ($page['file'] ?? ''));
+    $slug = preg_replace('/\.php$/', '', (string)($page['file'] ?? ''));
+    $canonical = OXY_PUBLIC_URL . '/public/' . ($slug === 'index' ? '' : $slug);
     $GLOBALS['oxyPublicChrome'] = ['logo' => $logo, 'title' => $title];
     $features = oxyPublicData('features')['categories'] ?? [];
     $solutions = oxyPublicData('solutions')['solutions'] ?? [];
@@ -122,7 +125,7 @@ function oxyPublicHeader(array $page): void {
 
   <header class="site-header" data-header>
     <div class="container header-row">
-      <a href="index.php" class="brand" aria-label="<?= oxyE($title) ?> home">
+      <a href="./" class="brand" aria-label="<?= oxyE($title) ?> home">
         <img src="<?= oxyE($logo) ?>" alt="<?= oxyE($title) ?>" class="brand-logo">
       </a>
 
@@ -134,7 +137,7 @@ function oxyPublicHeader(array $page): void {
               <div class="mega-inner mega-product">
                 <ul class="mega-grid" role="list">
 <?php foreach ($features as $c): ?>
-                  <li><a class="mega-link" href="features.php#<?= oxyE($c['id']) ?>">
+                  <li><a class="mega-link" href="features#<?= oxyE($c['id']) ?>">
                     <span class="mega-ico"><span class="material-symbols-outlined"><?= oxyE($c['icon']) ?></span></span>
                     <span><strong><?= oxyE($c['title']) ?></strong><small><?= oxyE($c['summary']) ?></small></span>
                   </a></li>
@@ -144,8 +147,8 @@ function oxyPublicHeader(array $page): void {
                   <p class="eyebrow">All-in-one</p>
                   <h3>Every feature in every plan</h3>
                   <p>Plans start at <strong><?= oxyE($fromPrice) ?>/month</strong> on yearly billing.</p>
-                  <a href="features.php" class="btn btn-primary btn-sm">Explore all features</a>
-                  <a href="pricing.php" class="text-link">See pricing <span class="material-symbols-outlined">arrow_forward</span></a>
+                  <a href="features" class="btn btn-primary btn-sm">Explore all features</a>
+                  <a href="pricing" class="text-link">See pricing <span class="material-symbols-outlined">arrow_forward</span></a>
                 </aside>
               </div>
             </div>
@@ -153,29 +156,46 @@ function oxyPublicHeader(array $page): void {
           <li class="nav-item" data-mega>
             <button type="button" class="nav-trigger<?= $isActive('solutions') ?>" aria-expanded="false" aria-controls="mega-solutions">Solutions <span class="material-symbols-outlined">expand_more</span></button>
             <div class="mega" id="mega-solutions" role="region" aria-label="Solutions">
-              <div class="mega-inner">
-                <ul class="mega-grid mega-grid-4" role="list">
+              <div class="mega-inner mega-product">
+                <ul class="mega-grid" role="list">
 <?php foreach ($solutions as $s): ?>
-                  <li><a class="mega-link" href="solutions.php#<?= oxyE($s['id']) ?>">
+                  <li><a class="mega-link" href="solutions#<?= oxyE($s['id']) ?>">
                     <span class="mega-ico"><span class="material-symbols-outlined"><?= oxyE($s['icon']) ?></span></span>
                     <span><strong><?= oxyE($s['title']) ?></strong><small><?= oxyE($s['summary']) ?></small></span>
                   </a></li>
 <?php endforeach; ?>
                 </ul>
+                <aside class="mega-aside">
+                  <p class="eyebrow">Built for your business</p>
+                  <h3>One platform, set up your way</h3>
+                  <p>OxyFit uses your own words for members, trainers and branches, and switches on the modules your business needs.</p>
+                  <a href="solutions" class="btn btn-primary btn-sm">Explore all solutions</a>
+                  <a href="demo" class="text-link">Book a demo <span class="material-symbols-outlined">arrow_forward</span></a>
+                </aside>
               </div>
             </div>
           </li>
-          <li class="nav-item"><a class="nav-trigger<?= $isActive('pricing') ?>" href="pricing.php">Pricing</a></li>
+          <li class="nav-item"><a class="nav-trigger<?= $isActive('pricing') ?>" href="pricing">Pricing</a></li>
           <li class="nav-item" data-mega>
             <button type="button" class="nav-trigger<?= $isActive('company') ?>" aria-expanded="false" aria-controls="mega-company">Company <span class="material-symbols-outlined">expand_more</span></button>
-            <div class="mega mega-narrow" id="mega-company" role="region" aria-label="Company">
-              <div class="mega-inner">
-                <ul class="mega-list" role="list">
-                  <li><a class="mega-link" href="about.php"><span class="mega-ico"><span class="material-symbols-outlined">apartment</span></span><span><strong>About OxyFit</strong><small>Who we are and how we work</small></span></a></li>
-                  <li><a class="mega-link" href="support.php"><span class="mega-ico"><span class="material-symbols-outlined">mail</span></span><span><strong>Contact &amp; support</strong><small>Sales, billing and technical help</small></span></a></li>
-                  <li><a class="mega-link" href="privacy.php"><span class="mega-ico"><span class="material-symbols-outlined">shield_lock</span></span><span><strong>Privacy policy</strong><small>How we handle your data</small></span></a></li>
-                  <li><a class="mega-link" href="terms.php"><span class="mega-ico"><span class="material-symbols-outlined">gavel</span></span><span><strong>Terms of service</strong><small>Subscription terms</small></span></a></li>
+            <div class="mega" id="mega-company" role="region" aria-label="Company">
+              <div class="mega-inner mega-product">
+                <ul class="mega-grid" role="list">
+                  <li><a class="mega-link" href="about"><span class="mega-ico"><span class="material-symbols-outlined">apartment</span></span><span><strong>About OxyFit</strong><small>Who we are and how we work</small></span></a></li>
+                  <li><a class="mega-link" href="support"><span class="mega-ico"><span class="material-symbols-outlined">mail</span></span><span><strong>Contact &amp; support</strong><small>Sales, billing and technical help</small></span></a></li>
+                  <li><a class="mega-link" href="demo"><span class="mega-ico"><span class="material-symbols-outlined">calendar_month</span></span><span><strong>Book a demo</strong><small>A free 30-minute walkthrough</small></span></a></li>
+                  <li><a class="mega-link" href="support?type=technical#contact-form"><span class="mega-ico"><span class="material-symbols-outlined">bug_report</span></span><span><strong>Report a problem</strong><small>Tell us what isn't working</small></span></a></li>
+                  <li><a class="mega-link" href="privacy"><span class="mega-ico"><span class="material-symbols-outlined">shield_lock</span></span><span><strong>Privacy policy</strong><small>How we handle your data</small></span></a></li>
+                  <li><a class="mega-link" href="terms"><span class="mega-ico"><span class="material-symbols-outlined">gavel</span></span><span><strong>Terms of service</strong><small>Subscription terms</small></span></a></li>
                 </ul>
+                <aside class="mega-aside">
+                  <p class="eyebrow">Talk to us</p>
+                  <h3>We're here to help</h3>
+                  <p><a class="text-link" href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a></p>
+                  <p>Call or WhatsApp <a class="text-link" href="tel:<?= OXY_PUBLIC_PHONE_E164 ?>"><?= OXY_PUBLIC_PHONE ?></a></p>
+                  <a href="<?= OXY_PUBLIC_WHATSAPP ?>" class="btn btn-primary btn-sm" target="_blank" rel="noopener">Chat on WhatsApp</a>
+                  <a href="<?= OXY_LOGIN_URL ?>" class="text-link">Customer log in <span class="material-symbols-outlined">arrow_forward</span></a>
+                </aside>
               </div>
             </div>
           </li>
@@ -183,8 +203,8 @@ function oxyPublicHeader(array $page): void {
       </nav>
 
       <div class="header-actions">
-        <a class="btn btn-ghost btn-sm" href="../index.php">Log in</a>
-        <a class="btn btn-primary btn-sm" href="demo.php">Book a demo</a>
+        <a class="btn btn-ghost btn-sm" href="<?= OXY_LOGIN_URL ?>">Log in</a>
+        <a class="btn btn-primary btn-sm" href="demo">Book a demo</a>
         <button type="button" class="nav-toggle" data-nav-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open menu"><span class="material-symbols-outlined">menu</span></button>
       </div>
     </div>
@@ -193,29 +213,31 @@ function oxyPublicHeader(array $page): void {
       <details class="m-group"><summary>Product <span class="material-symbols-outlined">expand_more</span></summary>
         <div class="m-links">
 <?php foreach ($features as $c): ?>
-          <a href="features.php#<?= oxyE($c['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($c['icon']) ?></span><?= oxyE($c['title']) ?></a>
+          <a href="features#<?= oxyE($c['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($c['icon']) ?></span><?= oxyE($c['title']) ?></a>
 <?php endforeach; ?>
         </div>
       </details>
       <details class="m-group"><summary>Solutions <span class="material-symbols-outlined">expand_more</span></summary>
         <div class="m-links">
 <?php foreach ($solutions as $s): ?>
-          <a href="solutions.php#<?= oxyE($s['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($s['icon']) ?></span><?= oxyE($s['title']) ?></a>
+          <a href="solutions#<?= oxyE($s['id']) ?>"><span class="material-symbols-outlined"><?= oxyE($s['icon']) ?></span><?= oxyE($s['title']) ?></a>
 <?php endforeach; ?>
         </div>
       </details>
-      <a class="m-top" href="pricing.php">Pricing</a>
+      <a class="m-top" href="pricing">Pricing</a>
       <details class="m-group"><summary>Company <span class="material-symbols-outlined">expand_more</span></summary>
         <div class="m-links">
-          <a href="about.php"><span class="material-symbols-outlined">apartment</span>About OxyFit</a>
-          <a href="support.php"><span class="material-symbols-outlined">mail</span>Contact &amp; support</a>
-          <a href="privacy.php"><span class="material-symbols-outlined">shield_lock</span>Privacy policy</a>
-          <a href="terms.php"><span class="material-symbols-outlined">gavel</span>Terms of service</a>
+          <a href="about"><span class="material-symbols-outlined">apartment</span>About OxyFit</a>
+          <a href="support"><span class="material-symbols-outlined">mail</span>Contact &amp; support</a>
+          <a href="demo"><span class="material-symbols-outlined">calendar_month</span>Book a demo</a>
+          <a href="support?type=technical#contact-form"><span class="material-symbols-outlined">bug_report</span>Report a problem</a>
+          <a href="privacy"><span class="material-symbols-outlined">shield_lock</span>Privacy policy</a>
+          <a href="terms"><span class="material-symbols-outlined">gavel</span>Terms of service</a>
         </div>
       </details>
       <div class="m-actions">
-        <a href="../index.php" class="btn btn-ghost">Log in</a>
-        <a href="demo.php" class="btn btn-primary">Book a demo</a>
+        <a href="<?= OXY_LOGIN_URL ?>" class="btn btn-ghost">Log in</a>
+        <a href="demo" class="btn btn-primary">Book a demo</a>
       </div>
     </div>
   </header>
@@ -233,8 +255,8 @@ function oxyPublicCta(): void {
             <p>Book a 30-minute walkthrough. We will set up your plans, branches and roles with you.</p>
           </div>
           <div class="cta-actions">
-            <a href="demo.php" class="btn btn-light">Book a demo</a>
-            <a href="pricing.php" class="btn btn-outline-light">View pricing</a>
+            <a href="demo" class="btn btn-light">Book a demo</a>
+            <a href="pricing" class="btn btn-outline-light">View pricing</a>
           </div>
         </div>
       </div>
@@ -317,7 +339,7 @@ function oxyPublicContactForm(string $defaultType, string $heading, string $intr
                 </div>
                 <div class="hp-field" aria-hidden="true"><label for="f-website">Leave this empty</label><input id="f-website" name="website" tabindex="-1" autocomplete="off"></div>
                 <div class="form-foot">
-                  <small>We reply from <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>, usually within one business day. See our <a href="privacy.php">privacy policy</a>.</small>
+                  <small>We reply from <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>, usually within one business day. See our <a href="privacy">privacy policy</a>.</small>
                   <button type="submit" class="btn btn-primary" data-submit>Send message</button>
                 </div>
               </div>
@@ -330,7 +352,7 @@ function oxyPublicContactInfo(): void {
     ?>
           <aside class="info-card">
             <div class="info-row"><span class="material-symbols-outlined">mail</span><div><strong>Email</strong><a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a><small>Sales, billing and support</small></div></div>
-            <div class="info-row"><span class="material-symbols-outlined">call</span><div><strong>Phone / WhatsApp</strong><a href="tel:<?= OXY_PUBLIC_PHONE_E164 ?>"><?= OXY_PUBLIC_PHONE ?></a><small>Mon – Sat, 10 AM – 6 PM IST</small></div></div>
+            <div class="info-row"><span class="material-symbols-outlined">call</span><div><strong>Phone / WhatsApp</strong><a href="tel:<?= OXY_PUBLIC_PHONE_E164 ?>"><?= OXY_PUBLIC_PHONE ?></a><small>Mon – Sat, 10 AM – 6 PM IST · <a href="<?= OXY_PUBLIC_WHATSAPP ?>" target="_blank" rel="noopener">Chat on WhatsApp</a></small></div></div>
             <div class="info-row"><span class="material-symbols-outlined">language</span><div><strong>Website</strong><a href="<?= OXY_PUBLIC_URL ?>">oxyfit.conzex.com</a><small>Customer log in from the top of any page</small></div></div>
           </aside>
 <?php
@@ -353,33 +375,33 @@ function oxyPublicFooter(): void {
         <h4>Product</h4>
         <ul role="list">
 <?php foreach ($features as $c): ?>
-          <li><a href="features.php#<?= oxyE($c['id']) ?>"><?= oxyE($c['title']) ?></a></li>
+          <li><a href="features#<?= oxyE($c['id']) ?>"><?= oxyE($c['title']) ?></a></li>
 <?php endforeach; ?>
-          <li><a href="pricing.php">Pricing</a></li>
+          <li><a href="pricing">Pricing</a></li>
         </ul>
       </div>
       <div class="footer-col">
         <h4>Solutions</h4>
         <ul role="list">
 <?php foreach ($solutions as $s): ?>
-          <li><a href="solutions.php#<?= oxyE($s['id']) ?>"><?= oxyE($s['title']) ?></a></li>
+          <li><a href="solutions#<?= oxyE($s['id']) ?>"><?= oxyE($s['title']) ?></a></li>
 <?php endforeach; ?>
         </ul>
       </div>
       <div class="footer-col">
         <h4>Company</h4>
         <ul role="list">
-          <li><a href="about.php">About</a></li>
-          <li><a href="support.php">Contact &amp; support</a></li>
-          <li><a href="demo.php">Book a demo</a></li>
-          <li><a href="support.php?type=technical#contact-form">Report a problem</a></li>
-          <li><a href="../index.php">Customer log in</a></li>
+          <li><a href="about">About</a></li>
+          <li><a href="support">Contact &amp; support</a></li>
+          <li><a href="demo">Book a demo</a></li>
+          <li><a href="support?type=technical#contact-form">Report a problem</a></li>
+          <li><a href="<?= OXY_LOGIN_URL ?>">Customer log in</a></li>
         </ul>
       </div>
     </div>
     <div class="container footer-bottom">
       <p>&copy; <?= date('Y') ?> OxyFit. All rights reserved.</p>
-      <nav aria-label="Legal"><a href="privacy.php">Privacy</a><a href="terms.php">Terms</a><a href="support.php">Contact</a></nav>
+      <nav aria-label="Legal"><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="support">Contact</a></nav>
     </div>
   </footer>
   <script src="assets/site.js" defer></script>

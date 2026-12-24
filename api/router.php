@@ -46,11 +46,11 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 // Handle Public HTML aliases if requested via /api/
 if ($path === '/belt_exam.html' || $path === '/belt_exam') {
-    header("Location: /belt-exam");
+    header("Location: " . oxyfit_base_path() . "/belt-exam");
     exit;
 }
 if ($path === '/admission.html' || $path === '/admission') {
-    header("Location: /admission");
+    header("Location: " . oxyfit_base_path() . "/admission");
     exit;
 }
 

@@ -5,7 +5,7 @@ $lockFile = __DIR__ . '/config/installed.lock';
 $configFile = __DIR__ . '/config/database.php';
 
 if (!file_exists($lockFile) || !file_exists($configFile)) {
-    header("Location: setup.php");
+    header("Location: setup");
     exit;
 }
 
@@ -64,7 +64,7 @@ if (!$beltExamEnabled) {
   <!-- TOP HEADER BRANDING BAR -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-3 group">
+      <a href="./" class="flex items-center gap-3 group">
         <img data-pb-logo src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
         <div>
           <h1 class="font-extrabold text-base text-slate-900 tracking-tight leading-none group-hover:text-red-600 transition">
@@ -75,11 +75,11 @@ if (!$beltExamEnabled) {
       </a>
 
       <div class="flex items-center gap-2">
-        <a href="/admission" class="<?= $newAdmissionEnabled ? '' : 'hidden ' ?>px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5">
+        <a href="admission" class="<?= $newAdmissionEnabled ? '' : 'hidden ' ?>px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5">
           <span class="material-symbols-outlined text-sm">person_add</span>
           <span class="hidden sm:inline">New Admission</span>
         </a>
-        <a href="/" class="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1.5">
+        <a href="./" class="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1.5">
           <span class="material-symbols-outlined text-sm">login</span>
           <span class="hidden sm:inline">Portal Login</span>
         </a>
@@ -104,7 +104,7 @@ if (!$beltExamEnabled) {
         </p>
       </div>
       <div class="pt-2">
-        <a href="/" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">
+        <a href="./" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">
           <span class="material-symbols-outlined text-base">arrow_back</span>
           <span>Return to Portal</span>
         </a>
@@ -128,7 +128,7 @@ if (!$beltExamEnabled) {
         <p>Please contact your Chief Instructor or reach out to Administration<?php if ($beltContactPhone !== ''): ?> at <strong class="text-slate-800"><?php echo htmlspecialchars($beltContactPhone, ENT_QUOTES, 'UTF-8'); ?></strong><?php endif; ?>.</p>
       </div>
       <div class="pt-2">
-        <a href="/" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">
+        <a href="./" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">
           <span class="material-symbols-outlined text-base">arrow_back</span>
           <span>Return to Portal</span>
         </a>
@@ -318,7 +318,7 @@ if (!$beltExamEnabled) {
         <button onclick="window.location.reload()" class="flex-1 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">
           Apply Another Candidate
         </button>
-        <a href="/" class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center justify-center">
+        <a href="./" class="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center justify-center">
           Go to Portal
         </a>
       </div>
@@ -339,7 +339,7 @@ if (!$beltExamEnabled) {
     async function checkFormActivation() {
       try {
         const qs = new URLSearchParams(window.location.search);
-        const res = await fetch('/api/public/form-config' + (qs.toString() ? '?' + qs.toString() : ''));
+        const res = await fetch('api/public/form-config' + (qs.toString() ? '?' + qs.toString() : ''));
         if (res.ok) {
           const data = await res.json();
           if (data.formError || data.beltExamEnabled === false) {
@@ -360,7 +360,7 @@ if (!$beltExamEnabled) {
 
     async function loadCaptcha() {
       try {
-        const res = await fetch('/api/public/captcha');
+        const res = await fetch('api/public/captcha');
         if (res.ok) {
           const data = await res.json();
           const tok = data.captchaToken || data.token;
@@ -386,7 +386,7 @@ if (!$beltExamEnabled) {
       }
 
       try {
-        const res = await fetch(`/api/public/candidate-details?studentId=${encodeURIComponent(studentId)}`);
+        const res = await fetch(`api/public/candidate-details?studentId=${encodeURIComponent(studentId)}`);
         const data = await res.json();
 
         if (res.ok && data.success && data.candidate) {
@@ -483,7 +483,7 @@ if (!$beltExamEnabled) {
       btnSubmit.innerHTML = `<span class="material-symbols-outlined animate-spin text-base">sync</span><span>Submitting...</span>`;
 
       try {
-        const res = await fetch('/api/public/belt-exam', {
+        const res = await fetch('api/public/belt-exam', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

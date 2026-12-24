@@ -1,19 +1,16 @@
 {
-  "version": "1.5.7",
-  "title": "Consistent popups, record views and redesigned settings",
-  "releasedAt": "2026-12-25T10:00:00Z",
+  "version": "1.5.8",
+  "title": "Clean web addresses, refreshed menus and payment settings",
+  "releasedAt": "2026-12-25T12:00:00Z",
   "updates": [
-    "Every popup and form now uses the same layout as Create User Account, including New Enquiry and Create New Branch",
-    "Buttons are the same size across the app",
-    "Click any table row to see the full record, with its actions at the bottom; edit-only rows show a pencil icon",
-    "Payment Verification shows payments and partial payment requests in one table with a Type column",
-    "WhatsApp: Remove Connection and Log Out icons now sit at the end of the Linked Device Session row",
-    "Branding & Application Configuration redesigned into clear sections: business, brand identity, links, logo placement, ID cards and portals",
-    "Plans & Fees redesigned with plan cards, per-month pricing, savings and a 'What a new member pays' preview",
-    "Clearer page titles and descriptions throughout",
-    "Members added by staff are approved immediately; only self sign-ups (public, Google or single sign-on) need verification",
-    "User Management shows the full branch ID in Branch Scope",
-    "My Profile no longer shows an editable username field",
-    "Administrator accounts no longer have an ID card"
+    "Web addresses no longer show .php or .html, and old links redirect automatically",
+    "Unknown addresses now show a clear 'Page not found' page instead of a blank screen",
+    "Links, sign-in and portals work when OxyFit is installed in a sub-folder",
+    "Website: Solutions and Company menus now match the Product menu, with a quick-contact panel",
+    "Website: new contact details, oxyfit@conzex.com and +91 80070 60308 (call or WhatsApp)",
+    "Website: Log in opens the OxyFit demo at oxyfit-demo.conzex.com",
+    "Roles & Permissions: role chips redesigned and use standard role names",
+    "Bank & Payment Details: one clear organisation/branch selector that works on phones",
+    "Smaller Live UPI QR Preview"
   ]
 }

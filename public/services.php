@@ -1,4 +1,4 @@
 <?php
 // Services moved to Solutions; keep old links working.
-header('Location: solutions.php', true, 301);
+header('Location: solutions', true, 301);
 exit;

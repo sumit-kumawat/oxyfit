@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'features.php', 'active' => 'features', 'suffix' => 'Features', 'description' => 'Every OxyFit feature: members, attendance, classes, payments, GST receipts, finance, CRM, WhatsApp, roles, ID cards and the member portal.']);
+oxyPublicHeader(['file' => 'features', 'active' => 'features', 'suffix' => 'Features', 'description' => 'Every OxyFit feature: members, attendance, classes, payments, GST receipts, finance, CRM, WhatsApp, roles, ID cards and the member portal.']);
 $features = oxyPublicData('features')['categories'] ?? [];
 $total = array_sum(array_map(fn($c) => count($c['items'] ?? []), $features));
 ?>
@@ -34,7 +34,7 @@ $total = array_sum(array_map(fn($c) => count($c['items'] ?? []), $features));
         </div>
       </details>
 <?php endforeach; ?>
-      <p class="acc-empty" data-feature-empty hidden>No features match your search. <a class="text-link" href="support.php?type=general">Ask us instead</a></p>
+      <p class="acc-empty" data-feature-empty hidden>No features match your search. <a class="text-link" href="support?type=general">Ask us instead</a></p>
     </div>
   </section>
 

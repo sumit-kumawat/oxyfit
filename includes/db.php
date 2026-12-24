@@ -205,7 +205,7 @@ function renderDatabaseErrorPage() {
             <span>Retry Connection</span>
           </button>
           <?php if ($showSetupLink): ?>
-          <a href="setup.php?force=1" class="w-full sm:w-auto px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
+          <a href="setup?force=1" class="w-full sm:w-auto px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-[12px] shadow transition flex items-center justify-center gap-2">
             <span class="material-symbols-outlined text-sm">settings_suggest</span>
             <span>Setup Wizard</span>
           </a>

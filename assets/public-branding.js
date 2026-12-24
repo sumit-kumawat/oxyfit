@@ -34,7 +34,7 @@
   async function applyBranding() {
     let b = {};
     try {
-      const res = await fetch('/api/public/branding', { credentials: 'same-origin', cache: 'no-store' });
+      const res = await fetch('api/public/branding', { credentials: 'same-origin', cache: 'no-store' });
       if (!res.ok) return;
       const payload = (await res.json()) || {};
       b = payload.branding || payload;

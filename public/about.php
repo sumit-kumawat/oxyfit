@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'about.php', 'active' => 'company', 'suffix' => 'About', 'description' => 'OxyFit builds simple, reliable membership management software for fitness and sports businesses.']);
+oxyPublicHeader(['file' => 'about', 'active' => 'company', 'suffix' => 'About', 'description' => 'OxyFit builds simple, reliable membership management software for fitness and sports businesses.']);
 ?>
 <main id="main">
   <section class="page-hero">

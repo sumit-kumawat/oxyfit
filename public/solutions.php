@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'solutions.php', 'active' => 'solutions', 'suffix' => 'Solutions', 'description' => 'OxyFit for gyms, personal training studios, yoga centres, dance academies, martial arts, cricket, sports and swimming centres.']);
+oxyPublicHeader(['file' => 'solutions', 'active' => 'solutions', 'suffix' => 'Solutions', 'description' => 'OxyFit for gyms, personal training studios, yoga centres, dance academies, martial arts, cricket, sports and swimming centres.']);
 $solutions = oxyPublicData('solutions')['solutions'] ?? [];
 ?>
 <main id="main">
@@ -26,7 +26,7 @@ $solutions = oxyPublicData('solutions')['solutions'] ?? [];
 <?php endforeach; ?>
           </ul>
         </div>
-        <a class="btn btn-ghost btn-sm" href="demo.php?business=<?= oxyE($s['id']) ?>">Book a demo</a>
+        <a class="btn btn-ghost btn-sm" href="demo?business=<?= oxyE($s['id']) ?>">Book a demo</a>
       </article>
 <?php endforeach; ?>
     </div>

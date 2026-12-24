@@ -151,12 +151,31 @@ function escHtml(val) {
     .replace(/'/g, '&#39;');
 }
 
+// Install folder ("/" or e.g. "/oxyfit/"), taken from where app.js was served so
+// sub-folder installs keep working without configuration.
+const OXY_BASE = (() => {
+  try {
+    const src = document.currentScript && document.currentScript.src;
+    if (src && /^https?:/i.test(src)) return new URL('.', src).pathname;
+  } catch (_) { /* fall through */ }
+  return '/';
+})();
+
+/** App-relative path ("admission", "/verify?id=1") -> path under the install folder. */
+function appPath(path = '') {
+  return OXY_BASE + String(path).replace(/^\/+/, '');
+}
+
+function appUrl(path = '') {
+  return window.location.origin + appPath(path);
+}
+
 function getApiUrl(endpoint) {
   if (!endpoint) return '';
   if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
     return 'http://127.0.0.1:8000' + endpoint;
   }
-  return endpoint;
+  return endpoint.startsWith('/') ? appPath(endpoint) : endpoint;
 }
 
 function getCsrfToken() {
@@ -239,7 +258,7 @@ function redirectToServerLogin(reason = '') {
     else sessionStorage.removeItem('oxyfit_last_logout_reason');
     sessionStorage.setItem('oxyfit_reauth_guard', '1');
   } catch (e) {}
-  window.location.replace('/');
+  window.location.replace(appPath());
 }
 
 function handleSessionExpired() {
@@ -281,7 +300,7 @@ function finishLoginAndEnterApp(user, token, pushHistory) {
   if (!hasServerDashboardShell()) {
     storeSessionTokenForReload(user, token);
     try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
-    window.location.replace('/' + (window.location.hash && window.location.hash !== '#login' ? window.location.hash : ''));
+    window.location.replace(appPath() + (window.location.hash && window.location.hash !== '#login' ? window.location.hash : ''));
     return false;
   }
   applyAuthenticatedSession(user, token, pushHistory);
@@ -1719,7 +1738,7 @@ async function checkAuth() {
       try { guard = sessionStorage.getItem('oxyfit_reauth_guard') === '1'; } catch (e) {}
       if (!guard) {
         try { sessionStorage.setItem('oxyfit_reauth_guard', '1'); } catch (e) {}
-        window.location.replace('/');
+        window.location.replace(appPath());
       } else {
         try { sessionStorage.removeItem('oxyfit_reauth_guard'); } catch (e) {}
         showLoginScreen();
@@ -1742,7 +1761,7 @@ async function checkAuth() {
     sessionStorage.setItem('oxyfit_reauth_guard', '1');
   } catch (e) {}
   if (hasServerDashboardShell() && !guard) {
-    window.location.replace('/');
+    window.location.replace(appPath());
     return false;
   }
   try { sessionStorage.removeItem('oxyfit_reauth_guard'); } catch (e) {}
@@ -2254,7 +2273,7 @@ function setupGoogleAuthHandlers() {
           if (!hasServerDashboardShell()) {
             storeSessionTokenForReload(exData.user, exData.token);
             try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
-            window.location.replace('/');
+            window.location.replace(appPath());
             return;
           }
           window.history.replaceState(null, '', cleanUrl);
@@ -2322,7 +2341,7 @@ function setupGoogleAuthHandlers() {
             if (!hasServerDashboardShell()) {
               storeSessionTokenForReload(exData.user, exData.token);
               try { sessionStorage.removeItem('oxyfit_last_logout_reason'); } catch (e) {}
-              window.location.replace('/');
+              window.location.replace(appPath());
               return;
             }
             window.history.replaceState(null, '', cleanUrl);
@@ -2365,7 +2384,7 @@ window.triggerLogout = async function (isInactivity = false) {
       sessionStorage.setItem('oxyfit_last_logout_reason', isInactivity ? 'inactivity' : 'logout');
       sessionStorage.setItem('oxyfit_reauth_guard', '1');
     } catch (e) {}
-    window.location.replace('/');
+    window.location.replace(appPath());
     return;
   }
   if (window.history && window.history.pushState) window.history.pushState(null, '', '#login');
@@ -3243,10 +3262,10 @@ function updateDynamicBrandingUI() {
   if (vBadge && version) vBadge.textContent = version;
 
   // Sync Application Console URLs & Belt Exam Config
-  const admUrl = `${window.location.origin}/admission`;
+  const admUrl = appUrl('admission');
   const admDisp = document.getElementById('public-admission-url-display');
   if (admDisp) admDisp.value = admUrl;
-  const beUrl = `${window.location.origin}/belt-exam`;
+  const beUrl = appUrl('belt-exam');
   const beDisp = document.getElementById('belt-exam-url-display');
   if (beDisp) beDisp.value = beUrl;
 
@@ -4490,7 +4509,7 @@ function switchStudentDetailTab(tabKey) {
 
 function buildVerifyUrl(memberCode) {
   const configured = String((appState.config && appState.config.siteUrl) || '').trim();
-  const base = (configured || window.location.origin || '').replace(/\/+$/, '');
+  const base = (configured || appUrl('')).replace(/\/+$/, '');
   return `${base}/verify?id=${encodeURIComponent(memberCode || '')}`;
 }
 
@@ -6086,13 +6105,13 @@ window.switchAppConsoleTab = function (tabName) {
 };
 
 window.copyAdmissionUrl = function () {
-  const url = document.getElementById('public-admission-url-display')?.value || `${window.location.origin}/admission`;
+  const url = document.getElementById('public-admission-url-display')?.value || appUrl('admission');
   navigator.clipboard?.writeText(url);
   showToast('Public Admission URL copied.');
 };
 
 window.copyBeltExamUrl = function () {
-  const url = document.getElementById('belt-exam-url-display')?.value || `${window.location.origin}/belt-exam`;
+  const url = document.getElementById('belt-exam-url-display')?.value || appUrl('belt-exam');
   navigator.clipboard?.writeText(url);
   showToast(`Public ${tTerm('exam', 'Exam')} URL copied.`);
 };
@@ -6484,8 +6503,8 @@ function renderApplicationForms() {
   const forms = appState.applicationForms || [];
   if (forms.length === 0) { tbody.innerHTML = renderEmptyStateRow(7, 'dynamic_form', 'No Custom Forms', 'Create a dynamic application link above.'); return; }
   tbody.innerHTML = forms.map(f => {
-    const base = f.formType === 'exam' ? '/belt-exam' : '/admission';
-    const url = `${window.location.origin}${base}?slug=${encodeURIComponent(f.slug)}${f.accessMode === 'token' && f.accessToken ? '&token=' + encodeURIComponent(f.accessToken) : ''}`;
+    const base = f.formType === 'exam' ? 'belt-exam' : 'admission';
+    const url = `${appUrl(base)}?slug=${encodeURIComponent(f.slug)}${f.accessMode === 'token' && f.accessToken ? '&token=' + encodeURIComponent(f.accessToken) : ''}`;
     return `
       <tr class="hover:bg-slate-50">
         <td class="py-3 px-4"><strong>${escHtml(f.title)}</strong><div class="text-[10px] text-slate-500 uppercase">${escHtml(f.formType)} • ${escHtml(f.accessMode)}</div></td>
@@ -7669,10 +7688,9 @@ window.selectRbacRole = function (roleKey) {
 };
 
 function rbacRoleLabel(roleKey) {
-  return (appState._rbacRoleLabels && appState._rbacRoleLabels[roleKey])
-    || RBAC_ROLE_LABELS[roleKey]
-    || OXYFIT_ROLE_LABELS[roleKey]
-    || String(roleKey || '').replace(/^custom_/, '').replace(/_/g, ' ').toUpperCase();
+  if (RBAC_ROLE_LABELS[roleKey] || OXYFIT_ROLE_LABELS[roleKey]) return roleDisplayLabel(roleKey);
+  if (appState._rbacRoleLabels && appState._rbacRoleLabels[roleKey]) return appState._rbacRoleLabels[roleKey];
+  return String(roleKey || '').replace(/^custom_/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
 async function loadRbacPolicyPage() {
@@ -7769,9 +7787,9 @@ function renderRbacPolicyMatrix() {
   const roleTabs = document.getElementById('rbac-role-selector-tabs');
   if (roleTabs) {
     roleTabs.innerHTML = editableRoles.map(r => `
-      <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${r === activeRole ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
-        <span class="role-badge role-${escHtml(r)} mr-1">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
-        ${escHtml(rbacRoleLabel(r))}
+      <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="oxy-role-chip${r === activeRole ? ' is-active' : ''}" aria-pressed="${r === activeRole}">
+        <span class="oxy-role-chip-dot role-${escHtml(r)}">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
+        <span>${escHtml(rbacRoleLabel(r))}</span>
       </button>`).join('');
   }
   const previewEl = document.getElementById('rbac-effective-preview');
@@ -11580,16 +11598,22 @@ function populateBankConfigBranchSelect() {
   const chips = document.getElementById('bank-branch-chips');
   if (chips) {
     const active = sel.value || '';
-    chips.innerHTML = [
-      `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${!active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='';loadTenantBankDetails()">Organisation</button>`
-    ].concat(branches.map(b => {
-      const code = b.code || b.id;
-      const on = active === code;
-      const serial = oxyfitBranchEcosystemSerial(b);
-      return `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='${escHtml(code)}';loadTenantBankDetails()" title="Code: ${escHtml(code)} • ${escHtml(serial)}">${escHtml(b.name || code)} <span class="font-mono opacity-80">${escHtml(code)} · ${escHtml(serial)}</span></button>`;
-    })).join('');
+    const chip = (code, label, meta, icon) => `<button type="button" class="oxy-role-chip oxy-scope-chip${active === code ? ' is-active' : ''}" aria-pressed="${active === code}" onclick="selectBankConfigScope('${escHtml(code)}')">
+        <span class="oxy-role-chip-dot oxy-scope-chip-ico"><span class="material-symbols-outlined">${icon}</span></span>
+        <span>${escHtml(label)}</span>${meta ? `<span class="oxy-scope-chip-meta">${escHtml(meta)}</span>` : ''}
+      </button>`;
+    chips.innerHTML = [chip('', 'Organisation defaults', '', 'domain')]
+      .concat(branches.map(b => chip(b.code || b.id, b.name || b.code || b.id, oxyfitFullBranchId(b), 'storefront')))
+      .join('');
   }
 }
+
+window.selectBankConfigScope = function (code) {
+  const sel = document.getElementById('bank-config-branch');
+  if (!sel) return;
+  sel.value = code;
+  loadTenantBankDetails();
+};
 
 async function loadTenantBankDetails() {
   try {
@@ -11780,7 +11804,7 @@ function renderAdminUpiPreview() {
   const qr = document.getElementById('bank-upi-preview-qr');
   if (!qr) return;
   if (!upiId || !vpaValid) {
-    qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center max-w-[9rem]">Enter a valid UPI ID (VPA) to preview QR</div>';
+    qr.innerHTML = '<div class="text-[11px] text-slate-400 p-2 text-center max-w-[7rem]">Enter a valid UPI ID (VPA) to preview QR</div>';
     qr.dataset.previewToken = '';
     return;
   }
@@ -11800,7 +11824,7 @@ function renderAdminUpiPreview() {
   oxyfitQrToDataUrl(sampleUrl, 160)
     .then(url => {
       if (qr.dataset.previewToken !== token) return;
-      qr.innerHTML = `<img src="${url}" class="w-36 h-36" width="144" height="144" alt="UPI QR preview">`;
+      qr.innerHTML = `<img src="${url}" class="w-28 h-28" width="112" height="112" alt="UPI QR preview">`;
     })
     .catch(() => {
       if (qr.dataset.previewToken !== token) return;

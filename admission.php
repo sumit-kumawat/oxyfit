@@ -5,7 +5,7 @@ $lockFile = __DIR__ . '/config/installed.lock';
 $configFile = __DIR__ . '/config/database.php';
 
 if (!file_exists($lockFile) || !file_exists($configFile)) {
-    header("Location: setup.php");
+    header("Location: setup");
     exit;
 }
 
@@ -88,7 +88,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         </div>
       </div>
 
-      <a href="/"
+      <a href="./"
         class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5 border border-slate-200">
         <span class="material-symbols-outlined text-sm">login</span>
         <span>Staff Login</span>
@@ -126,7 +126,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
       <span class="material-symbols-outlined text-4xl text-amber-600">event_busy</span>
       <h3 class="text-xl font-extrabold text-slate-900">Application Link Unavailable</h3>
       <p id="admission-unavailable-reason" class="text-xs text-slate-600"><?= htmlspecialchars((string)($admissionGate['reason'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
-      <a href="/" class="inline-block px-5 py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Return to Portal</a>
+      <a href="./" class="inline-block px-5 py-2.5 bg-slate-900 text-white font-bold text-xs rounded-xl">Return to Portal</a>
     </div>
 
     <!-- ADMISSION FORM CONTAINER -->
@@ -691,7 +691,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         const qs = new URLSearchParams();
         if (dynamicFormSlug) qs.set('slug', dynamicFormSlug);
         if (dynamicFormToken) qs.set('token', dynamicFormToken);
-        const res = await fetch('/api/public/form-config' + (qs.toString() ? '?' + qs.toString() : ''));
+        const res = await fetch('api/public/form-config' + (qs.toString() ? '?' + qs.toString() : ''));
         const data = await res.json();
         if (data.newAdmissionEnabled === false && !data.form) {
           document.getElementById('admission-unavailable-reason').textContent = data.newAdmissionReason || 'New admissions are currently closed.';
@@ -724,7 +724,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
     // Fetch CAPTCHA Challenge from Server
     async function loadCaptcha() {
       try {
-        const res = await fetch('/api/public/captcha');
+        const res = await fetch('api/public/captcha');
         const data = await res.json();
         const tok = data.captchaToken || data.token;
         if (tok && data.question) {
@@ -882,7 +882,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
       submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-base">progress_activity</span><span>Submitting Application...</span>';
 
       try {
-        const res = await fetch('/api/public/admissions', {
+        const res = await fetch('api/public/admissions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)

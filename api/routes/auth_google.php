@@ -670,12 +670,12 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
         $err = (string)($_GET['error'] ?? '');
         if ($err !== '') {
             logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC provider returned an error.', ['status' => 'failure', 'error' => $err], null);
-            header('Location: /?oidc_error=' . urlencode($err));
+            header('Location: ' . oxyfit_base_path() . '/?oidc_error=' . urlencode($err));
             exit;
         }
         if ($code === '' || empty($cookie['state']) || !hash_equals((string)$cookie['state'], $state)) {
             logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC state validation failed.', ['status' => 'failure'], null);
-            header('Location: /?oidc_error=invalid_state');
+            header('Location: ' . oxyfit_base_path() . '/?oidc_error=invalid_state');
             exit;
         }
         try {
@@ -701,11 +701,11 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
                 : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
             $db->prepare($sql)->execute(['oidc_exchange_' . $exchange, $payload]);
             logAudit('auth', 'oidc_callback_ok', 'user', $userRow['id'], "OIDC callback succeeded for @{$userRow['username']}.", ['status' => 'success'], $userRow);
-            header('Location: /?oidc_code=' . urlencode($exchange));
+            header('Location: ' . oxyfit_base_path() . '/?oidc_code=' . urlencode($exchange));
             exit;
         } catch (Throwable $e) {
             logAudit('auth', 'oidc_failed', 'oidc', $provider['issuer'] ?? '', 'OIDC callback failed: ' . $e->getMessage(), ['status' => 'failure'], null);
-            header('Location: /?oidc_error=' . urlencode('login_failed'));
+            header('Location: ' . oxyfit_base_path() . '/?oidc_error=' . urlencode('login_failed'));
             exit;
         }
     }
