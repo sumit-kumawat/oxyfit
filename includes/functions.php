@@ -1004,6 +1004,40 @@ function isEncryptedSecret($value) {
 }
 
 /**
+ * Read the platform cron secret from config, decrypting when stored encrypted.
+ * Legacy plaintext values continue to work until next write upgrades them.
+ */
+function oxyfitGetCronSecret(?PDO $db = null): string {
+    try {
+        $db = $db ?: (function_exists('getDB') ? getDB() : null);
+        if (!$db) {
+            return trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
+        }
+        $raw = trim((string)$db->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn());
+        if ($raw === '') {
+            return trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
+        }
+        $plain = oxyfitDecryptSecret($raw);
+        return $plain !== '' ? $plain : $raw;
+    } catch (Throwable $e) {
+        return trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
+    }
+}
+
+function oxyfitStoreCronSecret(PDO $db, string $plainSecret): void {
+    $plainSecret = trim($plainSecret);
+    if ($plainSecret === '') {
+        return;
+    }
+    $stored = function_exists('oxyfitEncryptSecret') ? oxyfitEncryptSecret($plainSecret) : $plainSecret;
+    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $sql = $driver === 'mysql'
+        ? "INSERT INTO config (`key`, `value`) VALUES ('cron_secret', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+        : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES ('cron_secret', ?)";
+    $db->prepare($sql)->execute([$stored]);
+}
+
+/**
  * Encrypt a secret for storage. Returns the prefixed ciphertext or the original
  * value if encryption fails (never silently drops data).
  */

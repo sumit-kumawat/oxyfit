@@ -15,7 +15,7 @@ if (!$isAuthorizedCron) {
     $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
     $dbSecret = '';
     if ($dbChk = getDB()) {
-        try { $dbSecret = trim((string)$dbChk->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn()); } catch (Throwable $e) {}
+        try { $dbSecret = oxyfitGetCronSecret($dbChk); } catch (Throwable $e) {}
     }
     $expectedSecret = $envSecret !== '' ? $envSecret : $dbSecret;
     if ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {

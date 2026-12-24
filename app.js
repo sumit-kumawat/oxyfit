@@ -871,7 +871,8 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     if (tabId === 'admin-settings') {
       // Branding is available to tenant Admin for white-label (org logo, category, terminology).
       // Root-only platform controls remain gated by .root-only-nav inside the branding section.
-      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'security', 'danger', 'bug-tracker'];
+      // system-health API is tenant-scoped for Admin/GM; only platform-wide ROOT panels stay root-only here
+      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -1616,6 +1617,22 @@ function showLoginFormPanel() {
   document.getElementById('login-reset-panel')?.classList.add('hidden');
 }
 
+async function refreshForgotCaptcha() {
+  try {
+    const res = await fetch(getApiUrl('/api/public/captcha'), { credentials: 'same-origin', cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    const tok = document.getElementById('forgot-captcha-token');
+    const q = document.getElementById('forgot-captcha-question');
+    const ans = document.getElementById('forgot-captcha-answer');
+    if (tok) tok.value = data.captchaToken || data.token || '';
+    if (q) q.textContent = data.question ? `(${data.question})` : '';
+    if (ans) ans.value = '';
+  } catch (e) {
+    const q = document.getElementById('forgot-captcha-question');
+    if (q) q.textContent = '(unavailable — retry)';
+  }
+}
+
 window.openForgotPasswordPanel = function () {
   const loginErr = document.getElementById('login-error');
   if (loginErr) loginErr.classList.add('hidden');
@@ -1627,6 +1644,7 @@ window.openForgotPasswordPanel = function () {
   document.getElementById('login-forgot-success')?.classList.add('hidden');
   const ident = document.getElementById('forgot-identifier');
   if (ident) { ident.value = ''; ident.focus(); }
+  refreshForgotCaptcha();
 };
 
 window.openResetTokenPanel = function (token) {
@@ -1655,6 +1673,7 @@ function setupPasswordResetHandlers() {
   document.getElementById('btn-forgot-back')?.addEventListener('click', () => showLoginFormPanel());
   document.getElementById('btn-reset-back')?.addEventListener('click', () => showLoginFormPanel());
 
+  document.getElementById('btn-forgot-captcha-refresh')?.addEventListener('click', () => refreshForgotCaptcha());
   document.getElementById('forgot-password-form')?.addEventListener('submit', async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     const errEl = document.getElementById('login-forgot-error');
@@ -1662,10 +1681,16 @@ function setupPasswordResetHandlers() {
     const btn = document.getElementById('btn-forgot-submit');
     const input = document.getElementById('forgot-identifier');
     const identifier = String(input?.value || '').trim();
+    const captchaToken = String(document.getElementById('forgot-captcha-token')?.value || '').trim();
+    const captchaAnswer = String(document.getElementById('forgot-captcha-answer')?.value || '').trim();
     errEl?.classList.add('hidden');
     okEl?.classList.add('hidden');
     if (!identifier) {
       if (errEl) { errEl.textContent = 'Please enter your username or email address.'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (!captchaToken || captchaAnswer === '') {
+      if (errEl) { errEl.textContent = 'Please complete the security check.'; errEl.classList.remove('hidden'); }
       return;
     }
     if (btn) btn.disabled = true;
@@ -1674,7 +1699,7 @@ function setupPasswordResetHandlers() {
         method: 'POST',
         headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
         credentials: 'same-origin',
-        body: JSON.stringify({ identifier })
+        body: JSON.stringify({ identifier, captchaToken, captchaAnswer })
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data && data.success) {
@@ -1683,11 +1708,14 @@ function setupPasswordResetHandlers() {
           okEl.classList.remove('hidden');
         }
         if (input) input.value = '';
+        refreshForgotCaptcha();
       } else {
         if (errEl) { errEl.textContent = (data && data.error) || 'Unable to send reset link. Please try again.'; errEl.classList.remove('hidden'); }
+        refreshForgotCaptcha();
       }
     } catch (err) {
       if (errEl) { errEl.textContent = 'Network error connecting to server.'; errEl.classList.remove('hidden'); }
+      refreshForgotCaptcha();
     } finally {
       if (btn) btn.disabled = false;
     }

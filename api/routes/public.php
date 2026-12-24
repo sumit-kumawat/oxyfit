@@ -943,6 +943,11 @@ function handlePublicRoutes($path, $method) {
         $body = getJsonBody();
         $identifier = trim((string)($body['identifier'] ?? $body['email'] ?? $body['username'] ?? ''));
         if ($identifier === '') jsonError('Please enter your username or email address.');
+        $captchaToken = trim((string)($body['captchaToken'] ?? ''));
+        $captchaAnswer = $body['captchaAnswer'] ?? ($body['captcha'] ?? '');
+        if ($captchaToken === '' || !verifyCaptcha($captchaToken, $captchaAnswer)) {
+            jsonError('Please solve the security check correctly before requesting a reset link.', 400);
+        }
 
         $generic = ['success' => true, 'message' => 'If an account with that information exists and has a valid email on file, a password reset link has been sent.'];
 

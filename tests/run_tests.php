@@ -1151,14 +1151,28 @@ assertTrue(
 );
 
 // Self-service request-reset always returns a generic response (no account enumeration)
-$rReqResetUnknown = httpReq('POST', '/api/auth/request-reset', ['identifier' => 'nobody_here_xyz']);
-$rReqResetKnown = httpReq('POST', '/api/auth/request-reset', ['identifier' => 'reset_target']);
+$rReqResetNoCaptcha = httpReq('POST', '/api/auth/request-reset', ['identifier' => 'nobody_here_xyz']);
+$capReset1 = httpReq('GET', '/api/public/captcha')['json'] ?? [];
+$ansReset1 = (int)($capReset1['num1'] ?? 0) + (int)($capReset1['num2'] ?? 0);
+$rReqResetUnknown = httpReq('POST', '/api/auth/request-reset', [
+    'identifier' => 'nobody_here_xyz',
+    'captchaToken' => $capReset1['captchaToken'] ?? ($capReset1['token'] ?? ''),
+    'captchaAnswer' => $ansReset1,
+]);
+$capReset2 = httpReq('GET', '/api/public/captcha')['json'] ?? [];
+$ansReset2 = (int)($capReset2['num1'] ?? 0) + (int)($capReset2['num2'] ?? 0);
+$rReqResetKnown = httpReq('POST', '/api/auth/request-reset', [
+    'identifier' => 'reset_target',
+    'captchaToken' => $capReset2['captchaToken'] ?? ($capReset2['token'] ?? ''),
+    'captchaAnswer' => $ansReset2,
+]);
 assertTrue(
+    $rReqResetNoCaptcha['code'] === 400 &&
     $rReqResetUnknown['code'] === 200 &&
     $rReqResetKnown['code'] === 200 &&
     ($rReqResetUnknown['json']['message'] ?? '') === ($rReqResetKnown['json']['message'] ?? '') &&
     strpos((string)($rReqResetUnknown['json']['message'] ?? ''), 'If an account with that information exists') === 0,
-    'Self-service /auth/request-reset returns the same generic message for unknown and known identifiers'
+    'Self-service /auth/request-reset requires captcha and returns the same generic message for unknown and known identifiers'
 );
 
 // Valid one-time reset token flow (insert token directly, as email transport is unavailable in the test sandbox)

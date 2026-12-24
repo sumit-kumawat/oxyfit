@@ -299,6 +299,23 @@ function runDatabaseMigrations(PDO $pdo) {
 
     oxyfitMigrateAttendanceUniqueIndexes($pdo, $driver);
 
+    // Upgrade legacy plaintext cron_secret to encrypted storage (non-destructive).
+    try {
+        if (!function_exists('oxyfitGetCronSecret')) {
+            require_once __DIR__ . '/functions.php';
+        }
+        $cronRaw = (string)$pdo->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn();
+        if ($cronRaw !== '' && function_exists('isEncryptedSecret') && !isEncryptedSecret($cronRaw) && function_exists('oxyfitStoreCronSecret')) {
+            $plain = function_exists('oxyfitDecryptSecret') ? oxyfitDecryptSecret($cronRaw) : $cronRaw;
+            if ($plain === '') {
+                $plain = $cronRaw;
+            }
+            oxyfitStoreCronSecret($pdo, $plain);
+        }
+    } catch (Throwable $cronEncErr) {
+        error_log('[Migration Cron Secret] ' . $cronEncErr->getMessage());
+    }
+
     // Security tables (password history + short-lived MFA challenges) — both drivers.
     $securityDdls = $driver === 'mysql' ? [
         "CREATE TABLE IF NOT EXISTS `password_history` (

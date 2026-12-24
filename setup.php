@@ -753,15 +753,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'brandingApplied' => $brandingApplied
             ];
 
-            // Generate a persistent cron secret for URL-based cron runners (shared hosting / cPanel)
+            // Generate a persistent cron secret for URL-based cron runners (shared hosting / cPanel).
+            // Stored encrypted at rest (same envelope as SMTP/OAuth/payment secrets).
             $cronSecret = '';
             try {
-                $cronSecretRow = $pdo->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn();
-                $cronSecret = is_string($cronSecretRow) ? trim($cronSecretRow) : '';
+                require_once __DIR__ . '/includes/functions.php';
+                $cronSecret = function_exists('oxyfitGetCronSecret') ? oxyfitGetCronSecret($pdo) : '';
                 if ($cronSecret === '') {
                     $cronSecret = bin2hex(random_bytes(24));
-                    $cronStmt = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('cron_secret', ?)");
-                    $cronStmt->execute([$cronSecret]);
+                    if (function_exists('oxyfitStoreCronSecret')) {
+                        oxyfitStoreCronSecret($pdo, $cronSecret);
+                    } else {
+                        $cronStmt = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('cron_secret', ?)");
+                        $cronStmt->execute([$cronSecret]);
+                    }
+                } elseif (function_exists('oxyfitStoreCronSecret') && function_exists('isEncryptedSecret')) {
+                    // Upgrade legacy plaintext cron secrets on successful install completion.
+                    $rawRow = (string)$pdo->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn();
+                    if ($rawRow !== '' && !isEncryptedSecret($rawRow)) {
+                        oxyfitStoreCronSecret($pdo, $cronSecret);
+                    }
                 }
             } catch (Throwable $t) {
                 $cronSecret = '';

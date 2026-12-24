@@ -63,7 +63,7 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
         $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
         $dbSecret = '';
         if ($dbTmp = getDB()) {
-            try { $dbSecret = trim((string)$dbTmp->query("SELECT `value` FROM config WHERE `key` = 'cron_secret' LIMIT 1")->fetchColumn()); } catch (Throwable $e) {}
+            try { $dbSecret = oxyfitGetCronSecret($dbTmp); } catch (Throwable $e) {}
         }
         $expectedSecret = $envSecret !== '' ? $envSecret : $dbSecret;
         if ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {

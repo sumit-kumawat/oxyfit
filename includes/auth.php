@@ -546,12 +546,14 @@ if (!defined('OXYFIT_SESSION_IDLE_SECONDS')) define('OXYFIT_SESSION_IDLE_SECONDS
 if (!defined('OXYFIT_SESSION_MAX_SECONDS')) define('OXYFIT_SESSION_MAX_SECONDS', 12 * 60 * 60);
 
 function oxyfit_session_cookie_options($expires) {
+    // Strict reduces CSRF surface for the session cookie. Cross-site OAuth returns
+    // use one-time codes via query/body rather than relying on this cookie.
     return [
         'expires' => $expires,
         'path' => '/',
         'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
         'httponly' => true,
-        'samesite' => 'Lax'
+        'samesite' => 'Strict'
     ];
 }
 
