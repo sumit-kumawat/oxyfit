@@ -166,7 +166,7 @@
         </div>
         <div class="gallery-grid" role="list">
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="0" role="listitem"
             data-gallery-item
             data-src="assets/gallery/dashboar.png"
             data-title="Dashboard Overview"
@@ -184,7 +184,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="1" role="listitem"
             data-gallery-item
             data-src="assets/gallery/student.png"
             data-title="Student Directory"
@@ -202,7 +202,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="2" role="listitem"
             data-gallery-item
             data-src="assets/gallery/admission.png"
             data-title="Admission Management"
@@ -220,7 +220,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="3" role="listitem"
             data-gallery-item
             data-src="assets/gallery/application.png"
             data-title="Applications Console"
@@ -238,7 +238,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="4" role="listitem"
             data-gallery-item
             data-src="assets/gallery/financial.png"
             data-title="Financial Management"
@@ -256,7 +256,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="5" role="listitem"
             data-gallery-item
             data-src="assets/gallery/member.png"
             data-title="Member Portal"
@@ -274,7 +274,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="6" role="listitem"
             data-gallery-item
             data-src="assets/gallery/reports.png"
             data-title="Reports & Analytics"
@@ -292,7 +292,7 @@
             </div>
           </button>
 
-          <button class="gallery-card" role="listitem"
+          <button class="gallery-card" data-gallery-open="7" role="listitem"
             data-gallery-item
             data-src="assets/gallery/admin.png"
             data-title="Admin Configuration"
@@ -425,25 +425,25 @@
   </main>
 
   <!-- Lightbox dialog -->
-  <dialog class="lightbox" data-lightbox aria-label="Screenshot viewer" aria-modal="true">
+  <dialog class="lightbox" id="gallery-dialog" data-lightbox aria-label="Screenshot viewer" aria-modal="true">
     <div class="lightbox-inner">
       <div class="lightbox-media">
-        <img data-lightbox-img src="" alt="" loading="lazy">
+        <img id="lightbox-img" data-lightbox-img src="" alt="" loading="lazy">
       </div>
       <div class="lightbox-bar">
         <div class="lightbox-copy">
-          <strong data-lightbox-title></strong>
-          <span data-lightbox-desc></span>
+          <strong id="lightbox-title" data-lightbox-title></strong>
+          <span id="lightbox-desc" data-lightbox-desc></span>
         </div>
         <div class="lightbox-controls">
-          <button class="lightbox-btn" data-lightbox-prev aria-label="Previous screenshot" type="button">
+          <button class="lightbox-btn" id="lb-prev" data-lightbox-prev aria-label="Previous screenshot" type="button">
             <span class="material-symbols-outlined">chevron_left</span>
           </button>
-          <span class="lightbox-count" data-lightbox-count aria-live="polite">1 / 1</span>
-          <button class="lightbox-btn" data-lightbox-next aria-label="Next screenshot" type="button">
+          <span class="lightbox-count" id="lb-count" data-lightbox-count aria-live="polite">1 / 1</span>
+          <button class="lightbox-btn" id="lb-next" data-lightbox-next aria-label="Next screenshot" type="button">
             <span class="material-symbols-outlined">chevron_right</span>
           </button>
-          <button class="lightbox-btn" data-lightbox-close aria-label="Close viewer" type="button">
+          <button class="lightbox-btn" id="lb-close" data-lightbox-close aria-label="Close viewer" type="button">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -501,9 +501,9 @@
   </footer>
 
   <!-- Bug reporter -->
-  <a href="../index.php" class="bug-reporter" aria-label="Report a bug or access the app">
+  <a href="support.html?type=technical#contact-form" class="bug-reporter" aria-label="Report a bug or access the app">
     <span class="material-symbols-outlined">bug_report</span>
-    <span class="bug-reporter-label">Report a bug</span>
+    <span class="bug-reporter-label">Report Bug</span>
   </a>
 
   <script src="assets/public-branding.js" defer></script>

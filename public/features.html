@@ -134,7 +134,7 @@
         <h2 class="sr-only" id="matrix-heading">Feature & permission matrix</h2>
 
         <!-- Toolbar -->
-        <div class="matrix-toolbar glass-panel">
+        <div class="matrix-toolbar glass-panel" id="matrix-toolbar">
           <div class="search-wrap">
             <span class="material-symbols-outlined" aria-hidden="true">search</span>
             <input
@@ -142,20 +142,20 @@
               type="search"
               placeholder="Search capabilities — e.g. &quot;attendance&quot;, &quot;fees&quot;, &quot;ID cards&quot;"
               aria-label="Search capabilities"
-              data-matrix-search>
+              id="feature-search" data-matrix-search>
           </div>
           <div class="toolbar-actions">
-            <button class="btn btn-secondary btn-sm" data-matrix-expand>
+            <button class="btn btn-secondary btn-sm" id="expand-all" data-matrix-expand>
               <span class="material-symbols-outlined">unfold_more</span> Expand all
             </button>
-            <button class="btn btn-secondary btn-sm" data-matrix-collapse>
+            <button class="btn btn-secondary btn-sm" id="collapse-all" data-matrix-collapse>
               <span class="material-symbols-outlined">unfold_less</span> Collapse all
             </button>
           </div>
         </div>
 
         <!-- Legend -->
-        <div class="legend" role="list" aria-label="Legend">
+        <div class="legend" id="matrix-legend" role="list" aria-label="Legend">
           <div class="legend-item" role="listitem">
             <span class="flag flag--on"><span class="material-symbols-outlined">check_circle</span> Available</span>
             Role has access to this feature
@@ -170,8 +170,8 @@
         <div class="sr-only" role="status" aria-live="polite" data-matrix-live></div>
 
         <!-- Matrix -->
-        <div class="matrix-scroll">
-          <div class="matrix" data-matrix role="region" aria-label="Feature matrix — loading">
+        <div class="matrix-scroll" id="matrix-scroll">
+          <div class="matrix" id="feature-matrix" data-matrix role="region" aria-label="Feature matrix — loading">
             <!-- Populated by site.js from data/features.json -->
           </div>
         </div>
@@ -182,7 +182,7 @@
         </div>
 
         <!-- Notes -->
-        <div class="matrix-note hidden" data-matrix-notes>
+        <div class="matrix-note hidden" id="matrix-note" data-matrix-notes hidden>
           <!-- Populated by site.js -->
         </div>
 
@@ -261,9 +261,9 @@
   </footer>
 
   <!-- Bug reporter -->
-  <a href="../index.php" class="bug-reporter" aria-label="Report a bug or access the app">
+  <a href="support.html?type=technical#contact-form" class="bug-reporter" aria-label="Report a bug or access the app">
     <span class="material-symbols-outlined">bug_report</span>
-    <span class="bug-reporter-label">Report a bug</span>
+    <span class="bug-reporter-label">Report Bug</span>
   </a>
 
   <script src="assets/public-branding.js" defer></script>
