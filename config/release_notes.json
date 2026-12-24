@@ -1,1 +1,12 @@
-{"version":"1.5.1","title":"Fitness SaaS white-label & production hardening","releasedAt":"2026-12-24","updates":["Business category white-label presets and Admin UI","CRM enquiries pipeline with admission conversion","Login background branding fix","Meta + WhatsApp Web QR only","Hosting security (.htaccess, uploads deny)","Tenant branding isolation and domain resolution","INSTALL.md and config templates"]}
+{
+  "version": "1.5.2",
+  "title": "ROOT security hardening & production stability",
+  "releasedAt": "2026-12-24T09:45:58Z",
+  "updates": [
+    "Configurable password policy with ROOT-stricter rules",
+    "Account lockouts and password history",
+    "Optional ROOT TOTP MFA and step-up auth",
+    "ROOT Security Policy admin panel",
+    "Safer identity checks in password validation"
+  ]
+}

@@ -562,6 +562,7 @@ async function initApp() {
     setupNavigation,
     setupAuthHandlers,
     setupPasswordResetHandlers,
+    setupSecurityPolicyHandlers,
     setupGoogleAuthHandlers,
     setupAdminProfileDropdown,
     setupResetPasswordModal,
@@ -870,7 +871,7 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     if (tabId === 'admin-settings') {
       // Branding is available to tenant Admin for white-label (org logo, category, terminology).
       // Root-only platform controls remain gated by .root-only-nav inside the branding section.
-      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger', 'bug-tracker'];
+      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'security', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -1514,31 +1515,64 @@ function showLoginScreen() {
 
 let _loginInFlight = false;
 
-async function performLogin(username, password) {
+async function performLogin(username, password, mfaCode) {
   if (_loginInFlight) return false;
   const userVal = String(username || '').trim();
   const passVal = String(password ?? '');
+  const mfaVal = String(mfaCode ?? document.getElementById('login-mfa-code')?.value ?? '').trim();
+  const mfaToken = String(document.getElementById('login-mfa-token')?.value || '').trim();
   const loginErr = document.getElementById('login-error');
   const btn = document.getElementById('btn-login-submit');
+  const mfaWrap = document.getElementById('login-mfa-wrap');
   loginErr?.classList.add('hidden');
 
   if (!userVal || !passVal) {
     if (loginErr) { loginErr.textContent = 'Please enter username and password.'; loginErr.classList.remove('hidden'); }
     return false;
   }
+  if (mfaWrap && !mfaWrap.classList.contains('hidden') && !mfaVal) {
+    if (loginErr) { loginErr.textContent = 'Enter your authentication code to continue.'; loginErr.classList.remove('hidden'); }
+    return false;
+  }
 
   _loginInFlight = true;
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch(getApiUrl('/api/login'), {
-      method: 'POST',
-      headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'same-origin',
-      cache: 'no-store',
-      body: JSON.stringify({ username: userVal, password: passVal })
-    });
-    const data = await res.json().catch(() => null);
+    let res;
+    let data;
+    if (mfaToken && mfaVal) {
+      res = await fetch(getApiUrl('/api/login/mfa'), {
+        method: 'POST',
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ mfaToken, mfaCode: mfaVal })
+      });
+      data = await res.json().catch(() => null);
+    } else {
+      res = await fetch(getApiUrl('/api/login'), {
+        method: 'POST',
+        headers: withCsrfHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ username: userVal, password: passVal, mfaCode: mfaVal || undefined })
+      });
+      data = await res.json().catch(() => null);
+    }
+    if (data && data.mfaRequired) {
+      if (mfaWrap) mfaWrap.classList.remove('hidden');
+      const tok = document.getElementById('login-mfa-token');
+      if (tok && data.mfaToken) tok.value = data.mfaToken;
+      document.getElementById('login-mfa-code')?.focus();
+      if (loginErr) { loginErr.textContent = data.error || 'Multi-factor authentication code required.'; loginErr.classList.remove('hidden'); }
+      return false;
+    }
     if (res.ok && data && data.success && data.token && data.user) {
+      if (mfaWrap) mfaWrap.classList.add('hidden');
+      const tok = document.getElementById('login-mfa-token');
+      if (tok) tok.value = '';
+      const codeEl = document.getElementById('login-mfa-code');
+      if (codeEl) codeEl.value = '';
       const entered = finishLoginAndEnterApp(data.user, data.token, true);
       if (!entered) return true; // navigating to the server-rendered authenticated shell
       await loadDatabase();
@@ -1561,7 +1595,11 @@ async function performLogin(username, password) {
 
 window.handleLoginSubmit = async function (e) {
   if (e && e.preventDefault) e.preventDefault();
-  return performLogin(document.getElementById('login-username')?.value || '', document.getElementById('login-password')?.value || '');
+  return performLogin(
+    document.getElementById('login-username')?.value || '',
+    document.getElementById('login-password')?.value || '',
+    document.getElementById('login-mfa-code')?.value || ''
+  );
 };
 window.doLogin = performLogin;
 
@@ -2923,6 +2961,7 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'emails') loadAdminEmailLogs();
   if (secName === 'exports') renderExportsCenter();
   if (secName === 'logs') renderSystemLogsSection();
+  if (secName === 'security') loadSecurityPolicySection();
   if (secName === 'danger') setDangerWipeStep(1);
 }
 
@@ -9650,6 +9689,152 @@ window.viewTicketScreenshot = function (ticketId) {
   if (titleEl) titleEl.textContent = `Ticket ${t.ticketId || t.id} — ${t.subject || ''}`;
   pushModalStack('ticket-screenshot-modal');
 };
+
+async function loadSecurityPolicySection() {
+  if (!isSuperAdminRole(appState.userRole)) return;
+  try {
+    const res = await apiFetch('/api/admin/security-policy');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showToast(data.error || 'Unable to load security policy.');
+      return;
+    }
+    const p = data.policy || {};
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    setVal('sec-min-length', p.minLength ?? 8);
+    setVal('sec-root-min-length', p.rootMinLength ?? 12);
+    setVal('sec-history', p.historyCount ?? 3);
+    setVal('sec-root-history', p.rootHistoryCount ?? 5);
+    setVal('sec-max-fails', p.maxFailedAttempts ?? 10);
+    setVal('sec-root-max-fails', p.rootMaxFailedAttempts ?? 5);
+    setVal('sec-lockout', p.lockoutMinutes ?? 15);
+    setVal('sec-root-lockout', p.rootLockoutMinutes ?? 30);
+    setVal('sec-stepup', p.stepUpSeconds ?? 900);
+    setChk('sec-req-upper', p.requireUpper !== false);
+    setChk('sec-req-lower', p.requireLower !== false);
+    setChk('sec-req-digit', p.requireDigit !== false);
+    setChk('sec-req-special', !!p.requireSpecial);
+    setChk('sec-root-req-special', p.rootRequireSpecial !== false);
+    setChk('sec-mfa-global', !!p.mfaEnabledGlobally);
+    setChk('sec-root-mfa-required', !!p.rootMfaRequired);
+    const st = document.getElementById('sec-mfa-status');
+    if (st) st.textContent = data.rootMfa?.enabled
+      ? `Status: enabled${data.rootMfa.enabledAt ? ' since ' + data.rootMfa.enabledAt : ''}`
+      : 'Status: disabled';
+  } catch (e) {
+    showToast('Unable to load security policy.');
+  }
+}
+
+function setupSecurityPolicyHandlers() {
+  document.getElementById('btn-save-security-policy')?.addEventListener('click', async () => {
+    const confirmPassword = document.getElementById('sec-confirm-password')?.value || '';
+    if (!confirmPassword) {
+      showLightbox({ title: 'Password Required', message: 'Re-enter your ROOT password to save security policy.', type: 'warning' });
+      return;
+    }
+    const policy = {
+      minLength: Number(document.getElementById('sec-min-length')?.value || 8),
+      rootMinLength: Number(document.getElementById('sec-root-min-length')?.value || 12),
+      historyCount: Number(document.getElementById('sec-history')?.value || 3),
+      rootHistoryCount: Number(document.getElementById('sec-root-history')?.value || 5),
+      maxFailedAttempts: Number(document.getElementById('sec-max-fails')?.value || 10),
+      rootMaxFailedAttempts: Number(document.getElementById('sec-root-max-fails')?.value || 5),
+      lockoutMinutes: Number(document.getElementById('sec-lockout')?.value || 15),
+      rootLockoutMinutes: Number(document.getElementById('sec-root-lockout')?.value || 30),
+      stepUpSeconds: Number(document.getElementById('sec-stepup')?.value || 900),
+      requireUpper: !!document.getElementById('sec-req-upper')?.checked,
+      requireLower: !!document.getElementById('sec-req-lower')?.checked,
+      requireDigit: !!document.getElementById('sec-req-digit')?.checked,
+      requireSpecial: !!document.getElementById('sec-req-special')?.checked,
+      rootRequireSpecial: !!document.getElementById('sec-root-req-special')?.checked,
+      mfaEnabledGlobally: !!document.getElementById('sec-mfa-global')?.checked,
+      rootMfaRequired: !!document.getElementById('sec-root-mfa-required')?.checked,
+    };
+    const res = await apiFetch('/api/admin/security-policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ policy, confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast('Security policy saved.');
+      const pw = document.getElementById('sec-confirm-password');
+      if (pw) pw.value = '';
+      loadSecurityPolicySection();
+    } else {
+      showLightbox({ title: 'Save Failed', message: data.error || 'Could not save security policy.', type: 'error' });
+    }
+  });
+
+  document.getElementById('btn-mfa-setup')?.addEventListener('click', async () => {
+    const confirmPassword = document.getElementById('sec-confirm-password')?.value
+      || document.getElementById('sec-mfa-confirm-password')?.value
+      || '';
+    if (!confirmPassword) {
+      showLightbox({ title: 'Password Required', message: 'Enter your ROOT password (in the Save field or MFA confirm field) to begin MFA setup.', type: 'warning' });
+      return;
+    }
+    const res = await apiFetch('/api/admin/security/mfa/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      const box = document.getElementById('sec-mfa-setup-box');
+      if (box) box.classList.remove('hidden');
+      const sec = document.getElementById('sec-mfa-secret');
+      if (sec) sec.textContent = data.secret || '';
+      showToast('MFA secret generated. Confirm with a 6-digit code.');
+    } else {
+      showLightbox({ title: 'MFA Setup Failed', message: data.error || 'Could not start MFA setup.', type: 'error' });
+    }
+  });
+
+  document.getElementById('btn-mfa-enable')?.addEventListener('click', async () => {
+    const confirmPassword = document.getElementById('sec-mfa-confirm-password')?.value
+      || document.getElementById('sec-confirm-password')?.value
+      || '';
+    const mfaCode = document.getElementById('sec-mfa-code')?.value || '';
+    const res = await apiFetch('/api/admin/security/mfa/enable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmPassword, mfaCode })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast('ROOT MFA enabled.');
+      document.getElementById('sec-mfa-setup-box')?.classList.add('hidden');
+      loadSecurityPolicySection();
+    } else {
+      showLightbox({ title: 'MFA Enable Failed', message: data.error || 'Invalid code or password.', type: 'error' });
+    }
+  });
+
+  document.getElementById('btn-mfa-disable')?.addEventListener('click', async () => {
+    const confirmPassword = document.getElementById('sec-confirm-password')?.value
+      || document.getElementById('sec-mfa-confirm-password')?.value
+      || '';
+    if (!confirmPassword) {
+      showLightbox({ title: 'Password Required', message: 'Enter your ROOT password to disable MFA.', type: 'warning' });
+      return;
+    }
+    const res = await apiFetch('/api/admin/security/mfa/disable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast('ROOT MFA disabled.');
+      loadSecurityPolicySection();
+    } else {
+      showLightbox({ title: 'MFA Disable Failed', message: data.error || 'Could not disable MFA.', type: 'error' });
+    }
+  });
+}
 
 window.downloadFullDatabaseBackup = async function (format = 'json') {
   if (!isSuperAdminRole(appState.userRole)) {

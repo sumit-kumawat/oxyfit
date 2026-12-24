@@ -4,6 +4,7 @@
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/security_policy.php';
 
 // Canonical OxyFit role model: exactly 8 roles.
 const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
@@ -754,28 +755,39 @@ function removeTokenInDb($token) {
     } catch (Throwable $e) {}
 }
 
-function authenticateUser($username, $password) {
+function authenticateUser($username, $password, $mfaCode = '') {
     $usernameClean = strtolower(trim((string)$username));
     $ip = getClientIp();
     $rlKey = "login:{$ip}:{$usernameClean}";
-
-    if (isRateLimitExceeded($rlKey, 15, 300)) {
-        return ['success' => false, 'error' => 'Too many failed login attempts. Please wait 5 minutes and try again.'];
-    }
 
     $db = getDB();
     if (!$db) {
         return ['success' => false, 'error' => 'Database connection unavailable.'];
     }
 
+    // Peek user early so ROOT can use a stricter rate limit without leaking existence.
     $stmt = $db->prepare("SELECT * FROM users WHERE LOWER(username) = ? OR (email IS NOT NULL AND email != '' AND LOWER(email) = ?) LIMIT 1");
     $stmt->execute([$usernameClean, $usernameClean]);
-    $user = $stmt->fetch();
+    $user = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    $limits = oxyfitLoginRateLimitsForUser($user);
+    if (isRateLimitExceeded($rlKey, $limits['max'], $limits['window'])) {
+        return ['success' => false, 'error' => 'Too many failed login attempts. Please wait and try again.', 'locked' => true];
+    }
 
     if (!$user) {
-        checkRateLimit($rlKey, 15, 300);
+        checkRateLimit($rlKey, $limits['max'], $limits['window']);
         logAudit('auth', 'login_failed', 'user', $usernameClean, "Failed login attempt for unknown account '{$usernameClean}'.");
         return ['success' => false, 'error' => 'Invalid username or password credentials.'];
+    }
+
+    if (oxyfitIsAccountLocked($user)) {
+        logAudit('auth', 'login_locked', 'user', $user['id'], "Blocked login for locked account '{$user['username']}'.", ['lockedUntil' => $user['lockedUntil'] ?? ''], $user);
+        return [
+            'success' => false,
+            'error' => 'This account is temporarily locked after too many failed attempts. Try again later or contact an administrator.',
+            'locked' => true,
+            'lockedUntil' => $user['lockedUntil'] ?? null,
+        ];
     }
 
     if (in_array(strtolower((string)($user['status'] ?? 'active')), ['disabled', 'retired'], true)) {
@@ -783,21 +795,54 @@ function authenticateUser($username, $password) {
         return ['success' => false, 'error' => 'Your account is currently disabled or retired. Please contact the administrator.'];
     }
 
-    $storedPass = $user['password'] ?? '';
-    $isHashed = (strpos($storedPass, '$2y$') === 0 || strpos($storedPass, '$argon2') === 0);
-    $match = $isHashed ? password_verify((string)$password, $storedPass) : hash_equals((string)$storedPass, (string)$password);
+    $storedPass = (string)($user['password'] ?? '');
+    $match = oxyfitVerifyStoredPassword((string)$password, $storedPass);
 
     if (!$match) {
-        checkRateLimit($rlKey, 15, 300);
-        logAudit('auth', 'login_failed', 'user', $user['id'], "Invalid password for user '{$user['username']}'.", [], $user);
+        checkRateLimit($rlKey, $limits['max'], $limits['window']);
+        $lock = oxyfitRegisterLoginFailure($db, $user);
+        logAudit('auth', 'login_failed', 'user', $user['id'], "Invalid password for user '{$user['username']}'.", ['locked' => !empty($lock['locked'])], $user);
+        if (!empty($lock['locked'])) {
+            return [
+                'success' => false,
+                'error' => 'Too many failed attempts. This account is temporarily locked.',
+                'locked' => true,
+                'lockedUntil' => $lock['lockedUntil'],
+            ];
+        }
         return ['success' => false, 'error' => 'Invalid username or password credentials.'];
     }
 
+    // Optional TOTP MFA — issue a short-lived challenge instead of a full session.
+    if (oxyfitUserRequiresMfa($user, $db)) {
+        $code = preg_replace('/\s+/', '', (string)$mfaCode);
+        if ($code === '') {
+            $challenge = oxyfitCreateMfaChallenge($db, $user);
+            logAudit('auth', 'mfa_challenge', 'user', $user['id'], "MFA challenge issued for '{$user['username']}'.", [], $user);
+            return [
+                'success' => false,
+                'mfaRequired' => true,
+                'mfaToken' => $challenge,
+                'error' => 'Multi-factor authentication code required.',
+            ];
+        }
+        if (!oxyfitVerifyTotp((string)$user['mfaSecret'], $code)) {
+            checkRateLimit($rlKey, $limits['max'], $limits['window']);
+            oxyfitRegisterLoginFailure($db, $user);
+            logAudit('auth', 'mfa_failed', 'user', $user['id'], "Invalid MFA code for '{$user['username']}'.", [], $user);
+            return ['success' => false, 'error' => 'Invalid authentication code.', 'mfaRequired' => true];
+        }
+    }
+
     clearRateLimit($rlKey);
+    oxyfitClearLoginFailures($db, (string)$user['id']);
 
     // Upgrade legacy plaintext password to bcrypt
-    if (!$isHashed) {
-        $newHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+    if (!oxyfitIsPasswordHash($storedPass)) {
+        $newHash = oxyfitHashPassword((string)$password);
+        $db->prepare("UPDATE users SET password = ?, updatedAt = ? WHERE id = ?")->execute([$newHash, date('c'), $user['id']]);
+    } elseif (password_needs_rehash($storedPass, PASSWORD_BCRYPT, ['cost' => 12])) {
+        $newHash = oxyfitHashPassword((string)$password);
         $db->prepare("UPDATE users SET password = ?, updatedAt = ? WHERE id = ?")->execute([$newHash, date('c'), $user['id']]);
     }
 
@@ -806,15 +851,60 @@ function authenticateUser($username, $password) {
     $initialBranch = 'all';
     $dto = sanitizeUserDto($user, $db, $initialBranch, $user['institutionId'] ?? 'inst_default');
     $dto['linkedStudentId'] = $user['linkedStudentId'] ?? null;
+    $dto['mfaEnabled'] = !empty($user['mfaEnabled']);
     $token = bin2hex(random_bytes(24));
     saveTokenInDb($token, $dto, $dto['institutionId'], $dto['activeBranchId']);
 
     $_SESSION['user'] = $dto;
     $_SESSION['token'] = $token;
+    if (isRootUser($dto)) {
+        oxyfitMarkRootStepUp();
+    }
     @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options(min(time() + OXYFIT_SESSION_IDLE_SECONDS, time() + OXYFIT_SESSION_MAX_SECONDS)));
 
-    logAudit('auth', 'login_success', 'user', $dto['id'], "User {$dto['username']} logged in.", ['role' => $dto['role']], $dto);
+    logAudit('auth', 'login_success', 'user', $dto['id'], "User {$dto['username']} logged in.", ['role' => $dto['role'], 'mfa' => !empty($user['mfaEnabled'])], $dto);
 
+    return ['success' => true, 'token' => $token, 'user' => $dto];
+}
+
+/**
+ * Complete an MFA challenge issued by authenticateUser().
+ */
+function completeMfaLogin($mfaToken, $mfaCode) {
+    $db = getDB();
+    if (!$db) {
+        return ['success' => false, 'error' => 'Database connection unavailable.'];
+    }
+    $challenge = oxyfitConsumeMfaChallenge($db, trim((string)$mfaToken));
+    if (!$challenge || empty($challenge['userId'])) {
+        return ['success' => false, 'error' => 'MFA challenge expired or invalid. Please sign in again.'];
+    }
+    $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+    $stmt->execute([$challenge['userId']]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$user) {
+        return ['success' => false, 'error' => 'Account not found.'];
+    }
+    if (!oxyfitVerifyTotp((string)($user['mfaSecret'] ?? ''), (string)$mfaCode)) {
+        oxyfitRegisterLoginFailure($db, $user);
+        logAudit('auth', 'mfa_failed', 'user', $user['id'], "Invalid MFA code during challenge for '{$user['username']}'.", [], $user);
+        return ['success' => false, 'error' => 'Invalid authentication code.', 'mfaRequired' => true];
+    }
+    // Password already verified when the challenge was created — finalize session.
+    oxyfitClearLoginFailures($db, (string)$user['id']);
+    $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), $user['id']]);
+    $dto = sanitizeUserDto($user, $db, 'all', $user['institutionId'] ?? 'inst_default');
+    $dto['linkedStudentId'] = $user['linkedStudentId'] ?? null;
+    $dto['mfaEnabled'] = true;
+    $token = bin2hex(random_bytes(24));
+    saveTokenInDb($token, $dto, $dto['institutionId'], $dto['activeBranchId']);
+    $_SESSION['user'] = $dto;
+    $_SESSION['token'] = $token;
+    if (isRootUser($dto)) {
+        oxyfitMarkRootStepUp();
+    }
+    @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options(min(time() + OXYFIT_SESSION_IDLE_SECONDS, time() + OXYFIT_SESSION_MAX_SECONDS)));
+    logAudit('auth', 'login_success', 'user', $dto['id'], "User {$dto['username']} completed MFA login.", ['role' => $dto['role'], 'mfa' => true], $dto);
     return ['success' => true, 'token' => $token, 'user' => $dto];
 }
 

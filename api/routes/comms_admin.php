@@ -1324,6 +1324,97 @@ function handleCommsAdminRoutes($path, $method) {
         exit;
     }
 
+    // 7b. ROOT Security Policy + optional MFA management
+    if ($path === '/admin/security-policy') {
+        $user = requireRoot();
+        if ($method === 'GET') {
+            $policy = getPasswordPolicy($db);
+            $uStmt = $db->prepare("SELECT mfaEnabled, mfaEnabledAt, failedLoginCount, lockedUntil FROM users WHERE id = ? LIMIT 1");
+            $uStmt->execute([$user['id']]);
+            $rootSec = $uStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            jsonResponse([
+                'success' => true,
+                'policy' => $policy,
+                'rootMfa' => [
+                    'enabled' => !empty($rootSec['mfaEnabled']),
+                    'enabledAt' => $rootSec['mfaEnabledAt'] ?? null,
+                ],
+                'defaults' => oxyfitDefaultPasswordPolicy(),
+            ]);
+        }
+        if ($method === 'POST') {
+            $body = getJsonBody();
+            requireRootStepUp($body);
+            $saved = savePasswordPolicy($db, $body['policy'] ?? $body, $user);
+            jsonResponse(['success' => true, 'policy' => $saved, 'message' => 'Security policy saved.']);
+        }
+    }
+
+    if ($path === '/admin/security/mfa/setup' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        requireRootStepUp($body);
+        $secret = oxyfitGenerateMfaSecret();
+        $db->prepare("UPDATE users SET mfaSecret = ?, mfaEnabled = 0, updatedAt = ? WHERE id = ?")
+            ->execute([$secret, date('c'), $user['id']]);
+        $issuer = rawurlencode('OxyFit ROOT');
+        $label = rawurlencode((string)($user['username'] ?? 'root'));
+        $otpauth = "otpauth://totp/{$issuer}:{$label}?secret={$secret}&issuer={$issuer}&digits=6&period=30";
+        logAudit('security', 'mfa_setup_started', 'user', $user['id'], 'ROOT started MFA setup.', [], $user);
+        jsonResponse([
+            'success' => true,
+            'secret' => $secret,
+            'otpauthUrl' => $otpauth,
+            'message' => 'Scan the secret with an authenticator app, then confirm with a 6-digit code.',
+        ]);
+    }
+
+    if ($path === '/admin/security/mfa/enable' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        requireRootStepUp($body);
+        $code = (string)($body['mfaCode'] ?? ($body['totp'] ?? ''));
+        $stmt = $db->prepare("SELECT mfaSecret FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$user['id']]);
+        $secret = (string)$stmt->fetchColumn();
+        if ($secret === '' || !oxyfitVerifyTotp($secret, $code)) {
+            jsonError('Invalid authentication code. MFA was not enabled.', 400);
+        }
+        $now = date('c');
+        $db->prepare("UPDATE users SET mfaEnabled = 1, mfaEnabledAt = ?, updatedAt = ? WHERE id = ?")
+            ->execute([$now, $now, $user['id']]);
+        logAudit('security', 'mfa_enabled', 'user', $user['id'], 'ROOT enabled MFA on their account.', [], $user);
+        jsonResponse(['success' => true, 'message' => 'Multi-factor authentication is now enabled for ROOT.']);
+    }
+
+    if ($path === '/admin/security/mfa/disable' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        requireRootStepUp($body);
+        $db->prepare("UPDATE users SET mfaEnabled = 0, mfaSecret = NULL, mfaEnabledAt = NULL, updatedAt = ? WHERE id = ?")
+            ->execute([date('c'), $user['id']]);
+        logAudit('security', 'mfa_disabled', 'user', $user['id'], 'ROOT disabled MFA on their account.', [], $user);
+        jsonResponse(['success' => true, 'message' => 'Multi-factor authentication has been disabled for ROOT.']);
+    }
+
+    if ($path === '/admin/security/unlock-user' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        $targetId = trim((string)($body['userId'] ?? ''));
+        if ($targetId === '') {
+            jsonError('userId is required.');
+        }
+        $stmt = $db->prepare("SELECT id, username FROM users WHERE id = ? OR username = ? LIMIT 1");
+        $stmt->execute([$targetId, $targetId]);
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target) {
+            jsonError('User not found.', 404);
+        }
+        oxyfitClearLoginFailures($db, (string)$target['id']);
+        logAudit('security', 'account_unlocked', 'user', $target['id'], "ROOT unlocked account @{$target['username']}.", [], $user);
+        jsonResponse(['success' => true, 'message' => "Account @{$target['username']} unlocked."]);
+    }
+
     // 8. Root Danger Zone Deep-Clean Reset Wizard
     if ($path === '/admin/danger-wipe' && $method === 'POST') {
         $user = requireRoot();
@@ -1334,19 +1425,18 @@ function handleCommsAdminRoutes($path, $method) {
         if ($phrase !== 'DESTROY ALL DATA') {
             jsonError("Exact confirmation phrase 'DESTROY ALL DATA' is required.", 400);
         }
+        // Always require live password confirmation for irreversible wipe (step-up alone is not enough).
         if ($password === '') {
             jsonError('Root password verification is required.', 400);
         }
-
         $stmt = $db->prepare("SELECT password FROM users WHERE id = ? LIMIT 1");
         $stmt->execute([$user['id']]);
         $storedHash = (string)$stmt->fetchColumn();
-        $isHashed = (strpos($storedHash, '$2y$') === 0 || strpos($storedHash, '$argon2') === 0);
-        $validPass = $isHashed ? password_verify($password, $storedHash) : hash_equals($storedHash, $password);
-        if (!$validPass) {
+        if (!oxyfitVerifyStoredPassword($password, $storedHash)) {
             logAudit('security', 'danger_wipe_denied', 'system', 'wipe', 'Root password verification failed during Danger Zone wipe attempt.', [], $user);
             jsonError('Invalid Root password. Wipe aborted.', 403);
         }
+        oxyfitMarkRootStepUp();
 
         $currentToken = getRequestBearerToken();
         $wipeTables = [

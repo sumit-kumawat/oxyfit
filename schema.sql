@@ -113,6 +113,11 @@ CREATE TABLE IF NOT EXISTS `users` (
   `rejectedBy` VARCHAR(100) NULL,
   `rejectedAt` VARCHAR(100) NULL,
   `rejectionReason` TEXT NULL,
+  `failedLoginCount` INT DEFAULT 0,
+  `lockedUntil` VARCHAR(100) NULL,
+  `mfaSecret` VARCHAR(120) NULL,
+  `mfaEnabled` TINYINT(1) DEFAULT 0,
+  `mfaEnabledAt` VARCHAR(100) NULL,
   INDEX `idx_users_inst_branch` (`institutionId`, `branchId`),
   INDEX `idx_users_role` (`role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -607,6 +612,23 @@ CREATE TABLE IF NOT EXISTS `password_resets` (
   `createdAt` VARCHAR(100) NOT NULL,
   UNIQUE KEY `uniq_pwd_reset_token` (`tokenHash`),
   KEY `idx_pwd_reset_user` (`userId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `password_history` (
+  `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+  `userId` VARCHAR(80) NOT NULL,
+  `passwordHash` VARCHAR(255) NOT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  KEY `idx_password_history_user` (`userId`, `createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `mfa_challenges` (
+  `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+  `userId` VARCHAR(80) NOT NULL,
+  `payloadJson` LONGTEXT NOT NULL,
+  `expiresAt` VARCHAR(100) NOT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  KEY `idx_mfa_challenges_user` (`userId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `rbac_policies` (

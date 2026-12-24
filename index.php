@@ -126,6 +126,14 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
         </div>
 
+        <div id="login-mfa-wrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Authentication code</label>
+          <input type="text" id="login-mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit MFA code"
+            class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-900 focus:ring-2 focus:ring-red-600 focus:bg-white focus:outline-none" />
+          <input type="hidden" id="login-mfa-token" value="" />
+          <p class="mt-1 text-[11px] text-slate-500">Enter the code from your authenticator app.</p>
+        </div>
+
         <button type="submit" id="btn-login-submit"
           class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
           <span class="material-symbols-outlined text-sm">login</span>
@@ -428,6 +436,10 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
             <a href="#" data-tab="admin-settings" data-admin-sec="logs" id="nav-admin-logs-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">assignment</span>
               <span class="truncate">System & Audit Logs</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="security" id="nav-admin-security-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">shield_lock</span>
+              <span class="truncate">Security Policy</span>
             </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="danger" id="nav-admin-danger-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px] text-red-700 hover:bg-red-50">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-red-600">warning</span>
@@ -3331,6 +3343,64 @@ $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
                 </thead>
                 <tbody id="system-logs-unified-body" class="divide-y divide-slate-100 font-medium"></tbody>
               </table>
+            </div>
+          </div>
+
+          <!-- Area 7b: ROOT SECURITY POLICY + MFA -->
+          <div id="admin-sec-security" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
+            <div class="border-b border-slate-100 pb-3">
+              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
+                <span class="material-symbols-outlined text-slate-600">shield_lock</span>
+                <span>Platform Security Policy (ROOT)</span>
+              </h3>
+              <p class="text-xs text-slate-600 mt-1">Password rules, brute-force lockouts, optional MFA, and sensitive-action step-up. Tenant Admins never see this panel.</p>
+            </div>
+            <form id="security-policy-form" class="space-y-4 text-xs" onsubmit="return false;">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div><label class="font-semibold text-slate-700 block mb-1">Min password length</label><input type="number" id="sec-min-length" min="8" max="64" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">ROOT min length</label><input type="number" id="sec-root-min-length" min="8" max="64" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Password history (users)</label><input type="number" id="sec-history" min="0" max="20" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Password history (ROOT)</label><input type="number" id="sec-root-history" min="0" max="20" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Max failed logins</label><input type="number" id="sec-max-fails" min="3" max="50" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">ROOT max failed logins</label><input type="number" id="sec-root-max-fails" min="3" max="50" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Lockout minutes</label><input type="number" id="sec-lockout" min="5" max="1440" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">ROOT lockout minutes</label><input type="number" id="sec-root-lockout" min="5" max="1440" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Step-up window (seconds)</label><input type="number" id="sec-stepup" min="60" max="7200" class="w-full" /></div>
+              </div>
+              <div class="flex flex-wrap gap-4">
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-upper" /> Uppercase</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-lower" /> Lowercase</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-digit" /> Digit</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-special" /> Special (users)</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-req-special" /> Special (ROOT)</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-mfa-global" /> MFA available platform-wide</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-mfa-required" /> Require MFA for ROOT (after setup)</label>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-3 pt-2 border-t border-slate-100">
+                <input type="password" id="sec-confirm-password" placeholder="Confirm ROOT password to save" class="flex-1" autocomplete="current-password" />
+                <button type="button" id="btn-save-security-policy" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Security Policy</button>
+              </div>
+            </form>
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <strong class="text-slate-900 block">ROOT Multi-Factor Authentication (TOTP)</strong>
+                  <span id="sec-mfa-status" class="text-slate-600">Status: loading…</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" id="btn-mfa-setup" class="px-3 py-1.5 bg-indigo-600 text-white rounded-xl font-medium">Setup MFA</button>
+                  <button type="button" id="btn-mfa-disable" class="px-3 py-1.5 bg-slate-200 text-slate-700 rounded-xl font-medium">Disable MFA</button>
+                </div>
+              </div>
+              <div id="sec-mfa-setup-box" class="hidden space-y-2">
+                <p class="text-slate-600">Add this secret to Google Authenticator / Authy, then enter a 6-digit code.</p>
+                <code id="sec-mfa-secret" class="block font-mono text-[11px] break-all bg-white border border-slate-200 rounded-xl p-2"></code>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input type="text" id="sec-mfa-code" maxlength="8" placeholder="6-digit code" class="flex-1 font-mono" autocomplete="one-time-code" />
+                  <input type="password" id="sec-mfa-confirm-password" placeholder="ROOT password" class="flex-1" autocomplete="current-password" />
+                  <button type="button" id="btn-mfa-enable" class="px-4 py-2 bg-emerald-600 text-white rounded-xl font-semibold">Enable MFA</button>
+                </div>
+              </div>
             </div>
           </div>
 

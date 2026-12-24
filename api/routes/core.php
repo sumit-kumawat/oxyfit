@@ -11,14 +11,42 @@ function handleCoreRoutes($path, $method) {
         $body = getJsonBody();
         $username = $body['username'] ?? '';
         $password = $body['password'] ?? '';
+        $mfaCode = (string)($body['mfaCode'] ?? ($body['totp'] ?? ''));
         if (empty($username) || empty($password)) {
             jsonError('Username and password are required.');
         }
-        $res = authenticateUser($username, $password);
+        $res = authenticateUser($username, $password, $mfaCode);
         if (!$res['success']) {
-            jsonError($res['error'], 401);
+            $code = !empty($res['mfaRequired']) ? 401 : (!empty($res['locked']) ? 429 : 401);
+            // Preserve MFA challenge fields for the client.
+            if (!empty($res['mfaRequired'])) {
+                jsonResponse([
+                    'success' => false,
+                    'error' => $res['error'] ?? 'Multi-factor authentication required.',
+                    'mfaRequired' => true,
+                    'mfaToken' => $res['mfaToken'] ?? null,
+                ], $code);
+            }
+            jsonError($res['error'] ?? 'Authentication failed.', $code);
         }
         logActivity('User Logged In', "User {$res['user']['name']} ({$res['user']['username']}) logged in successfully.", 'system', $res['user']['username'], '', $res['user']['institutionId'], $res['user']['branchId'], $res['user']['id']);
+        $res['buildId'] = SERVER_BUILD_ID;
+        jsonResponse($res);
+    }
+
+    // 1b. Complete MFA challenge after password verification
+    if ($path === '/login/mfa' && $method === 'POST') {
+        $body = getJsonBody();
+        $mfaToken = (string)($body['mfaToken'] ?? '');
+        $mfaCode = (string)($body['mfaCode'] ?? ($body['totp'] ?? ''));
+        if ($mfaToken === '' || $mfaCode === '') {
+            jsonError('MFA token and authentication code are required.');
+        }
+        $res = completeMfaLogin($mfaToken, $mfaCode);
+        if (!$res['success']) {
+            jsonError($res['error'] ?? 'MFA verification failed.', 401);
+        }
+        logActivity('User Logged In', "User {$res['user']['name']} ({$res['user']['username']}) completed MFA login.", 'system', $res['user']['username'], '', $res['user']['institutionId'], $res['user']['branchId'], $res['user']['id']);
         $res['buildId'] = SERVER_BUILD_ID;
         jsonResponse($res);
     }
@@ -68,28 +96,36 @@ function handleCoreRoutes($path, $method) {
         $currentPass = (string)($body['currentPassword'] ?? '');
         $newPass = (string)($body['newPassword'] ?? '');
 
-        if (strlen($newPass) < 8) {
-            jsonError('New password must be at least 8 characters long.');
-        }
-
-        $stmt = $db->prepare("SELECT password FROM users WHERE id = ?");
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
         $stmt->execute([$user['id']]);
-        $storedPass = (string)$stmt->fetchColumn();
-        $isHashed = (strpos($storedPass, '$2y$') === 0 || strpos($storedPass, '$argon2') === 0);
-        $validOld = $isHashed ? password_verify($currentPass, $storedPass) : hash_equals($storedPass, $currentPass);
-
-        if (!$validOld) {
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            jsonError('Account not found.', 404);
+        }
+        if (!oxyfitVerifyStoredPassword($currentPass, (string)$row['password'])) {
             jsonError('Current password is incorrect.', 403);
         }
 
-        $newHash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
-        $now = date('c');
-        $db->prepare("UPDATE users SET password = ?, mustChangePassword = 0, passwordChangedAt = ?, updatedAt = ? WHERE id = ?")->execute([$newHash, $now, $now, $user['id']]);
+        $set = oxyfitSetUserPassword($db, $row, $newPass, ['forRoot' => isRootUser($user), 'mustChangePassword' => false]);
+        if (empty($set['success'])) {
+            jsonError($set['error'] ?? 'Password does not meet security requirements.');
+        }
         // Revoke every other session for this account; keep the current session alive.
         $currentToken = $user['sessionToken'] ?? getRequestBearerToken();
         revokeUserSessions($db, (string)$user['id'], $currentToken ? (string)$currentToken : null);
+        if (isRootUser($user)) {
+            oxyfitMarkRootStepUp();
+        }
         logAudit('auth', 'password_changed', 'user', $user['id'], "User {$user['username']} updated their password.", [], $user);
         jsonResponse(['success' => true, 'message' => 'Password updated successfully.']);
+    }
+
+    // 4b. ROOT step-up re-authentication for sensitive controls
+    if ($path === '/auth/step-up' && $method === 'POST') {
+        $user = requireRoot();
+        $body = getJsonBody();
+        requireRootStepUp($body);
+        jsonResponse(['success' => true, 'message' => 'Additional authentication confirmed.', 'validForSeconds' => (int)getPasswordPolicy()['stepUpSeconds']]);
     }
 
     // 5. Switch Active Institution / Branch Context
@@ -1468,8 +1504,14 @@ function handleCoreRoutes($path, $method) {
         if (isReservedCoreUsername($username)) {
             jsonError("Username '{$username}' is reserved by the platform and cannot be duplicated.", 403);
         }
-        if (strlen($password) < 8) {
-            jsonError('Password must be at least 8 characters long.');
+        $pwdCheck = validatePasswordAgainstPolicy($password, [
+            'forRoot' => false,
+            'username' => $username,
+            'name' => $name,
+            'email' => (string)($body['email'] ?? ''),
+        ], $db);
+        if (!$pwdCheck['valid']) {
+            jsonError($pwdCheck['error'] ?? 'Password does not meet security requirements.');
         }
         if (in_array($role, ['root', 'admin'], true)) {
             if ($role === 'root' || !isRootUser($user)) {
@@ -2090,13 +2132,9 @@ function handleCoreRoutes($path, $method) {
         if ($targetId === '' || ($newPass === '' && $newUsername === '')) {
             jsonError('Target userId and a new password or username are required.');
         }
-        if ($newPass !== '' && strlen($newPass) < 8) {
-            jsonError('New password must be at least 8 characters long.');
-        }
-
-        $stmt = $db->prepare("SELECT id, institutionId, username, role, isSystemReserved, linkedStudentId FROM users WHERE id = ? OR username = ? OR staffId = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ? OR username = ? OR staffId = ? LIMIT 1");
         $stmt->execute([$targetId, $targetId, $targetId]);
-        $target = $stmt->fetch();
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$target) jsonError('User account not found.', 404);
 
         if (!$isRoot) {
@@ -2105,6 +2143,22 @@ function handleCoreRoutes($path, $method) {
             }
             if (($target['institutionId'] ?? 'inst_default') !== ($user['institutionId'] ?? 'inst_default')) {
                 jsonError('403 Forbidden. Cross-tenant password reset denied.', 403);
+            }
+        }
+
+        if ($newPass !== '') {
+            $pwdCheck = validatePasswordAgainstPolicy($newPass, [
+                'forRoot' => isRootUser($target),
+                'username' => $target['username'] ?? '',
+                'name' => $target['name'] ?? '',
+                'email' => $target['email'] ?? '',
+            ], $db);
+            if (!$pwdCheck['valid']) {
+                jsonError($pwdCheck['error'] ?? 'Password does not meet security requirements.');
+            }
+            $histErr = assertPasswordNotInHistory($db, (string)$target['id'], $newPass, isRootUser($target));
+            if ($histErr) {
+                jsonError($histErr);
             }
         }
 
@@ -2135,13 +2189,22 @@ function handleCoreRoutes($path, $method) {
             $vals[] = $updatedUsername;
         }
         if ($newPass !== '') {
+            $oldHash = (string)($target['password'] ?? '');
+            if ($oldHash !== '' && oxyfitIsPasswordHash($oldHash)) {
+                recordPasswordHistory($db, (string)$target['id'], $oldHash);
+            }
             $sets[] = 'password = ?';
-            $vals[] = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
+            $vals[] = oxyfitHashPassword($newPass);
             $sets[] = 'passwordChangedAt = ?';
             $vals[] = $now;
+            $sets[] = 'mustChangePassword = ?';
+            $vals[] = 1;
         }
         $vals[] = $target['id'];
         $db->prepare("UPDATE users SET " . implode(', ', $sets) . " WHERE id = ?")->execute($vals);
+        if ($newPass !== '') {
+            oxyfitClearLoginFailures($db, (string)$target['id']);
+        }
 
         // Terminate active sessions for target so updated credentials are enforced immediately
         revokeUserSessions($db, (string)$target['id'], !$isRoot && (string)($target['id'] ?? '') === (string)($user['id'] ?? '') ? getRequestBearerToken() : null);

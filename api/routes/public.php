@@ -889,7 +889,6 @@ function handlePublicRoutes($path, $method) {
         $confirmPass = (string)($body['confirmPassword'] ?? '');
 
         if ($token === '') jsonError('Reset token is required.');
-        if (strlen($newPass) < 8) jsonError('Password must be at least 8 characters long.');
         if ($confirmPass !== '' && $confirmPass !== $newPass) jsonError('Passwords do not match.');
 
         $reset = findPasswordResetByToken($db, $token);
@@ -897,9 +896,9 @@ function handlePublicRoutes($path, $method) {
             jsonError('This password reset link is invalid or has expired. Please request a new one.', 400);
         }
 
-        $uStmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role, status FROM users WHERE id = ? LIMIT 1");
+        $uStmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
         $uStmt->execute([$reset['userId']]);
-        $target = $uStmt->fetch();
+        $target = $uStmt->fetch(PDO::FETCH_ASSOC);
         if (!$target) {
             jsonError('This password reset link is no longer valid.', 400);
         }
@@ -908,10 +907,14 @@ function handlePublicRoutes($path, $method) {
             jsonError('This account is inactive. Please contact your administrator.', 403);
         }
 
+        $set = oxyfitSetUserPassword($db, $target, $newPass, [
+            'forRoot' => isRootUser($target),
+            'mustChangePassword' => false,
+        ]);
+        if (empty($set['success'])) {
+            jsonError($set['error'] ?? 'Password does not meet security requirements.');
+        }
         $now = date('c');
-        $newHash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
-        $db->prepare("UPDATE users SET password = ?, mustChangePassword = 0, passwordChangedAt = ?, updatedAt = ? WHERE id = ?")
-           ->execute([$newHash, $now, $now, $target['id']]);
         try {
             $db->prepare("UPDATE password_resets SET usedAt = ? WHERE userId = ? AND usedAt IS NULL")->execute([$now, $target['id']]);
         } catch (Throwable $pe) {}

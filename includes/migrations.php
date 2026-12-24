@@ -86,7 +86,10 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE TABLE IF NOT EXISTS batch_members (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', batchId TEXT NOT NULL, studentId TEXT NOT NULL, assignedAt TEXT, status TEXT DEFAULT 'active', UNIQUE(batchId, studentId))",
             "CREATE TABLE IF NOT EXISTS equipment_assets (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, category TEXT DEFAULT 'General', assetCode TEXT, quantity INTEGER DEFAULT 1, conditionStatus TEXT DEFAULT 'good', notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS facilities (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, facilityType TEXT DEFAULT 'General', capacity INTEGER DEFAULT 0, notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
-            "CREATE TABLE IF NOT EXISTS rbac_policy_history (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, changedBy TEXT, changeSummary TEXT, createdAt TEXT NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS rbac_policy_history (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, changedBy TEXT, changeSummary TEXT, createdAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS password_history (id TEXT PRIMARY KEY, userId TEXT NOT NULL, passwordHash TEXT NOT NULL, createdAt TEXT NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS idx_password_history_user ON password_history (userId, createdAt)",
+            "CREATE TABLE IF NOT EXISTS mfa_challenges (id TEXT PRIMARY KEY, userId TEXT NOT NULL, payloadJson TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL)"
         ];
 
         foreach ($sqliteTables as $ddl) {
@@ -168,6 +171,11 @@ function runDatabaseMigrations(PDO $pdo) {
         ['users', 'rejectedBy', 'VARCHAR(100) NULL'],
         ['users', 'rejectedAt', 'VARCHAR(100) NULL'],
         ['users', 'rejectionReason', 'TEXT NULL'],
+        ['users', 'failedLoginCount', 'INT DEFAULT 0'],
+        ['users', 'lockedUntil', 'VARCHAR(100) NULL'],
+        ['users', 'mfaSecret', 'VARCHAR(120) NULL'],
+        ['users', 'mfaEnabled', 'TINYINT(1) DEFAULT 0'],
+        ['users', 'mfaEnabledAt', 'VARCHAR(100) NULL'],
 
         ['whatsapp_configs', 'senderName', 'VARCHAR(150) NULL'],
         ['whatsapp_configs', 'messageSignature', 'VARCHAR(180) NULL'],
@@ -291,6 +299,32 @@ function runDatabaseMigrations(PDO $pdo) {
 
     oxyfitMigrateAttendanceUniqueIndexes($pdo, $driver);
 
+    // Security tables (password history + short-lived MFA challenges) — both drivers.
+    $securityDdls = $driver === 'mysql' ? [
+        "CREATE TABLE IF NOT EXISTS `password_history` (
+            `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+            `userId` VARCHAR(80) NOT NULL,
+            `passwordHash` VARCHAR(255) NOT NULL,
+            `createdAt` VARCHAR(100) NOT NULL,
+            INDEX `idx_password_history_user` (`userId`, `createdAt`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS `mfa_challenges` (
+            `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+            `userId` VARCHAR(80) NOT NULL,
+            `payloadJson` LONGTEXT NOT NULL,
+            `expiresAt` VARCHAR(100) NOT NULL,
+            `createdAt` VARCHAR(100) NOT NULL,
+            INDEX `idx_mfa_challenges_user` (`userId`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    ] : [];
+    foreach ($securityDdls as $ddl) {
+        try {
+            $pdo->exec($ddl);
+        } catch (Throwable $e) {
+            error_log('[Migration Security DDL] ' . $e->getMessage());
+        }
+    }
+
     seedDefaultSystemData($pdo);
 }
 
@@ -382,7 +416,9 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'config' => ['key', 'value'],
         'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'businessCategory', 'terminologyJson', 'enabledModulesJson', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'bankTransferEnabled', 'netBankingEnabled', 'status'],
         'branches' => ['id', 'institutionId', 'name', 'code', 'serialCode', 'isDefault', 'sortOrder', 'status'],
-        'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId'],
+        'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId', 'failedLoginCount', 'lockedUntil', 'mfaEnabled'],
+        'password_history' => ['id', 'userId', 'passwordHash', 'createdAt'],
+        'mfa_challenges' => ['id', 'userId', 'payloadJson', 'expiresAt', 'createdAt'],
         'user_branches' => ['id', 'userId', 'institutionId', 'branchId'],
         'students' => ['id', 'institutionId', 'studentId', 'name', 'belt', 'phone', 'email', 'branchId', 'accountStatus', 'membershipPlan'],
         'attendance' => ['id', 'institutionId', 'date', 'studentId', 'branchId', 'status'],

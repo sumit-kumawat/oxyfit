@@ -189,7 +189,7 @@ $publicExactPaths = [
     '/public/applications/submit',
     '/auth/reset-password', '/auth/request-reset',
     '/public/contact', '/public/enquiry',
-    '/login', '/logout', '/verify-session',
+    '/login', '/login/mfa', '/logout', '/verify-session',
     '/auth/google/start', '/auth/google/callback', '/auth/google/exchange', '/auth/google/signup',
 ];
 $publicPrefixes = ['/public/verify-athlete', '/public/candidate-details'];
