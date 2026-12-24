@@ -3405,20 +3405,24 @@ function renderAdminDashboard() {
   renderAdminFinanceHistory();
 
   const isFinRestricted = !canUserAccessModule('financials', 'view');
-  document.querySelectorAll('.financial-sensitive-ui').forEach(el => el.classList.toggle('hidden', isFinRestricted));
-  const hideIncome = !canViewTotalIncome();
-  document.querySelectorAll('.income-sensitive-ui, #adm-kpi-total-revenue, #adm-kpi-revenue-sub, #stat-monthly-revenue').forEach(el => {
-    if (!el) return;
-    if (el.id === 'adm-kpi-total-revenue' || el.id === 'stat-monthly-revenue') {
-      if (hideIncome) el.textContent = '••••';
-    } else if (el.id === 'adm-kpi-revenue-sub') {
-      if (hideIncome) el.textContent = 'Restricted';
-    } else {
-      el.classList.toggle('hidden', hideIncome);
-    }
-    const card = el.closest('[data-income-card], .kpi-card, .stat-card');
-    if (card) card.classList.toggle('opacity-60', hideIncome);
+  document.querySelectorAll('.financial-sensitive-ui').forEach(el => {
+    if (el.classList.contains('income-sensitive-ui') || el.hasAttribute('data-income-card') || el.id === 'stat-revenue-card' || el.id === 'dash-kpi-revenue-card') return;
+    el.classList.toggle('hidden', isFinRestricted);
   });
+  const hideIncome = !canViewTotalIncome();
+  document.querySelectorAll('[data-income-card], #stat-revenue-card, #dash-kpi-revenue-card, .income-sensitive-ui').forEach(el => {
+    if (!el) return;
+    el.classList.toggle('is-hidden-income', hideIncome);
+    el.classList.toggle('hidden', hideIncome);
+  });
+  if (hideIncome) {
+    const rev = document.getElementById('adm-kpi-total-revenue');
+    const sub = document.getElementById('adm-kpi-revenue-sub');
+    const ops = document.getElementById('stat-monthly-revenue');
+    if (rev) rev.textContent = '••••';
+    if (sub) sub.textContent = 'Restricted';
+    if (ops) ops.textContent = '••••';
+  }
 }
 
 // A financial record is verified income only when its status is "paid" (case-insensitive).
@@ -4133,13 +4137,13 @@ function renderDirectory() {
             <div class="text-[10px] text-slate-400 truncate max-w-[150px]">${escHtml(s.contactEmail || s.email || '')}</div>
           </td>
           <td class="py-3 px-3 sm:px-4"><div class="flex flex-col items-start gap-1"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'} text-[10px]">${isInactive ? 'Inactive' : 'Active'}</span>${renderFeeStatusBadge(s)}</div></td>
-          <td class="py-3 px-3 sm:px-4 text-right">
-            <div class="inline-flex items-center gap-1">
-              <button onclick="openStudentDetailsModal('${escHtml(s.id)}')" class="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[10px] rounded-full">Details</button>
-              <button onclick="openQuickStudentNotification('${escHtml(s.id)}')" class="px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[10px] rounded-full" title="Send Individual Notification">Notify</button>
-              ${canEdit ? `<button onclick="openEditStudentModal('${escHtml(s.id)}')" class="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-[10px] rounded-full">Edit</button>` : ''}
-              ${canDelete ? `<button onclick="deleteStudent('${escHtml(s.id)}')" class="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[10px] rounded-full">Delete</button>` : ''}
-            </div>
+          <td class="py-3 px-3 sm:px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+            ${oxyfitRowActionsHtml([
+              { icon: 'person', label: 'Details', onclick: `openStudentDetailsModal('${escHtml(s.id)}')` },
+              { icon: 'notifications', label: 'Notify', onclick: `openQuickStudentNotification('${escHtml(s.id)}')` },
+              ...(canEdit ? [{ icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${escHtml(s.id)}')` }] : []),
+              ...(canDelete ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${escHtml(s.id)}')`, danger: true }] : [])
+            ])}
           </td>
         </tr>
       `;
@@ -4594,14 +4598,12 @@ async function renderIDCards() {
             </button>
           </div>
         </td>
-        <td class="py-3 px-5 text-right space-x-1.5 whitespace-nowrap">
-          <button type="button" onclick="openIdCardQuickView('${escHtml(item.recordId)}','${escHtml(item.cardType)}')" class="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-[12px] border border-slate-200 inline-flex items-center justify-center" title="Quick View ID Card">
-            <span class="material-symbols-outlined text-sm">visibility</span>
-          </button>
-          <button type="button" onclick="downloadIDCardPNG('${escHtml(item.recordId)}','${escHtml(item.cardType)}')" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-medium rounded-[12px] inline-flex items-center gap-1" title="Download ID Card">
-            <span class="material-symbols-outlined text-sm shrink-0">download</span>
-            <span>Download</span>
-          </button>
+        <td class="py-3 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${oxyfitRowActionsHtml([
+            { icon: 'visibility', label: 'Quick View', onclick: `openIdCardQuickView('${escHtml(item.recordId)}','${escHtml(item.cardType)}')` },
+            { icon: 'content_copy', label: 'Copy Verify Link', onclick: `copyVerifyLink('${escHtml(item.code)}')` },
+            { icon: 'download', label: 'Download', onclick: `downloadIDCardPNG('${escHtml(item.recordId)}','${escHtml(item.cardType)}')` }
+          ])}
         </td>
       </tr>
     `;
@@ -4905,9 +4907,11 @@ function renderExpenses() {
       <td class="py-3 px-6 font-mono">${escHtml(e.date || '')}</td>
       <td class="py-3 px-6 font-mono font-bold text-red-600">₹${Number(e.amount || 0).toLocaleString('en-IN')}</td>
       <td class="py-3 px-6"><span class="status-badge status-${escHtml(e.approvalStatus || 'approved')}">${escHtml(e.approvalStatus || 'approved')}</span></td>
-      <td class="py-3 px-6 text-right space-x-1">
-        ${canApprove && (e.approvalStatus === 'pending' || e.approvalStatus === 'pending_approval') ? `<button onclick="approveExpense('${escHtml(e.id)}', 'approved')" class="px-2 py-1 bg-emerald-600 text-white font-bold text-[10px] rounded-full">Approve</button>` : ''}
-        ${canDelete ? `<button onclick="deleteExpense('${escHtml(e.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full border border-red-200">Delete</button>` : ''}
+      <td class="py-3 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          ...(canApprove && (e.approvalStatus === 'pending' || e.approvalStatus === 'pending_approval') ? [{ icon: 'check_circle', label: 'Approve', onclick: `approveExpense('${escHtml(e.id)}', 'approved')` }] : []),
+          ...(canDelete ? [{ icon: 'delete', label: 'Delete', onclick: `deleteExpense('${escHtml(e.id)}')`, danger: true }] : [])
+        ])}
       </td>
     </tr>
   `).join('');
@@ -4927,7 +4931,9 @@ function renderVendors() {
       <td class="py-2.5 px-4">${escHtml(v.category)}</td>
       <td class="py-2.5 px-4 font-mono text-xs">${escHtml(v.phone || '')} ${v.email ? '• ' + escHtml(v.email) : ''}</td>
       <td class="py-2.5 px-4 font-mono">${escHtml(oxyfitBranchOrDefault(v.branchId))}</td>
-      <td class="py-2.5 px-4 text-right"><button onclick="deleteVendor('${escHtml(v.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Delete</button></td>
+      <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([{ icon: 'delete', label: 'Delete', onclick: `deleteVendor('${escHtml(v.id)}')`, danger: true }])}
+      </td>
     </tr>
   `).join('');
 }
@@ -5217,9 +5223,11 @@ function renderTrainingSchedule() {
       <td class="py-3.5 px-5 font-mono text-xs">${escHtml(s.branchId === 'all' ? 'All Branches' : (s.branchId || 'all'))}</td>
       <td class="py-3.5 px-5"><span class="status-badge ${Number(s.isActive ?? 1) ? 'status-active' : 'status-inactive'}">${Number(s.isActive ?? 1) ? 'ACTIVE' : 'INACTIVE'}</span></td>
       ${canManage ? `
-        <td class="py-3.5 px-5 text-right space-x-1 whitespace-nowrap">
-          <button type="button" onclick="openScheduleEditorModal('${escHtml(s.id)}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs rounded-[12px] border border-slate-200">Edit</button>
-          <button type="button" onclick="deleteScheduleSlot('${escHtml(s.id)}')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 font-medium text-xs rounded-[12px] border border-red-200">Delete</button>
+        <td class="py-3.5 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${oxyfitRowActionsHtml([
+            { icon: 'edit', label: 'Edit', onclick: `openScheduleEditorModal('${escHtml(s.id)}')` },
+            { icon: 'delete', label: 'Delete', onclick: `deleteScheduleSlot('${escHtml(s.id)}')`, danger: true }
+          ])}
         </td>
       ` : ''}
     </tr>
@@ -5355,13 +5363,17 @@ function renderRootBranchesSection() {
         </td>
         <td class="py-3 px-4 text-slate-600">${escHtml(b.city || 'N/A')} ${b.phone ? '• ' + escHtml(b.phone) : ''}</td>
         <td class="py-3 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml((b.status || 'active').toUpperCase())}</span></td>
-        <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-          ${!isTopDefault && list.length > 1 ? `<button type="button" onclick="setBranchAsDefaultTop('${escHtml(b.id)}', 'root')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-medium text-xs rounded-[12px]">Set Default</button>` : ''}
-          <button type="button" onclick="openEditRootBranchModal('${escHtml(b.id)}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs rounded-[12px]">Edit</button>
-          ${code !== 'HQ' ? `
-            <button type="button" onclick="toggleRootBranchStatus('${escHtml(b.id)}', '${isInactive ? 'active' : 'inactive'}')" class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-medium text-xs rounded-[12px]">${isInactive ? 'Enable' : 'Disable'}</button>
-            <button type="button" onclick="deleteRootBranch('${escHtml(b.id)}', '${escHtml(b.institutionId || 'inst_default')}')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 font-medium text-xs rounded-[12px] border border-red-200">Delete</button>
-          ` : `<span class="text-[11px] font-mono text-slate-400 px-1">HQ</span>`}
+        <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${code === 'HQ' && isTopDefault
+            ? `<span class="text-[11px] font-mono text-slate-400 px-1">HQ</span>`
+            : oxyfitRowActionsHtml([
+                ...(!isTopDefault && list.length > 1 ? [{ icon: 'star', label: 'Set Default', onclick: `setBranchAsDefaultTop('${escHtml(b.id)}', 'root')` }] : []),
+                { icon: 'edit', label: 'Edit', onclick: `openEditRootBranchModal('${escHtml(b.id)}')` },
+                ...(code !== 'HQ' ? [
+                  { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Enable' : 'Disable', onclick: `toggleRootBranchStatus('${escHtml(b.id)}', '${isInactive ? 'active' : 'inactive'}')` },
+                  { icon: 'delete', label: 'Delete', onclick: `deleteRootBranch('${escHtml(b.id)}', '${escHtml(b.institutionId || 'inst_default')}')`, danger: true }
+                ] : [])
+              ])}
         </td>
       </tr>
     `;
@@ -5509,11 +5521,13 @@ function renderInstitutions() {
       <div class="font-mono text-slate-500">Code: ${escHtml(i.code)} • Plan: ${escHtml(i.plan || 'enterprise')}</div>
       <div class="text-slate-600">${escHtml(i.city || '')} ${escHtml(i.email || '')}</div>
       <div class="text-[11px] text-slate-500">Branches: <strong class="text-slate-800">${brCount}</strong> • Admins: <strong class="text-slate-800">${admCount}</strong></div>
-      <div class="pt-2 flex flex-wrap gap-2">
-        <button onclick="switchInstitutionContext('${escHtml(i.id)}')" class="px-3 py-1 bg-indigo-600 text-white font-medium rounded-[12px]">Switch To</button>
-        ${isRoot ? `<button onclick="openAddBranchForInstitutionModal('${escHtml(i.id)}')" class="px-3 py-1 bg-white border border-slate-300 text-slate-700 font-medium rounded-[12px] hover:bg-slate-100">+ Branch</button>` : ''}
-        ${isRoot ? `<button onclick="openAssignInstitutionAdminModal('${escHtml(i.id)}')" class="px-3 py-1 bg-emerald-600 text-white font-medium rounded-[12px] hover:bg-emerald-700">+ Admin</button>` : ''}
-        ${isRoot && i.id !== 'inst_default' ? `<button onclick="deleteInstitution('${escHtml(i.id)}')" class="px-3 py-1 bg-red-50 text-red-600 font-medium rounded-[12px]">Delete</button>` : ''}
+      <div class="pt-2 flex justify-end">
+        ${oxyfitRowActionsHtml([
+          { icon: 'swap_horiz', label: 'Switch To', onclick: `switchInstitutionContext('${escHtml(i.id)}')` },
+          ...(isRoot ? [{ icon: 'add_business', label: '+ Branch', onclick: `openAddBranchForInstitutionModal('${escHtml(i.id)}')` }] : []),
+          ...(isRoot ? [{ icon: 'person_add', label: '+ Admin', onclick: `openAssignInstitutionAdminModal('${escHtml(i.id)}')` }] : []),
+          ...(isRoot && i.id !== 'inst_default' ? [{ icon: 'delete', label: 'Delete', onclick: `deleteInstitution('${escHtml(i.id)}')`, danger: true }] : [])
+        ])}
       </div>
     </div>
   `;
@@ -5995,12 +6009,14 @@ window.renderBeltExamApplications = function () {
       <td class="py-3 px-4 font-bold text-red-600">${escHtml(app.targetBelt)}</td>
       <td class="py-3 px-4 font-mono">${escHtml((app.submittedAt || app.createdAt || '').split('T')[0])}</td>
       <td class="py-3 px-4"><span class="status-badge status-${escHtml(app.status || 'pending')}">${escHtml(app.status || 'pending')}</span></td>
-      <td class="py-3 px-4 text-right space-x-1">
-        ${canApprove && app.status === 'pending' ? `
-          <button onclick="approveBeltExamApplication('${escHtml(app.id)}')" class="px-2.5 py-1 bg-emerald-600 text-white font-bold text-[10px] rounded-full">Approve</button>
-          <button onclick="rejectBeltExamApplication('${escHtml(app.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 font-bold text-[10px] rounded-full">Reject</button>
-        ` : ''}
-        ${canUserAccessModule('exams', 'delete') ? `<button onclick="deleteBeltExamApplication('${escHtml(app.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Delete</button>` : ''}
+      <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          ...(canApprove && app.status === 'pending' ? [
+            { icon: 'check_circle', label: 'Approve', onclick: `approveBeltExamApplication('${escHtml(app.id)}')` },
+            { icon: 'cancel', label: 'Reject', onclick: `rejectBeltExamApplication('${escHtml(app.id)}')` }
+          ] : []),
+          ...(canUserAccessModule('exams', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteBeltExamApplication('${escHtml(app.id)}')`, danger: true }] : [])
+        ])}
       </td>
     </tr>
   `).join('');
@@ -6044,7 +6060,12 @@ function renderApplicationForms() {
         <td class="py-3 px-4 font-mono text-[11px]">${escHtml(f.expiresAt ? f.expiresAt.replace('T', ' ') : 'Never')}</td>
         <td class="py-3 px-4 font-mono">${f.submissionCount || 0} / ${f.maxSubmissions || '∞'}</td>
         <td class="py-3 px-4"><span class="status-badge status-${escHtml(f.status)}">${escHtml(f.status)}</span></td>
-        <td class="py-3 px-4 text-right"><button onclick="deleteApplicationForm('${escHtml(f.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Delete</button></td>
+        <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${oxyfitRowActionsHtml([
+            { icon: 'content_copy', label: 'Copy Link', onclick: `navigator.clipboard?.writeText('${escHtml(url)}'); showToast('Link copied!')` },
+            { icon: 'delete', label: 'Delete', onclick: `deleteApplicationForm('${escHtml(f.id)}')`, danger: true }
+          ])}
+        </td>
       </tr>
     `;
   }).join('');
@@ -6135,18 +6156,21 @@ function renderManagerUsers() {
         </td>
         <td class="py-3 px-5 font-mono font-semibold text-slate-800">₹${Number(u.monthlySalary || 0).toLocaleString('en-IN')}</td>
         <td class="py-3 px-5"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
-        <td class="py-3 px-5 text-right space-x-1 whitespace-nowrap">
-          <button onclick="openStaffProfileModal('${escHtml(u.id)}')" class="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px] rounded-[12px]">Profile</button>
-          ${(isRoot || (isTenantAdm && !rowLocked)) ? `<button onclick="resetUserPasswordPrompt('${escHtml(u.id)}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] rounded-[12px] border border-slate-200">Reset Pass</button>` : ''}
-          ${(isRoot && !isProtected) ? `<button onclick="sendUserResetLink('${escHtml(u.id)}')" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 font-medium text-[11px] rounded-[12px] border border-emerald-200" title="Email Password Reset Link">Send Reset Link</button>` : ''}
-          ${(isRoot && !isProtected) ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-medium text-[11px] rounded-[12px] border border-indigo-200" title="Send Notification">Notify</button>` : ''}
-          ${showPayslip ? `<button onclick="openStaffInvoiceModal('${escHtml(u.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 font-medium text-[11px] rounded-[12px] border border-slate-200" title="Payslip">Payslip</button>` : ''}
-          ${canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? `<button onclick="changeUserRolePrompt('${escHtml(u.id)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-medium text-[11px] rounded-[12px] border border-indigo-200">Role</button>` : ''}
-          ${!rowLocked && st !== 'retired' && canUserAccessModule('users', 'edit') ? `<button onclick="toggleUserDisabled('${escHtml(u.id)}')" class="px-2.5 py-1 bg-amber-50 text-amber-800 font-medium text-[11px] rounded-[12px] border border-amber-200">${st === 'disabled' ? 'Enable' : 'Disable'}</button>` : ''}
-          ${canChangeRoleOrStatus && !rowLocked && st === 'retired' ? `<button onclick="reactivateUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-emerald-600 text-white font-medium text-[11px] rounded-[12px]">Reactivate</button>` : ''}
-          ${canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? `<button onclick="retireUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-amber-50 text-amber-800 font-medium text-[11px] rounded-[12px] border border-amber-200">Retire</button>` : ''}
-          ${isRoot && !isProtected && !u.isSystemReserved ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2.5 py-1 bg-red-600 text-white font-medium text-[11px] rounded-[12px]">Delete</button>` : ''}
-          ${rowLocked && isProtected ? `<span class="text-[10px] font-mono text-slate-400 px-1">Reserved</span>` : ''}
+        <td class="py-3 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${rowLocked && isProtected
+            ? `<span class="text-[10px] font-mono text-slate-400 px-1">Reserved</span>`
+            : oxyfitRowActionsHtml([
+                { icon: 'badge', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                ...((isRoot || (isTenantAdm && !rowLocked)) ? [{ icon: 'lock_reset', label: 'Reset Pass', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
+                ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
+                ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
+                ...(showPayslip ? [{ icon: 'receipt_long', label: 'Payslip', onclick: `openStaffInvoiceModal('${escHtml(u.id)}')` }] : []),
+                ...(canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? [{ icon: 'admin_panel_settings', label: 'Role', onclick: `changeUserRolePrompt('${escHtml(u.id)}')` }] : []),
+                ...(!rowLocked && st !== 'retired' && canUserAccessModule('users', 'edit') ? [{ icon: st === 'disabled' ? 'check_circle' : 'block', label: st === 'disabled' ? 'Enable' : 'Disable', onclick: `toggleUserDisabled('${escHtml(u.id)}')` }] : []),
+                ...(canChangeRoleOrStatus && !rowLocked && st === 'retired' ? [{ icon: 'restart_alt', label: 'Reactivate', onclick: `reactivateUserAccount('${escHtml(u.id)}')` }] : []),
+                ...(canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? [{ icon: 'person_off', label: 'Retire', onclick: `retireUserAccount('${escHtml(u.id)}')` }] : []),
+                ...(isRoot && !isProtected && !u.isSystemReserved ? [{ icon: 'delete', label: 'Delete', onclick: `deleteUserAccount('${escHtml(u.id)}')`, danger: true }] : [])
+              ])}
         </td>
       </tr>
     `;
@@ -6220,19 +6244,20 @@ function renderAdminUsersTable() {
         <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
         <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || oxyfitDefaultBranchId()]).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
         <td class="py-2.5 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
-        <td class="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
-          <button onclick="openStaffProfileModal('${escHtml(u.id)}')" class="px-2 py-1 bg-blue-50 text-blue-600 font-medium text-[10px] rounded-[12px]">Profile</button>
-          ${(isRoot && !isProtected) ? `<button onclick="sendUserResetLink('${escHtml(u.id)}')" class="px-2 py-1 bg-emerald-50 text-emerald-700 font-medium text-[10px] rounded-[12px] border border-emerald-200" title="Email Password Reset Link">Send Reset Link</button>` : ''}
-          ${(isRoot && !isProtected) ? `<button onclick="openIndividualNotificationModal('user', '${escHtml(u.id)}')" class="px-2 py-1 bg-indigo-50 text-indigo-700 font-medium text-[10px] rounded-[12px]">Notify</button>` : ''}
-          ${(isRoot || (!rowLocked && canChangeRoleOrStatus)) ? `<button onclick="resetUserPasswordPrompt('${escHtml(u.id)}')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[10px] rounded-[12px]">Reset Login</button>` : ''}
-          ${!rowLocked && st !== 'retired' ? `
-            ${canChangeRoleOrStatus ? `<button onclick="changeUserRolePrompt('${escHtml(u.id)}')" class="px-2 py-1 bg-indigo-50 text-indigo-700 font-medium text-[10px] rounded-[12px]">Role</button>` : ''}
-            <button onclick="toggleUserDisabled('${escHtml(u.id)}')" class="px-2 py-1 bg-amber-100 text-amber-800 font-medium text-[10px] rounded-[12px]">${st === 'disabled' ? 'Enable' : 'Disable'}</button>
-            ${canChangeRoleOrStatus ? `<button onclick="retireUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-slate-100 text-slate-700 font-medium text-[10px] rounded-[12px]">Retire</button>` : ''}
-          ` : ''}
-          ${!rowLocked && st === 'retired' && canChangeRoleOrStatus ? `<button onclick="reactivateUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-emerald-600 text-white font-medium text-[10px] rounded-[12px]">Reactivate</button>` : ''}
-          ${isRoot && !isProtected && !isReserved ? `<button onclick="deleteUserAccount('${escHtml(u.id)}')" class="px-2 py-1 bg-red-600 text-white font-medium text-[10px] rounded-[12px]">Delete</button>` : ''}
-          ${rowLocked ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isProtected ? 'Reserved' : 'Admin Locked'}</span>` : ''}
+        <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+          ${rowLocked
+            ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isProtected ? 'Reserved' : 'Admin Locked'}</span>`
+            : oxyfitRowActionsHtml([
+                { icon: 'badge', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
+                ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
+                ...((isRoot || canChangeRoleOrStatus) ? [{ icon: 'lock_reset', label: 'Reset Login', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
+                ...(st !== 'retired' && canChangeRoleOrStatus ? [{ icon: 'admin_panel_settings', label: 'Role', onclick: `changeUserRolePrompt('${escHtml(u.id)}')` }] : []),
+                ...(st !== 'retired' ? [{ icon: st === 'disabled' ? 'check_circle' : 'block', label: st === 'disabled' ? 'Enable' : 'Disable', onclick: `toggleUserDisabled('${escHtml(u.id)}')` }] : []),
+                ...(st !== 'retired' && canChangeRoleOrStatus ? [{ icon: 'person_off', label: 'Retire', onclick: `retireUserAccount('${escHtml(u.id)}')` }] : []),
+                ...(st === 'retired' && canChangeRoleOrStatus ? [{ icon: 'restart_alt', label: 'Reactivate', onclick: `reactivateUserAccount('${escHtml(u.id)}')` }] : []),
+                ...(isRoot && !isProtected && !isReserved ? [{ icon: 'delete', label: 'Delete', onclick: `deleteUserAccount('${escHtml(u.id)}')`, danger: true }] : [])
+              ])}
         </td>
       </tr>
     `;
@@ -7134,17 +7159,21 @@ const RBAC_PERMISSION_GROUPS = [
       { mod: 'communications', act: 'create', label: 'Send Individual Notifications' },
       { mod: 'communications', act: 'manage', label: 'Manage Communication Settings' },
       { mod: 'communications', act: 'configure', label: 'Manage WhatsApp Integration' },
+      { mod: 'communications', act: 'export', label: 'Export Communication Logs' },
       { mod: 'settings', act: 'view', label: 'View Tenant Configuration' },
       { mod: 'settings', act: 'configure', label: 'Manage Email Configuration' },
       { mod: 'workflows', act: 'view', label: 'View Workflow Automations' },
+      { mod: 'workflows', act: 'create', label: 'Create Workflow Automations' },
       { mod: 'workflows', act: 'manage', label: 'Run Workflow Automations' },
       { mod: 'workflows', act: 'configure', label: 'Configure Workflow Rules' },
       { mod: 'support', act: 'view', label: 'View Support Tickets' },
       { mod: 'support', act: 'create', label: 'Create Support Tickets' },
       { mod: 'support', act: 'edit', label: 'Respond & Update Tickets' },
       { mod: 'support', act: 'manage', label: 'Manage All Support Tickets' },
+      { mod: 'support', act: 'delete', label: 'Delete Support Tickets' },
       { mod: 'audit_logs', act: 'view', label: 'View System Audit Logs' },
-      { mod: 'audit_logs', act: 'export', label: 'Manage System Audit Logs' }
+      { mod: 'audit_logs', act: 'export', label: 'Export System Audit Logs' },
+      { mod: 'audit_logs', act: 'manage', label: 'Manage System Audit Logs' }
     ]
   }
 ];
@@ -7531,10 +7560,12 @@ function renderAdminStudentsTable() {
       <td class="py-2.5 px-4 font-bold">${escHtml(s.name)} <div class="text-[10px] text-slate-400">${escHtml(s.phone || '')}</div></td>
       <td class="py-2.5 px-4"><span class="belt-badge ${getBeltClass(s.belt)}">${escHtml(s.belt)}</span></td>
       <td class="py-2.5 px-4"><span class="status-badge ${s.accountStatus === 'inactive' ? 'status-inactive' : 'status-active'}">${escHtml(s.accountStatus || 'active')}</span></td>
-      <td class="py-2.5 px-4 text-right space-x-1">
-        <button onclick="openStudentDetailsModal('${escHtml(s.id)}')" class="px-2 py-1 bg-slate-900 text-white text-[10px] font-bold rounded-full">Details</button>
-        <button onclick="openEditStudentModal('${escHtml(s.id)}')" class="px-2 py-1 bg-amber-600 text-white text-[10px] font-bold rounded-full">Edit</button>
-        <button onclick="deleteStudent('${escHtml(s.id)}')" class="px-2 py-1 bg-red-50 text-red-600 text-[10px] font-bold rounded-full">Delete</button>
+      <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          { icon: 'person', label: 'Details', onclick: `openStudentDetailsModal('${escHtml(s.id)}')` },
+          { icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${escHtml(s.id)}')` },
+          { icon: 'delete', label: 'Delete', onclick: `deleteStudent('${escHtml(s.id)}')`, danger: true }
+        ])}
       </td>
     </tr>
   `).join('');
@@ -7571,28 +7602,65 @@ window.applySmtpPreset = function (provider) {
   showToast(`Applied ${provider} SMTP preset.`);
 };
 
+async function refreshWhatsAppLiveStatus() {
+  const provider = document.getElementById('wa-provider')?.value || '';
+  if (provider !== 'whatsapp_web_qr' && provider !== 'whatsapp_web_experimental') return null;
+  try {
+    const res = await apiFetch('/api/whatsapp/qr/status');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data) return null;
+    if (data.status === 'connected') {
+      const b = document.getElementById('wa-connection-badge');
+      if (b) {
+        b.textContent = 'CONNECTED';
+        b.className = 'status-badge status-active';
+      }
+      const qrInfo = document.getElementById('wa-qr-connected-info');
+      qrInfo?.classList.remove('hidden');
+      const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v || '—'; };
+      setT('wa-qr-device-name', data.connectedDevice || 'Linked device');
+      setT('wa-qr-account-name', data.connectedAccount || 'Linked account');
+      setT('wa-qr-account-phone', data.connectedPhone || '—');
+    }
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
 function setupWhatsAppConfigHandler() {
   document.getElementById('whatsapp-config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const res = await apiFetch('/api/whatsapp/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: document.getElementById('wa-provider').value,
-        senderName: document.getElementById('wa-sender-name')?.value.trim() || '',
-        senderPhone: document.getElementById('wa-sender-phone').value.trim(),
-        phoneNumberId: document.getElementById('wa-phone-id').value.trim(),
-        businessAccountId: document.getElementById('wa-waba-id').value.trim(),
-        apiToken: document.getElementById('wa-api-token').value.trim(),
-        apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
-        messageSignature: document.getElementById('wa-signature')?.value.trim() || '',
-        consentRequired: document.getElementById('wa-consent-required')?.checked ?? true,
-        status: document.getElementById('wa-status').value
-      })
-    });
-    const data = await res.json();
-    if (res.ok && data.success) { showToast(data.message); loadWhatsAppConfig(); }
-    else showToast(data.error || 'Error saving WhatsApp config.');
+    oxyfitShowPreloader(true);
+    try {
+      const res = await apiFetch('/api/whatsapp/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: document.getElementById('wa-provider').value,
+          senderName: document.getElementById('wa-sender-name')?.value.trim() || '',
+          senderPhone: document.getElementById('wa-sender-phone').value.trim(),
+          phoneNumberId: document.getElementById('wa-phone-id').value.trim(),
+          businessAccountId: document.getElementById('wa-waba-id').value.trim(),
+          apiToken: document.getElementById('wa-api-token').value.trim(),
+          apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
+          messageSignature: document.getElementById('wa-signature')?.value.trim() || '',
+          consentRequired: document.getElementById('wa-consent-required')?.checked ?? true,
+          status: document.getElementById('wa-status').value
+          // Do not send connectionStatus — server preserves linked session fields.
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.message);
+        await loadWhatsAppConfig();
+        await refreshWhatsAppLiveStatus();
+      } else {
+        showToast(data.error || 'Error saving WhatsApp config.');
+      }
+    } finally {
+      oxyfitShowPreloader(false);
+    }
   });
 }
 
@@ -7682,17 +7750,21 @@ async function loadWhatsAppConfig() {
       b.textContent = (c.connectionStatus || 'disconnected').toUpperCase();
       b.className = `status-badge status-${c.connectionStatus === 'connected' ? 'active' : (c.connectionStatus === 'disconnected' ? 'disconnected' : 'pending')}`;
     }
+    const isQrProvider = (c.provider === 'whatsapp_web_qr' || c.provider === 'whatsapp_web_experimental');
     const qrInfo = document.getElementById('wa-qr-connected-info');
     if (qrInfo) {
-      const isQr = (c.provider === 'whatsapp_web_qr' || c.provider === 'whatsapp_web_experimental');
-      const connected = isQr && c.connectionStatus === 'connected';
+      const hasPhone = !!(c.connectedPhone || c.senderPhone);
+      const connected = isQrProvider && (c.connectionStatus === 'connected' || hasPhone);
       qrInfo.classList.remove('hidden');
       const devEl = document.getElementById('wa-qr-device-name');
       const accEl = document.getElementById('wa-qr-account-name');
       const phEl = document.getElementById('wa-qr-account-phone');
-      if (devEl) devEl.textContent = connected ? (c.connectedDevice || 'Linked device') : (isQr ? 'Awaiting QR scan' : 'Provider mode');
+      if (devEl) devEl.textContent = connected ? (c.connectedDevice || 'Linked device') : (isQrProvider ? 'Awaiting QR scan' : 'Provider mode');
       if (accEl) accEl.textContent = connected ? (c.connectedAccount || c.senderName || 'Linked account') : (c.senderName || '—');
       if (phEl) phEl.textContent = connected ? (c.connectedPhone || c.senderPhone || '—') : (c.senderPhone || '—');
+    }
+    if (isQrProvider && c.connectionStatus !== 'connected') {
+      refreshWhatsAppLiveStatus();
     }
   }
   const logsRes = await apiFetch('/api/whatsapp/logs');
@@ -7981,7 +8053,15 @@ function renderMessageTemplates() {
   if (!tbody) return;
   const list = appState.messageTemplates || [];
   tbody.innerHTML = list.length === 0 ? `<tr><td colspan="5" class="py-4 text-center text-slate-400">No templates configured.</td></tr>` :
-    list.map(t => `<tr class="hover:bg-slate-50"><td class="py-2.5 px-4 font-semibold">${escHtml(t.name)} <div class="text-[10px] font-mono text-slate-400">${escHtml(t.code)}</div></td><td class="py-2.5 px-4 uppercase font-semibold text-[10px]">${escHtml(t.channel)}</td><td class="py-2.5 px-4 truncate max-w-xs text-slate-600">${escHtml(t.whatsappBodyText)}</td><td class="py-2.5 px-4"><span class="status-badge ${String(t.isActive) !== '0' ? 'status-active' : 'status-inactive'}">${String(t.isActive) !== '0' ? 'active' : 'inactive'}</span></td><td class="py-2.5 px-4 text-right"><button type="button" onclick="openTemplateEditorModal('${escHtml(t.code)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 font-semibold text-[10px] rounded-lg">Edit</button></td></tr>`).join('');
+    list.map(t => `<tr class="hover:bg-slate-50">
+      <td class="py-2.5 px-4 font-semibold">${escHtml(t.name)} <div class="text-[10px] font-mono text-slate-400">${escHtml(t.code)}</div></td>
+      <td class="py-2.5 px-4 uppercase font-semibold text-[10px]">${escHtml(t.channel)}</td>
+      <td class="py-2.5 px-4 truncate max-w-xs text-slate-600">${escHtml(t.whatsappBodyText)}</td>
+      <td class="py-2.5 px-4"><span class="status-badge ${String(t.isActive) !== '0' ? 'status-active' : 'status-inactive'}">${String(t.isActive) !== '0' ? 'active' : 'inactive'}</span></td>
+      <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([{ icon: 'edit', label: 'Edit', onclick: `openTemplateEditorModal('${escHtml(t.code)}')` }])}
+      </td>
+    </tr>`).join('');
 }
 
 const DYNAMIC_NOTIFICATION_TAGS = [
@@ -8037,7 +8117,11 @@ async function loadNotificationsCenter() {
           <td class="py-2 px-4"><span class="status-badge status-${escHtml(n.whatsappStatus)}">${escHtml(n.whatsappStatus)}</span></td>
           <td class="py-2 px-4"><span class="status-badge status-${escHtml(n.emailStatus)}">${escHtml(n.emailStatus)}</span></td>
           <td class="py-2 px-4 text-[11px] text-red-600 max-w-xs truncate">${escHtml(n.lastError || '-')}</td>
-          <td class="py-2 px-4 text-right">${(n.whatsappStatus === 'failed' || n.emailStatus === 'failed') ? `<button onclick="retryNotification('${escHtml(n.id)}')" class="px-2 py-1 bg-blue-50 text-blue-700 font-bold text-[10px] rounded-lg">Retry</button>` : ''}</td>
+          <td class="py-2 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+            ${(n.whatsappStatus === 'failed' || n.emailStatus === 'failed')
+              ? oxyfitRowActionsHtml([{ icon: 'replay', label: 'Retry', onclick: `retryNotification('${escHtml(n.id)}')` }])
+              : '<span class="text-[10px] text-slate-400">—</span>'}
+          </td>
         </tr>
       `).join('');
   }
@@ -8061,9 +8145,11 @@ function renderWorkflowsSection() {
           <td class="py-2.5 px-4 font-mono text-[11px]">${escHtml(w.triggerEvent)}<div class="text-[10px] text-slate-400">${escHtml(w.scheduleCron || 'immediate')}</div></td>
           <td class="py-2.5 px-4 text-[11px]">${escHtml(w.channel)} • <strong>${escHtml(w.branchId)}</strong></td>
           <td class="py-2.5 px-4"><span class="status-badge ${String(w.isActive) !== '0' ? 'status-active' : 'status-inactive'}">${String(w.isActive) !== '0' ? 'active' : 'paused'}</span></td>
-          <td class="py-2.5 px-4 text-right space-x-1">
-            <button onclick="toggleWorkflowActive('${escHtml(w.id)}')" class="px-2 py-1 bg-amber-50 text-amber-800 font-bold text-[10px] rounded-lg">${String(w.isActive) !== '0' ? 'Pause' : 'Activate'}</button>
-            <button onclick="deleteWorkflow('${escHtml(w.id)}')" class="px-2 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-lg">Delete</button>
+          <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+            ${oxyfitRowActionsHtml([
+              { icon: String(w.isActive) !== '0' ? 'pause' : 'play_arrow', label: String(w.isActive) !== '0' ? 'Pause' : 'Activate', onclick: `toggleWorkflowActive('${escHtml(w.id)}')` },
+              { icon: 'delete', label: 'Delete', onclick: `deleteWorkflow('${escHtml(w.id)}')`, danger: true }
+            ])}
           </td>
         </tr>
       `).join('');
@@ -8203,9 +8289,11 @@ window.filterAdminEmailLogs = function () {
       <td class="py-2.5 px-4 font-mono text-[10px]">${escHtml(l.category)}</td>
       <td class="py-2.5 px-4 truncate max-w-xs">${escHtml(l.subject)}</td>
       <td class="py-2.5 px-4"><span class="status-badge status-${escHtml(l.status)}">${escHtml(l.status)}</span></td>
-      <td class="py-2.5 px-4 text-right space-x-1">
-        <button onclick="openEmailPreviewModal('${escHtml(l.id)}')" class="px-2 py-1 bg-slate-100 font-bold text-[10px] rounded-full">Preview</button>
-        ${l.status === 'failed' ? `<button onclick="retryFailedEmail('${escHtml(l.id)}')" class="px-2 py-1 bg-blue-50 text-blue-700 font-bold text-[10px] rounded-full">Retry</button>` : ''}
+      <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          { icon: 'visibility', label: 'Preview', onclick: `openEmailPreviewModal('${escHtml(l.id)}')` },
+          ...(l.status === 'failed' ? [{ icon: 'replay', label: 'Retry', onclick: `retryFailedEmail('${escHtml(l.id)}')` }] : [])
+        ])}
       </td>
     </tr>
   `).join('');
@@ -8263,10 +8351,12 @@ function renderExportsCenter() {
         </div>
       </td>
       <td class="py-2.5 px-4 text-slate-500 text-[11px]">${escHtml(desc)}</td>
-      <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
-        <button type="button" onclick="exportDataset('${key}', 'csv')" class="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 font-semibold text-[11px] rounded-lg">CSV</button>
-        <button type="button" onclick="exportDataset('${key}', 'excel')" class="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 font-semibold text-[11px] rounded-lg">Excel</button>
-        <button type="button" onclick="exportDataset('${key}', 'pdf')" class="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px] rounded-lg">PDF</button>
+      <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          { icon: 'description', label: 'Export CSV', onclick: `exportDataset('${key}', 'csv')` },
+          { icon: 'table_view', label: 'Export Excel', onclick: `exportDataset('${key}', 'excel')` },
+          { icon: 'picture_as_pdf', label: 'Export PDF', onclick: `exportDataset('${key}', 'pdf')` }
+        ])}
       </td>
     </tr>
   `).join('');
@@ -9691,14 +9781,14 @@ function renderSupportTicketsTable(scope = 'ops') {
         ${t.escalatedBy ? `<div class="mt-1 text-[10px] text-slate-400">by ${escHtml(t.escalatedBy)}</div>` : ''}
       </td>
       <td class="py-3 px-4 font-mono text-[10px] text-slate-500">${escHtml(String(t.createdAt || '').slice(0, 10))}</td>
-      <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">
-        ${isRoot
-          ? `<button type="button" onclick="openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[12px] text-[11px] font-medium hover:bg-indigo-100">${isClosed ? 'Edit' : 'Manage'}</button>`
-          : canManage
-            ? `<button type="button" onclick="openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-[12px] text-[11px] font-medium hover:bg-indigo-100">Manage</button>`
-            : `<button type="button" onclick="viewSupportTicketModal('${escHtml(t.id)}')" class="px-2.5 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-[12px] text-[11px] font-medium">${isClosed ? 'View (Closed)' : 'View'}</button>`}
-        ${canEscalate ? `<button type="button" onclick="escalateSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-[12px] text-[11px] font-medium hover:bg-amber-100" title="Escalate to next handling tier">Escalate</button>` : ''}
-        ${isRoot ? `<button type="button" onclick="deleteSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')" class="px-2 py-1 bg-red-50 text-red-600 border border-red-200 rounded-[12px] text-[11px] font-medium hover:bg-red-100">Delete</button>` : ''}
+      <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          ...(isRoot || canManage
+            ? [{ icon: 'manage_accounts', label: isClosed && isRoot ? 'Edit' : 'Manage', onclick: `openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')` }]
+            : [{ icon: 'visibility', label: isClosed ? 'View (Closed)' : 'View', onclick: `viewSupportTicketModal('${escHtml(t.id)}')` }]),
+          ...(canEscalate ? [{ icon: 'keyboard_double_arrow_up', label: 'Escalate', onclick: `escalateSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')` }] : []),
+          ...(isRoot ? [{ icon: 'delete', label: 'Delete', onclick: `deleteSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')`, danger: true }] : [])
+        ])}
       </td>
     </tr>
   `;
@@ -10154,8 +10244,11 @@ function renderBugTrackerSection() {
         </div>
       </td>
       <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">${createdLabel}</td>
-      <td class="py-3 px-3 text-right whitespace-nowrap">
-        <button type="button" onclick="editBugReportNotes('${escHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium">Notes</button>
+      <td class="py-3 px-3 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          { icon: 'sticky_note_2', label: 'Notes', onclick: `editBugReportNotes('${escHtml(r.id)}')` },
+          ...(hasShot ? [{ icon: 'image', label: 'Screenshot', onclick: `viewBugReportScreenshot('${escHtml(r.id)}')` }] : [])
+        ])}
       </td>
     </tr>`;
   }).join('');
@@ -10801,7 +10894,8 @@ function populateBankConfigBranchSelect() {
     ].concat(branches.map(b => {
       const code = b.code || b.id;
       const on = active === code;
-      return `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='${escHtml(code)}';loadTenantBankDetails()">${escHtml(b.name || code)}</button>`;
+      const serial = oxyfitBranchEcosystemSerial(b);
+      return `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='${escHtml(code)}';loadTenantBankDetails()" title="Code: ${escHtml(code)} • ${escHtml(serial)}">${escHtml(b.name || code)} <span class="font-mono opacity-80">${escHtml(code)} · ${escHtml(serial)}</span></button>`;
     })).join('');
   }
 }
@@ -12554,9 +12648,12 @@ function renderEnquiriesTable() {
       .some(v => String(v || '').toLowerCase().includes(q)));
   }
   if (!rows.length) {
-    body.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No enquiries found.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No enquiries found.</td></tr>`;
     return;
   }
+  const canEdit = canUserAccessModule('enquiries', 'edit');
+  const canConvert = canUserAccessModule('enquiries', 'approve');
+  const canLose = canUserAccessModule('enquiries', 'reject');
   body.innerHTML = rows.map(r => `
     <tr class="hover:bg-slate-50 cursor-pointer" onclick="openEnquiryDetail('${escHtml(r.id)}')">
       <td class="px-4 py-3 font-mono text-[11px] font-semibold text-violet-700">${escHtml(r.enquiryId || r.id)}</td>
@@ -12566,6 +12663,14 @@ function renderEnquiriesTable() {
       <td class="px-4 py-3"><span class="status-badge status-${escHtml(r.status || 'new')}">${escHtml(ENQUIRY_STATUS_LABELS[r.status] || r.status)}</span></td>
       <td class="px-4 py-3 text-slate-600">${escHtml((r.nextFollowUpAt || '').slice(0, 16).replace('T', ' ') || '—')}</td>
       <td class="px-4 py-3 text-slate-600">${escHtml(r.assignedName || 'Unassigned')}</td>
+      <td class="px-4 py-3 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
+        ${oxyfitRowActionsHtml([
+          { icon: 'visibility', label: 'Open', onclick: `openEnquiryDetail('${escHtml(r.id)}')` },
+          ...(canEdit ? [{ icon: 'event', label: 'Follow-up', onclick: `openEnquiryDetail('${escHtml(r.id)}')` }] : []),
+          ...(canConvert && r.status !== 'converted' ? [{ icon: 'how_to_reg', label: 'Convert', onclick: `convertEnquiry('${escHtml(r.id)}')` }] : []),
+          ...(canLose && r.status !== 'lost' ? [{ icon: 'cancel', label: 'Mark Lost', onclick: `loseEnquiry('${escHtml(r.id)}')`, danger: true }] : [])
+        ])}
+      </td>
     </tr>`).join('');
 }
 
@@ -12695,7 +12800,7 @@ async function submitNewEnquiry(ev) {
 }
 
 function openDashboardDetail(kind) {
-  if ((kind === 'revenue' || kind === 'dues') && !canViewTotalIncome() && kind === 'revenue') {
+  if (kind === 'revenue' && !canViewTotalIncome()) {
     showLightbox({ title: 'Revenue restricted', message: 'Total income is only visible to Admin, Global Manager, and Branch Manager.', type: 'warning' });
     return;
   }
@@ -12852,6 +12957,40 @@ function applyBusinessCategoryUi() {
   // Hide CRM when module disabled
   const crmOn = !modules.length || modules.includes('enquiries') || isModuleEnabled('enquiries');
   document.getElementById('nav-enquiries-link')?.classList.toggle('hidden', !crmOn && !isTabAllowedForRole('enquiries', appState.userRole));
+  document.getElementById('view-enquiries')?.classList.toggle('module-disabled', !crmOn);
+
+  // Module visibility from business category enabledModules
+  const moduleNavMap = {
+    exams: ['[data-tab="belt-exams"]', '[data-tab="exams"]', '.module-exams-only'],
+    admissions: ['[data-tab="approvals"]', '.module-admissions-only'],
+    enquiries: ['[data-tab="enquiries"]', '#nav-enquiries-link'],
+    schedules: ['[data-tab="schedule"]', '[data-tab="schedules"]'],
+    expenses: ['[data-tab="expenses"]'],
+    payroll: ['[data-tab="payroll"]'],
+    idcards: ['[data-tab="idcards"]']
+  };
+  Object.entries(moduleNavMap).forEach(([mod, sels]) => {
+    const on = !modules.length || modules.includes(mod) || isModuleEnabled(mod);
+    if (mod === 'exams') {
+      sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !examEnabled || !on)));
+      return;
+    }
+    sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !on)));
+  });
+
+  // Dynamic placeholders for admission / exam / CRM
+  const setPh = (id, text) => { const el = document.getElementById(id); if (el && text) el.setAttribute('placeholder', text); };
+  setPh('enquiry-search', `Search ${member.toLowerCase()} name, phone, email, ID…`);
+  setPh('enq-new-interest', `${admission} interest / programme`);
+  document.querySelectorAll('label[for="be-cfg-enabled"], .term-exam-label').forEach(el => {
+    if (el && exam) el.textContent = el.textContent.replace(/Belt Exam|Exam|Assessment/i, exam);
+  });
+  const newAdmChk = document.getElementById('cfg-new-admission-enabled') || document.getElementById('na-cfg-enabled');
+  if (newAdmChk) {
+    const lab = document.querySelector(`label[for="${newAdmChk.id}"]`);
+    if (lab) lab.textContent = `Enable new ${admission.toLowerCase()} applications`;
+  }
+
   refreshCrmFabVisibility();
   applyLiveLogoDisplayClasses();
 }

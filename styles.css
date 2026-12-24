@@ -1446,19 +1446,28 @@ tr.oxy-row-highlight {
   #crm-fab { bottom: 1.5rem; }
 }
 
-/* Full logo mode — fill parent width */
+/* Full logo mode — fill parent width (not icon box) */
 .logo-display-full {
-  width: min(100%, 14rem) !important;
-  max-width: 14rem !important;
+  width: 100% !important;
+  max-width: 100% !important;
   height: auto !important;
   min-height: 2.75rem;
-  padding: 0.35rem 0.6rem !important;
+  padding: 0.4rem 0.75rem !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
 }
 .logo-display-full img {
   width: 100% !important;
   height: auto !important;
-  max-height: 3.5rem !important;
+  max-height: 4.25rem !important;
   object-fit: contain !important;
+}
+#sidebar-logo-box.logo-display-full {
+  max-width: 100% !important;
+}
+#login-logo-box.logo-display-full {
+  max-width: min(100%, 18rem) !important;
 }
 .logo-display-icon {
   width: 4rem !important;
@@ -1467,3 +1476,61 @@ tr.oxy-row-highlight {
 
 /* Dashboard interactive KPI lightbox */
 .oxy-dash-lightbox .oxy-data-table tbody tr { cursor: pointer; }
+
+/* Shared admin page chrome (Bug Tracker parity) */
+.oxy-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+@media (min-width: 640px) {
+  .oxy-page-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+.oxy-page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.oxy-btn-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem 0.875rem;
+  background: #1e293b;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 0.75rem;
+  border: 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.oxy-btn-refresh:hover { background: #0f172a; }
+.oxy-btn-refresh .material-symbols-outlined { font-size: 0.95rem; }
+
+/* Fill-parent table panels: scroll table body only, not the whole page */
+#app-main-scroll .admin-tab-area .table-scroll-container {
+  max-height: clamp(280px, calc(100vh - 17rem), 760px);
+}
+#app-main-scroll .tab-content {
+  min-height: 0;
+}
+.table-scroll-container table tbody td.cell-wrap,
+.oxy-data-table tbody td.cell-wrap {
+  white-space: normal !important;
+  overflow: visible !important;
+  max-height: none !important;
+  height: auto !important;
+  word-break: break-word;
+}
+.income-sensitive-ui.is-hidden-income,
+.financial-sensitive-ui.is-hidden-income,
+[data-income-card].is-hidden-income {
+  display: none !important;
+}

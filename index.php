@@ -804,15 +804,18 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <!-- MODULE: CRM ENQUIRIES & FOLLOW-UPS         -->
       <!-- ========================================== -->
       <div id="view-enquiries" class="tab-content hidden space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="oxy-page-header">
           <div>
-            <h2 class="text-lg font-bold text-slate-900">Enquiries &amp; CRM</h2>
-            <p class="text-xs text-slate-500">Lead pipeline: New → Follow-up → In Progress → Interested → Converted / Lost</p>
+            <h2 class="oxy-page-title text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-violet-600">handshake</span><span>Enquiries &amp; CRM</span></h2>
+            <p class="oxy-page-sub text-xs text-slate-500">Lead pipeline: New → Follow-up → In Progress → Interested → Converted / Lost</p>
           </div>
-          <button type="button" data-perm="enquiries:create" onclick="openEnquiryCreateModal()" class="action-btn-write px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
-            <span class="material-symbols-outlined text-sm">person_add</span>
-            <span>New Enquiry</span>
-          </button>
+          <div class="oxy-page-header-actions">
+            <button type="button" onclick="loadEnquiries()" class="oxy-btn-refresh"><span class="material-symbols-outlined">refresh</span>Refresh</button>
+            <button type="button" data-perm="enquiries:create" onclick="openEnquiryCreateModal()" class="action-btn-write px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-sm">person_add</span>
+              <span>New Enquiry</span>
+            </button>
+          </div>
         </div>
         <div id="enquiry-pipeline-cards" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
         <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -828,8 +831,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <option value="lost">Lost</option>
             </select>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs std-data-table">
+          <div class="table-scroll-container">
+            <table class="w-full text-left text-xs oxy-data-table">
               <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px]">
                 <tr>
                   <th class="px-4 py-3 font-semibold">ID</th>
@@ -839,6 +842,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <th class="px-4 py-3 font-semibold">Status</th>
                   <th class="px-4 py-3 font-semibold">Follow-up</th>
                   <th class="px-4 py-3 font-semibold">Owner</th>
+                  <th class="px-4 py-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="enquiries-table-body" class="divide-y divide-slate-100"></tbody>
@@ -3151,8 +3155,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </div>
             <div id="bug-tracker-stats" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
-              <table class="w-full text-left text-xs">
+            <div class="table-scroll-container border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs oxy-data-table">
                 <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                   <tr>
                     <th class="py-2.5 px-3">Report</th>
