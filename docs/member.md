@@ -23,10 +23,10 @@ Open **Fees & Payment**.
 2. Choose a **Payment Mode**:
    - **UPI — Pay Now:** shows a QR code. Scan it with any UPI app (GPay, PhonePe, Paytm and so on) and pay.
    - **Net Banking** or **Bank / UPI Manual Transfer:** pay to the bank account or UPI ID shown at the top.
-3. After paying, type the **UTR / reference number** from your bank or UPI app, then click submit.
-4. Your payment shows as **Pending** until the front desk confirms the money has arrived. You then get a receipt, which appears under **Recent Payment History**.
+3. After paying, tap **I have paid**. A UTR / reference number is optional. Add it if you have it, as it speeds up checking.
+4. The status tracker moves from **Awaiting payment** to **Verifying** and then **Paid** once the front desk confirms the money arrived. If nothing is received, it shows **Failed**, and an unpaid request expires after 30 minutes. Your receipt then appears under **Recent Payment History**; tap any row to open, print or download it.
 
-The amount is set by your gym and cannot be changed here. If you think it is wrong, raise a support case.
+The amount is set by your gym and cannot be changed here. To pay part of it, tap **Request a partial payment**, enter the amount and a reason. Once an Admin or manager approves it, you can pay any amount up to the approved figure for 7 days.
 
 More detail: [Payments and verification](payments.md).
 

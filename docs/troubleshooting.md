@@ -10,7 +10,7 @@
 
 ## My new password is rejected
 
-Passwords must be at least 8 characters and include an upper-case letter, a lower-case letter and a number. They cannot contain your username, and you cannot reuse your last 3 passwords. For example, `Peak!Studio26` works but `admin123` does not. Your Admin or platform provider may set stricter rules.
+Passwords must be at least 6 characters and include an upper-case letter, a lower-case letter and a number. They cannot contain your username, and you cannot reuse your last 3 passwords. For example, `Peak!Studio26` works but `admin123` does not. Your Admin or platform provider may set stricter rules.
 
 ## A menu item from the guide is missing
 

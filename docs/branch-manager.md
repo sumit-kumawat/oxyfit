@@ -1,6 +1,6 @@
 # Branch Manager guide
 
-As **Branch Manager** you run your branch day to day: attendance, staff, schedule, ID cards and the front desk. Your badge is purple.
+As **Branch Manager** you run your branch day to day: attendance, staff, schedule, member ID cards and the front desk. Your badge is purple.
 
 New to OxyFit? Read [Getting started](getting-started.md) first.
 
@@ -12,7 +12,7 @@ The tiles show your branch's members, today's attendance, admissions, verified i
 
 ## 2. Member attendance
 
-Open **Operations & Classes → Member Attendance**.
+Open **Operations & Classes → Attendance**. Use the **Members / Staff** switch at the top right to change lists.
 
 ![Member Attendance](images/branch-manager-attendance.jpg)
 
@@ -27,7 +27,7 @@ Members can also check themselves in at the **QR Attendance Scan** screen. See t
 
 ## 3. Staff attendance
 
-Open **Operations & Classes → Staff Attendance**.
+Open **Operations & Classes → Attendance** and choose **Staff** at the top right.
 
 ![Staff Attendance](images/branch-manager-staff-attendance.jpg)
 
@@ -39,15 +39,12 @@ Open **Operations & Classes → Training Schedule** to add, edit or switch off w
 
 ## 5. ID cards
 
-Open **Members & Admissions → ID Cards**.
+Every member and staff member has a digital ID card with a QR code. Open it from the person's profile: in **Member Directory**, open a member's profile to see the card; in **Staff Directory**, click **⋮ → ID Card**.
 
-![ID Cards](images/branch-manager-idcards.jpg)
+- **Download** saves a print-quality image; **Print** prints a standard card-size copy.
+- **Copy Verify Link** copies the public page that confirms the card is genuine. Anyone who scans the QR code lands on it.
 
-Every member and staff member has a digital ID card with a QR code.
-
-- Filter by **Members Only** or **Staff Only**, or by branch, or search by name or ID.
-- **Verify Link** opens the public page that confirms the card is genuine. Anyone who scans the QR code lands on it. The copy button copies the link.
-- Click **⋮** to preview or print the card.
+Members see their own card in their portal under **My Profile → My ID Card**.
 
 ## 6. Money and members
 

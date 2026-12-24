@@ -25,7 +25,7 @@ If your account was just created for you, or an administrator reset your passwor
 
 Your new password must:
 
-- be at least 8 characters long
+- be at least 6 characters long
 - contain an uppercase letter, a lowercase letter and a number (a symbol makes it stronger)
 - not contain your username
 - not be one of your last 3 passwords
@@ -63,7 +63,7 @@ The first time you open it, the **installation wizard** guides you through five 
 
 1. **Prerequisites**: checks PHP and folder permissions.
 2. **Database**: choose MySQL/MariaDB (hosting) or SQLite (single file, good for trials), then click **Verify Database Connection** before you continue.
-3. **ROOT Account**: the platform owner's password, your **Organisation Name**, and the Admin account details.
+3. **Owner Account**: the platform owner's password, your **Organisation Name**, and the Admin account details.
 4. **Branding**: optional; you can skip it and set it later.
 5. **Finish & Backup**: download the credentials backup file and keep it somewhere safe.
 

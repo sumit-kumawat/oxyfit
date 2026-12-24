@@ -31,7 +31,12 @@ $weak = validatePasswordAgainstPolicy('short', ['forRoot' => false]);
 assertTrue(empty($weak['valid']), 'Short password rejected');
 
 $noUpper = validatePasswordAgainstPolicy('pass@1234', ['forRoot' => false]);
-assertTrue(empty($noUpper['valid']), 'Missing uppercase rejected');
+if (!empty(getPasswordPolicy()['requireUpper'])) {
+    assertTrue(empty($noUpper['valid']), 'Missing uppercase rejected');
+} else {
+    assertTrue(!empty($noUpper['valid']), 'Missing uppercase allowed when the saved policy disables it');
+}
+assertTrue(!empty(oxyfitDefaultPasswordPolicy()['requireUpper']), 'Default policy requires an uppercase letter');
 
 $rootWeak = validatePasswordAgainstPolicy('Pass@1234', ['forRoot' => true]);
 assertTrue(empty($rootWeak['valid']), 'ROOT rejects under-length password');

@@ -12,7 +12,7 @@ The dashboard shows the members you can see and today's attendance at a glance.
 
 ## 2. Take attendance
 
-Open **Operations & Classes → Member Attendance**.
+Open **Operations & Classes → Attendance**. Use the **Members / Staff** switch at the top right to change lists.
 
 ![Member Attendance](images/instructor-attendance.jpg)
 

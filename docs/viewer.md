@@ -18,7 +18,7 @@ Open **Members & Admissions → Member Directory** to browse members, filter the
 
 **Export CSV** and **Export Excel** download what you are looking at, which is handy for reports.
 
-You can also open attendance, schedules, ID cards, enquiries and support tickets to read them.
+You can also open attendance, schedules, enquiries and support tickets to read them.
 
 ## 3. What you can't do
 

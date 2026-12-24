@@ -1,18 +1,18 @@
 {
-  "version": "1.5.4",
-  "title": "Business-type wording, cleaner fresh installs, safer accounts and customer guides",
-  "releasedAt": "2026-12-24T21:30:00Z",
+  "version": "1.5.5",
+  "title": "Cleaner pages, smarter finance, flexible payments and professional receipts",
+  "releasedAt": "2026-12-24T23:30:00Z",
   "updates": [
-    "Customer user guides with screenshots for every role in docs/",
-    "Levels, labels and plan prices follow your business type (e.g. Fitness Level for gyms, Belt for martial arts)",
-    "Fresh installs no longer add sample training sessions, and use your business type's default fees",
-    "Organisation name used as the app title (no extra 'Manager' suffix)",
-    "New staff and member logins must change their password at first sign-in",
-    "Member portal logins use the member's own ID, not a staff number, and no longer appear as staff",
-    "Expense form no longer pre-fills a sample vendor and amount",
-    "Payment verification queue and ID cards relabelled for members",
-    "CRM floating button removed (CRM stays in the sidebar)",
-    "Public website served by the same PHP app at /public/ with the app's branding",
-    "One-command local start with ./start.sh or start.bat"
+    "Every page now shares the same clean header with title, description and actions",
+    "Finance overview with period filters, search, clickable summary cards and a 6-month trend",
+    "Plans & Fees: each organisation sets its own registration and plan prices (fresh installs start empty)",
+    "UPI payments no longer need a UTR number; members tap 'I have paid' and track the status live",
+    "Partial payments can be requested and are applied after manager or admin approval",
+    "Professional tax invoices, receipts and ID cards using your organisation name and icon",
+    "ID cards are now opened from the member or staff profile",
+    "Single Attendance menu with Members and Staff tabs; no inner scrollbars",
+    "Mobile bottom bar shows 4 shortcuts plus More; tables turn into cards on phones",
+    "Animated search box, red Report a Bug link and no loading overlays",
+    "Passwords need at least 6 characters by default"
   ]
 }

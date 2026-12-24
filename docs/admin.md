@@ -2,7 +2,7 @@
 
 As **Admin** you run your organisation inside OxyFit: staff accounts, permissions, payment details, messaging and day-to-day oversight. Your badge is yellow.
 
-Some platform settings (core branding, Google/OIDC sign-in, online payment gateway keys, ID format, security policy) belong to the platform owner (ROOT). If you need one changed, contact your platform provider.
+Some platform settings (core branding, Google/OIDC sign-in, online payment gateway keys, ID format, security policy) belong to the platform owner. If you need one changed, contact your platform provider.
 
 New to OxyFit? Read [Getting started](getting-started.md) first.
 
@@ -104,10 +104,10 @@ See [Payments and verification](payments.md) for how member payments are confirm
 
 ## 7. Verify member payments
 
-When a member pays by UPI or bank transfer and submits the reference (UTR), the payment waits in **Finance & Payments → Payment Verification**.
+When a member pays by UPI or bank transfer and taps **I have paid**, the payment waits in **Finance & Payments → Payment Verification** with the status **Verifying**.
 
 1. Filter by status or method, then click **Refresh** to load the latest.
-2. Check the UTR against your bank statement or UPI app.
+2. Check the amount and time against your bank statement or UPI app (the UTR is shown when the member entered one; it is optional).
 3. Click **Approve & Record Fee** only when the money has arrived. Approving issues the receipt and updates the member's dues. Otherwise click **Reject Payment** and give a reason.
 
 ![Payment Verification Queue](images/admin-payment-verification.jpg)

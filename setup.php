@@ -860,7 +860,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <span>OxyFit</span>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-[12px] bg-red-50 text-red-600 border border-red-200">First-Run Installer</span>
         </h1>
-        <p class="text-xs text-slate-500">Hosting Server Setup, Schema Sync &amp; ROOT Provisioning</p>
+        <p class="text-xs text-slate-500">Hosting Server Setup, Schema Sync &amp; Owner Account</p>
       </div>
     </div>
     <div class="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-600 bg-white px-3 py-1.5 rounded-[12px] border border-slate-200 shadow-sm">
@@ -886,8 +886,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
         <div id="step-tab-2" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(2)">
           <div id="step-badge-2" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">2</div>
-          <span id="step-title-2" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">ROOT Account</span>
-          <span class="text-[10px] text-slate-400 hidden md:block">Root Account Setup</span>
+          <span id="step-title-2" class="text-[10px] sm:text-xs font-medium text-slate-500 mt-1 sm:mt-1.5 leading-tight">Owner Account</span>
+          <span class="text-[10px] text-slate-400 hidden md:block">Platform owner login</span>
         </div>
         <div id="step-tab-3" class="step-tab relative z-10 flex flex-col items-center text-center cursor-pointer" onclick="goToStep(3)">
           <div id="step-badge-3" class="w-8 h-8 sm:w-9 sm:h-9 rounded-[12px] bg-slate-200 text-slate-600 font-bold text-[11px] sm:text-xs flex items-center justify-center">3</div>
@@ -923,7 +923,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs bg-white p-4 rounded-[12px] border border-emerald-200">
             <div class="space-y-1.5">
-              <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">ROOT Credentials</div>
+              <div class="font-semibold text-slate-800 uppercase tracking-wider text-[11px] border-b border-slate-100 pb-1">Platform Owner Credentials</div>
               <div>Username (Fixed): <strong class="font-mono text-red-600">root</strong></div>
               <div>Password: <strong class="font-mono text-red-600"><?= htmlspecialchars($installSummary['rootAccount']['password']) ?></strong> <?php if (!empty($installSummary['credentialsVerified'])): ?><span class="text-emerald-700 font-bold inline-flex items-center gap-1 ml-1"><span class="material-symbols-outlined text-sm">verified</span>Verified</span><?php endif; ?></div>
               <div>Name: <strong><?= htmlspecialchars($installSummary['rootAccount']['name']) ?></strong></div>
@@ -945,7 +945,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <div class="p-4 bg-white rounded-[12px] border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div class="text-xs font-bold text-slate-900">Download Credentials &amp; DB Backup File</div>
-              <div class="text-[11px] text-slate-500">Save your ROOT login, Default Admin login, and Database connection credentials locally before launching. Nothing plaintext is stored on the server.</div>
+              <div class="text-[11px] text-slate-500">Save your platform owner login, Default Admin login, and Database connection credentials locally before launching. Nothing plaintext is stored on the server.</div>
             </div>
             <div class="flex items-center gap-2 shrink-0 flex-wrap">
               <button type="button" onclick="downloadInstallBackup('txt')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px] inline-flex items-center gap-1.5">
@@ -1145,13 +1145,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="border-b border-slate-100 pb-3">
               <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-red-600 text-xl">admin_panel_settings</span>
-                <span>Step 2: Setup ROOT Account</span>
+                <span>Step 2: Set Up the Platform Owner Account</span>
               </h2>
-              <p class="text-xs text-slate-500">Configure the platform-level <strong>ROOT</strong> user (Username <code>root</code> is fixed and cannot be changed).</p>
+              <p class="text-xs text-slate-500">Configure the platform owner account (its username <code>root</code> is fixed and cannot be changed).</p>
             </div>
 
             <div class="p-4 rounded-[12px] bg-red-50/50 border border-red-200 space-y-3">
-              <div class="text-xs font-semibold text-red-900 uppercase tracking-wider">1. Core ROOT Account (Required)</div>
+              <div class="text-xs font-semibold text-red-900 uppercase tracking-wider">1. Platform Owner Account (Required)</div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Username (Default Fixed)</label>
@@ -1164,11 +1164,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Email Address <span class="text-slate-400 font-medium">(Optional)</span></label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Owner Email Address <span class="text-slate-400 font-medium">(Optional)</span></label>
                   <input type="email" name="root_email" id="root_email" value="" autocomplete="off" placeholder="root@yourdomain.com — leave blank if not available" class="w-full" />
                 </div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">ROOT Password <span class="text-red-600">*</span></label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Owner Password <span class="text-red-600">*</span></label>
                   <input type="password" name="root_pass" id="root_pass" value="" required autocomplete="new-password" placeholder="Minimum 8 characters" class="w-full font-mono" />
                 </div>
               </div>
@@ -1311,7 +1311,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="bg-slate-50 p-4 rounded-[12px] border border-slate-200 space-y-2.5 text-xs">
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Target:</span><strong id="summary-db" class="font-mono text-slate-900">-</strong></div>
               <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Database Mode:</span><strong id="summary-db-mode" class="text-slate-900">-</strong></div>
-              <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">ROOT Account:</span><strong id="summary-root" class="font-mono text-slate-900">-</strong></div>
+              <div class="flex justify-between border-b border-slate-200 pb-2"><span class="text-slate-500">Owner Account:</span><strong id="summary-root" class="font-mono text-slate-900">-</strong></div>
               <div class="flex justify-between"><span class="text-slate-500">Branding:</span><strong id="summary-branding" class="text-slate-900">Skipped (configure later)</strong></div>
             </div>
           </div>

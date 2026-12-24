@@ -1616,7 +1616,8 @@ html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
 #view-attendance .table-scroll-container,
 #view-staff-attendance .table-scroll-container { max-height: none !important; overflow-y: visible !important; }
 #staff-attendance-table-body td:last-child { overflow: visible !important; white-space: normal !important; height: auto !important; max-height: none !important; }
-#staff-attendance-table-body td:last-child > div { flex-wrap: wrap; justify-content: flex-end; }
+#staff-attendance-table-body td:last-child > div { flex-wrap: nowrap; }
+@media (min-width: 640px) { #view-staff-attendance table thead th:last-child { width: 230px; } }
 
 /* Finance overview */
 .fin-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; padding: 0.9rem 1rem; text-align: left;
