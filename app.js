@@ -787,7 +787,106 @@ window.syncLogoDisplayMode = function (area, checkbox) {
   if (checkbox === full && full.checked) icon.checked = false;
   if (checkbox === icon && icon.checked) full.checked = false;
   if (!full.checked && !icon.checked) full.checked = true;
+  applyLiveLogoDisplayClasses();
 };
+
+function applyLiveLogoDisplayClasses() {
+  const loginFull = document.getElementById('cfg-login-logo-full')?.checked
+    || (appState.config && appState.config.loginLogoIconOnly === false && appState.config.loginLogoFull !== false && !brandBoolSafe('loginLogoIconOnly', false));
+  const loginIconOnly = document.getElementById('cfg-login-logo-icon-only')?.checked
+    || brandBoolSafe('loginLogoIconOnly', false);
+  const box = document.getElementById('login-logo-box');
+  if (box) {
+    box.classList.toggle('logo-display-full', !loginIconOnly);
+    box.classList.toggle('logo-display-icon', !!loginIconOnly);
+  }
+  const sideFull = !brandBoolSafe('sidebarLogoIconOnly', false);
+  document.querySelectorAll('#sidebar-logo-box, .sidebar-brand-logo').forEach(el => {
+    el.classList.toggle('logo-display-full', sideFull);
+    el.classList.toggle('logo-display-icon', !sideFull);
+  });
+}
+
+function brandBoolSafe(key, def = false) {
+  const cfg = appState.config || {};
+  const v = cfg[key];
+  if (v === undefined || v === null || v === '') return def;
+  if (typeof v === 'boolean') return v;
+  const s = String(v).toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(s)) return true;
+  if (['0', 'false', 'no', 'off'].includes(s)) return false;
+  return def;
+}
+
+/** Total income / revenue KPIs — Admin, Global Manager, Branch Manager, Root only. */
+function canViewTotalIncome() {
+  const r = normalizeRoleKey(appState.userRole || '');
+  if (isSuperAdminRole(r) || isTenantAdminRole(r)) return true;
+  if (r === 'global_manager' || r === 'branch_manager') return true;
+  return canUserAccessModule('financials', 'view_income');
+}
+
+function oxyfitBranchEcosystemSerial(branch) {
+  const cfg = appState.idFormats || appState.config?.id_format_config || {};
+  const bp = String(cfg.branchPrefix || 'B').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'B';
+  const bd = Math.max(1, Math.min(5, parseInt(cfg.branchDigits || 3, 10) || 3));
+  const sc = String((branch && branch.serialCode) || '').trim().toUpperCase();
+  if (sc) {
+    const m = sc.match(/(\d+)\s*$/);
+    const num = m ? parseInt(m[1], 10) : NaN;
+    if (!Number.isNaN(num) && num > 0) return bp + String(num).padStart(bd, '0');
+  }
+  const list = appState.allBranches?.length ? appState.allBranches : (appState.branches || []);
+  const idx = Math.max(0, list.findIndex(b => (b.id === branch?.id || b.code === branch?.code)));
+  return bp + String((idx >= 0 ? idx : 0) + 1).padStart(bd, '0');
+}
+
+function oxyfitShowPreloader(on = true) {
+  const el = document.getElementById('oxy-preloader');
+  if (!el) return;
+  const img = el.querySelector('img');
+  if (img) {
+    img.src = appState.config?.appIcon || appState.config?.logoUrl || appState.config?.faviconUrl || 'assets/oxyfit-icon.png';
+  }
+  el.classList.toggle('is-on', !!on);
+  el.setAttribute('aria-hidden', on ? 'false' : 'true');
+}
+window.oxyfitShowPreloader = oxyfitShowPreloader;
+
+function oxyfitRowActionsHtml(items) {
+  const id = `ra_${Math.random().toString(36).slice(2, 9)}`;
+  const menu = (items || []).map(it => {
+    const danger = it.danger ? ' is-danger' : '';
+    const icon = escHtml(it.icon || 'chevron_right');
+    const label = escHtml(it.label || 'Action');
+    const onclick = it.onclick || '';
+    return `<button type="button" class="${danger}" onclick="event.stopPropagation(); closeAllOxyRowActions(); ${onclick}"><span class="material-symbols-outlined">${icon}</span><span>${label}</span></button>`;
+  }).join('');
+  return `<div class="oxy-row-actions" id="${id}">
+    <button type="button" class="oxy-row-actions-btn" title="Actions" onclick="event.stopPropagation(); toggleOxyRowActions('${id}', this)" aria-haspopup="true">
+      <span class="material-symbols-outlined text-base">more_vert</span>
+    </button>
+    <div class="oxy-row-actions-menu" role="menu">${menu}</div>
+  </div>`;
+}
+
+window.closeAllOxyRowActions = function () {
+  document.querySelectorAll('.oxy-row-actions.is-open').forEach(el => el.classList.remove('is-open'));
+  document.querySelectorAll('tr.oxy-row-highlight').forEach(el => el.classList.remove('oxy-row-highlight'));
+};
+
+window.toggleOxyRowActions = function (id, btn) {
+  const wrap = document.getElementById(id);
+  if (!wrap) return;
+  const wasOpen = wrap.classList.contains('is-open');
+  closeAllOxyRowActions();
+  if (wasOpen) return;
+  wrap.classList.add('is-open');
+  const tr = btn?.closest('tr');
+  if (tr) tr.classList.add('oxy-row-highlight');
+};
+
+document.addEventListener('click', () => closeAllOxyRowActions());
 
 function canUserAccessModule(module, action = 'view') {
   const role = String(appState.userRole || 'viewer').toLowerCase();
@@ -2135,6 +2234,8 @@ function applyRolePermissions() {
   const isRoot = isSuperAdminRole(role);
   const isTenantAdm = isTenantAdminRole(role);
   const isMember = isMemberPortalRole(role);
+  refreshCrmFabVisibility();
+  applyBusinessCategoryUi();
 
   const opsNav = document.getElementById('operational-sidebar-nav');
   const adminSec = document.getElementById('administrative-sidebar-section');
@@ -2683,6 +2784,12 @@ function updateDynamicBrandingUI() {
   toggleEl(loginTitleWrap, loginShowTitle, null, 'hidden');
   toggleEl(document.getElementById('login-logo-box'), loginShowLogo, 'flex', 'hidden');
   document.querySelectorAll('#login-logo').forEach(el => { el.src = loginLogo; el.alt = loginTitle; });
+  applyLiveLogoDisplayClasses();
+  const loginBox = document.getElementById('login-logo-box');
+  if (loginBox) {
+    loginBox.classList.toggle('logo-display-full', !loginLogoIconOnly);
+    loginBox.classList.toggle('logo-display-icon', !!loginLogoIconOnly);
+  }
   const loginSubEl = document.getElementById('login-subtitle');
   if (loginSubEl) {
     loginSubEl.textContent = loginSubtitle;
@@ -2980,7 +3087,33 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
   }
 }
 
+window.openCrmFromFab = function () {
+  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+    showToast('CRM Enquiries are available in the Operations console for managers and reception.');
+    return;
+  }
+  if (!isTabAllowedForRole('enquiries', appState.userRole)) {
+    showToast('You do not have permission to open CRM Enquiries.');
+    return;
+  }
+  switchTab('enquiries');
+};
+
+function refreshCrmFabVisibility() {
+  const fab = document.getElementById('crm-fab');
+  if (!fab) return;
+  const role = appState.userRole;
+  const show = appState.isAuthenticated
+    && !isMemberPortalRole(role)
+    && !isSuperAdminRole(role)
+    && !isTenantAdminRole(role)
+    && isTabAllowedForRole('enquiries', role);
+  fab.classList.toggle('is-visible', show);
+}
+
 function switchTab(tabId, pushHistory = true) {
+  oxyfitShowPreloader(true);
+  setTimeout(() => oxyfitShowPreloader(false), 280);
   let pendingFinSubTab = null;
   if (tabId === 'expenses') {
     tabId = 'financials';
@@ -3273,6 +3406,19 @@ function renderAdminDashboard() {
 
   const isFinRestricted = !canUserAccessModule('financials', 'view');
   document.querySelectorAll('.financial-sensitive-ui').forEach(el => el.classList.toggle('hidden', isFinRestricted));
+  const hideIncome = !canViewTotalIncome();
+  document.querySelectorAll('.income-sensitive-ui, #adm-kpi-total-revenue, #adm-kpi-revenue-sub, #stat-monthly-revenue').forEach(el => {
+    if (!el) return;
+    if (el.id === 'adm-kpi-total-revenue' || el.id === 'stat-monthly-revenue') {
+      if (hideIncome) el.textContent = '••••';
+    } else if (el.id === 'adm-kpi-revenue-sub') {
+      if (hideIncome) el.textContent = 'Restricted';
+    } else {
+      el.classList.toggle('hidden', hideIncome);
+    }
+    const card = el.closest('[data-income-card], .kpi-card, .stat-card');
+    if (card) card.classList.toggle('opacity-60', hideIncome);
+  });
 }
 
 // A financial record is verified income only when its status is "paid" (case-insensitive).
@@ -4993,7 +5139,7 @@ function renderBranches() {
             <div class="flex items-center gap-2 flex-wrap">
               <h3 class="font-semibold text-slate-900 text-sm">${escHtml(b.name)}</h3>
               ${isTopDefault ? `<span class="font-mono text-[10px] px-2 py-0.5 bg-emerald-600 text-white rounded-[12px] font-semibold">DEFAULT</span>` : ''}
-              <span class="font-mono text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-[12px] border border-slate-200">${escHtml(code)}${b.serialCode ? ' • ' + escHtml(b.serialCode) : ''}</span>
+              <span class="font-mono text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded-[12px] border border-slate-200">${escHtml(code)} • ${escHtml(oxyfitBranchEcosystemSerial(b))}</span>
               <span class="status-badge ${b.status === 'inactive' ? 'status-inactive' : 'status-active'}">${escHtml(b.status || 'active')}</span>
             </div>
             <div class="text-[11px] text-slate-500 mt-0.5">${escHtml(b.city || 'N/A')}${b.phone ? ' • ' + escHtml(b.phone) : ''}</div>
@@ -5203,7 +5349,7 @@ function renderRootBranchesSection() {
                 <span>${escHtml(b.name)}</span>
                 ${isTopDefault ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-emerald-600 text-white rounded-[12px]">DEFAULT</span>` : ''}
               </div>
-              <div class="text-[11px] font-mono text-slate-500">Code: ${escHtml(code)}${b.serialCode ? ' • ' + escHtml(b.serialCode) : ''}</div>
+              <div class="text-[11px] font-mono text-slate-500">Code: ${escHtml(code)} • ${escHtml(oxyfitBranchEcosystemSerial(b))}</div>
             </div>
           </div>
         </td>
@@ -6937,6 +7083,7 @@ const RBAC_PERMISSION_GROUPS = [
     icon: 'account_balance_wallet',
     items: [
       { mod: 'financials', act: 'view', label: 'View Financial Records' },
+      { mod: 'financials', act: 'view_income', label: 'View Total Income / Revenue KPIs' },
       { mod: 'financials', act: 'create', label: 'Record Fee Payments' },
       { mod: 'financials', act: 'edit', label: 'Edit Financial Records' },
       { mod: 'financials', act: 'manage', label: 'Manage Financial Records' },
@@ -7133,35 +7280,13 @@ function renderRbacPolicyMatrix() {
   if (roleSelect) {
     roleSelect.innerHTML = editableRoles.map(r => `<option value="${escHtml(r)}" ${r === activeRole ? 'selected' : ''}>${escHtml(rbacRoleLabel(r))}</option>`).join('');
   }
-  const copyFrom = document.getElementById('rbac-copy-from-role');
-  if (copyFrom) {
-    copyFrom.innerHTML = editableRoles
-      .filter(r => r !== activeRole)
-      .map(r => `<option value="${escHtml(r)}">${escHtml(rbacRoleLabel(r))}</option>`)
-      .join('');
-  }
   const roleTabs = document.getElementById('rbac-role-selector-tabs');
   if (roleTabs) {
-    roleTabs.innerHTML = editableRoles.map(r => {
-      const isCustom = String(r).startsWith('custom_');
-      const badgeCls = isCustom ? 'role-viewer' : `role-${escHtml(r)}`;
-      return `
+    roleTabs.innerHTML = editableRoles.map(r => `
       <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${r === activeRole ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
-        <span class="role-badge ${badgeCls} mr-1">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
+        <span class="role-badge role-${escHtml(r)} mr-1">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
         ${escHtml(rbacRoleLabel(r))}
-      </button>`;
-    }).join('');
-  }
-  const customList = document.getElementById('rbac-custom-roles-list');
-  if (customList) {
-    const customs = appState._customRoles || [];
-    customList.innerHTML = customs.length
-      ? customs.map(cr => `
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-900 text-[11px] font-semibold">
-          ${escHtml(cr.label || cr.roleKey)}
-          <button type="button" class="text-indigo-600 hover:text-red-600" title="Archive" onclick="archiveCustomRbacRole('${escHtml(cr.roleKey)}')">×</button>
-        </span>`).join('')
-      : '<span class="text-[11px] text-slate-400">No custom roles yet.</span>';
+      </button>`).join('');
   }
   const previewEl = document.getElementById('rbac-effective-preview');
   if (previewEl) {
@@ -7559,16 +7684,15 @@ async function loadWhatsAppConfig() {
     }
     const qrInfo = document.getElementById('wa-qr-connected-info');
     if (qrInfo) {
-      const showConnected = (c.provider === 'whatsapp_web_qr' || c.provider === 'whatsapp_web_experimental') && c.connectionStatus === 'connected';
-      qrInfo.classList.toggle('hidden', !showConnected);
-      if (showConnected) {
-        const devEl = document.getElementById('wa-qr-device-name');
-        const accEl = document.getElementById('wa-qr-account-name');
-        const phEl = document.getElementById('wa-qr-account-phone');
-        if (devEl) devEl.textContent = c.connectedDevice || 'WhatsApp Web Device';
-        if (accEl) accEl.textContent = c.connectedAccount || c.senderName || 'Linked Account';
-        if (phEl) phEl.textContent = c.connectedPhone || c.senderPhone || '-';
-      }
+      const isQr = (c.provider === 'whatsapp_web_qr' || c.provider === 'whatsapp_web_experimental');
+      const connected = isQr && c.connectionStatus === 'connected';
+      qrInfo.classList.remove('hidden');
+      const devEl = document.getElementById('wa-qr-device-name');
+      const accEl = document.getElementById('wa-qr-account-name');
+      const phEl = document.getElementById('wa-qr-account-phone');
+      if (devEl) devEl.textContent = connected ? (c.connectedDevice || 'Linked device') : (isQr ? 'Awaiting QR scan' : 'Provider mode');
+      if (accEl) accEl.textContent = connected ? (c.connectedAccount || c.senderName || 'Linked account') : (c.senderName || '—');
+      if (phEl) phEl.textContent = connected ? (c.connectedPhone || c.senderPhone || '—') : (c.senderPhone || '—');
     }
   }
   const logsRes = await apiFetch('/api/whatsapp/logs');
@@ -7576,8 +7700,15 @@ async function loadWhatsAppConfig() {
   const tbody = document.getElementById('whatsapp-logs-table-body');
   if (tbody) {
     const logs = lData.logs || [];
-    tbody.innerHTML = logs.length === 0 ? `<tr><td colspan="5" class="py-4 text-center text-slate-400">No WhatsApp messages logged yet.</td></tr>` :
-      logs.map(l => `<tr><td class="py-2 px-4 font-mono text-[10px]">${escHtml(l.createdAt)}</td><td class="py-2 px-4">${escHtml(l.recipientName)} (${escHtml(l.recipientPhone)})</td><td class="py-2 px-4">${escHtml(l.category)}</td><td class="py-2 px-4 truncate max-w-xs">${escHtml(l.messageText)}</td><td class="py-2 px-4"><span class="status-badge status-${escHtml(l.status)}">${escHtml(l.status)}</span></td></tr>`).join('');
+    tbody.innerHTML = logs.length === 0
+      ? `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">Delivery activity will appear here after messages are sent.</td></tr>`
+      : logs.map(l => `<tr>
+          <td class="font-mono text-[10px]">${escHtml(String(l.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+          <td>${escHtml(l.recipientName || '—')} <span class="text-[10px] text-slate-400 font-mono">${escHtml(l.recipientPhone || '')}</span></td>
+          <td>${escHtml(l.category || '—')}</td>
+          <td class="truncate max-w-[14rem]">${escHtml(l.messageText || '')}</td>
+          <td><span class="status-badge status-${escHtml(l.status || 'pending')}">${escHtml(l.status || 'pending')}</span></td>
+        </tr>`).join('');
   }
 }
 
@@ -7639,11 +7770,13 @@ window.requestWhatsAppQr = async function () {
       box.classList.remove('hidden');
       if (String(data.qrData).startsWith('data:image')) {
         box.innerHTML = `<img src="${escHtml(data.qrData)}" class="w-52 h-52 border border-slate-200 rounded-[12px] bg-white p-1" alt="WhatsApp QR"/><p class="text-[11px] font-semibold text-slate-700 text-center">${escHtml(data.message || '')}</p>`;
-      } else if (typeof QRCode !== 'undefined') {
-        const url = await QRCode.toDataURL(data.qrData, { width: 208 });
-        box.innerHTML = `<img src="${url}" class="w-52 h-52 border border-slate-200 rounded-[12px] bg-white p-1" alt="WhatsApp QR"/><p class="text-[11px] font-semibold text-slate-700 text-center">${escHtml(data.message || '')}</p>`;
       } else {
-        box.innerHTML = `<p class="text-xs text-red-600 font-medium">QR library unavailable; paste raw payload or check CDN connectivity.</p>`;
+        try {
+          const url = await oxyfitQrToDataUrl(data.qrData, 208);
+          box.innerHTML = `<img src="${url}" class="w-52 h-52 border border-slate-200 rounded-[12px] bg-white p-1" alt="WhatsApp QR"/><p class="text-[11px] font-semibold text-slate-700 text-center">${escHtml(data.message || '')}</p>`;
+        } catch (qrErr) {
+          box.innerHTML = `<p class="text-xs text-red-600 font-medium">Could not render QR. Save config and try Generate QR again.</p>`;
+        }
       }
       startWhatsAppQrPolling();
     }
@@ -7659,7 +7792,14 @@ window.requestWhatsAppQr = async function () {
       hintBox.classList.remove('hidden');
       hintBox.innerHTML = `<strong>WhatsApp Web QR Bridge Required:</strong> ${escHtml(data.error || '')}`;
     }
-    showLightbox({ title: 'QR Pairing Unavailable', message: data.error || 'Could not obtain QR from WhatsApp Web bridge.', type: 'warning' });
+    const msg = data.bridgeOffline
+      ? 'WhatsApp QR bridge is offline. Start the bridge service or set Gateway / QR Bridge URL, then try again.'
+      : (data.error || 'Could not generate a pairing QR right now. Verify bridge URL/token and retry.');
+    if (hintBox) {
+      hintBox.classList.remove('hidden');
+      hintBox.innerHTML = `<strong>Pairing unavailable:</strong> ${escHtml(msg)}`;
+    }
+    showLightbox({ title: 'QR Pairing Unavailable', message: msg, type: 'warning' });
   }
 };
 
@@ -10463,8 +10603,8 @@ window.loadAdminPaymentOrders = async function () {
   if (tbody && !appState.paymentOrders.length) {
     tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">Loading payment orders...</td></tr>`;
   }
-  const status = document.getElementById('admin-orders-status-filter')?.value || 'pending';
-  const provider = document.getElementById('admin-orders-provider-filter')?.value || 'manual';
+  const status = document.getElementById('admin-orders-status-filter')?.value || 'all';
+  const provider = document.getElementById('admin-orders-provider-filter')?.value || 'all';
   const branch = appState.activeBranchId || 'all';
   const qs = new URLSearchParams({ status, provider, branch });
   try {
@@ -10536,42 +10676,46 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
     const customerUpi = String(o.customerUpi || '');
     const submitted = String(o.createdAt || '').replace('T', ' ').slice(0, 16);
     const recorded = o.recordedInvoiceId ? String(o.recordedInvoiceId) : (o.invoiceId ? String(o.invoiceId) : '');
-    let actions = '';
-    if (st === 'pending') {
-      actions = canManage
-        ? `<button type="button" onclick="approvePaymentOrder('${escHtmlJs(id)}')" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-[12px] text-[11px] font-medium hover:bg-emerald-100">Approve</button>
-           <button type="button" onclick="rejectPaymentOrder('${escHtmlJs(id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 border border-red-200 rounded-[12px] text-[11px] font-medium hover:bg-red-100">Reject</button>`
-        : `<span class="text-[10px] text-slate-400">Awaiting review</span>`;
-    } else if (st === 'paid') {
-      actions = recorded
-        ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700"><span class="material-symbols-outlined text-sm">receipt_long</span>Receipt #${escHtml(recorded)}</span>`
-        : `<span class="text-[10px] text-slate-400">Recorded</span>`;
-    } else if (st === 'failed') {
-      actions = `<span class="text-[10px] text-red-500" title="${escHtml(o.failureReason || '')}">${escHtml(o.failureReason || 'Rejected')}</span>`;
-    } else {
-      actions = `<span class="text-[10px] text-slate-400">—</span>`;
+    const actionItems = [];
+    if (st === 'pending' && canManage) {
+      actionItems.push({ icon: 'check_circle', label: 'Approve', onclick: `approvePaymentOrder('${escHtmlJs(id)}')` });
+      actionItems.push({ icon: 'cancel', label: 'Reject', danger: true, onclick: `rejectPaymentOrder('${escHtmlJs(id)}')` });
     }
+    if (st === 'paid' && recorded) {
+      actionItems.push({ icon: 'receipt_long', label: `Receipt #${recorded}`, onclick: `showToast('Receipt ${escHtmlJs(recorded)}')` });
+    }
+    if (o.studentId) {
+      actionItems.push({ icon: 'person', label: 'Open member', onclick: `openStudentProfileFromOrder('${escHtmlJs(o.studentId)}')` });
+    }
+    if (!actionItems.length) {
+      actionItems.push({ icon: 'info', label: st === 'failed' ? (o.failureReason || 'Rejected') : 'No actions', onclick: '' });
+    }
+    const actions = `<div class="oxy-row-actions-cell flex justify-end">${oxyfitRowActionsHtml(actionItems)}</div>`;
     return `
-    <tr class="hover:bg-slate-50 align-top">
-      <td class="py-3 px-4 font-mono text-[10px] font-semibold text-indigo-600">${escHtml(id)}</td>
-      <td class="py-3 px-4">
-        <div class="font-medium text-slate-800">${escHtml(o.studentName || '—')}</div>
-        <div class="text-[10px] text-slate-400">Student: <span class="font-mono">${escHtml(o.studentId || '—')}</span></div>
-        <div class="text-[10px] text-slate-400">Member: <span class="font-mono">${escHtml(o.userId || '—')}</span></div>
+    <tr class="hover:bg-slate-50" onclick="if(!event.target.closest('.oxy-row-actions')) openStudentProfileFromOrder('${escHtmlJs(o.studentId || '')}')">
+      <td class="font-mono text-[10px] font-semibold text-indigo-600">${escHtml(id)}</td>
+      <td>
+        <div class="font-medium text-slate-800 truncate">${escHtml(o.studentName || '—')}</div>
+        <div class="text-[10px] text-slate-400 font-mono truncate">${escHtml(o.studentId || '—')}</div>
       </td>
-      <td class="py-3 px-4"><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(o.branchId))}</span></td>
-      <td class="py-3 px-4"><div class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</div><div class="text-[10px] text-slate-400">${escHtml(o.paymentMethod || '')}</div></td>
-      <td class="py-3 px-4">${fmtAmount(o)}</td>
-      <td class="py-3 px-4">
-        ${ref ? `<div class="font-mono text-[11px] text-slate-700">${escHtml(ref)}</div>` : `<div class="text-[10px] text-slate-400 italic">No UTR submitted</div>`}
-        ${customerUpi ? `<div class="text-[10px] text-slate-500">Payer UPI: <span class="font-mono">${escHtml(customerUpi)}</span></div>` : ''}
-      </td>
-      <td class="py-3 px-4 text-[10px] text-slate-500 whitespace-nowrap">${escHtml(submitted)}</td>
-      <td class="py-3 px-4">${getPaymentOrderStatusBadge(st)}</td>
-      <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">${actions}</td>
+      <td><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(o.branchId))}</span></td>
+      <td class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</td>
+      <td class="font-bold text-slate-900">₹${Number(o.finalPaid ?? o.orderAmount ?? 0).toLocaleString('en-IN')}</td>
+      <td class="font-mono text-[11px] text-slate-700 truncate">${escHtml(ref || customerUpi || '—')}</td>
+      <td class="text-[10px] text-slate-500">${escHtml(submitted)}</td>
+      <td>${getPaymentOrderStatusBadge(st)}</td>
+      <td class="text-right">${actions}</td>
     </tr>`;
   }).join('');
 }
+
+window.openStudentProfileFromOrder = function (studentId) {
+  if (!studentId) return;
+  const row = (appState.students || []).find(s => String(s.studentId) === String(studentId) || String(s.id) === String(studentId));
+  const key = row ? (row.id || row.studentId) : studentId;
+  if (typeof openStudentDetailsModal === 'function') openStudentDetailsModal(key);
+  else switchTab('directory');
+};
 
 window.approvePaymentOrder = async function (orderId) {
   const order = (appState.paymentOrders || []).find(o => String(o.id) === String(orderId));
@@ -10646,9 +10790,20 @@ function populateBankConfigBranchSelect() {
   const branches = Array.isArray(appState.branches) ? appState.branches : [];
   sel.innerHTML = `<option value="">Organisation defaults</option>` + branches.map(b => {
     const code = b.code || b.id;
-    return `<option value="${escHtml(code)}">${escHtml(b.name || code)}</option>`;
+    return `<option value="${escHtml(code)}">${escHtml(b.name || code)} (${escHtml(oxyfitBranchEcosystemSerial(b))})</option>`;
   }).join('');
   if ([...sel.options].some(o => o.value === current)) sel.value = current;
+  const chips = document.getElementById('bank-branch-chips');
+  if (chips) {
+    const active = sel.value || '';
+    chips.innerHTML = [
+      `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${!active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='';loadTenantBankDetails()">Organisation</button>`
+    ].concat(branches.map(b => {
+      const code = b.code || b.id;
+      const on = active === code;
+      return `<button type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200'}" onclick="document.getElementById('bank-config-branch').value='${escHtml(code)}';loadTenantBankDetails()">${escHtml(b.name || code)}</button>`;
+    })).join('');
+  }
 }
 
 async function loadTenantBankDetails() {
@@ -10731,19 +10886,56 @@ function oxyfitIsValidUpiVpa(vpa) {
 }
 
 function oxyfitQrToDataUrl(text, size = 160) {
+  const payload = String(text || '');
+  if (!payload) return Promise.reject(new Error('Empty QR payload'));
+
+  // qrcode npm (toDataURL / toCanvas)
   const lib = (typeof QRCode !== 'undefined' && QRCode) || (typeof qrcode !== 'undefined' && qrcode) || null;
   if (lib && typeof lib.toDataURL === 'function') {
-    return lib.toDataURL(text, { width: size, margin: 1, errorCorrectionLevel: 'M' });
+    return Promise.resolve(lib.toDataURL(payload, { width: size, margin: 1, errorCorrectionLevel: 'M' }))
+      .then((url) => (typeof url === 'string' ? url : Promise.reject(new Error('Invalid QR data URL'))));
   }
   if (lib && typeof lib.toCanvas === 'function') {
     return new Promise((resolve, reject) => {
       const canvas = document.createElement('canvas');
-      lib.toCanvas(canvas, text, { width: size, margin: 1, errorCorrectionLevel: 'M' }, (err) => {
+      lib.toCanvas(canvas, payload, { width: size, margin: 1, errorCorrectionLevel: 'M' }, (err) => {
         if (err) reject(err);
         else resolve(canvas.toDataURL('image/png'));
       });
     });
   }
+
+  // qrcodejs (constructor draws into a DOM node)
+  if (typeof QRCode === 'function') {
+    return new Promise((resolve, reject) => {
+      try {
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;';
+        document.body.appendChild(host);
+        // eslint-disable-next-line no-new
+        new QRCode(host, {
+          text: payload,
+          width: size,
+          height: size,
+          correctLevel: (QRCode.CorrectLevel && QRCode.CorrectLevel.M) || 0
+        });
+        const finish = () => {
+          const img = host.querySelector('img');
+          const canvas = host.querySelector('canvas');
+          let url = '';
+          if (img && img.src) url = img.src;
+          else if (canvas && typeof canvas.toDataURL === 'function') url = canvas.toDataURL('image/png');
+          host.remove();
+          if (url) resolve(url);
+          else reject(new Error('QR render produced no image'));
+        };
+        setTimeout(finish, 40);
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
   return Promise.reject(new Error('QR library unavailable'));
 }
 
@@ -12503,16 +12695,20 @@ async function submitNewEnquiry(ev) {
 }
 
 function openDashboardDetail(kind) {
+  if ((kind === 'revenue' || kind === 'dues') && !canViewTotalIncome() && kind === 'revenue') {
+    showLightbox({ title: 'Revenue restricted', message: 'Total income is only visible to Admin, Global Manager, and Branch Manager.', type: 'warning' });
+    return;
+  }
   const students = appState.students || [];
   const financials = appState.financials || [];
   const attendance = appState.attendance || [];
-  const admissions = appState.pendingAdmissions || [];
   const exams = appState.beltExams || [];
   const today = new Date().toISOString().slice(0, 10);
   const monthPrefix = today.slice(0, 7);
   let title = 'Details';
-  let rows = [];
   let headers = [];
+  /** @type {{cells:any[], href?:string, profileId?:string}[]} */
+  let rowObjs = [];
 
   const isVerified = (f) => {
     const st = String(f.status || '').toUpperCase();
@@ -12523,69 +12719,87 @@ function openDashboardDetail(kind) {
   if (kind === 'members') {
     title = `${tTerm('member_plural', 'Members')}`;
     headers = ['ID', 'Name', 'Branch', 'Plan', 'Status'];
-    rows = students.filter(s => String(s.accountStatus || 'active').toLowerCase() === 'active').map(s => [
-      s.studentId || s.id, s.name, s.branchId, s.membershipPlan || '—', s.accountStatus || 'active'
-    ]);
+    rowObjs = students.filter(s => String(s.accountStatus || 'active').toLowerCase() === 'active').map(s => ({
+      cells: [s.studentId || s.id, s.name, s.branchId, s.membershipPlan || '—', s.accountStatus || 'active'],
+      profileId: s.id || s.studentId,
+      href: 'directory'
+    }));
   } else if (kind === 'attendance') {
     title = "Today's Attendance";
     headers = ['Member', 'Branch', 'Time', 'Status'];
-    rows = attendance.filter(a => String(a.date || '').startsWith(today)).map(a => [
-      a.studentName || a.studentId, a.branchId, a.time || '—', a.status
-    ]);
+    rowObjs = attendance.filter(a => String(a.date || '').startsWith(today)).map(a => ({
+      cells: [a.studentName || a.studentId, a.branchId, a.time || '—', a.status],
+      profileId: a.studentId,
+      href: 'directory'
+    }));
   } else if (kind === 'admissions') {
-    title = 'New Admissions This Month';
+    title = `New ${tTerm('admission', 'Admissions')} This Month`;
     headers = ['ID', 'Name', 'Branch', 'Join Date', 'Plan'];
-    rows = students.filter(s => String(s.joinDate || s.createdAt || '').startsWith(monthPrefix)).map(s => [
-      s.studentId, s.name, s.branchId, (s.joinDate || '').slice(0, 10), s.membershipPlan || '—'
-    ]);
+    rowObjs = students.filter(s => String(s.joinDate || s.createdAt || '').startsWith(monthPrefix)).map(s => ({
+      cells: [s.studentId, s.name, s.branchId, (s.joinDate || '').slice(0, 10), s.membershipPlan || '—'],
+      profileId: s.id || s.studentId,
+      href: 'directory'
+    }));
   } else if (kind === 'revenue') {
     title = 'Verified Received Payments';
     headers = ['Member', 'ID', 'Branch', 'Date', 'Total', 'Paid', 'Method', 'Status'];
-    rows = financials.filter(isVerified).map(f => [
-      f.studentName || '—', f.studentId || '—', f.branchId || '—', (f.date || '').slice(0, 10),
-      formatCurrency?.(f.origAmount || f.amount || 0) || (f.origAmount || f.amount || 0),
-      formatCurrency?.(f.finalPaid || f.amount || 0) || (f.finalPaid || f.amount || 0),
-      f.paymentMethod || '—', f.status || 'PAID'
-    ]);
+    rowObjs = financials.filter(isVerified).map(f => ({
+      cells: [
+        f.studentName || '—', f.studentId || '—', f.branchId || '—', (f.date || '').slice(0, 10),
+        formatCurrency?.(f.origAmount || f.amount || 0) || (f.origAmount || f.amount || 0),
+        formatCurrency?.(f.finalPaid || f.amount || 0) || (f.finalPaid || f.amount || 0),
+        f.paymentMethod || '—', f.status || 'PAID'
+      ],
+      profileId: f.studentId,
+      href: 'financials'
+    }));
   } else if (kind === 'dues') {
     title = 'Pending Dues';
     headers = ['Member', 'ID', 'Branch', 'Due', 'Plan'];
-    rows = students.filter(s => Number(s.dueAmount || 0) > 0).map(s => [
-      s.name, s.studentId, s.branchId,
-      formatCurrency?.(s.dueAmount) || s.dueAmount,
-      s.membershipPlan || '—'
-    ]);
+    rowObjs = students.filter(s => Number(s.dueAmount || 0) > 0).map(s => ({
+      cells: [s.name, s.studentId, s.branchId, formatCurrency?.(s.dueAmount) || s.dueAmount, s.membershipPlan || '—'],
+      profileId: s.id || s.studentId,
+      href: 'directory'
+    }));
   } else if (kind === 'exams') {
     title = tTerm('exam', 'Assessments');
     headers = ['Candidate', 'Current', 'Target', 'Status'];
-    rows = exams.filter(x => String(x.status || '') === 'pending').map(x => [
-      x.candidateName || x.studentId, x.currentBelt || '—', x.targetBelt || '—', x.status
-    ]);
+    rowObjs = exams.filter(x => String(x.status || '') === 'pending').map(x => ({
+      cells: [x.candidateName || x.studentId, x.currentBelt || '—', x.targetBelt || '—', x.status],
+      profileId: x.studentId,
+      href: 'exams'
+    }));
   } else if (kind === 'expenses') {
     title = 'Expenses';
     headers = ['Date', 'Category', 'Vendor', 'Amount', 'Branch', 'Status'];
-    rows = (appState.expenses || []).map(e => [
-      (e.date || '').slice(0, 10), e.category, e.vendor || '—',
-      formatCurrency?.(e.amount) || e.amount, e.branchId, e.approvalStatus || e.status
-    ]);
+    rowObjs = (appState.expenses || []).map(e => ({
+      cells: [(e.date || '').slice(0, 10), e.category, e.vendor || '—', formatCurrency?.(e.amount) || e.amount, e.branchId, e.approvalStatus || e.status],
+      href: 'financials'
+    }));
   } else if (kind === 'staff') {
     title = tTerm('staff_plural', 'Staff');
     headers = ['ID', 'Name', 'Role', 'Branch', 'Status'];
-    rows = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase())).map(u => [
-      u.staffId || u.username, u.name, u.role, u.branchId, u.status
-    ]);
+    rowObjs = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase())).map(u => ({
+      cells: [u.staffId || u.username, u.name, u.role, u.branchId, u.status],
+      href: 'admin-settings'
+    }));
   }
 
   const table = `
-    <div class="overflow-x-auto max-h-[60vh]">
-      <table class="w-full text-left text-xs std-data-table">
-        <thead class="bg-slate-50 sticky top-0"><tr>${headers.map(h => `<th class="px-3 py-2 font-semibold text-slate-500 uppercase text-[10px]">${escHtml(h)}</th>`).join('')}</tr></thead>
+    <div class="oxy-dash-lightbox table-scroll-container max-h-[60vh] border border-slate-200 rounded-xl">
+      <table class="oxy-data-table w-full text-left">
+        <thead><tr>${headers.map(h => `<th>${escHtml(h)}</th>`).join('')}</tr></thead>
         <tbody class="divide-y divide-slate-100">
-          ${rows.length ? rows.map(r => `<tr class="hover:bg-slate-50">${r.map(c => `<td class="px-3 py-2 text-slate-700">${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No records</td></tr>`}
+          ${rowObjs.length ? rowObjs.map(r => {
+            const click = r.profileId
+              ? `onclick="closeLightbox?.(); openStudentProfileFromOrder('${escHtmlJs(String(r.profileId))}')"`
+              : (r.href ? `onclick="closeLightbox?.(); switchTab('${escHtmlJs(r.href)}')"` : '');
+            return `<tr class="hover:bg-slate-50 cursor-pointer" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
+          }).join('') : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No records</td></tr>`}
         </tbody>
       </table>
     </div>
-    <p class="text-[10px] text-slate-400 mt-2">${rows.length} record(s)</p>`;
+    <p class="text-[10px] text-slate-400 mt-2">${rowObjs.length} record(s) · click a row to open the profile or related page</p>`;
 
   showLightbox({ title, type: 'info', wide: true, html: table });
 }
@@ -12599,6 +12813,47 @@ function applyTerminologyLabels() {
   document.querySelectorAll('.module-exams-only').forEach(el => {
     el.classList.toggle('hidden', !examEnabled);
   });
+  applyBusinessCategoryUi();
+}
+
+/** Drive labels, placeholders, and module visibility from business category / terminology. */
+function applyBusinessCategoryUi() {
+  const term = appState.terminology || {};
+  const member = term.member || 'Member';
+  const memberPlural = term.member_plural || 'Members';
+  const branch = term.branch || 'Branch';
+  const admission = term.admission || 'Admission';
+  const exam = term.exam || 'Exam';
+  const examEnabled = !!(term.exam_enabled) || isModuleEnabled('exams');
+  const modules = Array.isArray(appState.enabledModules) ? appState.enabledModules : [];
+
+  document.querySelectorAll('[data-term]').forEach(el => {
+    const key = el.getAttribute('data-term');
+    if (key && term[key]) el.textContent = term[key];
+  });
+  document.querySelectorAll('[data-term-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-term-placeholder');
+    const tpl = el.getAttribute('data-term-placeholder-tpl') || '{term}';
+    if (key && term[key]) el.setAttribute('placeholder', tpl.replace('{term}', term[key]));
+  });
+
+  // Belt / assessment console
+  document.querySelectorAll('.module-exams-only, [data-module="exams"]').forEach(el => {
+    el.classList.toggle('hidden', !examEnabled);
+  });
+  const beltNav = document.getElementById('nav-belt-exams-link') || document.querySelector('[data-tab="belt-exams"], [data-tab="exams"]');
+  if (beltNav) beltNav.classList.toggle('hidden', !examEnabled);
+  const beltCfg = document.getElementById('admin-sec-fees') || document.getElementById('be-cfg-enabled');
+  // Admission naming
+  document.querySelectorAll('.term-admission-label').forEach(el => { el.textContent = admission; });
+  document.querySelectorAll('.term-exam-name').forEach(el => { el.textContent = exam; });
+  document.querySelectorAll('.term-branch-label').forEach(el => { el.textContent = branch; });
+
+  // Hide CRM when module disabled
+  const crmOn = !modules.length || modules.includes('enquiries') || isModuleEnabled('enquiries');
+  document.getElementById('nav-enquiries-link')?.classList.toggle('hidden', !crmOn && !isTabAllowedForRole('enquiries', appState.userRole));
+  refreshCrmFabVisibility();
+  applyLiveLogoDisplayClasses();
 }
 
 // ==========================================

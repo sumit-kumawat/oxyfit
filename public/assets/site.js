@@ -935,3 +935,241 @@
     boot();
   }
 })();
+
+/* ============================================================
+ * EXTENSION: Mega menu, branding API, scroll animations,
+ * active nav, services loader  — appended below the main IIFE.
+ * ============================================================ */
+(function () {
+  'use strict';
+
+  /* ---- Helpers ---- */
+  function el(tag, attrs, children) {
+    const node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      const v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'text') node.textContent = v;
+      else if (k === 'className') node.className = v;
+      else node.setAttribute(k, v === true ? '' : String(v));
+    });
+    if (children) {
+      (Array.isArray(children) ? children : [children]).forEach(function (c) {
+        if (c == null || c === '') return;
+        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      });
+    }
+    return node;
+  }
+  function icon(name) {
+    return el('span', { 'class': 'material-symbols-outlined', 'aria-hidden': 'true' }, name);
+  }
+
+  /* ================================================================
+   * MEGA MENU
+   * ================================================================ */
+  function initMegaMenu() {
+    const items = document.querySelectorAll('.nav-item.has-mega');
+    if (!items.length) return;
+
+    items.forEach(function (item) {
+      const trigger = item.querySelector('.nav-mega-trigger');
+      if (!trigger) return;
+
+      function open() {
+        // Close all others first.
+        document.querySelectorAll('.nav-item.has-mega.is-open').forEach(function (other) {
+          if (other !== item) {
+            other.classList.remove('is-open');
+            const t = other.querySelector('.nav-mega-trigger');
+            if (t) t.setAttribute('aria-expanded', 'false');
+          }
+        });
+        item.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+      }
+
+      function close(restoreFocus) {
+        item.classList.remove('is-open');
+        trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) trigger.focus();
+      }
+
+      /* Hover (desktop) */
+      item.addEventListener('mouseenter', function () { open(); });
+      item.addEventListener('mouseleave', function () { close(false); });
+
+      /* Click / keyboard for toggle */
+      trigger.addEventListener('click', function () {
+        item.classList.contains('is-open') ? close(false) : open();
+      });
+
+      /* Escape key */
+      item.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') close(true);
+      });
+    });
+
+    /* Close on outside click */
+    document.addEventListener('click', function (e) {
+      document.querySelectorAll('.nav-item.has-mega.is-open').forEach(function (item) {
+        if (!item.contains(e.target)) {
+          item.classList.remove('is-open');
+          const t = item.querySelector('.nav-mega-trigger');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        }
+      });
+    });
+
+    /* Close on breakpoint change */
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(max-width: 960px)');
+      function onMq(e) {
+        if (e.matches) {
+          document.querySelectorAll('.nav-item.has-mega.is-open').forEach(function (i) {
+            i.classList.remove('is-open');
+            const t = i.querySelector('.nav-mega-trigger');
+            if (t) t.setAttribute('aria-expanded', 'false');
+          });
+        }
+      }
+      if (mq.addEventListener) mq.addEventListener('change', onMq);
+      else if (mq.addListener) mq.addListener(onMq);
+    }
+  }
+
+  /* ================================================================
+   * BRANDING API LOADER  (wraps public-branding.js logic inline
+   * for pages that only load site.js, with graceful fallback)
+   * ================================================================ */
+  function initBranding() {
+    function safeUrl(u) {
+      u = String(u || '').trim();
+      if (!u) return '';
+      if (u.indexOf('..') !== -1) return '';
+      if (/^https?:\/\//i.test(u)) return u;
+      if (u.startsWith('/') && !u.startsWith('//')) return u;
+      if (/^(assets|uploads)\/[A-Za-z0-9._~\-/% ]+$/.test(u)) return u;
+      return '';
+    }
+    fetch('/api/public/branding', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (payload) {
+        if (!payload) return;
+        const b = payload.branding || payload;
+        const title = String(b.appTitle || '').trim();
+        if (title) {
+          const suffix = String(window.OXYFIT_PAGE_SUFFIX || '').trim();
+          document.title = suffix ? title + ' — ' + suffix : title;
+        }
+        const logo = safeUrl(b.logoUrl || b.appIcon);
+        if (logo) document.querySelectorAll('[data-pb-logo]').forEach(function (el) { el.src = logo; });
+        document.querySelectorAll('[data-pb-title],[data-pb-name]').forEach(function (el) {
+          if (title) el.textContent = title;
+        });
+        const favicon = safeUrl(b.faviconUrl || b.logoUrl);
+        if (favicon) document.querySelectorAll('link[rel="icon"]').forEach(function (el) { el.href = favicon; });
+        const theme = document.querySelector('meta[name="theme-color"]');
+        if (theme && b.primaryColor) theme.setAttribute('content', String(b.primaryColor));
+      })
+      .catch(function () { /* Silently fail — static fallback values are shown. */ });
+  }
+
+  /* ================================================================
+   * SCROLL ANIMATIONS  (IntersectionObserver fade-up)
+   * ================================================================ */
+  function initScrollAnimations() {
+    if (!window.IntersectionObserver) return;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.fade-up').forEach(function (el) { io.observe(el); });
+  }
+
+  /* ================================================================
+   * ACTIVE PAGE NAV LINK
+   * ================================================================ */
+  function markActivePage() {
+    const page = location.pathname.split('/').pop() || 'index.html';
+    document.querySelectorAll('.nav-link[href], .mega-item[href]').forEach(function (a) {
+      const href = (a.getAttribute('href') || '').split('?')[0].split('#')[0];
+      if (href === page || (page === '' && href === 'index.html')) {
+        a.setAttribute('aria-current', 'page');
+        a.classList.add('is-active');
+      }
+    });
+    /* Mobile nav */
+    document.querySelectorAll('.mobile-nav a[href]').forEach(function (a) {
+      const href = (a.getAttribute('href') || '').split('?')[0];
+      if (href === page || (page === '' && href === 'index.html')) {
+        a.setAttribute('aria-current', 'page');
+      }
+    });
+  }
+
+  /* ================================================================
+   * SERVICES GRID LOADER  (renders data/services.json)
+   * ================================================================ */
+  function initServices() {
+    var mount = document.getElementById('services-grid');
+    if (!mount) return;
+    fetch('data/services.json', { credentials: 'same-origin', cache: 'default' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.services)) return;
+        mount.innerHTML = '';
+        data.services.forEach(function (s) {
+          var card = el('article', { 'class': 'service-card fade-up' });
+          var ico = el('div', { 'class': 'service-icon' });
+          ico.appendChild(icon(s.icon || 'check_circle'));
+          card.appendChild(ico);
+          card.appendChild(el('h3', { text: s.title }));
+          card.appendChild(el('p', { text: s.description }));
+          var ul = el('ul', { 'class': 'service-bullets' });
+          (s.bullets || []).forEach(function (b) {
+            var li = el('li');
+            li.appendChild(icon('check_circle'));
+            li.appendChild(el('span', { text: b }));
+            ul.appendChild(li);
+          });
+          card.appendChild(ul);
+          mount.appendChild(card);
+        });
+        // Re-observe newly added fade-up elements.
+        if (window.IntersectionObserver) {
+          var io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-visible');
+                io.unobserve(entry.target);
+              }
+            });
+          }, { threshold: 0.1 });
+          mount.querySelectorAll('.fade-up').forEach(function (e) { io.observe(e); });
+        }
+      })
+      .catch(function () {});
+  }
+
+  /* ================================================================
+   * BOOT
+   * ================================================================ */
+  function boot() {
+    initMegaMenu();
+    initBranding();
+    initScrollAnimations();
+    markActivePage();
+    initServices();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();

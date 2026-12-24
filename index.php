@@ -76,8 +76,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <link href="styles.css?v=<?= htmlspecialchars(APP_VERSION . '_' . SERVER_BUILD_ID) ?>" rel="stylesheet" />
 
-  <!-- JS Libraries for QR, Canvas & PDF -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <!-- JS Libraries for QR, Canvas & PDF (local QR first for reliability) -->
+  <script src="assets/vendor/qrcode.min.js?v=<?= htmlspecialchars(APP_VERSION . '_' . SERVER_BUILD_ID) ?>"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -85,13 +85,22 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
 
+  <div id="oxy-preloader" aria-hidden="true" aria-busy="true">
+    <div class="oxy-preloader-mark"><img src="assets/oxyfit-icon.png" alt="" /></div>
+  </div>
+
+  <button type="button" id="crm-fab" class="" title="CRM Enquiries" onclick="openCrmFromFab()">
+    <span class="material-symbols-outlined">handshake</span>
+    <span>CRM Enquiries</span>
+  </button>
+
   <!-- ========================================== -->
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
   <!-- ========================================== -->
   <div id="view-login" class="<?= $serverAuthUser ? 'hidden ' : '' ?>fixed inset-0 z-50 flex flex-col items-center justify-center p-4<?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? ' has-login-bg' : '' ?>" style="<?= $serverAuthUser ? 'display:none;' : '' ?><?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? '--login-bg-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');' : '' ?>">
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
-        <div id="login-logo-box" class="w-16 h-16 rounded-xl bg-white p-2 items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
+        <div id="login-logo-box" class="logo-display-full rounded-xl bg-white p-2 items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
           <img id="login-logo" src="<?= $esc($brand['loginLogoUrl']) ?>" alt="<?= $esc($brand['loginTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
         <h1 id="login-title-wrap" class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2<?= $brand['loginShowTitle'] ? '' : ' hidden' ?>">
@@ -632,7 +641,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-staff-sub" class="text-[11px] text-slate-500">0 Active Staff</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-revenue-card" role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Revenue</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
@@ -749,7 +758,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Verified Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
             </div>
-            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
+            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700 income-sensitive-ui">₹0</h3>
             <p class="text-[11px] text-slate-500">Verified received payments</p>
           </div>
 
@@ -2505,44 +2514,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
               </div>
               <div id="rbac-role-selector-tabs" class="flex flex-wrap gap-1.5"></div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <button type="button" onclick="rbacSelectAllForActiveRole(true)" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl">Select all visible</button>
-                <button type="button" onclick="rbacSelectAllForActiveRole(false)" class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-xl">Deselect all visible</button>
-                <label class="inline-flex items-center gap-1.5 ml-auto">
-                  <span class="font-semibold text-slate-600">Copy from</span>
-                  <select id="rbac-copy-from-role" class="bg-white border border-slate-300 text-xs font-semibold min-w-[140px]"></select>
-                  <button type="button" onclick="rbacCopyPermissionsFromRole()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Apply copy</button>
-                </label>
-              </div>
-              <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div>
-                    <div class="text-xs font-bold text-slate-900 uppercase tracking-wider">Dynamic custom roles</div>
-                    <p class="text-[11px] text-slate-500">Create tenant-specific roles cloned from a base template, then toggle permissions below.</p>
-                  </div>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label class="text-[10px] font-semibold text-slate-600 block mb-1" for="rbac-custom-label">Role label</label>
-                    <input type="text" id="rbac-custom-label" placeholder="e.g. Front Desk Lead" class="w-full text-xs" />
-                  </div>
-                  <div>
-                    <label class="text-[10px] font-semibold text-slate-600 block mb-1" for="rbac-custom-base">Clone from</label>
-                    <select id="rbac-custom-base" class="w-full text-xs font-semibold">
-                      <option value="receptionist">Receptionist</option>
-                      <option value="instructor">Instructor</option>
-                      <option value="viewer">Viewer</option>
-                      <option value="branch_manager">Branch Manager</option>
-                      <option value="global_manager">Global Manager</option>
-                      <option value="member">Member</option>
-                    </select>
-                  </div>
-                  <div class="flex items-end">
-                    <button type="button" onclick="createCustomRbacRole()" class="w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Create custom role</button>
-                  </div>
-                </div>
-                <div id="rbac-custom-roles-list" class="flex flex-wrap gap-1.5"></div>
-              </div>
               <div id="rbac-effective-preview" class="text-[11px] text-slate-500"></div>
               <div id="rbac-full-permissions-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
             </div>
@@ -2700,11 +2671,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div id="wa-field-sender-name">
                   <label class="font-semibold text-slate-700 block mb-1">Sender Display Name</label>
-                  <input type="text" id="wa-sender-name" placeholder="OxyFit" class="w-full" />
+                  <input type="text" id="wa-sender-name" placeholder="Business display name" class="w-full" />
                 </div>
                 <div id="wa-field-sender-phone">
                   <label class="font-semibold text-slate-700 block mb-1">Sender Phone Number</label>
-                  <input type="text" id="wa-sender-phone" placeholder="+91 70409 25257" class="w-full font-mono" />
+                  <input type="text" id="wa-sender-phone" placeholder="+91 XXXXX XXXXX" class="w-full font-mono" />
                 </div>
                 <div id="wa-field-phone-id">
                   <label class="font-semibold text-slate-700 block mb-1">Phone Number ID (Meta API)</label>
@@ -2725,7 +2696,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
                 <div id="wa-field-signature">
                   <label class="font-semibold text-slate-700 block mb-1">Message Signature</label>
-                  <input type="text" id="wa-signature" placeholder="OxyFit Team" class="w-full" />
+                  <input type="text" id="wa-signature" placeholder="Your team signature" class="w-full" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Status</label>
@@ -2741,31 +2712,28 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <label for="wa-consent-required" class="font-medium text-slate-700">Require student/parent communication consent & approved template compliance</label>
               </div>
 
-              <!-- Optional Experimental WhatsApp Web QR Pairing Container -->
-              <div id="wa-qr-pairing-panel" class="hidden p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3">
+              <!-- WhatsApp Web QR pairing — account session first (white-label) -->
+              <div id="wa-qr-pairing-panel" class="hidden p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <h4 class="font-semibold text-amber-900">Experimental WhatsApp Web QR Linked Device</h4>
-                    <p class="text-[11px] text-amber-800">Displays connected device and logged-in account with number when paired. Works with the bundled QR bridge on this server, or a remote/container bridge reachable over public HTTPS. Unofficial WhatsApp Web automation &mdash; non-zero account ban risk; use a dedicated number.</p>
+                    <h4 class="font-semibold text-slate-900">Linked Device Session</h4>
+                    <p class="text-[11px] text-slate-500">Scan once to connect a dedicated business number. When linked, account details appear below.</p>
                   </div>
-                  <button type="button" onclick="requestWhatsAppQr()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shrink-0">Generate QR Code</button>
+                  <button type="button" onclick="requestWhatsAppQr()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shrink-0">Generate QR Code</button>
                 </div>
-                <details class="text-[11px] text-amber-900 bg-white/70 border border-amber-200 rounded-[10px] p-3">
-                  <summary class="font-semibold cursor-pointer">Bridge setup &amp; production deployment</summary>
+                <div id="wa-qr-connected-info" class="p-3.5 bg-white border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connection</span><strong id="wa-qr-device-name" class="text-slate-900">Not linked</strong></div>
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-in account</span><strong id="wa-qr-account-name" class="text-slate-900">—</strong></div>
+                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">—</strong></div>
+                </div>
+                <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-slate-200 rounded-xl flex flex-col items-center gap-2"></div>
+                <div id="wa-qr-bridge-hint" class="hidden p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 space-y-1"></div>
+                <details class="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-[10px] p-3">
+                  <summary class="font-semibold cursor-pointer">Bridge setup (administrators)</summary>
                   <div class="mt-2 space-y-1.5 leading-relaxed">
-                    <p><strong>Same server (default):</strong> <code>cd whatsapp-bridge &amp;&amp; npm install &amp;&amp; npm start</code> &mdash; listens on <code>http://127.0.0.1:3001</code>.</p>
-                    <p><strong>Remote / Docker / PaaS:</strong> start the bridge with <code>WA_BRIDGE_HOST=0.0.0.0</code>, <code>WA_BRIDGE_PORT</code>, and <code>WA_BRIDGE_TOKEN</code>, expose it over HTTPS (reverse proxy), then put that HTTPS URL in <em>Gateway / QR Bridge URL</em> above (or set the <code>WA_BRIDGE_URL</code> environment variable on the PHP app). <code>WA_BRIDGE_HOST</code> + <code>WA_BRIDGE_PORT</code> (and optional <code>WA_BRIDGE_SCHEME=https</code>) are also honoured when no URL is configured.</p>
-                    <p><strong>If a bridge token is set,</strong> enter the same value in <em>Bridge API Token</em> so requests are authenticated with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-                    <p>Architecture reference: <a href="https://github.com/rmyndharis/OpenWA" target="_blank" rel="noopener noreferrer" class="underline font-semibold">OpenWA</a> (open-source WhatsApp gateway). Full guide: <code>whatsapp-bridge/README.md</code>.</p>
+                    <p>Start the local bridge service, or set <em>Gateway / QR Bridge URL</em> to your hosted bridge HTTPS endpoint and matching token.</p>
                   </div>
                 </details>
-                <div id="wa-qr-connected-info" class="hidden p-3.5 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connected Device</span><strong id="wa-qr-device-name" class="text-slate-900">WhatsApp Web</strong></div>
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-In Account</span><strong id="wa-qr-account-name" class="text-slate-900">-</strong></div>
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone Number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">-</strong></div>
-                </div>
-                <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-amber-200 rounded-xl flex flex-col items-center gap-2"></div>
-                <div id="wa-qr-bridge-hint" class="hidden p-3 bg-white border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1"></div>
               </div>
 
               <div class="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
@@ -2783,15 +2751,15 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </form>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
+            <div class="table-scroll-container border border-slate-200 rounded-xl">
+              <table class="oxy-data-table w-full text-left">
+                <thead>
                   <tr>
-                    <th class="py-2.5 px-4">Time</th>
-                    <th class="py-2.5 px-4">Recipient</th>
-                    <th class="py-2.5 px-4">Category</th>
-                    <th class="py-2.5 px-4">Message</th>
-                    <th class="py-2.5 px-4">Status</th>
+                    <th>Time</th>
+                    <th>Recipient</th>
+                    <th>Category</th>
+                    <th>Preview</th>
+                    <th>Status</th>
                   </tr>
                 </thead>
                 <tbody id="whatsapp-logs-table-body" class="divide-y divide-slate-100"></tbody>
@@ -3000,21 +2968,20 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <!-- Area 6.2: Tenant Bank & UPI Payment Details -->
           <div id="admin-sec-bank" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank & UPI Payment Details</span></h3>
-                <p class="text-xs text-slate-500">Organisation defaults with optional per-branch overrides for member fee transfers.</p>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">account_balance</span><span>Bank &amp; Payment Details</span></h3>
+                <p class="text-xs text-slate-500">Organisation defaults with optional per-branch payment overrides for member fees.</p>
               </div>
-              <div class="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 text-xs w-full sm:w-auto">
-                <div class="min-w-[180px]">
-                  <label class="text-slate-600 block mb-1 font-semibold" for="bank-config-branch">Configuration scope</label>
-                  <select id="bank-config-branch" class="w-full" onchange="loadTenantBankDetails()">
-                    <option value="">Organisation defaults</option>
-                  </select>
-                </div>
-                <button type="button" id="bank-revert-branch-btn" onclick="revertBranchPaymentOverrides()" class="hidden px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl">Revert to organisation</button>
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="bank-config-branch" onchange="loadTenantBankDetails()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[180px]">
+                  <option value="">Organisation defaults</option>
+                </select>
+                <button type="button" id="bank-revert-branch-btn" onclick="revertBranchPaymentOverrides()" class="hidden px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-xl">Revert branch</button>
+                <button type="button" onclick="loadTenantBankDetails()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
               </div>
             </div>
+            <div id="bank-branch-chips" class="flex flex-wrap gap-1.5"></div>
             <div id="bank-scope-banner" class="hidden text-[11px] px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900"></div>
             <form id="tenant-bank-details-form" class="space-y-4 text-xs">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3092,40 +3059,37 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <p class="text-xs text-slate-500">Review member-submitted UPI and bank transfer payments. Approving records the fee receipt and updates dues instantly.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[130px]">
+                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+                  <option value="all" selected>All Status</option>
                   <option value="pending">Pending Verification</option>
                   <option value="paid">Approved</option>
                   <option value="failed">Rejected</option>
                   <option value="expired">Expired</option>
-                  <option value="all">All Status</option>
                 </select>
                 <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
+                  <option value="all" selected>All Providers</option>
                   <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
                   <option value="upi">UPI Only</option>
                   <option value="netbanking">Net Banking Only</option>
                   <option value="bank_transfer">Bank Transfer Only</option>
                   <option value="gateway">Online Gateway</option>
-                  <option value="all">All Providers</option>
                 </select>
-                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1">
-                  <span class="material-symbols-outlined text-sm">refresh</span>
-                  <span>Refresh</span>
-                </button>
+                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
               </div>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
+            <div class="table-scroll-container border border-slate-200 rounded-xl">
+              <table class="oxy-data-table w-full text-left">
+                <thead>
                   <tr>
-                    <th class="py-2.5 px-4">Order ID</th>
-                    <th class="py-2.5 px-4">Member &amp; Student</th>
-                    <th class="py-2.5 px-4">Branch</th>
-                    <th class="py-2.5 px-4">Method</th>
-                    <th class="py-2.5 px-4">Amount</th>
-                    <th class="py-2.5 px-4">UTR / Payer UPI</th>
-                    <th class="py-2.5 px-4">Submitted</th>
-                    <th class="py-2.5 px-4">Status</th>
-                    <th class="py-2.5 px-4 text-right">Actions</th>
+                    <th>Order ID</th>
+                    <th>Member &amp; Student</th>
+                    <th>Branch</th>
+                    <th>Method</th>
+                    <th>Amount</th>
+                    <th>UTR / Payer UPI</th>
+                    <th>Submitted</th>
+                    <th>Status</th>
+                    <th class="text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
