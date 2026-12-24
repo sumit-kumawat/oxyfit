@@ -800,11 +800,13 @@ function applyLiveLogoDisplayClasses() {
     box.classList.toggle('logo-display-full', !loginIconOnly);
     box.classList.toggle('logo-display-icon', !!loginIconOnly);
   }
-  const sideFull = !brandBoolSafe('sidebarLogoIconOnly', false);
-  document.querySelectorAll('#sidebar-logo-box, .sidebar-brand-logo').forEach(el => {
-    el.classList.toggle('logo-display-full', sideFull);
-    el.classList.toggle('logo-display-icon', !sideFull);
-  });
+  const sideIconOnly = brandBoolSafe('sidebarLogoIconOnly', false)
+    || !!document.getElementById('cfg-sidebar-logo-icon-only')?.checked;
+  const sideBox = document.getElementById('sidebar-logo-box');
+  if (sideBox) {
+    sideBox.classList.toggle('logo-display-full', !sideIconOnly);
+    sideBox.classList.toggle('logo-display-icon', !!sideIconOnly);
+  }
 }
 
 function brandBoolSafe(key, def = false) {
@@ -842,14 +844,17 @@ function oxyfitBranchEcosystemSerial(branch) {
 }
 
 function oxyfitShowPreloader(on = true) {
-  const el = document.getElementById('oxy-preloader');
-  if (!el) return;
-  const img = el.querySelector('img');
-  if (img) {
-    img.src = appState.config?.appIcon || appState.config?.logoUrl || appState.config?.faviconUrl || 'assets/oxyfit-icon.png';
+  // Non-blocking inline busy indicator (no full-screen overlay).
+  let el = document.getElementById('oxy-inline-busy');
+  if (!el && on) {
+    el = document.createElement('div');
+    el.id = 'oxy-inline-busy';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
   }
+  if (!el) return;
   el.classList.toggle('is-on', !!on);
-  el.setAttribute('aria-hidden', on ? 'false' : 'true');
+  el.setAttribute('aria-busy', on ? 'true' : 'false');
 }
 window.oxyfitShowPreloader = oxyfitShowPreloader;
 
@@ -1353,6 +1358,9 @@ function setupGlobalSearchDropdown() {
     const inp = document.getElementById(inId);
     const drop = document.getElementById(dropId);
     const clr = document.getElementById(clrId);
+    const wrap = inp?.closest('.modern-search-wrapper');
+    inp?.addEventListener('focus', () => wrap?.classList.add('is-active'));
+    inp?.addEventListener('blur', () => wrap?.classList.remove('is-active'));
     inp?.addEventListener('input', () => {
       const q = inp.value.trim();
       clr?.classList.toggle('hidden', q.length === 0);
@@ -1388,18 +1396,32 @@ function renderSearchSuggestions(query, dropdownEl) {
     const sMatches = isSuper ? (appState.students || []).filter(s =>
       (s.name || '').toLowerCase().includes(q) || (s.studentId || '').toLowerCase().includes(q) || (s.phone || '').toLowerCase().includes(q)
     ).slice(0, 4) : [];
+    const eMatches = (canUserAccessModule('enquiries', 'view') || isSuper || isTenantAdminRole(appState.userRole))
+      ? (appState.enquiries || []).filter(e =>
+          (e.name || '').toLowerCase().includes(q) || (e.enquiryId || '').toLowerCase().includes(q) || (e.phone || '').toLowerCase().includes(q)
+        ).slice(0, 4)
+      : [];
 
-    if (uMatches.length === 0 && bMatches.length === 0 && sMatches.length === 0) {
+    if (uMatches.length === 0 && bMatches.length === 0 && sMatches.length === 0 && eMatches.length === 0) {
       dropdownEl.innerHTML = `<div class="p-4 text-center text-slate-400">No administration records found for "${escHtml(query)}"</div>`;
       dropdownEl.classList.remove('hidden');
       return;
     }
 
     let html = '';
+    if (eMatches.length > 0) {
+      html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-violet-600 uppercase mb-1">CRM Enquiries</div>`;
+      html += eMatches.map(e => `
+        <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtml(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
+          <div class="font-bold text-slate-900">${escHtml(e.name)}</div>
+          <div class="text-[10px] text-slate-500 font-mono">${escHtml(e.enquiryId || e.id)} · ${escHtml(e.status || 'new')}</div>
+        </div>
+      `).join('') + `</div>`;
+    }
     if (uMatches.length > 0) {
       html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-sky-600 uppercase mb-1">Portal Users</div>`;
       html += uMatches.map(u => `
-        <div onclick="clearGlobalSearch(); switchAdminSection('users');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center justify-between gap-2">
+        <div onclick="clearGlobalSearch(); openStaffProfileModal('${escHtml(u.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center justify-between gap-2">
           <div><div class="font-bold text-slate-900">${escHtml(u.name || u.username)}</div><div class="text-[10px] text-slate-500 font-mono">@${escHtml(u.username)} • ${escHtml(oxyfitBranchOrDefault(u.branchId))}</div></div>
           <span class="role-badge role-${escHtml(u.role)}">${escHtml(String(u.role || '').toUpperCase())}</span>
         </div>
@@ -1437,14 +1459,26 @@ function renderSearchSuggestions(query, dropdownEl) {
   const fMatches = canUserAccessModule('financials') ? (appState.financials || []).filter(f =>
     (f.invoiceId || f.id || '').toLowerCase().includes(q) || (f.studentName || '').toLowerCase().includes(q)
   ).slice(0, 4) : [];
+  const eMatches = canUserAccessModule('enquiries', 'view') ? (appState.enquiries || []).filter(e =>
+    (e.name || '').toLowerCase().includes(q) || (e.enquiryId || '').toLowerCase().includes(q) || (e.phone || '').toLowerCase().includes(q)
+  ).slice(0, 4) : [];
 
-  if (sMatches.length === 0 && fMatches.length === 0) {
+  if (sMatches.length === 0 && fMatches.length === 0 && eMatches.length === 0) {
     dropdownEl.innerHTML = `<div class="p-4 text-center text-slate-400">No results found for "${escHtml(query)}"</div>`;
     dropdownEl.classList.remove('hidden');
     return;
   }
 
   let html = '';
+  if (eMatches.length > 0) {
+    html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-violet-600 uppercase mb-1">CRM Enquiries</div>`;
+    html += eMatches.map(e => `
+      <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtml(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
+        <div class="font-bold text-slate-900">${escHtml(e.name)}</div>
+        <div class="text-[10px] text-slate-500 font-mono">${escHtml(e.enquiryId || e.id)} · ${escHtml(e.status || 'new')}</div>
+      </div>
+    `).join('') + `</div>`;
+  }
   if (sMatches.length > 0) {
     html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">Students</div>`;
     html += sMatches.map(s => `
@@ -2358,7 +2392,23 @@ function applyRolePermissions() {
     el.classList.toggle('hidden', !allowed);
   });
 
+  // Hide empty sidebar section labels (no visible links after RBAC filtering).
+  document.querySelectorAll('#operational-sidebar-nav, #administrative-sidebar-section').forEach(nav => {
+    nav.querySelectorAll('.sidebar-section-label').forEach(label => {
+      let sib = label.nextElementSibling;
+      let any = false;
+      while (sib && !sib.classList.contains('sidebar-section-label')) {
+        if (sib.matches('a,div') && !sib.classList.contains('hidden') && sib.style.display !== 'none') {
+          if (sib.matches('a') || sib.querySelector('a:not(.hidden)')) any = true;
+        }
+        sib = sib.nextElementSibling;
+      }
+      label.classList.toggle('hidden', !any);
+    });
+  });
+
   refreshMobileMoreSheet();
+  refreshCrmFabVisibility();
   // Keep tablet collapse tooltips in sync after permission changes.
   const sidebar = document.getElementById('desktop-sidebar');
   if (sidebar?.classList.contains('sidebar-collapsed')) applySidebarCollapsed(true);
@@ -2911,24 +2961,30 @@ function updateDynamicBrandingUI() {
     setV('cfg-idcard-contact-phone', cfg.idCardContactPhone || '');
     setV('cfg-idcard-contact-email', cfg.idCardContactEmail || '');
     setV('cfg-idcard-footer-note', cfg.idCardFooterNote || '');
-    setV('cfg-app-title', title);
-    setV('cfg-app-subtitle', subtitle);
+    // Form values: never inject demo/marketing defaults into inputs — empty = unset (placeholders guide the user).
+    const blankIfDemo = (val, demos) => {
+      const v = String(val || '').trim();
+      if (!v) return '';
+      return demos.some(d => v.toLowerCase() === String(d).toLowerCase()) ? '' : v;
+    };
+    setV('cfg-app-title', blankIfDemo(title, ['OxyFit Manager', 'OxyFit']));
+    setV('cfg-app-subtitle', blankIfDemo(subtitle, ['Where Champions Are Made']));
     setV('cfg-app-version', version);
-    setV('cfg-logo-url', logo);
-    setV('cfg-favicon-url', cfg.faviconUrl || '');
-    setV('cfg-app-icon', cfg.appIcon || '');
-    setV('cfg-footer-text', footerText);
-    setV('cfg-footer-link', footerLink);
+    setV('cfg-logo-url', blankIfDemo(logo, ['assets/oxyfit-logo.png']));
+    setV('cfg-favicon-url', blankIfDemo(cfg.faviconUrl, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
+    setV('cfg-app-icon', blankIfDemo(cfg.appIcon, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
+    setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit Manager']));
+    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app']));
     setV('cfg-support-url', cfg.supportUrl || '');
     setV('cfg-privacy-url', cfg.privacyUrl || '');
     setV('cfg-terms-url', cfg.termsUrl || '');
     setV('cfg-login-background-url', cfg.loginBackgroundUrl || '');
-    setV('cfg-legal-content', legalContent);
+    setV('cfg-legal-content', legalContent || '');
     setV('cfg-contact-phone', cfg.contactPhone || '');
     setV('cfg-contact-email', cfg.contactEmail || '');
     setV('cfg-primary-color', cfg.primaryColor || '#d90429');
-    setV('cfg-receipt-header', cfg.receiptHeader || subtitle);
-    setV('cfg-wa-signature', cfg.whatsappSignature || subtitle);
+    setV('cfg-receipt-header', blankIfDemo(cfg.receiptHeader, ['OXYFIT', 'OxyFit Manager', subtitle, title]));
+    setV('cfg-wa-signature', blankIfDemo(cfg.whatsappSignature, [subtitle, title, 'Where Champions Are Made']));
   }
   // Dedicated OIDC / Google Sign-In panel (separate from Branding), own dirty guard.
   const oidcForm = document.getElementById('admin-oidc-form');
@@ -3088,32 +3144,34 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
 }
 
 window.openCrmFromFab = function () {
-  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
-    showToast('CRM Enquiries are available in the Operations console for managers and reception.');
+  if (isMemberPortalRole(appState.userRole)) {
+    showToast('CRM Enquiries are not available on the member portal.');
     return;
   }
-  if (!isTabAllowedForRole('enquiries', appState.userRole)) {
+  if (!canUserAccessModule('enquiries', 'view') && !isSuperAdminRole(appState.userRole) && !isTenantAdminRole(appState.userRole)) {
     showToast('You do not have permission to open CRM Enquiries.');
     return;
   }
   switchTab('enquiries');
+  if (canUserAccessModule('enquiries', 'create') || isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+    setTimeout(() => openEnquiryCreateModal(), 120);
+  }
 };
 
 function refreshCrmFabVisibility() {
   const fab = document.getElementById('crm-fab');
   if (!fab) return;
   const role = appState.userRole;
+  const canCreate = canUserAccessModule('enquiries', 'create')
+    || isSuperAdminRole(role)
+    || isTenantAdminRole(role);
   const show = appState.isAuthenticated
     && !isMemberPortalRole(role)
-    && !isSuperAdminRole(role)
-    && !isTenantAdminRole(role)
-    && isTabAllowedForRole('enquiries', role);
+    && canCreate;
   fab.classList.toggle('is-visible', show);
 }
 
 function switchTab(tabId, pushHistory = true) {
-  oxyfitShowPreloader(true);
-  setTimeout(() => oxyfitShowPreloader(false), 280);
   let pendingFinSubTab = null;
   if (tabId === 'expenses') {
     tabId = 'financials';
@@ -3121,13 +3179,16 @@ function switchTab(tabId, pushHistory = true) {
   }
   if (tabId !== 'kiosk') stopCamera();
   if (isSuperAdminRole(appState.userRole)) {
-    if (!['admin-dashboard', 'admin-settings'].includes(tabId)) {
+    // ROOT may open CRM enquiries in addition to admin surfaces.
+    if (!['admin-dashboard', 'admin-settings', 'enquiries'].includes(tabId)) {
       tabId = 'admin-dashboard';
     }
   } else if (isMemberPortalRole(appState.userRole)) {
     tabId = 'member-portal';
   } else if (isTenantAdminRole(appState.userRole)) {
-    if (!isTabAllowedForRole(tabId, appState.userRole, appState.activeAdminSec)) {
+    if (tabId === 'enquiries') {
+      // ADMIN full CRM within tenant
+    } else if (!isTabAllowedForRole(tabId, appState.userRole, appState.activeAdminSec)) {
       tabId = 'admin-dashboard';
     }
   } else {
@@ -3187,6 +3248,9 @@ function switchTab(tabId, pushHistory = true) {
   if (mainScroll) mainScroll.scrollTo({ top: 0, behavior: 'smooth' });
   if (pendingFinSubTab && typeof switchFinanceTab === 'function') switchFinanceTab(pendingFinSubTab);
   if (tabId === 'support') loadSupportTickets('ops');
+  if (tabId === 'enquiries') {
+    try { loadEnquiries(); } catch (e) {}
+  }
   if (tabId === 'member-portal') {
     const mSec = appState.activeMemberSec || 'profile';
     document.querySelectorAll('.member-sec-panel').forEach(p => p.classList.add('hidden'));
@@ -4117,13 +4181,13 @@ function renderDirectory() {
       const isInactive = s.accountStatus === 'inactive';
       const isChecked = selectedStudentIds.has(String(s.id));
       return `
-        <tr class="hover:bg-slate-50 transition ${isInactive ? 'opacity-60' : ''}">
-          <td class="py-3 px-3 sm:px-4 w-10 text-center">
+        <tr class="hover:bg-slate-50 transition cursor-pointer ${isInactive ? 'opacity-60' : ''}" onclick="if(!event.target.closest('input,button,a,.oxy-row-actions'))openStudentDetailsModal('${escHtml(s.id)}')">
+          <td class="py-3 px-3 sm:px-4 w-10 text-center" onclick="event.stopPropagation()">
             <input type="checkbox" data-id="${escHtml(s.id)}" class="student-select-checkbox oxy-check cursor-pointer" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection('${escHtml(s.id)}')" aria-label="Select ${escHtml(s.name)}"/>
           </td>
           <td class="py-3 px-3 sm:px-4 font-mono font-bold text-red-600 text-xs">${escHtml(s.studentId)}</td>
           <td class="py-3 px-3 sm:px-4">
-            <div class="flex items-center gap-2.5 cursor-pointer" onclick="openStudentDetailsModal('${escHtml(s.id)}')">
+            <div class="flex items-center gap-2.5">
               <img class="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
               <div><div class="font-bold text-xs text-slate-900 hover:text-red-600">${escHtml(s.name)}</div><div class="text-[10px] text-slate-400">Admitted: ${escHtml(s.joinDate || 'N/A')}</div></div>
             </div>
@@ -4730,7 +4794,7 @@ function renderFinancials() {
     return;
   }
   tbody.innerHTML = appState.financials.map(f => `
-    <tr class="hover:bg-slate-50">
+    <tr class="hover:bg-slate-50 cursor-pointer" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openReceiptModal('${escHtml(f.id)}')">
       <td class="py-3.5 px-6 font-mono font-bold text-slate-900">${escHtml(f.invoiceId || f.id)}</td>
       <td class="py-3.5 px-6 font-bold text-slate-900">${escHtml(f.studentName)}</td>
       <td class="py-3.5 px-6 text-xs">${escHtml(f.category || 'Tuition Fee')} • <span class="font-mono font-bold">${escHtml(oxyfitBranchOrDefault(f.branchId))}</span></td>
@@ -6140,7 +6204,7 @@ function renderManagerUsers() {
     const unLow = String(u.username || '').toLowerCase();
     const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
     return `
-      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
         <td class="py-3 px-5 font-mono text-blue-600 font-semibold whitespace-nowrap">${escHtml(u.staffId || '-')}</td>
         <td class="py-3 px-5">
           <div class="flex items-center gap-2.5">
@@ -6234,7 +6298,7 @@ function renderAdminUsersTable() {
     const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
     const primaryLabel = isRoot ? 'PRIMARY ROOT' : 'PRIMARY ADMIN';
     return `
-      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
         <td class="py-2.5 px-4 font-semibold">
           <div class="flex items-center gap-1.5">
             <span>${escHtml(u.name)}</span>
@@ -10204,8 +10268,8 @@ function renderBugTrackerSection() {
     const prio = String(r.priority || 'normal').toLowerCase();
     const prioCls = prio === 'urgent' ? 'bg-red-100 text-red-700 border-red-200' : prio === 'high' ? 'bg-orange-100 text-orange-700 border-orange-200' : prio === 'low' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-blue-50 text-blue-700 border-blue-200';
     return `
-    <tr class="hover:bg-slate-50 align-top">
-      <td class="py-3 px-3">
+    <tr class="hover:bg-slate-50 align-top cursor-pointer" onclick="if(!event.target.closest('button,a,select,.oxy-row-actions,details,summary'))editBugReportNotes('${escHtml(r.id)}')">
+      <td class="py-3 px-3 cell-wrap">
         <div class="font-mono text-[10px] text-slate-400">${escHtml(r.id)}</div>
         <div class="font-semibold text-slate-900 mt-0.5">${escHtml(r.subject || '')}</div>
         <div class="mt-1 flex flex-wrap gap-1">
@@ -11443,10 +11507,16 @@ function renderMemberDuesSummary(dues) {
   if (paidEl) paidEl.textContent = fmt(dues.paid);
   if (payEl) payEl.textContent = fmt(dues.payable);
   if (noteEl) {
-    if (dues.key === 'due') noteEl.textContent = `Pending dues of ${fmt(dues.dueAmount)} are pre-filled. You may edit the amount if you wish to pay more.`;
-    else if (dues.key === 'upcoming') noteEl.textContent = `Your admission starts on ${dues.admissionDate || 'a future date'} — advance fee of ${fmt(dues.expected)} is pre-filled.`;
-    else if (dues.key === 'advance') noteEl.textContent = `You have an advance balance of ${fmt(dues.advanceAmount)}. Monthly fee ${fmt(dues.expected)} is pre-filled.`;
-    else noteEl.textContent = `Monthly fee of ${fmt(dues.payable)} is pre-filled. You can edit it if needed.`;
+    if (dues.key === 'due') noteEl.textContent = `Pending dues of ${fmt(dues.dueAmount)} — amount is set by your academy and cannot be changed here.`;
+    else if (dues.key === 'upcoming') noteEl.textContent = `Your admission starts on ${dues.admissionDate || 'a future date'} — payable ${fmt(dues.expected)} is set by administration.`;
+    else if (dues.key === 'advance') noteEl.textContent = `Advance balance ${fmt(dues.advanceAmount)}. Payable ${fmt(dues.expected)} is controlled by administration.`;
+    else noteEl.textContent = `Payable ${fmt(dues.payable)} is set by your academy. Contact reception for changes.`;
+  }
+  const amtInput = document.getElementById('mp-pay-amount');
+  if (amtInput) {
+    amtInput.readOnly = true;
+    amtInput.value = Number(dues.payable || 0) > 0 ? Number(dues.payable) : '';
+    appState.memberAmountTouched = false;
   }
 }
 
@@ -12888,27 +12958,64 @@ function openDashboardDetail(kind) {
     headers = ['ID', 'Name', 'Role', 'Branch', 'Status'];
     rowObjs = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase())).map(u => ({
       cells: [u.staffId || u.username, u.name, u.role, u.branchId, u.status],
+      staffId: u.id,
       href: 'admin-settings'
     }));
   }
 
+  appState._dashLightbox = { kind, title, headers, rowObjs };
+  const pageSize = 25;
+  const renderDashRows = (q = '', page = 1) => {
+    const needle = String(q || '').toLowerCase().trim();
+    let rows = rowObjs;
+    if (needle) {
+      rows = rows.filter(r => (r.cells || []).some(c => String(c ?? '').toLowerCase().includes(needle)));
+    }
+    const total = rows.length;
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const p = Math.min(Math.max(1, page), pages);
+    const slice = rows.slice((p - 1) * pageSize, p * pageSize);
+    const body = document.getElementById('oxy-dash-lb-body');
+    const meta = document.getElementById('oxy-dash-lb-meta');
+    if (!body) return;
+    body.innerHTML = slice.length
+      ? slice.map(r => {
+          const click = r.profileId
+            ? `onclick="closeLightbox?.(); openStudentProfileFromOrder('${escHtmlJs(String(r.profileId))}')"`
+            : (r.staffId
+              ? `onclick="closeLightbox?.(); openStaffProfileModal('${escHtmlJs(String(r.staffId))}')"`
+              : (r.href ? `onclick="closeLightbox?.(); switchTab('${escHtmlJs(r.href)}')"` : ''));
+          return `<tr class="hover:bg-slate-50 cursor-pointer" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
+        }).join('')
+      : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No matching records</td></tr>`;
+    if (meta) meta.textContent = `${total} record(s) · page ${p}/${pages} · click a row to open the profile`;
+    const prev = document.getElementById('oxy-dash-lb-prev');
+    const next = document.getElementById('oxy-dash-lb-next');
+    if (prev) { prev.disabled = p <= 1; prev.onclick = () => renderDashRows(q, p - 1); }
+    if (next) { next.disabled = p >= pages; next.onclick = () => renderDashRows(q, p + 1); }
+  };
+  window._oxyDashLbFilter = (q) => renderDashRows(q, 1);
+
   const table = `
-    <div class="oxy-dash-lightbox table-scroll-container max-h-[60vh] border border-slate-200 rounded-xl">
-      <table class="oxy-data-table w-full text-left">
-        <thead><tr>${headers.map(h => `<th>${escHtml(h)}</th>`).join('')}</tr></thead>
-        <tbody class="divide-y divide-slate-100">
-          ${rowObjs.length ? rowObjs.map(r => {
-            const click = r.profileId
-              ? `onclick="closeLightbox?.(); openStudentProfileFromOrder('${escHtmlJs(String(r.profileId))}')"`
-              : (r.href ? `onclick="closeLightbox?.(); switchTab('${escHtmlJs(r.href)}')"` : '');
-            return `<tr class="hover:bg-slate-50 cursor-pointer" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
-          }).join('') : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No records</td></tr>`}
-        </tbody>
-      </table>
-    </div>
-    <p class="text-[10px] text-slate-400 mt-2">${rowObjs.length} record(s) · click a row to open the profile or related page</p>`;
+    <div class="space-y-3 text-left">
+      <div class="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
+        <input type="search" id="oxy-dash-lb-search" class="w-full sm:max-w-xs text-xs px-3 py-2 rounded-xl border border-slate-200" placeholder="Search in results…" oninput="window._oxyDashLbFilter(this.value)" />
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="oxy-dash-lb-prev" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white">Prev</button>
+          <button type="button" id="oxy-dash-lb-next" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white">Next</button>
+        </div>
+      </div>
+      <div class="oxy-dash-lightbox table-scroll-container max-h-[55vh] border border-slate-200 rounded-xl">
+        <table class="oxy-data-table w-full text-left">
+          <thead><tr>${headers.map(h => `<th>${escHtml(h)}</th>`).join('')}</tr></thead>
+          <tbody id="oxy-dash-lb-body" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+      <p id="oxy-dash-lb-meta" class="text-[10px] text-slate-400"></p>
+    </div>`;
 
   showLightbox({ title, type: 'info', wide: true, html: table });
+  setTimeout(() => renderDashRows('', 1), 0);
 }
 
 function applyTerminologyLabels() {

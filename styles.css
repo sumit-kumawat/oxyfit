@@ -825,22 +825,61 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
-/* Header Search Box */
+/* Header Search Box — unified across roles + subtle rainbow focus */
 .modern-search-wrapper {
   position: relative;
   min-width: 0;
+  max-width: 28rem;
+  width: 100%;
+}
+.modern-search-wrapper::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 13px;
+  padding: 1.5px;
+  background: linear-gradient(90deg, #d90429, #f59e0b, #10b981, #3b82f6, #a855f7, #d90429);
+  background-size: 300% 100%;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 0;
+}
+.modern-search-wrapper:focus-within::before,
+.modern-search-wrapper.is-active::before {
+  opacity: 0.85;
+  animation: oxySearchRainbow 4s linear infinite;
+  box-shadow: 0 0 0 1px rgba(217, 4, 41, 0.08), 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+@keyframes oxySearchRainbow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modern-search-wrapper:focus-within::before { animation: none; }
 }
 .modern-search-input {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 2.5rem;
   padding-left: 2.55rem !important;
   padding-right: 2.55rem !important;
-  background-color: rgba(248, 250, 252, 0.96);
+  background-color: rgba(248, 250, 252, 0.98);
   border: 1px solid #cbd5e1;
   border-radius: 12px !important;
   font-size: 0.875rem;
   font-weight: 500;
   color: #0f172a;
+}
+.modern-search-wrapper:focus-within .modern-search-input {
+  border-color: transparent;
+  outline: none;
+  box-shadow: none;
 }
 
 .search-clear-btn {
@@ -1388,38 +1427,26 @@ tr.oxy-row-highlight {
 .oxy-row-actions-menu button.is-danger { color: #b91c1c; }
 .oxy-row-actions-menu .material-symbols-outlined { font-size: 1rem; }
 
-/* Icon-only dynamic preloader */
-#oxy-preloader {
+/* Subtle inline busy indicator (no full-screen overlay) */
+#oxy-inline-busy {
   position: fixed;
-  inset: 0;
-  z-index: 2000;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1200;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  border: 2px solid #e2e8f0;
+  border-top-color: #d90429;
   display: none;
-  align-items: center;
-  justify-content: center;
-  background: rgba(248, 250, 252, 0.55);
-  backdrop-filter: blur(2px);
+  animation: oxySpin 0.7s linear infinite;
 }
-#oxy-preloader.is-on { display: flex; }
-#oxy-preloader .oxy-preloader-mark {
-  width: 3.25rem;
-  height: 3.25rem;
-  border-radius: 14px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 10px 30px rgba(15,23,42,0.08);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: oxyPulse 1.1s ease-in-out infinite;
+#oxy-inline-busy.is-on { display: block; }
+@keyframes oxySpin {
+  to { transform: rotate(360deg); }
 }
-#oxy-preloader img {
-  width: 1.75rem;
-  height: 1.75rem;
-  object-fit: contain;
-}
-@keyframes oxyPulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.06); opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) {
+  #oxy-inline-busy { animation: none; opacity: 0.7; }
 }
 
 /* CRM FAB */
@@ -1446,7 +1473,44 @@ tr.oxy-row-highlight {
   #crm-fab { bottom: 1.5rem; }
 }
 
-/* Full logo mode — fill parent width (not icon box) */
+/* Sidebar logo — no card, no border; keep within header height */
+.sidebar-logo-slot {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  align-items: center;
+  justify-content: flex-start;
+  max-height: 2.25rem;
+  overflow: hidden;
+}
+.sidebar-logo-slot.logo-display-full {
+  width: auto !important;
+  max-width: 7.5rem !important;
+  height: 2.25rem !important;
+  min-height: 0 !important;
+}
+.sidebar-logo-slot.logo-display-full img {
+  width: auto !important;
+  height: 100% !important;
+  max-height: 2.25rem !important;
+  max-width: 7.5rem !important;
+  object-fit: contain !important;
+}
+.sidebar-logo-slot.logo-display-icon {
+  width: 2rem !important;
+  height: 2rem !important;
+  min-height: 0 !important;
+}
+.sidebar-logo-slot.logo-display-icon img {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 2rem !important;
+  object-fit: contain !important;
+}
+
+/* Full logo mode — login / marketing surfaces */
 .logo-display-full {
   width: 100% !important;
   max-width: 100% !important;
@@ -1456,6 +1520,9 @@ tr.oxy-row-highlight {
   display: flex !important;
   align-items: center;
   justify-content: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .logo-display-full img {
   width: 100% !important;
@@ -1463,11 +1530,11 @@ tr.oxy-row-highlight {
   max-height: 4.25rem !important;
   object-fit: contain !important;
 }
-#sidebar-logo-box.logo-display-full {
-  max-width: 100% !important;
-}
 #login-logo-box.logo-display-full {
   max-width: min(100%, 18rem) !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 .logo-display-icon {
   width: 4rem !important;

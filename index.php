@@ -85,13 +85,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
 
-  <div id="oxy-preloader" aria-hidden="true" aria-busy="true">
-    <div class="oxy-preloader-mark"><img src="assets/oxyfit-icon.png" alt="" /></div>
-  </div>
-
-  <button type="button" id="crm-fab" class="" title="CRM Enquiries" onclick="openCrmFromFab()">
+  <button type="button" id="crm-fab" class="" title="CRM — New Enquiry" onclick="openCrmFromFab()">
     <span class="material-symbols-outlined">handshake</span>
-    <span>CRM Enquiries</span>
+    <span>CRM — New Enquiry</span>
   </button>
 
   <!-- ========================================== -->
@@ -100,7 +96,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <div id="view-login" class="<?= $serverAuthUser ? 'hidden ' : '' ?>fixed inset-0 z-50 flex flex-col items-center justify-center p-4<?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? ' has-login-bg' : '' ?>" style="<?= $serverAuthUser ? 'display:none;' : '' ?><?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? '--login-bg-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');' : '' ?>">
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
-        <div id="login-logo-box" class="logo-display-full rounded-xl bg-white p-2 items-center justify-center shadow border border-slate-200 mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
+        <div id="login-logo-box" class="logo-display-full items-center justify-center mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
           <img id="login-logo" src="<?= $esc($brand['loginLogoUrl']) ?>" alt="<?= $esc($brand['loginTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
         <h1 id="login-title-wrap" class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2<?= $brand['loginShowTitle'] ? '' : ' hidden' ?>">
@@ -291,17 +287,17 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       class="fixed inset-y-0 left-0 z-50 w-64 md:static md:w-64 md:shrink-0 h-full bg-white text-slate-900 border-r border-slate-200 flex flex-col justify-between transform -translate-x-full md:translate-x-0">
       <div class="flex flex-col h-full overflow-hidden">
         <!-- Logo Header -->
-        <div class="h-14 border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
-          <div class="flex items-center gap-2.5 cursor-pointer group min-w-0" id="sidebar-logo-container" title="Click to refresh portal data">
-            <div id="sidebar-logo-box" class="w-8 h-8 rounded-xl bg-white p-1 items-center justify-center shadow-sm border border-slate-200 group-hover:border-red-500 transition shrink-0<?= $brand['sidebarShowLogo'] ? ' flex' : ' hidden' ?>">
-              <img id="nav-logo" src="<?= $esc($brand['sidebarLogoUrl']) ?>" alt="<?= $esc($brand['sidebarTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
+        <div class="h-14 border-b border-slate-200 px-3 flex items-center justify-between shrink-0 gap-2">
+          <div class="flex items-center gap-2 cursor-pointer group min-w-0 flex-1" id="sidebar-logo-container" title="Click to refresh portal data">
+            <div id="sidebar-logo-box" class="sidebar-logo-slot shrink-0<?= $brand['sidebarShowLogo'] ? ' flex' : ' hidden' ?><?= !empty($brand['sidebarLogoIconOnly']) ? ' logo-display-icon' : ' logo-display-full' ?>">
+              <img id="nav-logo" src="<?= $esc($brand['sidebarLogoUrl']) ?>" alt="<?= $esc($brand['sidebarTitle']) ?>" class="object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
             <div id="sidebar-title-group" class="min-w-0<?= ($brand['sidebarShowTitle'] || $brand['sidebarShowSubtitle']) ? '' : ' hidden' ?>">
-              <h1 id="sidebar-title-row" class="font-bold text-[15px] tracking-tight text-slate-900 items-center gap-1.5 group-hover:text-red-600 transition truncate<?= $brand['sidebarShowTitle'] ? ' flex' : ' hidden' ?>">
-                <span id="nav-app-title" class="truncate font-bold"><?= $esc($brand['sidebarTitle']) ?></span>
+              <h1 id="sidebar-title-row" class="font-semibold text-[14px] tracking-tight text-slate-900 items-center gap-1.5 group-hover:text-red-600 transition truncate<?= $brand['sidebarShowTitle'] ? ' flex' : ' hidden' ?>">
+                <span id="nav-app-title" class="truncate"><?= $esc($brand['sidebarTitle']) ?></span>
                 <span id="app-version-badge" class="text-[9px] font-mono px-1.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 font-semibold shrink-0">v<?= htmlspecialchars(APP_VERSION) ?></span>
               </h1>
-              <p class="text-[11px] text-slate-500 font-normal truncate max-w-[155px]<?= $brand['sidebarShowSubtitle'] ? '' : ' hidden' ?>" id="nav-app-subtitle"><?= $esc($brand['sidebarSubtitle']) ?></p>
+              <p class="text-[11px] text-slate-500 font-normal truncate<?= $brand['sidebarShowSubtitle'] ? '' : ' hidden' ?>" id="nav-app-subtitle"><?= $esc($brand['sidebarSubtitle']) ?></p>
             </div>
           </div>
           <button type="button" id="sidebar-collapse-toggle" onclick="toggleSidebarCollapse()" class="hidden md:flex lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">
@@ -313,19 +309,30 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <!-- OPERATIONAL CONSOLE (OPERATIONAL ROLES ONLY — HIDDEN FOR ROOT & ADMIN) -->
           <div id="operational-sidebar-nav" class="hidden space-y-0.5">
-            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Operations Console</div>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Dashboard</div>
             <a href="#" data-tab="dashboard" id="nav-dashboard-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">dashboard</span>
               <span class="truncate">Dashboard</span>
             </a>
-            <a href="#" data-tab="directory" id="nav-directory-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">groups</span>
-              <span class="truncate term-members-label">Member Directory</span>
-            </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">CRM &amp; Enquiries</div>
             <a href="#" data-tab="enquiries" id="nav-enquiries-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">handshake</span>
               <span class="truncate">Enquiries &amp; CRM</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Members &amp; Admissions</div>
+            <a href="#" data-tab="directory" id="nav-directory-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">groups</span>
+              <span class="truncate term-members-label">Member Directory</span>
+            </a>
+            <a href="#" data-tab="belt-exam" id="nav-belt-exam-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">folder_copy</span>
+              <span class="truncate">Applications Console</span>
+            </a>
+            <a href="#" data-tab="idcards" id="nav-idcards-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">badge</span>
+              <span class="truncate">ID Cards</span>
+            </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Operations &amp; Classes</div>
             <a href="#" data-tab="attendance" id="nav-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">event_available</span>
               <span class="truncate term-attendance-label">Member Attendance</span>
@@ -338,29 +345,19 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">qr_code_scanner</span>
               <span class="truncate">QR Attendance Scan</span>
             </a>
-            <a href="#" data-tab="idcards" id="nav-idcards-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">badge</span>
-              <span class="truncate">ID Cards</span>
-            </a>
-            <a href="#" data-tab="belt-exam" id="nav-belt-exam-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">folder_copy</span>
-              <span class="truncate">Applications Console</span>
-            </a>
-            <a href="#" data-tab="financials" id="nav-financials-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance_wallet</span>
-              <span class="truncate">Finance, Ledger &amp; Expenses</span>
-            </a>
-            <a href="#" data-tab="branches" id="nav-branches-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
-              <span class="truncate">Branch Management</span>
-            </a>
             <a href="#" data-tab="schedule" id="nav-classes-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">calendar_month</span>
               <span class="truncate">Training Schedule</span>
             </a>
-            <a href="#" data-tab="support" id="nav-ops-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
-              <span class="truncate">Support Tickets</span>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Finance &amp; Payments</div>
+            <a href="#" data-tab="financials" id="nav-financials-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance_wallet</span>
+              <span class="truncate">Finance, Ledger &amp; Expenses</span>
+            </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Staff &amp; Branches</div>
+            <a href="#" data-tab="branches" id="nav-branches-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
+              <span class="truncate">Branch Management</span>
             </a>
             <div id="bottom-manager-users-box" class="hidden">
               <a href="#" data-tab="manager-users" id="nav-manager-users-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
@@ -368,6 +365,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <span class="truncate">Staff Directory</span>
               </a>
             </div>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Support</div>
+            <a href="#" data-tab="support" id="nav-ops-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
+              <span class="truncate">Support Tickets</span>
+            </a>
           </div>
 
           <!-- CANDIDATE / MEMBER PORTAL (SEPARATE MEMBER SIDEBAR) -->
@@ -393,10 +395,17 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
           <!-- ADMINISTRATIVE & PLATFORM MODULES -->
           <div id="administrative-sidebar-section" class="hidden space-y-0.5">
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1">Dashboard</div>
             <a href="#" data-tab="admin-dashboard" id="nav-admin-dashboard-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">analytics</span>
               <span class="truncate">Administration Overview</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">CRM &amp; Enquiries</div>
+            <a href="#" data-tab="enquiries" id="nav-admin-enquiries-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">handshake</span>
+              <span class="truncate">Enquiries &amp; CRM</span>
+            </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Configuration &amp; Branding</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="branches" id="nav-admin-branches-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">apartment</span>
               <span class="truncate">Multi-Branch Management</span>
@@ -413,6 +422,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">tag</span>
               <span class="truncate">Ecosystem ID Variables</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Staff &amp; Users</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="rbac" id="nav-admin-rbac-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">verified_user</span>
               <span class="truncate">RBAC Policy</span>
@@ -426,6 +436,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="truncate">Member Approvals</span>
               <span id="nav-admin-approvals-badge" class="hidden ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">0</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Communication</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="smtp" id="nav-admin-smtp-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">mail</span>
               <span class="truncate">Email & SMTP Config</span>
@@ -448,6 +459,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_tree</span>
               <span class="truncate">Workflow Automation</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Finance &amp; Payments</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="payments" id="nav-admin-payments-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">credit_card</span>
               <span class="truncate">Payment Gateway</span>
@@ -460,6 +472,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">fact_check</span>
               <span class="truncate">Payment Verification</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Support &amp; Bug Tracker</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="support" id="nav-admin-support-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">support_agent</span>
               <span class="truncate">Support Tickets</span>
@@ -469,6 +482,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="truncate">Bug Tracker</span>
               <span id="nav-admin-bug-tracker-badge" class="hidden ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">0</span>
             </a>
+            <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">System Administration</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="versions" id="nav-admin-versions-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">sell</span>
               <span class="truncate">Version & Releases</span>
@@ -1805,9 +1819,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   </div>
                 </div>
                 <div>
-                  <label class="text-slate-700 block mb-1">Amount to Pay (₹) *</label>
-                  <input type="number" id="mp-pay-amount" required min="1" value="2500" class="w-full" oninput="appState.memberAmountTouched=true; renderUpiQrCode();" />
-                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is calculated from your dues. You may edit it if needed.</p>
+                  <label class="text-slate-700 block mb-1">Amount to Pay (₹)</label>
+                  <input type="number" id="mp-pay-amount" required min="1" value="" readonly class="w-full bg-slate-50 text-slate-900 font-semibold cursor-default" aria-readonly="true" />
+                  <p id="mp-pay-amount-note" class="text-[10px] text-slate-500 mt-1">Payable amount is set by your academy. Contact reception if you need a different amount authorised.</p>
                 </div>
                 <div id="mp-upi-qr-box" class="hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-emerald-50 p-3.5 space-y-3">
                   <div class="flex items-center justify-between gap-2 pb-2 border-b border-indigo-100">
