@@ -1083,6 +1083,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <option value="all">All Accounts</option>
               <option value="active">Active Only</option>
               <option value="inactive">Inactive Only</option>
+              <option value="due">Fees Due</option>
             </select>
             <select id="dir-branch-filter" onchange="renderDirectory()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
               <option value="all">All Branches</option>
@@ -1141,42 +1142,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
       <!-- ========================================== -->
       <div id="view-financials" class="tab-content hidden space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-2.5">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <div class="h-11 px-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2">
-              <span class="material-symbols-outlined text-emerald-600 text-lg shrink-0">account_balance_wallet</span>
-              <div>
-                <span class="text-[10px] font-semibold text-emerald-700 uppercase block leading-tight">Total Earnings</span>
-                <strong id="ledger-total-earnings" class="text-xs font-semibold text-emerald-950 leading-tight">—</strong>
-              </div>
-            </div>
-
-            <div class="h-11 px-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2">
-              <span class="material-symbols-outlined text-rose-600 text-lg shrink-0">shopping_bag</span>
-              <div>
-                <span class="text-[10px] font-semibold text-rose-700 uppercase block leading-tight">Total Expenses</span>
-                <strong id="ledger-total-expenses" class="text-xs font-semibold text-rose-950 leading-tight">—</strong>
-              </div>
-            </div>
-
-            <div class="h-11 px-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-2">
-              <span class="material-symbols-outlined text-amber-600 text-lg shrink-0">pending_actions</span>
-              <div>
-                <span class="text-[10px] font-semibold text-amber-700 uppercase block leading-tight">Total Dues</span>
-                <strong id="ledger-total-dues" class="text-xs font-semibold text-amber-950 leading-tight">—</strong>
-              </div>
-            </div>
-
-            <div class="h-11 px-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2">
-              <span class="material-symbols-outlined text-blue-600 text-lg shrink-0">balance</span>
-              <div>
-                <span class="text-[10px] font-semibold text-blue-700 uppercase block leading-tight">Net Ledger Balance</span>
-                <strong id="ledger-net-balance" class="text-xs font-semibold text-blue-950 leading-tight">—</strong>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center justify-end gap-2 flex-wrap">
             <button id="btn-download-financial-pdf" onclick="downloadFinancialLedgerPDF()" class="h-10 px-3.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow transition inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-sm text-red-400 shrink-0">picture_as_pdf</span>
               <span>PDF Statement</span>
@@ -1201,7 +1167,54 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined text-sm shrink-0">store</span>
               <span>+ Add Vendor</span>
             </button>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="oxy-seg" id="fin-period-seg" role="tablist" aria-label="Reporting period">
+            <button type="button" data-period="month" aria-selected="true">This Month</button>
+            <button type="button" data-period="last-month" aria-selected="false">Last Month</button>
+            <button type="button" data-period="90d" aria-selected="false">90 Days</button>
+            <button type="button" data-period="year" aria-selected="false">This Year</button>
+            <button type="button" data-period="all" aria-selected="false">All Time</button>
           </div>
+          <div class="relative w-full sm:w-72">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
+            <input type="search" id="fin-search-input" placeholder="Search name, invoice, vendor…" class="input-with-icon w-full text-xs bg-white border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+
+        <div id="fin-kpi-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button type="button" class="fin-kpi" data-fin-target="invoices">
+            <span class="fin-kpi-label"><span class="material-symbols-outlined text-emerald-600">account_balance_wallet</span>Collected</span>
+            <strong id="ledger-total-earnings" class="fin-kpi-value text-emerald-700">—</strong>
+            <span id="fin-kpi-earn-sub" class="fin-kpi-sub">—</span>
+          </button>
+          <button type="button" class="fin-kpi" data-fin-target="expenses">
+            <span class="fin-kpi-label"><span class="material-symbols-outlined text-rose-600">shopping_bag</span>Expenses</span>
+            <strong id="ledger-total-expenses" class="fin-kpi-value text-rose-700">—</strong>
+            <span id="fin-kpi-exp-sub" class="fin-kpi-sub">—</span>
+          </button>
+          <button type="button" class="fin-kpi" data-fin-target="dues">
+            <span class="fin-kpi-label"><span class="material-symbols-outlined text-amber-600">pending_actions</span>Outstanding Dues</span>
+            <strong id="ledger-total-dues" class="fin-kpi-value text-amber-700">—</strong>
+            <span id="fin-kpi-due-sub" class="fin-kpi-sub">—</span>
+          </button>
+          <button type="button" class="fin-kpi" data-fin-target="ledger">
+            <span class="fin-kpi-label"><span class="material-symbols-outlined text-blue-600">balance</span>Net</span>
+            <strong id="ledger-net-balance" class="fin-kpi-value text-blue-700">—</strong>
+            <span id="fin-kpi-net-sub" class="fin-kpi-sub">—</span>
+          </button>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">Last 6 months</h3>
+            <div class="flex items-center gap-3 text-[11px] text-slate-500">
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Collected</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400"></span>Expenses</span>
+            </div>
+          </div>
+          <div id="fin-trend-chart" class="fin-trend" role="img" aria-label="Collections and expenses for the last six months"></div>
         </div>
 
         <!-- Unified Financial & Expenses Multi-Tabs -->

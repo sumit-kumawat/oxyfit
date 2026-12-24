@@ -998,6 +998,11 @@ function tTerm(key, fallback = '') {
   return fallback || key;
 }
 
+const TAB_MODULES = { enquiries: 'enquiries', schedule: 'schedules' };
+function isTabModuleEnabled(tab) {
+  return !TAB_MODULES[tab] || isModuleEnabled(TAB_MODULES[tab]);
+}
+
 function isModuleEnabled(module) {
   const mods = appState.enabledModules;
   if (!Array.isArray(mods) || mods.length === 0) return true;
@@ -2385,7 +2390,7 @@ function applyRolePermissions() {
   const hideOpsControls = isRoot || isTenantAdm;
   document.querySelectorAll('#operational-sidebar-nav [data-tab], #mobile-ops-bottom-links [data-tab]').forEach(el => {
     const tab = el.getAttribute('data-mob-tab') || el.getAttribute('data-tab');
-    el.classList.toggle('hidden', hideOpsControls || !isTabAllowedForRole(tab, role));
+    el.classList.toggle('hidden', hideOpsControls || !isTabAllowedForRole(tab, role) || !isTabModuleEnabled(tab));
   });
   document.querySelectorAll('#mobile-admin-bottom-links [data-tab]').forEach(el => {
     const lt = el.getAttribute('data-tab');
@@ -4242,6 +4247,7 @@ function renderDirectory() {
     if (selectedBranch !== 'all' && oxyfitBranchOrDefault(s.branchId) !== selectedBranch) return false;
     if (selectedStatus === 'active' && s.accountStatus === 'inactive') return false;
     if (selectedStatus === 'inactive' && s.accountStatus !== 'inactive') return false;
+    if (selectedStatus === 'due' && (s.accountStatus === 'inactive' || getStudentFeeStatus(s).key !== 'due')) return false;
     if (query) {
       return (s.name || '').toLowerCase().includes(query) ||
         (s.studentId || '').toLowerCase().includes(query) ||
@@ -4755,30 +4761,133 @@ window.switchFinanceTab = function (tab) {
   });
 };
 
-function renderFinancials() {
-  const totalEarnings = (appState.financials || []).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-  const totalExpenses = (appState.expenses || []).reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0) +
-    (appState.staffSalaries || []).reduce((sum, s) => sum + (parseFloat(s.paidAmount ?? s.amount) || 0), 0);
-  let totalDues = 0;
-  (appState.students || []).filter(s => s.accountStatus !== 'inactive').forEach(s => {
-    const st = getStudentFeeStatus(s);
-    if (st.key === 'due') totalDues += st.dueAmount;
+/** Finance period + search filter shared by every finance table. */
+function finPeriodRange(period = appState.finPeriod || 'month') {
+  const now = new Date();
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (period === 'all') return null;
+  if (period === 'last-month') {
+    return { from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)) };
+  }
+  if (period === '90d') return { from: ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 89)), to: ymd(now) };
+  if (period === 'year') return { from: `${now.getFullYear()}-01-01`, to: ymd(now) };
+  return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: ymd(now) };
+}
+function finInPeriod(dateStr, range = finPeriodRange()) {
+  if (!range) return true;
+  const d = String(dateStr || '').slice(0, 10);
+  return d !== '' && d >= range.from && d <= range.to;
+}
+function finMatches(q, ...fields) {
+  if (!q) return true;
+  return fields.some(v => String(v || '').toLowerCase().includes(q));
+}
+function finQuery() {
+  return (document.getElementById('fin-search-input')?.value || '').trim().toLowerCase();
+}
+const FIN_PERIOD_LABELS = { month: 'this month', 'last-month': 'last month', '90d': 'in the last 90 days', year: 'this year', all: 'all time' };
+
+function finSalaryDate(s) { return s.paymentDate || (s.month ? `${s.month}-01` : s.createdAt); }
+
+function renderFinanceOverview() {
+  const range = finPeriodRange();
+  const label = FIN_PERIOD_LABELS[appState.finPeriod || 'month'];
+  const fins = (appState.financials || []).filter(f => finInPeriod(f.date || f.createdAt, range));
+  const exps = (appState.expenses || []).filter(e => finInPeriod(e.date || e.createdAt, range));
+  const sals = (appState.staffSalaries || []).filter(x => finInPeriod(finSalaryDate(x), range));
+  const collected = fins.reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
+  const spent = exps.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0) + sals.reduce((sum, x) => sum + (parseFloat(x.paidAmount ?? x.amount) || 0), 0);
+  let dues = 0, dueCount = 0;
+  (appState.students || []).filter(st => st.accountStatus !== 'inactive').forEach(st => {
+    const fs = getStudentFeeStatus(st);
+    if (fs.key === 'due') { dues += fs.dueAmount; dueCount += 1; }
   });
+  const net = collected - spent;
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setText('ledger-total-earnings', formatMoney(collected));
+  setText('fin-kpi-earn-sub', `${fins.length} receipt${fins.length === 1 ? '' : 's'} ${label}`);
+  setText('ledger-total-expenses', formatMoney(spent));
+  setText('fin-kpi-exp-sub', `${exps.length + sals.length} payment${exps.length + sals.length === 1 ? '' : 's'} ${label}`);
+  setText('ledger-total-dues', formatMoney(dues));
+  setText('fin-kpi-due-sub', `${dueCount} ${dueCount === 1 ? tTerm('member', 'member').toLowerCase() : tTerm('member_plural', 'members').toLowerCase()} with dues today`);
+  setText('ledger-net-balance', formatMoney(net));
+  setText('fin-kpi-net-sub', collected > 0 ? `${Math.round((net / collected) * 100)}% of collections ${label}` : `No collections ${label}`);
+  const netEl = document.getElementById('ledger-net-balance');
+  if (netEl) { netEl.classList.toggle('text-blue-700', net >= 0); netEl.classList.toggle('text-red-600', net < 0); }
 
-  const elEarn = document.getElementById('ledger-total-earnings');
-  if (elEarn) elEarn.textContent = `${formatMoney(totalEarnings)}`;
-  const elExp = document.getElementById('ledger-total-expenses');
-  if (elExp) elExp.textContent = `${formatMoney(totalExpenses)}`;
-  const elDue = document.getElementById('ledger-total-dues');
-  if (elDue) elDue.textContent = `${formatMoney(totalDues)}`;
+  const chart = document.getElementById('fin-trend-chart');
+  if (!chart) return;
+  const now = new Date();
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: d.toLocaleString(undefined, { month: 'short' }), inc: 0, exp: 0 });
+  }
+  const byKey = Object.fromEntries(months.map(m => [m.key, m]));
+  (appState.financials || []).forEach(f => { const m = byKey[String(f.date || f.createdAt || '').slice(0, 7)]; if (m) m.inc += parseFloat(f.finalPaid ?? f.amount) || 0; });
+  (appState.expenses || []).forEach(e => { const m = byKey[String(e.date || e.createdAt || '').slice(0, 7)]; if (m) m.exp += parseFloat(e.amount) || 0; });
+  (appState.staffSalaries || []).forEach(x => { const m = byKey[String(finSalaryDate(x) || '').slice(0, 7)]; if (m) m.exp += parseFloat(x.paidAmount ?? x.amount) || 0; });
+  const max = Math.max(1, ...months.map(m => Math.max(m.inc, m.exp)));
+  chart.innerHTML = months.map(m => `
+    <div class="fin-trend-col" title="${escHtml(m.label)}: collected ${escHtml(formatMoney(m.inc))}, expenses ${escHtml(formatMoney(m.exp))}">
+      <div class="fin-trend-bars">
+        <span class="fin-bar fin-bar-inc" style="height:${Math.round((m.inc / max) * 100)}%"></span>
+        <span class="fin-bar fin-bar-exp" style="height:${Math.round((m.exp / max) * 100)}%"></span>
+      </div>
+      <span class="fin-trend-label">${escHtml(m.label)}</span>
+    </div>`).join('');
+}
 
+function setupFinanceControls() {
+  if (setupFinanceControls.done) return;
+  setupFinanceControls.done = true;
+  appState.finPeriod = appState.finPeriod || 'month';
+  document.getElementById('fin-period-seg')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-period]');
+    if (!b) return;
+    appState.finPeriod = b.dataset.period;
+    document.querySelectorAll('#fin-period-seg [data-period]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    rerenderFinance();
+  });
+  let t = null;
+  document.getElementById('fin-search-input')?.addEventListener('input', () => { clearTimeout(t); t = setTimeout(rerenderFinance, 150); });
+  document.getElementById('fin-kpi-grid')?.addEventListener('click', (e) => {
+    const tile = e.target.closest('[data-fin-target]');
+    if (!tile) return;
+    const target = tile.dataset.finTarget;
+    if (target === 'dues') {
+      const sel = document.getElementById('dir-status-filter');
+      if (sel) sel.value = 'due';
+      switchTab('directory');
+      if (typeof renderDirectory === 'function') renderDirectory();
+      return;
+    }
+    switchFinanceTab(target);
+  });
+}
+function rerenderFinance() {
+  renderFinancials();
+  renderFinancialLedger();
+  renderExpenses();
+  renderVendors();
+}
+
+function renderFinancials() {
+  setupFinanceControls();
+  renderFinanceOverview();
   const tbody = document.getElementById('financials-table-body');
   if (!tbody) return;
-  if ((appState.financials || []).length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(8, 'payments', 'No Financial Transactions', 'Click Record Payment to create an official invoice.');
+  const q = finQuery();
+  const range = finPeriodRange();
+  const rows = (appState.financials || []).filter(f => finInPeriod(f.date || f.createdAt, range) &&
+    finMatches(q, f.invoiceId, f.id, f.studentName, f.studentId, f.category, f.paymentMethod));
+  if (rows.length === 0) {
+    tbody.innerHTML = (appState.financials || []).length === 0
+      ? renderEmptyStateRow(8, 'payments', 'No Financial Transactions', 'Click Record Payment to create an official invoice.')
+      : renderEmptyStateRow(8, 'filter_alt', 'No Matching Receipts', 'Try another period or search term.');
     return;
   }
-  tbody.innerHTML = appState.financials.map(f => `
+  tbody.innerHTML = rows.map(f => `
     <tr class="hover:bg-slate-50 cursor-pointer" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openReceiptModal('${escHtml(f.id)}')">
       <td class="py-3.5 px-6 font-mono font-bold text-slate-900">${escHtml(f.invoiceId || f.id)}</td>
       <td class="py-3.5 px-6 font-bold text-slate-900">${escHtml(f.studentName)}</td>
@@ -4795,19 +4904,17 @@ function renderFinancials() {
 }
 
 function renderFinancialLedger() {
-  const entries = appState.financialLedger || [];
-  let credits = 0, debits = 0;
-  entries.forEach(e => {
-    if (e.entryType === 'credit') credits += parseFloat(e.amount) || 0;
-    else debits += parseFloat(e.amount) || 0;
-  });
-  const netEl = document.getElementById('ledger-net-balance');
-  if (netEl) netEl.textContent = `${formatMoney((credits - debits))}`;
-
+  const q = finQuery();
+  const range = finPeriodRange();
+  const all = appState.financialLedger || [];
+  const entries = all.filter(e => finInPeriod(e.txnDate || e.createdAt, range) &&
+    finMatches(q, e.entryNo, e.category, e.description, e.partyName, e.paymentMethod));
   const tbody = document.getElementById('ledger-entries-table-body');
   if (!tbody) return;
   if (entries.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(6, 'balance', 'No Ledger Entries Yet', 'Payments, expenses, and payroll transactions automatically post to the general ledger.');
+    tbody.innerHTML = all.length === 0
+      ? renderEmptyStateRow(6, 'balance', 'No Ledger Entries Yet', 'Payments, expenses, and payroll transactions automatically post to the general ledger.')
+      : renderEmptyStateRow(6, 'filter_alt', 'No Matching Entries', 'Try another period or search term.');
     return;
   }
   tbody.innerHTML = entries.map(e => {
@@ -5061,11 +5168,13 @@ async function shareReceiptEmail(inv) {
 function renderExpenses() {
   const tbody = document.getElementById('expenses-table-body');
   if (!tbody) return;
-  const query = (document.getElementById('expense-search-input')?.value || '').toLowerCase().trim();
+  const query = (document.getElementById('expense-search-input')?.value || '').toLowerCase().trim() || finQuery();
   const cat = document.getElementById('expense-category-filter')?.value || 'all';
   const br = document.getElementById('expense-branch-filter')?.value || 'all';
+  const range = finPeriodRange();
 
   const filtered = (appState.expenses || []).filter(e => {
+    if (!finInPeriod(e.date || e.createdAt, range)) return false;
     if (cat !== 'all' && e.category !== cat) return false;
     if (br !== 'all' && oxyfitBranchOrDefault(e.branchId) !== br) return false;
     if (query && !(e.vendor || '').toLowerCase().includes(query) && !(e.description || '').toLowerCase().includes(query) && !(e.expenseId || e.id || '').toLowerCase().includes(query)) return false;
@@ -5073,9 +5182,11 @@ function renderExpenses() {
   });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(8, 'receipt_long', 'No Expenses Found', 'Record operational expenses or adjust filters.');
+    tbody.innerHTML = renderEmptyStateRow(8, 'receipt_long', 'No Expenses Found', 'Record operational expenses or adjust the period and filters.');
+    renderFinanceOverview();
     return;
   }
+  renderFinanceOverview();
   const canApprove = canUserAccessModule('expenses', 'approve');
   const canDelete = canUserAccessModule('expenses', 'delete');
   tbody.innerHTML = filtered.map(e => `
@@ -5100,9 +5211,13 @@ function renderExpenses() {
 function renderVendors() {
   const tbody = document.getElementById('vendors-table-body');
   if (!tbody) return;
-  const list = appState.vendors || [];
+  const q = finQuery();
+  const all = appState.vendors || [];
+  const list = all.filter(v => finMatches(q, v.name, v.category, v.phone, v.email));
   if (list.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(5, 'store', 'No Vendors Registered', 'Click + Add Vendor to register suppliers.');
+    tbody.innerHTML = all.length === 0
+      ? renderEmptyStateRow(5, 'store', 'No Vendors Registered', 'Click + Add Vendor to register suppliers.')
+      : renderEmptyStateRow(5, 'filter_alt', 'No Matching Vendors', 'Try another search term.');
     return;
   }
   tbody.innerHTML = list.map(v => `
@@ -13557,7 +13672,6 @@ function applyBusinessCategoryUi() {
 
   // Hide CRM when module disabled
   const crmOn = !modules.length || modules.includes('enquiries') || isModuleEnabled('enquiries');
-  document.getElementById('nav-enquiries-link')?.classList.toggle('hidden', !crmOn && !isTabAllowedForRole('enquiries', appState.userRole));
   document.getElementById('view-enquiries')?.classList.toggle('module-disabled', !crmOn);
 
   // Module visibility from business category enabledModules
@@ -13573,10 +13687,11 @@ function applyBusinessCategoryUi() {
   Object.entries(moduleNavMap).forEach(([mod, sels]) => {
     const on = !modules.length || modules.includes(mod) || isModuleEnabled(mod);
     if (mod === 'exams') {
-      sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !examEnabled || !on)));
+      if (!examEnabled || !on) sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.add('hidden')));
       return;
     }
-    sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.toggle('hidden', !on)));
+    // A disabled module hides its entry points; enabling one never overrides role permissions.
+    if (!on) sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.add('hidden')));
   });
 
   // Dynamic placeholders for admission / exam / CRM
