@@ -2,7 +2,7 @@
 /**
  * Secure localhost development detection for OxyFit.
  *
- * Default ROOT/ADMIN passwords (Adm1n@123) may ONLY be applied when this
+ * Default ROOT/ADMIN dev passwords may ONLY be applied when this
  * function returns true. Detection uses request host + server address —
  * never a user-editable "I am local" flag alone.
  */
@@ -69,9 +69,33 @@ function oxyfitIsLocalDevelopmentEnvironment(): bool {
     return false;
 }
 
-/** Well-known local-only bootstrap password — NEVER used outside localhost. */
+/**
+ * Local-only bootstrap password. Read from OXYFIT_LOCAL_DEV_PASSWORD or the gitignored
+ * config/local_dev_password.txt so it never ships in the repository or release packages.
+ * Returns '' when not configured, which disables default accounts entirely.
+ */
 function oxyfitLocalDevDefaultPassword(): string {
-    return 'Adm1n@123';
+    $env = trim((string)(getenv('OXYFIT_LOCAL_DEV_PASSWORD') ?: ''));
+    if ($env !== '') {
+        return $env;
+    }
+    $file = __DIR__ . '/../config/local_dev_password.txt';
+    if (is_file($file) && is_readable($file)) {
+        return trim((string)strtok((string)file_get_contents($file), "\r\n"));
+    }
+    return '';
+}
+
+/** True for the well-known dev bootstrap password (matched by SHA-256 so the plaintext is not shipped) or the configured one. */
+function oxyfitIsKnownDevDefaultPassword(string $password): bool {
+    if ($password === '') {
+        return false;
+    }
+    if (hash_equals('7060c4640fd24892a9000b5c47997dd97822551498c5cb25946b7f7d99835550', hash('sha256', $password))) {
+        return true;
+    }
+    $configured = oxyfitLocalDevDefaultPassword();
+    return $configured !== '' && hash_equals($configured, $password);
 }
 
 /**
@@ -86,7 +110,7 @@ function oxyfitEnsureLocalDevDefaultAccounts(PDO $pdo): array {
     if (!oxyfitIsLocalDevelopmentEnvironment()) {
         return ['applied' => false, 'reason' => 'not_localhost'];
     }
-    // Explicit env credentials or test harness — never clobber with Adm1n@123.
+    // Explicit env credentials or test harness — never clobber with the dev default.
     $envFlag = strtolower(trim((string)(getenv('OXYFIT_ENV') ?: ($_ENV['OXYFIT_ENV'] ?? ''))));
     if (in_array($envFlag, ['test', 'testing', 'ci'], true)) {
         return ['applied' => false, 'reason' => 'test_env'];
@@ -102,6 +126,9 @@ function oxyfitEnsureLocalDevDefaultAccounts(PDO $pdo): array {
         require_once __DIR__ . '/security_policy.php';
     }
     $plain = oxyfitLocalDevDefaultPassword();
+    if ($plain === '') {
+        return ['applied' => false, 'reason' => 'no_local_dev_password_configured'];
+    }
     $now = date('c');
     $applied = [];
 

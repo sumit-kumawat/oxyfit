@@ -41,6 +41,9 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
 
     if (!$existingRoot) {
         $isLocal = oxyfitIsLocalDevelopmentEnvironment() && empty($opts['customerInstall']);
+        if ($isLocal && oxyfitLocalDevDefaultPassword() === '') {
+            $isLocal = false;
+        }
         if ($suppliedRootPass === null && $isLocal) {
             $rootPlain = oxyfitLocalDevDefaultPassword();
             $rootMustChange = 1;
@@ -93,6 +96,9 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
 
     if (!$existingAdmin) {
         $isLocal = oxyfitIsLocalDevelopmentEnvironment() && empty($opts['customerInstall']);
+        if ($isLocal && oxyfitLocalDevDefaultPassword() === '') {
+            $isLocal = false;
+        }
         if ($suppliedAdminPass === null && $isLocal) {
             $adminPlain = oxyfitLocalDevDefaultPassword();
             $adminMustChange = 1;

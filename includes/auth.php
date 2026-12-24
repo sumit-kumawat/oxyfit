@@ -873,8 +873,8 @@ function authenticateUser($username, $password, $mfaCode = '') {
 
     // Block well-known localhost default password outside confirmed local environments.
     if (!oxyfitIsLocalDevelopmentEnvironment()
-        && function_exists('oxyfitLocalDevDefaultPassword')
-        && hash_equals(oxyfitLocalDevDefaultPassword(), (string)$password)
+        && function_exists('oxyfitIsKnownDevDefaultPassword')
+        && oxyfitIsKnownDevDefaultPassword((string)$password)
         && in_array(strtolower((string)$user['username']), ['root', 'admin'], true)
     ) {
         logAudit('auth', 'login_blocked', 'user', $user['id'], "Rejected localhost-default credential for '{$user['username']}' on non-local host.", ['status' => 'failure'], $user);

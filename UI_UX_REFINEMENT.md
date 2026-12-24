@@ -75,3 +75,4 @@ Date: 2026-12-24
 - Fresh installs start with blank contact, address and receipt-footer branding, and a neutral "Main Branch" name. Branch serials follow the Ecosystem branch prefix and digit settings.
 - Login keyboard order is Username, Password, Remember, Sign in, alternative sign-in, then Forgot password, which is reachable by keyboard.
 - The sidebar logo uses the full width without a card.
+- The localhost dev bootstrap password no longer appears in source or release packages. It is read from the gitignored `config/local_dev_password.txt` or `OXYFIT_LOCAL_DEV_PASSWORD`. Without either, root and admin get random one-time secrets, as on customer installs. Login still rejects the well-known dev password on non-local hosts, matched by SHA-256 fingerprint.

@@ -2990,7 +2990,8 @@ assertTrue(
 $localDevSrc = (string)file_get_contents($rootDir . '/includes/localhost_dev.php');
 assertTrue(
     strpos($localDevSrc, 'function oxyfitIsLocalDevelopmentEnvironment') !== false &&
-    strpos($localDevSrc, 'Adm1n@123') !== false &&
+    strpos($localDevSrc, 'Adm1n@123') === false &&
+    strpos($localDevSrc, 'local_dev_password.txt') !== false &&
     strpos($localDevSrc, 'env_credentials_present') !== false &&
     strpos($localDevSrc, 'mustChangePassword = 1') !== false,
     'Localhost-only default ROOT/ADMIN passwords are gated by secure env detection and force password change'
