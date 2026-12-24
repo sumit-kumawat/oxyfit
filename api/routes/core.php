@@ -1645,6 +1645,7 @@ function handleCoreRoutes($path, $method) {
                    $approvedBy,
                    $approvedAt
                ]);
+            $tx->prepare("UPDATE users SET signupSource = 'staff' WHERE id = ?")->execute([$newId]);
 
             $ubStmt = $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)");
             foreach ($branchIds as $bId) {
@@ -1890,11 +1891,12 @@ function handleCoreRoutes($path, $method) {
                 $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'role_changed', ?, 'approved', ?, ?, ?, ?, ?)")
                    ->execute([generateUuid('uae'), $targetInstId, $branchId, $targetId, strtolower((string)($target['approvalStatus'] ?? 'approved')), (string)($user['id'] ?? ''), (string)($user['name'] ?? $user['username'] ?? ''), normalizeRoleKey($user['role'] ?? ''), "Role changed to {$newRole}", oxyfitApprovalTimestamp()]);
             }
-            // Converting another account into a member role resets it to pending approval.
+            // Staff converting an account into a member is a trusted action: approve it directly.
+            // Only public self-sign-ups (Google / OIDC) enter the pending approval queue.
             if ($isOnboardedMemberRole) {
-                $tx->prepare("UPDATE users SET approvalStatus = 'pending', approvedBy = NULL, approvedAt = NULL, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
-                   ->execute([$now, $targetId]);
-                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'role_changed', ?, 'pending', ?, ?, ?, ?, ?)")
+                $tx->prepare("UPDATE users SET approvalStatus = 'approved', approvedBy = ?, approvedAt = ?, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
+                   ->execute([(string)($user['id'] ?? $user['username'] ?? 'system'), $now, $now, $targetId]);
+                $tx->prepare("INSERT INTO user_approval_events (id, institutionId, branchId, userId, action, fromStatus, toStatus, actorId, actorName, actorRole, note, createdAt) VALUES (?, ?, ?, ?, 'role_changed', ?, 'approved', ?, ?, ?, ?, ?)")
                    ->execute([generateUuid('uae'), $targetInstId, $branchId, $targetId, $currentTargetRole, (string)($user['id'] ?? ''), (string)($user['name'] ?? $user['username'] ?? ''), normalizeRoleKey($user['role'] ?? ''), "Role changed to member", oxyfitApprovalTimestamp()]);
             }
 
@@ -1924,7 +1926,7 @@ function handleCoreRoutes($path, $method) {
         if (!in_array($statusFilter, ['pending', 'approved', 'rejected', 'all'], true)) $statusFilter = 'pending';
         $params = [];
         $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all');
-        $where .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate')";
+        $where .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate') AND COALESCE(signupSource, 'staff') <> 'staff'";
         if ($statusFilter !== 'all') {
             $where .= " AND LOWER(COALESCE(approvalStatus,'approved')) = ?";
             $params[] = $statusFilter;
@@ -1945,7 +1947,7 @@ function handleCoreRoutes($path, $method) {
         $counts = ['pending' => 0, 'approved' => 0, 'rejected' => 0];
         $cParams = [];
         $cWhere = buildScopeWhere($user, '', $cParams, 'all');
-        $cWhere .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate')";
+        $cWhere .= " AND LOWER(COALESCE(role,'')) IN ('member','student','candidate') AND COALESCE(signupSource, 'staff') <> 'staff'";
         $cStmt = $db->prepare("SELECT LOWER(COALESCE(approvalStatus,'approved')) AS st, COUNT(*) AS c FROM users WHERE {$cWhere} GROUP BY LOWER(COALESCE(approvalStatus,'approved'))");
         $cStmt->execute($cParams);
         foreach ($cStmt->fetchAll() as $row) {

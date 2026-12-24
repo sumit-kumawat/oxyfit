@@ -12,7 +12,7 @@ OxyFit only counts a payment once someone has confirmed the money arrived. A bro
 
 ![Payment Verification queue](images/admin-payment-verification.jpg)
 
-Use the **All**, **Payments** and **Partial Requests** tabs to switch views. Use the **Status** filter to see pending, approved or rejected payments, and the **Providers** filter to separate UPI, bank transfer and online gateways.
+Payments and partial payment requests are listed in one table, with a **Type** column to tell them apart. Use the **All**, **Payments** and **Partial Requests** tabs to narrow the list, the **Status** filter to see pending, approved, rejected or expired items, and the **Methods** filter to separate UPI, bank transfer and online gateways. Click a row to open the full record and its actions.
 
 ## Setting up where members pay (Admin)
 
@@ -46,7 +46,7 @@ Card and online gateways such as Razorpay, Stripe or Cashfree are connected by y
 Members always pay the full amount due unless a partial payment is approved.
 
 1. The member taps **Request a partial payment** in **Fees & Payment**, enters an amount and a reason.
-2. An Admin, General Manager or Branch Manager reviews it under **Finance & Payments → Payment Verification → Partial Requests** tab (or the default **All** tab), then approves (optionally with a different amount) or rejects it.
+2. An Admin, General Manager or Branch Manager reviews it under **Finance & Payments → Payment Verification** (the **Partial Requests** tab, or the default **All** tab), then approves (optionally with a different amount) or rejects it.
 3. An approval lasts 7 days. Within that time the member may pay any amount up to the approved figure.
 
 ## Real-time UPI confirmation

@@ -58,7 +58,7 @@ Open **Staff & Branches → Staff Directory**. For security, OxyFit asks for you
 
 - **+ Create Staff Account** adds a Branch Manager, Receptionist, Instructor, Viewer or member login for your branches.
 - Filter by role, branch or status.
-- Click a row to open the staff profile. ID Card, Payslip, Reset Password, Change Role, Enable/Disable and Retire are at the bottom of the profile.
+- Click a row to open the staff profile. ID Card, Payslip, Reset Password, Change Role, Enable/Disable and Retire are at the bottom of the profile. Administrator accounts don't have an ID card.
 
 You cannot create or change Admin accounts. Ask your Admin.
 

@@ -1,17 +1,19 @@
 {
-  "version": "1.5.6",
-  "title": "New website, simpler WhatsApp setup and cleaner directories",
-  "releasedAt": "2026-12-25T02:00:00Z",
+  "version": "1.5.7",
+  "title": "Consistent popups, record views and redesigned settings",
+  "releasedAt": "2026-12-25T10:00:00Z",
   "updates": [
-    "Brand-new public website with Product and Solutions mega menus, full feature explorer and clear pricing",
-    "Pricing starts at ₹1,799/month, with quarterly, half-yearly and yearly savings",
-    "Contact and demo forms now include a security check and reach oxyfit@conzex.com",
-    "WhatsApp QR setup no longer asks for a bridge token or URL",
-    "New 'Log Out All Devices' option for WhatsApp, alongside 'Remove Connection'",
-    "Payment Verification now has All, Payments and Partial Requests tabs with live counts",
-    "Member, Staff and User directories: click a row to open the profile, with all actions at the bottom",
-    "Administration pages use the same header and card layout as Enquiries & CRM",
-    "Search box border and glow fixed",
-    "WhatsApp provider cards now use the full page width"
+    "Every popup and form now uses the same layout as Create User Account, including New Enquiry and Create New Branch",
+    "Buttons are the same size across the app",
+    "Click any table row to see the full record, with its actions at the bottom; edit-only rows show a pencil icon",
+    "Payment Verification shows payments and partial payment requests in one table with a Type column",
+    "WhatsApp: Remove Connection and Log Out icons now sit at the end of the Linked Device Session row",
+    "Branding & Application Configuration redesigned into clear sections: business, brand identity, links, logo placement, ID cards and portals",
+    "Plans & Fees redesigned with plan cards, per-month pricing, savings and a 'What a new member pays' preview",
+    "Clearer page titles and descriptions throughout",
+    "Members added by staff are approved immediately; only self sign-ups (public, Google or single sign-on) need verification",
+    "User Management shows the full branch ID in Branch Scope",
+    "My Profile no longer shows an editable username field",
+    "Administrator accounts no longer have an ID card"
   ]
 }

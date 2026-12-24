@@ -49,7 +49,7 @@ If no email arrives, check your spam folder. Otherwise ask your Admin to reset y
 - Your **role badge** sits at the top-right. Click your name there to change your password or sign out.
 - On a phone, the main sections are in the bottom bar; tap **More** for the rest.
 - In the Member, Staff and User directories, click a row to open the full profile. Actions such as Edit, Reset Password, Deactivate or Delete are at the bottom of the profile.
-- In other tables, such as Enquiries, use the **⋮** button at the end of a row for actions.
+- In other tables, click a row to open the full record. Its actions (for example Approve, Retry or Delete) are at the bottom of that box. Rows that can only be edited show a pencil icon instead.
 
 ## Running OxyFit on your own computer (trial or testing)
 

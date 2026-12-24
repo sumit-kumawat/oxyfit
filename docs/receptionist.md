@@ -45,7 +45,7 @@ Open **CRM & Enquiries → Enquiries & CRM**.
 
 1. Click **New Enquiry** when someone calls or walks in. Enter their name, phone, what they are interested in and a follow-up date.
 2. Move the enquiry through the stages as it progresses: **New**, **Follow-up**, **In Progress**, **Interested**, then **Converted** or **Lost**.
-3. When they join, use **⋮ → Convert** so their details carry over to the registration form.
+3. When they join, click the enquiry and choose **Convert** so their details carry over to the registration form.
 
 The tiles at the top count enquiries at each stage.
 

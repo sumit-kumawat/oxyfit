@@ -483,7 +483,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </a>
             <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">System Administration</div>
             <a href="#" data-tab="admin-settings" data-admin-sec="versions" id="nav-admin-versions-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">sell</span>
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">new_releases</span>
               <span class="truncate">Version & Releases</span>
             </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="exports" id="nav-admin-exports-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
@@ -820,7 +820,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div class="oxy-page-header">
           <div>
             <h2 class="oxy-page-title text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-violet-600">handshake</span><span>Enquiries &amp; CRM</span></h2>
-            <p class="oxy-page-sub text-xs text-slate-500">Lead pipeline: New → Follow-up → In Progress → Interested → Converted / Lost</p>
+            <p class="oxy-page-sub text-xs text-slate-500">Track every lead from first contact through follow-ups to a converted member.</p>
           </div>
           <div class="oxy-page-header-actions">
             <button type="button" onclick="loadEnquiries()" class="oxy-btn-refresh"><span class="material-symbols-outlined">refresh</span>Refresh</button>
@@ -1953,7 +1953,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-teal-600">apartment</span>
                   <span>Multi-Branch Management</span>
                 </h3>
-                <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete branches.</p>
+                <p class="text-xs text-slate-500">Add and edit branches, switch them on or off, and drag a branch to the top to make it the default.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" data-perm="branches:create" onclick="openAddRootBranchModal()" class="action-btn-write root-only-nav px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
@@ -1980,352 +1980,326 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <!-- Area 1: Branding & Config (ROOT only — hidden from Admin) -->
           <div id="admin-sec-branding" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
-                <span class="material-symbols-outlined text-red-600">tune</span>
-                <span>Branding & Application Configuration</span>
-              </h3>
+              <div class="min-w-0">
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">tune</span><span>Branding &amp; Application Configuration</span></h3>
+                <p class="text-xs text-slate-500">Your business details, wording, logos and how they appear across the app, receipts and ID cards.</p>
+              </div>
               <span id="branding-scope-badge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform / Tenant Scoped</span>
             </div>
-
-            <!-- White-label: Business Category & Terminology -->
-            <div id="admin-business-category-card" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h4 class="font-semibold text-slate-900 flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-sm text-violet-600">category</span>
-                    <span>Business Category &amp; White-Label Labels</span>
-                  </h4>
-                  <p class="text-[11px] text-slate-500">Sets industry modules and Member / Trainer / Branch terminology for this organisation.</p>
-                </div>
-                <button type="button" onclick="saveBusinessCategorySettings()" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-xl shadow transition">Save Category</button>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Business Category</label>
-                  <select id="cfg-business-category" class="w-full"></select>
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Member Label</label>
-                  <input type="text" id="cfg-term-member" class="w-full" placeholder="Member" maxlength="60" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Members (Plural)</label>
-                  <input type="text" id="cfg-term-member-plural" class="w-full" placeholder="Members" maxlength="60" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Staff / Trainer Label</label>
-                  <input type="text" id="cfg-term-staff" class="w-full" placeholder="Trainer" maxlength="60" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Branch Label</label>
-                  <input type="text" id="cfg-term-branch" class="w-full" placeholder="Branch" maxlength="60" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Currency Code</label>
-                  <input type="text" id="cfg-currency" class="w-full font-mono uppercase" placeholder="INR" maxlength="10" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Timezone</label>
-                  <input type="text" id="cfg-timezone" class="w-full font-mono" placeholder="Asia/Kolkata" maxlength="64" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Custom Domain (optional)</label>
-                  <input type="text" id="cfg-institution-domain" class="w-full font-mono" placeholder="club.yourdomain.com" maxlength="255" />
-                  <p class="text-[10px] text-slate-400 mt-1">When set, this host resolves branding for this organisation. Leave blank for default / shared hosting.</p>
+            <div class="oxy-cfg-layout text-xs">
+              <nav class="oxy-cfg-nav" id="branding-nav" aria-label="Branding sections">
+              <button type="button" data-cfg-tab="business" onclick="setBrandingTab('business')" class="active"><span class="material-symbols-outlined">storefront</span><span><strong>Business</strong><small>Type, wording &amp; region</small></span></button>
+              <button type="button" data-cfg-tab="identity" onclick="setBrandingTab('identity')"><span class="material-symbols-outlined">palette</span><span><strong>Brand identity</strong><small>Name, colour &amp; logos</small></span></button>
+              <button type="button" data-cfg-tab="links" onclick="setBrandingTab('links')"><span class="material-symbols-outlined">contact_page</span><span><strong>Links &amp; contact</strong><small>Receipts, footer &amp; legal</small></span></button>
+              <button type="button" data-cfg-tab="placement" onclick="setBrandingTab('placement')"><span class="material-symbols-outlined">view_quilt</span><span><strong>Logo placement</strong><small>Sidebar, login &amp; mobile</small></span></button>
+              <button type="button" data-cfg-tab="idcard" onclick="setBrandingTab('idcard')"><span class="material-symbols-outlined">badge</span><span><strong>ID cards</strong><small>Card design</small></span></button>
+              <button type="button" data-cfg-tab="portals" onclick="setBrandingTab('portals')"><span class="material-symbols-outlined">toggle_on</span><span><strong>Portals</strong><small>Public access</small></span></button>
+              </nav>
+              <div class="oxy-cfg-panels min-w-0">
+              <section data-cfg-panel="business" class="oxy-cfg-panel">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">storefront</span><div><h4>Business</h4><p>Tell OxyFit what kind of business you run and the words you use.</p></div></header>
+            <div id="admin-business-category-card" class="space-y-4 text-xs">
+              <div class="oxy-cfg-group">
+                <div class="oxy-cfg-group-head"><h5>Business type</h5><p>Choose the kind of business. OxyFit adjusts its default modules and wording to match.</p></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div class="sm:col-span-2"><label for="cfg-business-category" class="font-semibold text-slate-700 block mb-1">Business category</label><select id="cfg-business-category" class="w-full"></select></div>
                 </div>
               </div>
+              <div class="oxy-cfg-group">
+                <div class="oxy-cfg-group-head"><h5>Your wording</h5><p>The words members and staff see across the app, receipts and messages.</p></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-term-member" class="font-semibold text-slate-700 block mb-1">Member label</label><input type="text" id="cfg-term-member" class="w-full" placeholder="Member" maxlength="60" /></div>
+                    <div><label for="cfg-term-member-plural" class="font-semibold text-slate-700 block mb-1">Members (plural)</label><input type="text" id="cfg-term-member-plural" class="w-full" placeholder="Members" maxlength="60" /></div>
+                    <div><label for="cfg-term-staff" class="font-semibold text-slate-700 block mb-1">Staff / trainer label</label><input type="text" id="cfg-term-staff" class="w-full" placeholder="Trainer" maxlength="60" /></div>
+                    <div><label for="cfg-term-branch" class="font-semibold text-slate-700 block mb-1">Branch label</label><input type="text" id="cfg-term-branch" class="w-full" placeholder="Branch" maxlength="60" /></div>
+                </div>
+              </div>
+              <div class="oxy-cfg-group">
+                <div class="oxy-cfg-group-head"><h5>Region &amp; domain</h5><p>Currency and time zone for fees, receipts and schedules.</p></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-currency" class="font-semibold text-slate-700 block mb-1">Currency code</label><input type="text" id="cfg-currency" class="w-full" placeholder="INR" maxlength="10" /></div>
+                    <div><label for="cfg-timezone" class="font-semibold text-slate-700 block mb-1">Time zone</label><input type="text" id="cfg-timezone" class="w-full" placeholder="Asia/Kolkata" maxlength="64" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-institution-domain" class="font-semibold text-slate-700 block mb-1">Custom domain (optional)</label><input type="text" id="cfg-institution-domain" class="w-full" placeholder="club.yourdomain.com" maxlength="255" /><p class="text-[10px] text-slate-400 mt-1">When set, this address shows this organisation's branding. Leave blank for the shared address.</p></div>
+                </div>
+              </div>
+              <div class="oxy-cfg-savebar"><span>Business settings are saved separately from branding.</span><button type="button" onclick="saveBusinessCategorySettings()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Business Settings</button></div>
             </div>
-
-            <form id="admin-config-form" class="space-y-3 text-xs">
-              <div class="root-only-nav grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                <div class="sm:col-span-2 text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-sm">shield_lock</span>
-                  <span>Core Platform Branding</span>
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Core Application Title</label>
-                  <input type="text" id="cfg-app-title" class="w-full" maxlength="120" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Application Version (Central)</label>
-                  <input type="text" id="cfg-app-version" readonly class="w-full bg-slate-100 font-mono" title="Managed centrally via Version & Releases" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Core Platform Logo (Full Logo) — Upload or URL</label>
-                  <input type="text" id="cfg-logo-url" class="w-full" placeholder="assets/oxyfit-logo.png" />
-                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-logo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="logo" data-brand-target="cfg-logo-url" data-brand-preview="cfg-logo-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-logo-url" data-brand-preview="cfg-logo-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+              </section>
+              <form id="admin-config-form" class="text-xs">
+              <section data-cfg-panel="identity" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">palette</span><div><h4>Brand identity</h4><p>Your name, colour and logos.</p></div></header>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Name &amp; colour</h5><p>Shown in the sidebar, login page, receipts and emails.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="root-only-nav sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-app-title" class="font-semibold text-slate-700 block mb-1">Application title</label><input type="text" id="cfg-app-title" class="w-full" placeholder="" maxlength="120" /></div>
+                    <div><label for="cfg-app-version" class="font-semibold text-slate-700 block mb-1">Application version</label><input type="text" id="cfg-app-version" readonly class="w-full bg-slate-100 font-mono" title="Managed in Version &amp; Releases" /><p class="text-[10px] text-slate-400 mt-1">Updated automatically with each release.</p></div>
+                    </div>
+                    <div><label for="cfg-app-subtitle" class="font-semibold text-slate-700 block mb-1">Organisation name *</label><input type="text" id="cfg-app-subtitle" required class="w-full" maxlength="120" /></div>
+                    <div><label for="cfg-primary-color" class="font-semibold text-slate-700 block mb-1">Brand accent colour</label><div class="flex items-center gap-2"><input type="color" class="oxy-cfg-swatch" aria-label="Pick accent colour" oninput="document.getElementById('cfg-primary-color').value=this.value" /><input type="text" id="cfg-primary-color" value="#d90429" placeholder="#d90429" class="w-full font-mono" pattern="^#[0-9a-fA-F]{6}$" oninput="if(/^#[0-9a-fA-F]{6}$/.test(this.value))this.previousElementSibling.value=this.value" /></div></div>
                   </div>
                 </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Favicon — Upload or URL</label>
-                  <input type="text" id="cfg-favicon-url" class="w-full" placeholder="assets/oxyfit-icon.png" />
-                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-favicon-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-favicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="favicon" data-brand-target="cfg-favicon-url" data-brand-preview="cfg-favicon-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-favicon-url" data-brand-preview="cfg-favicon-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                <div class="root-only-nav">
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Logos &amp; images</h5><p>Upload images or paste a link. Use a transparent PNG for the best result.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-logo-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-logo-url" class="font-semibold text-slate-700 block">Full logo</label>
+                        <input type="text" id="cfg-logo-url" class="w-full" placeholder="assets/oxyfit-logo.png" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-logo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="logo" data-brand-target="cfg-logo-url" data-brand-preview="cfg-logo-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-logo-url" data-brand-preview="cfg-logo-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">Wide logo, PNG, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div>
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-app-icon-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-app-icon" class="font-semibold text-slate-700 block">Icon (app &amp; PWA)</label>
+                        <input type="text" id="cfg-app-icon" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-appicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="appicon" data-brand-target="cfg-app-icon" data-brand-preview="cfg-app-icon-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-app-icon" data-brand-preview="cfg-app-icon-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">Square, at least 192 px</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div>
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-favicon-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-favicon-url" class="font-semibold text-slate-700 block">Browser favicon</label>
+                        <input type="text" id="cfg-favicon-url" class="w-full" placeholder="assets/oxyfit-icon.png" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-favicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="favicon" data-brand-target="cfg-favicon-url" data-brand-preview="cfg-favicon-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-favicon-url" data-brand-preview="cfg-favicon-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">Square, 32–64 px</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-login-background-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-login-background-url" class="font-semibold text-slate-700 block">Login background</label>
+                        <input type="text" id="cfg-login-background-url" class="w-full" placeholder="assets/login-bg.jpg" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-loginbackground-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginbackground" data-brand-target="cfg-login-background-url" data-brand-preview="cfg-login-background-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-background-url" data-brand-preview="cfg-login-background-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">Landscape photo, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">App / PWA Icon (Icon-Only Logo) — Upload or URL</label>
-                  <input type="text" id="cfg-app-icon" class="w-full" placeholder="assets/oxyfit-icon.png" />
-                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-app-icon-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-appicon-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="appicon" data-brand-target="cfg-app-icon" data-brand-preview="cfg-app-icon-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-app-icon" data-brand-preview="cfg-app-icon-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                </div>
+              </section>
+              <section data-cfg-panel="links" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">contact_page</span><div><h4>Links &amp; contact</h4><p>How customers reach you, and the links in your footer.</p></div></header>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Receipts &amp; messages</h5><p>Printed on receipts and added to WhatsApp messages.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-receipt-header" class="font-semibold text-slate-700 block mb-1">Receipt header title</label><input type="text" id="cfg-receipt-header" class="w-full" placeholder="Your business name" maxlength="200" /></div>
+                    <div><label for="cfg-wa-signature" class="font-semibold text-slate-700 block mb-1">WhatsApp signature</label><input type="text" id="cfg-wa-signature" class="w-full" placeholder="— Team Peak Fitness" maxlength="200" /></div>
                   </div>
                 </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Footer Text</label>
-                  <input type="text" id="cfg-footer-text" class="w-full" maxlength="200" placeholder="OxyFit" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Footer Link URL</label>
-                  <input type="text" id="cfg-footer-link" class="w-full" placeholder="https://oxyfit.conzex.com" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Support Link URL</label>
-                  <input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/support.php" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Privacy Policy URL</label>
-                  <input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/privacy.php" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Terms of Service URL</label>
-                  <input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/terms.php" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Login Background Image — Upload or URL</label>
-                  <input type="text" id="cfg-login-background-url" class="w-full" placeholder="assets/login-bg.jpg" />
-                  <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-login-background-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-loginbackground-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginbackground" data-brand-target="cfg-login-background-url" data-brand-preview="cfg-login-background-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-background-url" data-brand-preview="cfg-login-background-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
+                <div class="root-only-nav">
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Contact details</h5><p>Shown on the login page, receipts and ID cards.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-contact-phone" class="font-semibold text-slate-700 block mb-1">Contact phone</label><input type="text" id="cfg-contact-phone" class="w-full" placeholder="e.g. +91 98765 43210" maxlength="40" /></div>
+                    <div><label for="cfg-contact-email" class="font-semibold text-slate-700 block mb-1">Contact email</label><input type="text" id="cfg-contact-email" class="w-full" placeholder="e.g. contact@yourbusiness.com" maxlength="160" /></div>
                   </div>
                 </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Contact Phone</label>
-                  <input type="text" id="cfg-contact-phone" class="w-full" maxlength="40" placeholder="e.g. +91 98765 43210" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Contact Email</label>
-                  <input type="text" id="cfg-contact-email" class="w-full" maxlength="160" placeholder="e.g. contact@yourbusiness.com" />
-                </div>
-                <div class="sm:col-span-2">
-                  <label class="font-semibold text-slate-700 block mb-1">Legal / Copyright Copy (footer, max 20000 chars)</label>
-                  <textarea id="cfg-legal-content" rows="3" class="w-full font-mono"></textarea>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Institution / Subtitle Name</label>
-                  <input type="text" id="cfg-app-subtitle" required class="w-full" maxlength="120" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Brand Accent Color</label>
-                  <input type="text" id="cfg-primary-color" value="#d90429" placeholder="#d90429" class="w-full font-mono" pattern="^#[0-9a-fA-F]{6}$" />
-                </div>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Receipt Header Title</label>
-                  <input type="text" id="cfg-receipt-header" placeholder="OXYFIT" class="w-full" maxlength="200" />
-                </div>
-                <div>
-                  <label class="font-semibold text-slate-700 block mb-1">WhatsApp Default Signature</label>
-                  <input type="text" id="cfg-wa-signature" placeholder="OxyFit" class="w-full" maxlength="200" />
-                </div>
-              </div>
-
-              <!-- Root-Only Section Branding & Visibility Controls -->
-              <div class="root-only-nav p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
-                <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-sm">palette</span>
-                  <span>Section Branding &amp; Visibility</span>
-                </div>
-                <p class="text-[10px] text-slate-500 -mt-2">Leave any override field blank to inherit the core value above. Toggles hide or show each element independently.</p>
-
-                <!-- Sidebar Header -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Sidebar Header</div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-logo" class="oxy-check" /> Show Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-title" class="oxy-check" /> Show Title</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-subtitle" class="oxy-check" /> Show Subtitle</label>
-                  </div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Full Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Icon Only</label>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Logo Override — Upload or URL</label>
-                    <input type="text" id="cfg-sidebar-logo-url" class="w-full" placeholder="inherit core logo" />
-                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-sidebar-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-sidebarlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="sidebarlogo" data-brand-target="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
-                  </div>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Title Override</label>
-                    <input type="text" id="cfg-sidebar-title" class="w-full" maxlength="120" placeholder="inherit core title" />
-                  </div>
-                  <div class="sm:col-span-2">
-                    <label class="font-semibold text-slate-700 block mb-1">Sidebar Subtitle Override</label>
-                    <input type="text" id="cfg-sidebar-subtitle" class="w-full" maxlength="120" placeholder="inherit footer text" />
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Footer &amp; legal links</h5><p>Links shown in the app footer and on the login page.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div><label for="cfg-footer-text" class="font-semibold text-slate-700 block mb-1">Footer text</label><input type="text" id="cfg-footer-text" class="w-full" placeholder="OxyFit" maxlength="200" /></div>
+                    <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="https://oxyfit.conzex.com" /></div>
+                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/support.php" /></div>
+                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/privacy.php" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/terms.php" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-legal-content" class="font-semibold text-slate-700 block mb-1">Copyright &amp; legal note</label><textarea id="cfg-legal-content" rows="3" class="w-full"></textarea><p class="text-[10px] text-slate-400 mt-1">Shown in the footer. Up to 20,000 characters.</p></div>
                   </div>
                 </div>
-
-                <!-- Login Page -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Login Page</div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-logo" class="oxy-check" /> Show Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-title" class="oxy-check" /> Show Title</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-subtitle" class="oxy-check" /> Show Subtitle</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-version" class="oxy-check" /> Show Version</label>
-                  </div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Full Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Icon Only</label>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Login Logo Override — Upload or URL</label>
-                    <input type="text" id="cfg-login-logo-url" class="w-full" placeholder="inherit app icon" />
-                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-login-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-loginlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginlogo" data-brand-target="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
-                  </div>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Login Title Override</label>
-                    <input type="text" id="cfg-login-title" class="w-full" maxlength="120" placeholder="inherit core title" />
-                  </div>
-                  <div class="sm:col-span-2">
-                    <label class="font-semibold text-slate-700 block mb-1">Login Subtitle Override</label>
-                    <input type="text" id="cfg-login-subtitle" class="w-full" maxlength="120" placeholder="inherit core subtitle" />
+                </div>
+              </section>
+              <section data-cfg-panel="placement" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">view_quilt</span><div><h4>Logo placement</h4><p>Choose what appears in the sidebar, on the login page and on phones.</p></div></header>
+                <p class="oxy-cfg-note">Leave an override blank to use the logo and title from Brand identity.</p>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Sidebar</h5><p>The logo block at the top of the menu.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-logo" class="oxy-check" /> Show logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-title" class="oxy-check" /> Show title</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-show-subtitle" class="oxy-check" /> Show subtitle</label>
+                    </div>
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Full logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-sidebar-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('sidebar', this)" /> Icon only</label>
+                    </div>
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-sidebar-logo-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-sidebar-logo-url" class="font-semibold text-slate-700 block">Sidebar logo override</label>
+                        <input type="text" id="cfg-sidebar-logo-url" class="w-full" placeholder="Uses the full logo" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-sidebarlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="sidebarlogo" data-brand-target="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-sidebar-logo-url" data-brand-preview="cfg-sidebar-logo-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">PNG, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div><label for="cfg-sidebar-title" class="font-semibold text-slate-700 block mb-1">Sidebar title override</label><input type="text" id="cfg-sidebar-title" class="w-full" placeholder="Uses the application title" maxlength="120" /></div>
+                    <div><label for="cfg-sidebar-subtitle" class="font-semibold text-slate-700 block mb-1">Sidebar subtitle override</label><input type="text" id="cfg-sidebar-subtitle" class="w-full" placeholder="Uses the footer text" maxlength="120" /></div>
                   </div>
                 </div>
-
-                <!-- Mobile Header -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Mobile Header</div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-logo" class="oxy-check" /> Show Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-title" class="oxy-check" /> Show Title</label>
-                  </div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Full Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Icon Only</label>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Mobile Logo Override — Upload or URL</label>
-                    <input type="text" id="cfg-mobile-logo-url" class="w-full" placeholder="inherit app icon" />
-                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-mobile-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-mobilelogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="mobilelogo" data-brand-target="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
-                  </div>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">Mobile Title Override</label>
-                    <input type="text" id="cfg-mobile-title" class="w-full" maxlength="120" placeholder="inherit core title" />
-                  </div>
-                </div>
-
-                <!-- ID Cards -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                  <div class="sm:col-span-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">ID Cards (Digital ID &amp; PNG Download)</div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-logo" class="oxy-check" /> Show Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-title" class="oxy-check" /> Show Title</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-branch" class="oxy-check" /> Show Branch</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-contact" class="oxy-check" /> Show Contact</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-qr" class="oxy-check" /> Show QR Code</label>
-                  </div>
-                  <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Full Logo</label>
-                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Icon Only</label>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Logo Override — Upload or URL</label>
-                    <input type="text" id="cfg-idcard-logo-url" class="w-full" placeholder="inherit core logo" />
-                    <div class="mt-1.5 flex items-center gap-2 flex-wrap">
-                    <img id="cfg-idcard-logo-preview" class="h-9 w-9 rounded-lg border border-slate-200 bg-white object-contain p-0.5" alt="Preview" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
-                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
-                      <span class="material-symbols-outlined text-sm">upload</span> Upload Image
-                      <input type="file" class="hidden brand-upload-input" id="cfg-idcardlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="idcardlogo" data-brand-target="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview" />
-                    </label>
-                    <button type="button" class="text-[10px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview">Reset</button>
-                    <span class="text-[9px] text-slate-400">PNG/JPG/WebP &le; 5MB</span>
-                  </div>
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Title Override</label>
-                    <input type="text" id="cfg-idcard-title" class="w-full" maxlength="120" placeholder="inherit core title" />
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Contact Phone Override</label>
-                    <input type="text" id="cfg-idcard-contact-phone" class="w-full" maxlength="40" placeholder="inherit contact phone" />
-                  </div>
-                  <div>
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Contact Email Override</label>
-                    <input type="text" id="cfg-idcard-contact-email" class="w-full" maxlength="160" placeholder="inherit contact email" />
-                  </div>
-                  <div class="sm:col-span-2">
-                    <label class="font-semibold text-slate-700 block mb-1">ID Card Footer Note (next to QR)</label>
-                    <input type="text" id="cfg-idcard-footer-note" class="w-full" maxlength="200" placeholder="Scan QR to verify authenticity" />
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Login page</h5><p>What people see before they sign in.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-logo" class="oxy-check" /> Show logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-title" class="oxy-check" /> Show title</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-subtitle" class="oxy-check" /> Show subtitle</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-show-version" class="oxy-check" /> Show version</label>
+                    </div>
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Full logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-login-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('login', this)" /> Icon only</label>
+                    </div>
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-login-logo-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-login-logo-url" class="font-semibold text-slate-700 block">Login logo override</label>
+                        <input type="text" id="cfg-login-logo-url" class="w-full" placeholder="Uses the icon" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-loginlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="loginlogo" data-brand-target="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-login-logo-url" data-brand-preview="cfg-login-logo-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">PNG, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div><label for="cfg-login-title" class="font-semibold text-slate-700 block mb-1">Login title override</label><input type="text" id="cfg-login-title" class="w-full" placeholder="Uses the application title" maxlength="120" /></div>
+                    <div><label for="cfg-login-subtitle" class="font-semibold text-slate-700 block mb-1">Login subtitle override</label><input type="text" id="cfg-login-subtitle" class="w-full" placeholder="Uses the organisation name" maxlength="120" /></div>
                   </div>
                 </div>
-              </div>
-
-              <div class="pt-2">
-                <button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow transition">Save Branding Configuration</button>
-              </div>
-            </form>
-
-            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-4">
-              <label for="cfg-belt-exam-enabled" class="cursor-pointer min-w-0">
-                <h4 class="font-semibold text-xs text-slate-900" data-term="exam" data-term-tpl="{term} Portal Visibility &amp; Access">Exam Portal Visibility &amp; Access</h4>
-                <p class="text-[11px] text-slate-500">Controls both login link visibility and backend direct access to /belt-exam</p>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Mobile header</h5><p>The top bar on phones.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-logo" class="oxy-check" /> Show logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-show-title" class="oxy-check" /> Show title</label>
+                    </div>
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Full logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-mobile-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('mobile', this)" /> Icon only</label>
+                    </div>
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-mobile-logo-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-mobile-logo-url" class="font-semibold text-slate-700 block">Mobile logo override</label>
+                        <input type="text" id="cfg-mobile-logo-url" class="w-full" placeholder="Uses the icon" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-mobilelogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="mobilelogo" data-brand-target="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-mobile-logo-url" data-brand-preview="cfg-mobile-logo-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">PNG, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div class="sm:col-span-2"><label for="cfg-mobile-title" class="font-semibold text-slate-700 block mb-1">Mobile title override</label><input type="text" id="cfg-mobile-title" class="w-full" placeholder="Uses the application title" maxlength="120" /></div>
+                  </div>
+                </div>
+              </section>
+              <section data-cfg-panel="idcard" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">badge</span><div><h4>ID cards</h4><p>How digital ID cards look for members and staff.</p></div></header>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Card design</h5><p>Applies to member and staff cards, previews and PNG downloads.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-logo" class="oxy-check" /> Show logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-title" class="oxy-check" /> Show title</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-branch" class="oxy-check" /> Show branch</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-contact" class="oxy-check" /> Show contact</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-show-qr" class="oxy-check" /> Show QR code</label>
+                    </div>
+                    <div class="sm:col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-full" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Full logo</label>
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-idcard-logo-icon-only" class="oxy-check" onchange="syncLogoDisplayMode('idcard', this)" /> Icon only</label>
+                    </div>
+                    <div class="sm:col-span-2">
+                    <div class="oxy-cfg-upload">
+                      <img id="cfg-idcard-logo-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                      <div class="min-w-0 flex-1 space-y-1.5">
+                        <label for="cfg-idcard-logo-url" class="font-semibold text-slate-700 block">Card logo override</label>
+                        <input type="text" id="cfg-idcard-logo-url" class="w-full" placeholder="Uses the full logo" />
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                            <span class="material-symbols-outlined text-sm">upload</span> Upload
+                            <input type="file" class="hidden brand-upload-input" id="cfg-idcardlogo-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="idcardlogo" data-brand-target="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview" />
+                          </label>
+                          <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-idcard-logo-url" data-brand-preview="cfg-idcard-logo-preview">Reset</button>
+                          <span class="text-[10px] text-slate-400">PNG, JPG or WebP up to 5 MB</span>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
+                    <div><label for="cfg-idcard-title" class="font-semibold text-slate-700 block mb-1">Card title override</label><input type="text" id="cfg-idcard-title" class="w-full" placeholder="Uses the application title" maxlength="120" /></div>
+                    <div><label for="cfg-idcard-contact-phone" class="font-semibold text-slate-700 block mb-1">Card phone override</label><input type="text" id="cfg-idcard-contact-phone" class="w-full" placeholder="Uses the contact phone" maxlength="40" /></div>
+                    <div><label for="cfg-idcard-contact-email" class="font-semibold text-slate-700 block mb-1">Card email override</label><input type="text" id="cfg-idcard-contact-email" class="w-full" placeholder="Uses the contact email" maxlength="160" /></div>
+                    <div><label for="cfg-idcard-footer-note" class="font-semibold text-slate-700 block mb-1">Footer note (next to QR)</label><input type="text" id="cfg-idcard-footer-note" class="w-full" placeholder="Scan QR to verify authenticity" maxlength="200" /></div>
+                  </div>
+                </div>
+              </section>
+                <div class="oxy-cfg-savebar hidden" id="branding-savebar"><span>Saves brand identity, links, logo placement and ID card settings.</span><button type="submit" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Branding</button></div>
+              </form>
+              <section data-cfg-panel="portals" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">toggle_on</span><div><h4>Portals</h4><p>Control public pages linked from the login screen.</p></div></header>
+            <div class="oxy-cfg-group">
+              <div class="oxy-cfg-group-head"><h5 data-term="exam" data-term-tpl="{term} portal">Exam portal</h5><p>Show or hide the public exam application link on the login page. When off, the portal address is also blocked.</p></div>
+              <label for="cfg-belt-exam-enabled" class="flex items-center justify-between gap-4 p-3.5 bg-white border border-slate-200 rounded-xl cursor-pointer">
+                <span class="min-w-0"><span class="block font-semibold text-slate-900">Portal enabled</span><span class="block text-[11px] text-slate-500">Changes apply straight away.</span></span>
+                <input type="checkbox" id="cfg-belt-exam-enabled" onchange="toggleBeltExamActivation(this.checked)" class="oxy-check shrink-0" />
               </label>
-              <label for="cfg-belt-exam-enabled" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
-                <input type="checkbox" id="cfg-belt-exam-enabled" onchange="toggleBeltExamActivation(this.checked)" class="oxy-check" />
-                <span class="text-[11px] font-semibold text-slate-700">Enabled</span>
-              </label>
+            </div>
+              </section>
+              </div>
             </div>
           </div>
 
@@ -2479,9 +2453,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-bold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-amber-600">verified_user</span>
-                  <span>RBAC Policy Management</span>
+                  <span>Roles &amp; Permissions</span>
                 </h3>
-                <p class="text-xs text-slate-500">Single-click permission toggles with full descriptive names and instant server persistence.</p>
+                <p class="text-xs text-slate-500">Choose what each role can see and do. Changes are saved as soon as you toggle them.</p>
               </div>
               <div class="flex items-center gap-2">
                 <span id="rbac-scope-badge" class="text-[11px] bg-amber-50 text-amber-800 font-semibold px-2.5 py-1 rounded-full border border-amber-200">Global / Tenant Scope</span>
@@ -2588,9 +2562,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-blue-600">mail</span>
-                <span>SMTP Email Configuration & Profiles</span>
+                <span>Email &amp; SMTP Configuration</span>
               </h3>
-              <span class="text-[11px] text-slate-400 font-medium">Real socket SMTP client with TLS/SSL & branch profile support</span>
+              <p class="text-[11px] text-slate-500">Connect your mail server so receipts, password resets and notices are delivered by email. Branches can use their own sender profile.</p>
             </div>
 
             <div class="flex items-center gap-2 flex-wrap text-xs">
@@ -2641,7 +2615,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-emerald-600">chat</span>
                   <span>WhatsApp Integration & Configuration</span>
                 </h3>
-                <p class="text-[11px] text-slate-500">Tenant-isolated WhatsApp delivery: Official Meta Cloud API or Direct WhatsApp Web QR connection</p>
+                <p class="text-[11px] text-slate-500">Send reminders and receipts on WhatsApp through the official Meta Cloud API or by linking a phone with a QR code.</p>
               </div>
               <span id="wa-connection-badge" class="status-badge status-unmarked">Not Checked</span>
             </div>
@@ -2702,10 +2676,16 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   </div>
                   <button type="button" onclick="requestWhatsAppQr()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shrink-0">Generate QR Code</button>
                 </div>
-                <div id="wa-qr-connected-info" class="p-3.5 bg-white border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connection</span><strong id="wa-qr-device-name" class="text-slate-900">Not linked</strong></div>
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-in account</span><strong id="wa-qr-account-name" class="text-slate-900">—</strong></div>
-                  <div><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">—</strong></div>
+                <div id="wa-qr-connected-info" class="p-3.5 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 min-w-0">
+                    <div class="min-w-0"><span class="text-[10px] font-semibold uppercase text-slate-400 block">Connection</span><strong id="wa-qr-device-name" class="text-slate-900">Not linked</strong></div>
+                    <div class="min-w-0"><span class="text-[10px] font-semibold uppercase text-slate-400 block">Logged-in account</span><strong id="wa-qr-account-name" class="text-slate-900 truncate block">—</strong></div>
+                    <div class="min-w-0"><span class="text-[10px] font-semibold uppercase text-slate-400 block">Phone number</span><strong id="wa-qr-account-phone" class="font-mono text-emerald-700">—</strong></div>
+                  </div>
+                  <div class="flex items-center gap-2 sm:shrink-0">
+                    <button type="button" onclick="disconnectWhatsApp(false)" class="oxy-icon-btn is-danger" title="Remove connection" aria-label="Remove connection"><span class="material-symbols-outlined">link_off</span></button>
+                    <button type="button" id="btn-wa-logout-all" onclick="disconnectWhatsApp(true)" class="oxy-icon-btn is-danger" title="Log out all linked devices" aria-label="Log out all linked devices"><span class="material-symbols-outlined">logout</span></button>
+                  </div>
                 </div>
                 <div id="wa-qr-display-box" class="hidden p-4 bg-white border border-slate-200 rounded-xl flex flex-col items-center gap-2"></div>
                 <div id="wa-qr-bridge-hint" class="hidden p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 space-y-1"></div>
@@ -2723,13 +2703,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <span class="material-symbols-outlined text-sm">verified</span>
                     <span>Verify / Reconnect</span>
                   </button>
-                  <button type="button" onclick="disconnectWhatsApp(false)" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
+                  <button type="button" id="btn-wa-remove-meta" onclick="disconnectWhatsApp(false)" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-sm">link_off</span>
                     <span>Remove Connection</span>
-                  </button>
-                  <button type="button" id="btn-wa-logout-all" onclick="disconnectWhatsApp(true)" class="px-4 py-2 bg-white hover:bg-red-50 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
-                    <span class="material-symbols-outlined text-sm">devices_off</span>
-                    <span>Log Out All Devices</span>
                   </button>
                 </div>
                 <button type="submit" class="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow">Save WhatsApp Config</button>
@@ -2758,9 +2734,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-indigo-600">article</span>
-                  <span>Dynamic Multi-Channel Message Templates</span>
+                  <span>Message Templates</span>
                 </h3>
-                <p class="text-[11px] text-slate-500">Customise Email & WhatsApp templates with dynamic variables in a focused lightbox editor.</p>
+                <p class="text-[11px] text-slate-500">Edit the wording of every email and WhatsApp message. Placeholders such as the member name are filled in automatically.</p>
               </div>
               <button type="button" data-perm="communications:configure" onclick="openTemplateEditorModal(null)" class="action-btn-write px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5 shrink-0">
                 <span class="material-symbols-outlined text-sm">add_circle</span>
@@ -2790,9 +2766,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-rose-600">notifications_active</span>
-                  <span>Centralised Notification Management</span>
+                  <span>Notification Center</span>
                 </h3>
-                <p class="text-[11px] text-slate-500">Mandatory WhatsApp + Optional Email delivery tracking, failure alerts & one-click retries.</p>
+                <p class="text-[11px] text-slate-500">See every message sent to members and staff, check delivery status and retry failed messages.</p>
               </div>
               <div class="flex items-center gap-2">
                 <button type="button" onclick="openGlobalNotificationsModal('bulk')" class="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl flex items-center gap-1">
@@ -2844,9 +2820,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-cyan-600">account_tree</span>
-                  <span>Workflow Automation & Scheduled Follow-Ups</span>
+                  <span>Workflow Automation</span>
                 </h3>
-                <p class="text-[11px] text-slate-500">Automated triggers for Admissions, Attendance, Fee Collection & Examinations with duplicate prevention.</p>
+                <p class="text-[11px] text-slate-500">Automatic follow-ups for admissions, attendance, fee reminders and exams, sent once per event.</p>
               </div>
               <div class="flex items-center gap-2">
                 <button type="button" data-perm="workflows:manage" onclick="openWorkflowEditorModal()" class="action-btn-write px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-xl shadow flex items-center gap-1.5">
@@ -2955,19 +2931,67 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div id="admin-sec-plans" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3">
               <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">sell</span><span>Plans &amp; Fees</span></h3>
-              <p class="text-xs text-slate-500">Standard membership charges for new registrations. Individual members can still be given a custom monthly fee.</p>
+              <p class="text-xs text-slate-500">Standard prices for new registrations. You can still give any member a custom monthly fee from their profile.</p>
             </div>
             <form id="plan-fees-form" class="space-y-4 text-xs" onsubmit="event.preventDefault(); savePlanFees();">
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div><label for="fee-regFee" class="text-slate-700 block mb-1 font-semibold">Registration Fee</label><input type="number" id="fee-regFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
-                <div><label for="fee-uniformFee" class="text-slate-700 block mb-1 font-semibold">Joining Kit Fee</label><input type="number" id="fee-uniformFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
-                <div><label for="fee-monthlyFee" class="text-slate-700 block mb-1 font-semibold">Monthly Plan</label><input type="number" id="fee-monthlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
-                <div><label for="fee-quarterlyFee" class="text-slate-700 block mb-1 font-semibold">Quarterly Plan (3 months)</label><input type="number" id="fee-quarterlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
-                <div><label for="fee-halfYearlyFee" class="text-slate-700 block mb-1 font-semibold">Half-Yearly Plan (6 months)</label><input type="number" id="fee-halfYearlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
-                <div><label for="fee-yearlyFee" class="text-slate-700 block mb-1 font-semibold">Yearly Plan (12 months)</label><input type="number" id="fee-yearlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+              <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
+                <div class="space-y-4 min-w-0">
+                  <div class="oxy-cfg-group">
+                    <div class="oxy-cfg-group-head"><h5>One-time charges</h5><p>Collected once when a member joins. Leave at 0 if you don't charge them.</p></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div><label for="fee-regFee" class="font-semibold text-slate-700 block mb-1">Registration fee</label><div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-regFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div></div>
+                      <div><label for="fee-uniformFee" class="font-semibold text-slate-700 block mb-1">Joining kit fee</label><div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-uniformFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div></div>
+                    </div>
+                  </div>
+                  <div class="oxy-cfg-group">
+                    <div class="oxy-cfg-group-head"><h5>Membership plans</h5><p>Set a price for each billing cycle you offer. A plan at 0 is hidden from the registration form.</p></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="oxy-plan-card" data-plan-card="monthlyFee" data-months="1">
+                    <div class="flex items-start justify-between gap-2">
+                      <div><h5>Monthly</h5><p>Billed every month</p></div>
+                      <span class="oxy-plan-state" data-plan-state></span>
+                    </div>
+                    <label for="fee-monthlyFee" class="sr-only">Monthly price</label>
+                    <div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-monthlyFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div>
+                    <div class="oxy-plan-meta" data-plan-meta>&nbsp;</div>
+                  </div>
+                  <div class="oxy-plan-card" data-plan-card="quarterlyFee" data-months="3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div><h5>Quarterly</h5><p>Billed every 3 months</p></div>
+                      <span class="oxy-plan-state" data-plan-state></span>
+                    </div>
+                    <label for="fee-quarterlyFee" class="sr-only">Quarterly price</label>
+                    <div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-quarterlyFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div>
+                    <div class="oxy-plan-meta" data-plan-meta>&nbsp;</div>
+                  </div>
+                  <div class="oxy-plan-card" data-plan-card="halfYearlyFee" data-months="6">
+                    <div class="flex items-start justify-between gap-2">
+                      <div><h5>Half-yearly</h5><p>Billed every 6 months</p></div>
+                      <span class="oxy-plan-state" data-plan-state></span>
+                    </div>
+                    <label for="fee-halfYearlyFee" class="sr-only">Half-yearly price</label>
+                    <div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-halfYearlyFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div>
+                    <div class="oxy-plan-meta" data-plan-meta>&nbsp;</div>
+                  </div>
+                  <div class="oxy-plan-card" data-plan-card="yearlyFee" data-months="12">
+                    <div class="flex items-start justify-between gap-2">
+                      <div><h5>Yearly</h5><p>Billed once a year</p></div>
+                      <span class="oxy-plan-state" data-plan-state></span>
+                    </div>
+                    <label for="fee-yearlyFee" class="sr-only">Yearly price</label>
+                    <div class="oxy-money-input"><span data-cur-symbol>₹</span><input type="number" id="fee-yearlyFee" min="0" step="0.01" placeholder="0" class="w-full" oninput="updatePlanFeePreview()" /></div>
+                    <div class="oxy-plan-meta" data-plan-meta>&nbsp;</div>
+                  </div>
+                    </div>
+                  </div>
+                </div>
+                <aside class="oxy-cfg-group xl:sticky xl:top-2" aria-live="polite">
+                  <div class="oxy-cfg-group-head"><h5>What a new member pays</h5><p>First payment on each plan, including one-time charges.</p></div>
+                  <ul id="plan-fee-preview" class="space-y-2"></ul>
+                  <p class="text-[10px] text-slate-400">Tax is applied on receipts according to Tax &amp; Legal settings.</p>
+                </aside>
               </div>
-              <p class="text-[11px] text-slate-500">A plan set to 0 is hidden from the registration form.</p>
-              <div class="flex justify-end"><button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Plan Fees</button></div>
+              <div class="oxy-cfg-savebar"><span>Changes apply to new registrations and renewals from now on.</span><button type="submit" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Plans &amp; Fees</button></div>
             </form>
           </div>
 
@@ -3091,62 +3115,42 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
             <div id="pv-block-orders" class="space-y-3">
               <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
-                <h4 class="pv-block-title font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">payments</span><span>Payments to verify</span></h4>
-                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-                  <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
+                <p id="pv-summary" class="text-xs text-slate-500">Members can pay a different amount only after an administrator or manager approves a partial request. Approvals last 7 days.</p>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2 md:shrink-0">
+                  <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" aria-label="Status" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
                     <option value="all" selected>All Status</option>
-                    <option value="pending">Pending Verification</option>
-                    <option value="paid">Approved</option>
-                    <option value="failed">Rejected</option>
+                    <option value="pending">Awaiting Decision</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected / Declined</option>
                     <option value="expired">Expired</option>
                   </select>
-                  <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
-                    <option value="all" selected>All Providers</option>
+                  <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" aria-label="Payment method" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
+                    <option value="all" selected>All Methods</option>
                     <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
                     <option value="upi">UPI Only</option>
                     <option value="netbanking">Net Banking Only</option>
                     <option value="bank_transfer">Bank Transfer Only</option>
                     <option value="gateway">Online Gateway</option>
                   </select>
-                  <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
+                  <button type="button" onclick="loadAdminPaymentOrders()" class="oxy-btn oxy-btn-dark"><span class="material-symbols-outlined">refresh</span>Refresh</button>
                 </div>
               </div>
               <div class="table-scroll-container border border-slate-200 rounded-xl">
                 <table class="oxy-data-table w-full text-left">
                   <thead>
                     <tr>
-                      <th>Order ID</th>
+                      <th>Type</th>
                       <th>Member</th>
                       <th>Branch</th>
-                      <th>Method</th>
                       <th>Amount</th>
-                      <th>UTR / Payer UPI</th>
+                      <th>Method / Reason</th>
+                      <th>Reference</th>
                       <th>Submitted</th>
                       <th>Status</th>
                       <th class="text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
-                </table>
-              </div>
-            </div>
-            <div id="admin-partial-requests" class="hidden space-y-3">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <h4 class="pv-block-title font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">call_split</span><span>Partial payment requests</span></h4>
-                  <p class="text-xs text-slate-500">Members can pay a different amount only after an administrator or manager approves it. Approvals last 7 days.</p>
-                </div>
-                <select id="admin-partial-status-filter" onchange="loadAdminPartialRequests()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
-                  <option value="all" selected>All Status</option>
-                  <option value="requested">Awaiting Decision</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Declined</option>
-                </select>
-              </div>
-              <div class="table-scroll-container border border-slate-200 rounded-xl">
-                <table class="oxy-data-table w-full text-left">
-                  <thead><tr><th>Member</th><th>Amount</th><th>Reason</th><th>Requested</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
-                  <tbody id="admin-partial-requests-body" class="divide-y divide-slate-100"></tbody>
                 </table>
               </div>
             </div>
@@ -3355,7 +3359,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-teal-600">download</span>
                   <span>Data Export Center</span>
                 </h3>
-                <p class="text-xs text-slate-500">RBAC and branch-scoped CSV, Excel, and PDF data exports in a unified table.</p>
+                <p class="text-xs text-slate-500">Download members, attendance, finance and other records as CSV, Excel or PDF for the branches you can access.</p>
               </div>
               <div id="root-full-db-export-bar" class="root-only-nav flex items-center gap-2 flex-wrap">
                 <span class="text-[11px] font-semibold text-red-700 uppercase">Full Database:</span>
@@ -4267,12 +4271,15 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: RESET PASSWORD -->
   <div id="reset-password-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">lock_reset</span><span>Change Account Password</span></h3>
-        <button id="close-reset-pass-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-amber-600 text-xl">lock_reset</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Change Account Password</h3><p class="text-xs text-slate-500">Choose a strong password you have not used before</p></div>
+        </div>
+        <button type="button" id="close-reset-pass-modal" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <form id="reset-password-form" class="space-y-3.5 text-xs">
+      <form id="reset-password-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
         <div><label class="font-semibold text-slate-700 block mb-1">Current Password *</label><input type="password" id="reset-old-pass" required class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">New Password *</label><input type="password" id="reset-new-pass" required minlength="6" autocomplete="new-password" placeholder="Min. 6 chars with upper, lower &amp; a number" class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Confirm New Password *</label><input type="password" id="reset-confirm-pass" required class="w-full" /></div>
@@ -4288,21 +4295,25 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM (available on login screen for alerts/confirmations) -->
   <div id="oxyfit-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box relative">
-      <div class="flex items-start gap-4">
-        <div id="lb-icon-box" class="w-12 h-12 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-          <span class="material-symbols-outlined text-2xl" id="lb-icon">info</span>
+    <div data-lb-panel class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box relative">
+      <div class="oxy-modal-head p-5 bg-slate-50 flex items-center justify-between gap-3 border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="lb-icon-box" class="oxy-modal-icon text-red-600"><span class="material-symbols-outlined text-xl" id="lb-icon">info</span></span>
+          <div class="min-w-0">
+            <h3 class="font-semibold text-base text-slate-900 truncate" id="lb-title">System Message</h3>
+            <p class="text-xs text-slate-500 hidden" id="lb-subtitle"></p>
+          </div>
         </div>
-        <div class="space-y-1 overflow-hidden flex-1">
-          <h3 class="font-extrabold text-base text-slate-900 tracking-tight" id="lb-title">System Message</h3>
-          <p class="text-xs text-slate-600 font-medium leading-relaxed" id="lb-message">Notification details...</p>
-        </div>
+        <button type="button" id="lb-btn-close" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 shrink-0"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <div id="lb-fields-container" class="hidden space-y-3 pt-2"></div>
-      <div id="lb-error-box" class="hidden p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl"></div>
-      <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 text-xs font-bold" id="lb-actions">
-        <button id="lb-btn-cancel" type="button" class="hidden px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl">Cancel</button>
-        <button id="lb-btn-confirm" type="button" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg shadow flex items-center gap-1.5">
+      <div class="p-5 overflow-y-auto flex-1 min-h-0 space-y-3.5 text-xs" id="lb-body">
+        <div class="text-xs text-slate-600 leading-relaxed" id="lb-message">Notification details...</div>
+        <div id="lb-fields-container" class="hidden grid grid-cols-1 gap-3.5"></div>
+        <div id="lb-error-box" class="hidden p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl"></div>
+      </div>
+      <div class="oxy-modal-foot px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0" id="lb-actions">
+        <button id="lb-btn-cancel" type="button" class="hidden oxy-btn oxy-btn-secondary">Cancel</button>
+        <button id="lb-btn-confirm" type="button" class="oxy-btn oxy-btn-primary">
           <span id="lb-confirm-text">OK</span>
         </button>
       </div>
@@ -4350,31 +4361,32 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: USER PROFILE -->
   <div id="user-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-extrabold text-lg text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">account_circle</span><span>User Profile</span></h3>
-        <button id="close-user-profile-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
-      </div>
-      <div class="flex items-center gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
-        <div class="w-12 h-12 rounded-xl bg-red-100 text-red-600 font-extrabold flex items-center justify-center border border-red-200 shrink-0"><span class="material-symbols-outlined text-2xl">person</span></div>
-        <div class="overflow-hidden space-y-1">
-          <h4 class="font-extrabold text-base text-slate-900" id="prof-display-name">User Name</h4>
-          <div class="text-xs font-mono font-bold text-slate-500" id="prof-display-username">@username</div>
-          <span id="prof-role-badge" class="role-badge role-admin">ADMIN</span>
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">account_circle</span>
+          <div><h3 class="font-semibold text-base text-slate-900">My Profile</h3><p class="text-xs text-slate-500">Your name and email shown across the workspace</p></div>
         </div>
+        <button type="button" id="close-user-profile-modal" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <form id="user-profile-form" class="space-y-3 text-xs">
-        <div><label class="font-semibold text-slate-700 block mb-1">Full Name</label><input type="text" id="prof-input-name" required class="w-full font-bold" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Email Address</label><input type="email" id="prof-input-email" required class="w-full" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Username</label><input type="text" id="prof-input-username" readonly class="w-full font-mono bg-slate-100" /></div>
-        <div class="pt-2 flex items-center justify-between gap-2">
-          <button type="button" onclick="closeSpecificModal('user-profile-modal'); triggerLogout();" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold rounded-xl flex items-center gap-1">
+      <form id="user-profile-form" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div class="sm:col-span-2 flex items-center gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+          <div class="w-11 h-11 rounded-xl bg-red-100 text-red-600 flex items-center justify-center border border-red-200 shrink-0"><span class="material-symbols-outlined text-2xl">person</span></div>
+          <div class="min-w-0 space-y-1">
+            <h4 class="font-semibold text-sm text-slate-900 truncate" id="prof-display-name">User Name</h4>
+            <div class="flex items-center gap-2 flex-wrap"><span class="text-[11px] font-mono text-slate-500" id="prof-display-username">@username</span><span id="prof-role-badge" class="role-badge role-admin">ADMIN</span></div>
+          </div>
+        </div>
+        <div><label for="prof-input-name" class="font-semibold text-slate-700 block mb-1">Full Name *</label><input type="text" id="prof-input-name" required class="w-full" /></div>
+        <div><label for="prof-input-email" class="font-semibold text-slate-700 block mb-1">Email Address *</label><input type="email" id="prof-input-email" required class="w-full" /></div>
+        <div class="sm:col-span-2 flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeSpecificModal('user-profile-modal'); triggerLogout();" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
             <span class="material-symbols-outlined text-sm">logout</span>
             <span>Sign Out</span>
           </button>
           <div class="flex gap-2">
-            <button type="button" id="btn-cancel-profile" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
-            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow">Save Profile</button>
+            <button type="button" id="btn-cancel-profile" class="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl">Cancel</button>
+            <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">save</span><span>Save Profile</span></button>
           </div>
         </div>
       </form>
@@ -4532,13 +4544,16 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: PAYMENT RECEIPT -->
   <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[95vh] overflow-y-auto modal-box">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Receipt</span></h3>
-        <button id="close-receipt-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+    <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-emerald-600 text-xl">receipt_long</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Payment Receipt</h3><p class="text-xs text-slate-500">Download, print or send this receipt to the member</p></div>
+        </div>
+        <button type="button" id="close-receipt-modal" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <div id="receipt-card-wrapper"></div>
-      <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100 text-xs font-medium [&>button]:flex-1 [&>button]:min-w-[120px]">
+      <div id="receipt-card-wrapper" class="p-5 overflow-y-auto min-h-0"></div>
+      <div class="px-5 py-4 flex flex-wrap gap-2 border-t border-slate-100 text-xs font-medium shrink-0 [&>button]:flex-1 [&>button]:min-w-[120px]">
         <button id="btn-download-receipt-pdf" class="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">download</span><span>Download PDF</span></button>
         <button id="btn-print-receipt" class="py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">print</span><span>Print</span></button>
         <button id="btn-send-whatsapp" class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">chat</span><span>WhatsApp</span></button>
@@ -4666,12 +4681,15 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: HOLIDAY NOTICE -->
   <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-amber-600">beach_access</span><span>Send Holiday Notice</span></h3>
-        <button onclick="closeHolidayNoticeModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-amber-600 text-xl">beach_access</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Send Holiday Notice</h3><p class="text-xs text-slate-500">Tell members about a closure by email and WhatsApp</p></div>
+        </div>
+        <button type="button" onclick="closeHolidayNoticeModal()" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <form id="holiday-notice-form" class="space-y-3.5 text-xs">
+      <form id="holiday-notice-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
         <div><label class="font-semibold text-slate-700 block mb-1">Holiday Title *</label><input type="text" id="holiday-name-input" required class="w-full" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Holiday Date *</label><input type="date" id="holiday-date-input" required class="w-full font-bold" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Notes</label><textarea id="holiday-notes-input" rows="2" class="w-full"></textarea></div>
@@ -4685,12 +4703,15 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <!-- MODAL: STAFF SALARY INVOICE -->
   <div id="staff-invoice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
-    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 modal-box">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-blue-600">receipt_long</span><span>Generate Staff Salary Invoice</span></h3>
-        <button onclick="closeStaffInvoiceModal()" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
+      <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-red-600 text-xl">receipt_long</span>
+          <div><h3 class="font-semibold text-base text-slate-900">Generate Salary Payslip</h3><p class="text-xs text-slate-500">Record a salary payment and create the payslip</p></div>
+        </div>
+        <button type="button" onclick="closeStaffInvoiceModal()" aria-label="Close" class="p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700"><span class="material-symbols-outlined">close</span></button>
       </div>
-      <form id="staff-invoice-form" class="space-y-3.5 text-xs">
+      <form id="staff-invoice-form" class="p-5 overflow-y-auto space-y-3.5 text-xs">
         <input type="hidden" id="staff-invoice-user-id" />
         <div><label class="font-semibold text-slate-700 block mb-1">Staff Member</label><input type="text" id="staff-invoice-name" readonly class="w-full bg-slate-100 font-bold" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Staff ID</label><input type="text" id="staff-invoice-id" readonly class="w-full bg-slate-100 font-mono font-bold text-blue-600" /></div>

@@ -171,6 +171,7 @@ function runDatabaseMigrations(PDO $pdo) {
         ['users', 'retiredBy', 'VARCHAR(100) NULL'],
         ['users', 'linkedStudentId', 'VARCHAR(50) NULL'],
         ['users', 'approvalStatus', 'VARCHAR(30) DEFAULT \'approved\''],
+        ['users', 'signupSource', 'VARCHAR(30) NULL'],
         ['users', 'approvedBy', 'VARCHAR(100) NULL'],
         ['users', 'approvedAt', 'VARCHAR(100) NULL'],
         ['users', 'rejectedBy', 'VARCHAR(100) NULL'],
@@ -630,6 +631,13 @@ function seedDefaultSystemData(PDO $pdo) {
         try {
             $pdo->exec("UPDATE users SET approvalStatus = 'approved' WHERE approvalStatus IS NULL OR TRIM(approvalStatus) = ''");
         } catch (Throwable $e2) {}
+        // Record how each account was created so only public self-sign-ups appear in Member Approvals.
+        try {
+            $pdo->exec("UPDATE users SET signupSource = 'google' WHERE signupSource IS NULL AND EXISTS (SELECT 1 FROM user_approval_events e WHERE e.userId = users.id AND e.action = 'registered')");
+            $pdo->exec("UPDATE users SET signupSource = 'oidc' WHERE signupSource IS NULL AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.entityId = users.id AND a.action = 'oidc_member_provisioned')");
+            $pdo->exec("UPDATE users SET signupSource = 'self' WHERE signupSource IS NULL AND LOWER(COALESCE(approvalStatus, '')) IN ('pending', 'rejected')");
+            $pdo->exec("UPDATE users SET signupSource = 'staff' WHERE signupSource IS NULL");
+        } catch (Throwable $e3) {}
         $unknownRoles = $pdo->query(
             "SELECT DISTINCT role FROM users WHERE LOWER(TRIM(COALESCE(role, ''))) NOT IN ('root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member')"
         )->fetchAll(PDO::FETCH_COLUMN);

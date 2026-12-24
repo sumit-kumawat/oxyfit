@@ -345,7 +345,7 @@ function oidcResolveOrProvisionUser(PDO $db, array $claims): array {
         }
         $now = date('c');
         $pass = password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT, ['cost' => 12]);
-        $db->prepare("INSERT INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, isSystemReserved, mustChangePassword, approvalStatus) VALUES (?, 'inst_default', ?, ?, ?, ?, 'member', 'HQ', ?, 'active', ?, ?, 0, 0, 'pending')")
+        $db->prepare("INSERT INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, isSystemReserved, mustChangePassword, approvalStatus, signupSource) VALUES (?, 'inst_default', ?, ?, ?, ?, 'member', 'HQ', ?, 'active', ?, ?, 0, 0, 'pending', 'oidc')")
             ->execute([$id, $username, $pass, $name, $email, json_encode(['HQ']), $now, $now]);
         $stmt->execute([$email]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);

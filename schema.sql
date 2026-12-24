@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `retiredBy` VARCHAR(100) NULL,
   `linkedStudentId` VARCHAR(50) NULL,
   `approvalStatus` VARCHAR(30) DEFAULT 'approved',
+  `signupSource` VARCHAR(30) NULL,
   `approvedBy` VARCHAR(100) NULL,
   `approvedAt` VARCHAR(100) NULL,
   `rejectedBy` VARCHAR(100) NULL,

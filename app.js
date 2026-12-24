@@ -874,45 +874,146 @@ function oxyfitBranchEcosystemSerial(branch) {
   return bp + String((idx >= 0 ? idx : 0) + 1).padStart(bd, '0');
 }
 
+/** Full branch ID as used in member and staff IDs, e.g. PFSB001 (organisation prefix + branch serial). */
+function oxyfitFullBranchId(codeOrBranch) {
+  const list = appState.allBranches?.length ? appState.allBranches : (appState.branches || []);
+  const key = typeof codeOrBranch === 'object' && codeOrBranch ? (codeOrBranch.code || codeOrBranch.id) : codeOrBranch;
+  const br = typeof codeOrBranch === 'object' && codeOrBranch ? codeOrBranch : list.find(b => b.code === key || b.id === key);
+  if (!br) return String(key || '');
+  const cfg = appState.idFormats || appState.config?.id_format_config || {};
+  const org = String(cfg.orgPrefix || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${org}${oxyfitBranchEcosystemSerial(br)}`;
+}
+
 function oxyfitShowPreloader(on = true) {
   document.documentElement.classList.toggle('oxy-busy', !!on);
 }
 window.oxyfitShowPreloader = oxyfitShowPreloader;
 
+// Row actions: a single Edit becomes a pencil button; anything else is opened by clicking
+// the row, which shows the full record with its actions at the bottom (see openRecordModal).
 function oxyfitRowActionsHtml(items) {
-  const id = `ra_${Math.random().toString(36).slice(2, 9)}`;
-  const menu = (items || []).map(it => {
-    const danger = it.danger ? ' is-danger' : '';
-    const icon = escHtml(it.icon || 'chevron_right');
-    const label = escHtml(it.label || 'Action');
-    const onclick = it.onclick || '';
-    return `<button type="button" class="${danger}" onclick="event.stopPropagation(); closeAllOxyRowActions(); ${onclick}"><span class="material-symbols-outlined">${icon}</span><span>${label}</span></button>`;
-  }).join('');
-  return `<div class="oxy-row-actions" id="${id}">
-    <button type="button" class="oxy-row-actions-btn" title="Actions" onclick="event.stopPropagation(); toggleOxyRowActions('${id}', this)" aria-haspopup="true">
-      <span class="material-symbols-outlined text-base">more_vert</span>
-    </button>
-    <div class="oxy-row-actions-menu" role="menu">${menu}</div>
-  </div>`;
+  const list = (items || []).filter(it => it && it.onclick);
+  if (!list.length) return '';
+  if (list.length === 1 && list[0].icon === 'edit') {
+    const it = list[0];
+    const label = escHtml(it.label || 'Edit');
+    return `<button type="button" class="oxy-icon-btn" title="${label}" aria-label="${label}" onclick="event.stopPropagation(); ${it.onclick}"><span class="material-symbols-outlined">edit</span></button>`;
+  }
+  const data = list.map(it => ({ icon: it.icon || 'chevron_right', label: it.label || 'Action', onclick: it.onclick, danger: !!it.danger }));
+  return `<span class="oxy-rec-actions" data-rec-actions="${escHtml(JSON.stringify(data))}"></span>`;
 }
 
 window.closeAllOxyRowActions = function () {
-  document.querySelectorAll('.oxy-row-actions.is-open').forEach(el => el.classList.remove('is-open'));
   document.querySelectorAll('tr.oxy-row-highlight').forEach(el => el.classList.remove('oxy-row-highlight'));
 };
 
-window.toggleOxyRowActions = function (id, btn) {
-  const wrap = document.getElementById(id);
-  if (!wrap) return;
-  const wasOpen = wrap.classList.contains('is-open');
-  closeAllOxyRowActions();
-  if (wasOpen) return;
-  wrap.classList.add('is-open');
-  const tr = btn?.closest('tr');
-  if (tr) tr.classList.add('oxy-row-highlight');
+function oxyRecCellIsBare(td) {
+  if (!td) return true;
+  if (td.querySelector('button, a, input, select, textarea, img, svg')) return false;
+  return !td.textContent.trim();
+}
+
+function oxySyncRecordRows() {
+  const tables = new Set();
+  document.querySelectorAll('.oxy-rec-actions:not([data-bound])').forEach(m => {
+    m.dataset.bound = '1';
+    const tr = m.closest('tr');
+    if (!tr) return;
+    tr.classList.add('oxy-rec-row');
+    tr.tabIndex = 0;
+    const t = tr.closest('table');
+    if (t) tables.add(t);
+  });
+  tables.forEach(t => {
+    const marker = t.querySelector('tbody .oxy-rec-actions');
+    const idx = marker?.closest('td')?.cellIndex;
+    if (idx == null || idx < 0) return;
+    const rows = [...t.tBodies].flatMap(b => [...b.rows]).filter(r => r.cells.length > 1);
+    const allBare = rows.every(r => oxyRecCellIsBare(r.cells[idx]));
+    const headRow = t.tHead?.rows[t.tHead.rows.length - 1];
+    const th = headRow?.cells[idx];
+    if (th) th.classList.toggle('oxy-col-hidden', allBare);
+    rows.forEach(r => r.cells[idx]?.classList.toggle('oxy-col-hidden', allBare));
+  });
+}
+
+function oxyPlainText(el) {
+  if (!el) return '';
+  const c = el.cloneNode(true);
+  c.querySelectorAll('.material-symbols-outlined, .oxy-rec-actions').forEach(x => x.remove());
+  return c.textContent.replace(/\s+/g, ' ').trim();
+}
+
+function oxyRecordTitleFor(tr) {
+  const area = tr.closest('.admin-tab-area, [id^="view-"], .modal-box');
+  const h = area?.querySelector('.oxy-page-header h2, .oxy-page-header h3, h2, h3, h4');
+  return oxyPlainText(h);
+}
+
+window.openRecordModal = function (tr) {
+  const marker = tr?.querySelector('.oxy-rec-actions');
+  if (!marker) return;
+  let items = [];
+  try { items = JSON.parse(marker.dataset.recActions || '[]'); } catch (_) { items = []; }
+  const t = tr.closest('table');
+  const headRow = t?.tHead?.rows[t.tHead.rows.length - 1];
+  const markerIdx = marker.closest('td')?.cellIndex;
+  let title = '';
+  let titleRank = 0;
+  const fields = [];
+  [...tr.cells].forEach((td, i) => {
+    if (i === markerIdx) return;
+    if (td.querySelector('input[type="checkbox"]') && !td.textContent.trim()) return;
+    const clone = td.cloneNode(true);
+    clone.querySelectorAll('.oxy-rec-actions, [id]').forEach(el => {
+      if (el.classList.contains('oxy-rec-actions')) el.remove(); else el.removeAttribute('id');
+    });
+    const text = oxyPlainText(clone);
+    if (!text && !clone.querySelector('img')) return;
+    const label = oxyPlainText(headRow?.cells[i]) || 'Details';
+    const firstLine = oxyPlainText(clone.querySelector('strong, .font-semibold, .font-bold, .font-medium') || clone.querySelector('div, span') || clone).slice(0, 70);
+    const rank = /name|member|user|candidate|vendor|template|title|subject|workflow|dataset|form|session|recipient|staff|student|enquir/i.test(label) ? 2 : (/branch/i.test(label) ? 1 : 0);
+    if (!title || rank > titleRank) {
+      titleRank = rank;
+      title = firstLine || text.slice(0, 70);
+    }
+    fields.push(`<div class="oxy-rec-field"><dt>${escHtml(label)}</dt><dd>${clone.innerHTML}</dd></div>`);
+  });
+  const btns = items.map(it => {
+    const cls = it.danger ? 'oxy-pa-btn oxy-pa-danger' : 'oxy-pa-btn';
+    return `<button type="button" class="${cls}" onclick="closeLightbox(); ${it.onclick}"><span class="material-symbols-outlined">${escHtml(it.icon)}</span><span>${escHtml(it.label)}</span></button>`;
+  }).join('');
+  const section = oxyRecordTitleFor(tr);
+  showLightbox({
+    title: title || section || 'Record details',
+    subtitle: section && section !== title ? section : '',
+    icon: 'description',
+    type: 'info',
+    wide: true,
+    hideActions: true,
+    html: `<dl class="oxy-rec-grid">${fields.join('')}</dl>
+      ${btns ? `<div class="oxy-profile-actions justify-end pt-4 mt-1 border-t border-slate-100">${btns}</div>` : ''}`
+  });
 };
 
-document.addEventListener('click', () => closeAllOxyRowActions());
+document.addEventListener('click', (e) => {
+  const tr = e.target.closest?.('tr.oxy-rec-row');
+  if (!tr || tr.hasAttribute('onclick')) return;
+  if (e.target.closest('button, a, input, select, textarea, label, details, summary')) return;
+  openRecordModal(tr);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const tr = e.target?.closest?.('tr.oxy-rec-row');
+  if (tr && e.target === tr && !tr.hasAttribute('onclick')) openRecordModal(tr);
+});
+let _oxyRecSyncQueued = false;
+new MutationObserver(() => {
+  if (_oxyRecSyncQueued) return;
+  _oxyRecSyncQueued = true;
+  requestAnimationFrame(() => { _oxyRecSyncQueued = false; oxySyncRecordRows(); });
+}).observe(document.documentElement, { childList: true, subtree: true });
 
 function canUserAccessModule(module, action = 'view') {
   const role = String(appState.userRole || 'viewer').toLowerCase();
@@ -2452,12 +2553,12 @@ const PAGE_HEADERS = {
   'staff-attendance': { icon: 'event_available', color: 'text-emerald-600', title: 'Attendance', sub: 'Staff check-ins for the selected date', attendanceTabs: true },
   kiosk: { icon: 'qr_code_scanner', color: 'text-red-600', title: 'QR Attendance Scan', sub: 'Scan a QR code or enter an ID to log attendance' },
   schedule: { icon: 'calendar_month', color: 'text-blue-600', title: 'Training Schedule', sub: 'Weekly sessions, timings and instructors' },
-  directory: { icon: 'groups', color: 'text-blue-600', title: 'Member Directory', term: 'member', tpl: '{term} Directory', sub: 'Search, register and manage records' },
+  directory: { icon: 'groups', color: 'text-blue-600', title: 'Member Directory', term: 'member', tpl: '{term} Directory', sub: 'Search, register and manage member records' },
   financials: { icon: 'account_balance_wallet', color: 'text-emerald-600', title: 'Finance, Ledger & Expenses', sub: 'Collections, dues, expenses and net position' },
   branches: { icon: 'apartment', color: 'text-teal-600', title: 'Branch Management', sub: 'Branches, contacts and the default branch' },
   'manager-users': { icon: 'badge', color: 'text-blue-600', title: 'Staff Directory', sub: 'Staff accounts, roles and access' },
-  'belt-exam': { icon: 'folder_copy', color: 'text-amber-600', title: 'Applications Console', sub: 'Applications awaiting review' },
-  support: { icon: 'support_agent', color: 'text-indigo-600', title: 'Support Tickets', sub: 'Track and resolve requests' },
+  'belt-exam': { icon: 'folder_copy', color: 'text-amber-600', title: 'Applications Console', sub: 'Review admission and exam applications' },
+  support: { icon: 'support_agent', color: 'text-indigo-600', title: 'Support Tickets', sub: 'Track and resolve member and staff requests' },
 };
 
 function applyStandardPageHeaders() {
@@ -2510,7 +2611,15 @@ function standardizeAdminSections() {
     area.classList.add('oxy-sec');
     head.classList.remove('border-b', 'border-slate-100', 'pb-3');
     head.classList.add('oxy-page-header', 'oxy-sec-header');
-    head.querySelector('h3')?.classList.add('oxy-page-title');
+    const h3 = head.querySelector('h3');
+    h3?.classList.add('oxy-page-title');
+    if (h3 && h3.parentElement === head) {
+      const group = document.createElement('div');
+      group.className = 'min-w-0';
+      head.insertBefore(group, h3);
+      group.appendChild(h3);
+      while (group.nextElementSibling && group.nextElementSibling.tagName === 'P') group.appendChild(group.nextElementSibling);
+    }
     const rest = [...area.children].slice(1);
     if (!rest.length) return;
     const body = document.createElement('div');
@@ -2622,10 +2731,9 @@ function openUserProfileModal() {
   document.getElementById('prof-display-username').textContent = `@${user.username}`;
   const rb = document.getElementById('prof-role-badge');
   const badgeCls = isSuperAdminRole(user.role) ? 'root' : (isMemberPortalRole(user.role) ? 'member' : normalizeRoleKey(user.role));
-  if (rb) { rb.textContent = String(user.role || '').toUpperCase(); rb.className = `role-badge role-${badgeCls}`; }
+  if (rb) { rb.textContent = roleDisplayLabel(user.role); rb.className = `role-badge role-${badgeCls}`; }
   document.getElementById('prof-input-name').value = user.name || '';
   document.getElementById('prof-input-email').value = user.email || '';
-  document.getElementById('prof-input-username').value = user.username;
   pushModalStack('user-profile-modal');
 }
 
@@ -2642,6 +2750,7 @@ let lightboxResolve = null;
 function setupLightboxSystem() {
   document.getElementById('lb-btn-confirm')?.addEventListener('click', handleLightboxConfirm);
   document.getElementById('lb-btn-cancel')?.addEventListener('click', handleLightboxCancel);
+  document.getElementById('lb-btn-close')?.addEventListener('click', handleLightboxCancel);
   window.alert = (msg) => showCustomAlert({ title: 'Notice', message: String(msg || ''), type: 'info' });
 }
 
@@ -2688,43 +2797,53 @@ function showLightbox(opts = {}) {
     const { title = 'System Message', message = '', html = '', type = 'info', confirmText = 'OK', cancelText = 'Cancel', fields = [], isPrompt = false, wide = false } = opts;
     const modal = document.getElementById('oxyfit-lightbox-modal');
     if (!modal) { resolve(null); return; }
+    const hasForm = !!html || (isPrompt && fields.length > 0);
     document.getElementById('lb-title').textContent = title;
+    const subEl = document.getElementById('lb-subtitle');
+    const subtitle = String(opts.subtitle ?? (hasForm ? message : '')).replace(/:\s*$/, '');
+    if (subEl) { subEl.textContent = subtitle || ''; subEl.classList.toggle('hidden', !subtitle); }
     const msgEl = document.getElementById('lb-message');
     if (msgEl) {
       msgEl.classList.toggle('lb-html', !!html);
       if (html) {
         msgEl.innerHTML = html;
       } else {
-        msgEl.textContent = message;
+        msgEl.textContent = hasForm ? '' : message;
       }
+      msgEl.classList.toggle('hidden', !html && (hasForm || !message));
     }
     document.getElementById('lb-confirm-text').textContent = confirmText;
     document.getElementById('lb-btn-cancel').textContent = cancelText;
     document.getElementById('lb-error-box')?.classList.add('hidden');
-    const panel = modal.querySelector('.bg-white, [data-lb-panel], .rounded-2xl');
+    const twoCol = isPrompt && fields.length >= 4;
+    const panel = modal.querySelector('[data-lb-panel]');
     if (panel) {
-      panel.classList.toggle('max-w-3xl', !!wide);
-      panel.classList.toggle('w-full', !!wide);
+      panel.classList.toggle('max-w-lg', !(wide || twoCol));
+      panel.classList.toggle('max-w-2xl', !!(wide || twoCol));
     }
 
     const fc = document.getElementById('lb-fields-container');
     if (isPrompt && fields.length > 0 && fc) {
-      fc.innerHTML = fields.map(f => {
+      const label = (f, id) => `<label for="${id}" class="font-semibold text-slate-700 block mb-1">${escHtml(f.label)}${f.required ? ' *' : ''}</label>`;
+      fc.innerHTML = fields.map((f, i) => {
+        const id = `lb-f-${i}`;
         const req = f.required ? 'required' : '';
-        const star = f.required ? '<span class="text-red-500">*</span>' : '';
+        const span = (twoCol && (f.type === 'textarea' || f.full)) ? ' class="sm:col-span-2"' : '';
+        const common = `id="${id}" name="${escHtml(f.name)}" data-label="${escHtml(f.label)}" ${req} class="w-full"`;
         if (f.type === 'select') {
           const optsHtml = (f.options || []).map(o => {
             const ov = typeof o === 'object' ? o.value : o;
             const ol = typeof o === 'object' ? o.label : o;
             return `<option value="${escHtml(ov)}" ${String(ov) === String(f.value) ? 'selected' : ''}>${escHtml(ol)}</option>`;
           }).join('');
-          return `<div><label class="block text-xs font-bold text-slate-700 mb-1">${escHtml(f.label)} ${star}</label><select name="${escHtml(f.name)}" data-label="${escHtml(f.label)}" ${req} class="w-full">${optsHtml}</select></div>`;
+          return `<div${span}>${label(f, id)}<select ${common}>${optsHtml}</select></div>`;
         }
         if (f.type === 'textarea') {
-          return `<div><label class="block text-xs font-bold text-slate-700 mb-1">${escHtml(f.label)} ${star}</label><textarea name="${escHtml(f.name)}" data-label="${escHtml(f.label)}" rows="3" ${req} placeholder="${escHtml(f.placeholder || '')}" class="w-full">${escHtml(f.value || '')}</textarea></div>`;
+          return `<div${span}>${label(f, id)}<textarea ${common} rows="3" placeholder="${escHtml(f.placeholder || '')}">${escHtml(f.value || '')}</textarea></div>`;
         }
-        return `<div><label class="block text-xs font-bold text-slate-700 mb-1">${escHtml(f.label)} ${star}</label><input type="${escHtml(f.type || 'text')}" name="${escHtml(f.name)}" data-label="${escHtml(f.label)}" value="${escHtml(f.value || '')}" ${req} placeholder="${escHtml(f.placeholder || '')}" class="w-full" /></div>`;
+        return `<div${span}>${label(f, id)}<input type="${escHtml(f.type || 'text')}" ${common} value="${escHtml(f.value || '')}" placeholder="${escHtml(f.placeholder || '')}" /></div>`;
       }).join('');
+      fc.classList.toggle('sm:grid-cols-2', twoCol);
       fc.classList.remove('hidden');
     } else if (fc) {
       fc.innerHTML = '';
@@ -2738,17 +2857,17 @@ function showLightbox(opts = {}) {
     const iconBox = document.getElementById('lb-icon-box');
     const confirmBtn = document.getElementById('lb-btn-confirm');
     const styles = {
-      warning: ['warning', 'bg-amber-100 text-amber-600', 'bg-amber-600 hover:bg-amber-700'],
-      success: ['check_circle', 'bg-emerald-100 text-emerald-600', 'bg-emerald-600 hover:bg-emerald-700'],
-      error: ['error', 'bg-red-100 text-red-600', 'bg-red-600 hover:bg-red-700'],
-      confirm: ['help', 'bg-blue-100 text-blue-600', 'bg-slate-900 hover:bg-slate-800'],
-      prompt: ['edit_note', 'bg-blue-100 text-blue-600', 'bg-slate-900 hover:bg-slate-800'],
-      info: ['info', 'bg-red-100 text-red-600', 'bg-red-600 hover:bg-red-700']
+      warning: ['warning', 'text-amber-600', 'oxy-btn-warning'],
+      success: ['check_circle', 'text-emerald-600', 'oxy-btn-success'],
+      error: ['error', 'text-red-600', 'oxy-btn-primary'],
+      confirm: ['help', 'text-red-600', 'oxy-btn-primary'],
+      prompt: ['edit_note', 'text-red-600', 'oxy-btn-primary'],
+      info: ['info', 'text-red-600', 'oxy-btn-primary']
     };
     const [ic, ib, cb] = styles[type] || styles.info;
-    if (iconEl) iconEl.textContent = ic;
-    if (iconBox) iconBox.className = `w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${ib}`;
-    if (confirmBtn) confirmBtn.className = `px-5 py-2.5 text-white rounded-lg shadow transition font-bold text-xs flex items-center gap-1.5 ${cb}`;
+    if (iconEl) iconEl.textContent = opts.icon || ic;
+    if (iconBox) iconBox.className = `oxy-modal-icon ${ib}`;
+    if (confirmBtn) confirmBtn.className = `oxy-btn ${opts.danger ? 'oxy-btn-danger' : cb}`;
 
     // Content that brings its own form controls supplies its own submit/cancel buttons.
     const hideActions = opts.hideActions ?? /<form[\s>]/i.test(html);
@@ -4642,7 +4761,7 @@ function getIdCardEntry(recordId, cardType = 'student') {
   if (recordId === 'self') return appState.memberIdCardItem || null;
   if (cardType === 'staff') {
     const u = (appState.users || []).find(x => String(x.id) === String(recordId) || String(x.staffId || x.username) === String(recordId));
-    if (!u) return null;
+    if (!u || isSuperAdminRole(u.role) || isTenantAdminRole(u.role)) return null;
     return {
       recordId: u.id, cardType: 'staff', code: u.staffId || u.username, name: u.name,
       avatar: u.avatar || DEFAULT_AVATAR, subtitle: u.designation || roleDisplayLabel(u.role),
@@ -5138,7 +5257,7 @@ function showReceiptModal(inv, { org, canShare = true } = {}) {
 
 window.openReceiptModal = function (invoiceId) {
   const inv = (appState.financials || []).find(f => String(f.id) === String(invoiceId) || String(f.invoiceId) === String(invoiceId));
-  if (!inv) return;
+  if (!inv) { showToast(`Receipt ${invoiceId} is not in the current branch view. Open Finance, Ledger & Expenses to find it.`); return; }
   showReceiptModal(inv, { canShare: canUserAccessModule('financials', 'edit') || canUserAccessModule('financials', 'create') });
 };
 
@@ -5254,7 +5373,7 @@ window.openAddVendorModal = async function () {
   const brOpts = (appState.branches || []).map(b => ({ value: b.code || b.id, label: b.name }));
   const result = await showCustomPrompt({
     title: 'Register Vendor',
-    message: 'Enter supplier or vendor details:',
+    message: 'Save a supplier so expenses can be linked to it',
     confirmText: 'Save Vendor',
     fields: [
       { name: 'name', label: 'Vendor Name', required: true },
@@ -5281,7 +5400,7 @@ window.openAddExpenseModal = async function () {
   const brOpts = (appState.branches || []).map(b => ({ value: b.code || b.id, label: `${b.name} (${b.code || b.id})` }));
   const result = await showCustomPrompt({
     title: 'Record Operational Expense',
-    message: 'Enter expense details:',
+    message: 'Record a business expense against a branch',
     confirmText: 'Save Expense',
     fields: [
       { name: 'vendor', label: 'Payee / Vendor Name', value: '', required: true },
@@ -5594,7 +5713,8 @@ const BRANCH_IDCARD_BRANDING_FIELDS = [
 window.openAddBranchModal = async function () {
   const result = await showCustomPrompt({
     title: 'Create New Branch',
-    message: 'Configure branch details:',
+    message: 'Add a location with its contact details and ID card branding',
+    icon: 'add_business',
     confirmText: 'Create Branch',
     fields: [
       { name: 'name', label: 'Branch Name', required: true },
@@ -5618,7 +5738,7 @@ window.openEditBranchModal = async function (branchId) {
   if (!branch) return;
   const result = await showCustomPrompt({
     title: `Edit Branch - ${branch.name}`,
-    message: 'Update branch settings:',
+    message: 'Update contact details and ID card branding for this branch',
     confirmText: 'Save Changes',
     fields: [
       { name: 'name', label: 'Branch Name', value: branch.name, required: true },
@@ -5732,7 +5852,7 @@ window.openAddRootBranchModal = async function () {
   if (!isSuperAdminRole(appState.userRole)) return;
   const result = await showCustomPrompt({
     title: 'Create New Branch',
-    message: 'Configure branch details:',
+    message: 'Add a location with its contact details and ID card branding',
     confirmText: 'Create Branch',
     fields: [
       { name: 'name', label: 'Branch Name *', required: true },
@@ -5769,7 +5889,7 @@ window.openEditRootBranchModal = async function (branchId) {
   if (!branch) return;
   const result = await showCustomPrompt({
     title: `Edit Branch - ${branch.name}`,
-    message: 'Update branch configuration:',
+    message: 'Update contact details and ID card branding for this branch',
     confirmText: 'Save Changes',
     fields: [
       { name: 'name', label: 'Branch Name *', value: branch.name, required: true },
@@ -5924,7 +6044,7 @@ window.openAssignInstitutionAdminModal = async function (institutionId) {
 window.openAddInstitutionModal = async function () {
   const resPrompt = await showCustomPrompt({
     title: 'Create New SaaS Institution',
-    message: 'Add a new tenant organization:',
+    message: 'Create a separate organisation with its own branches and staff',
     confirmText: 'Create Institution',
     fields: [
       { name: 'name', label: 'Organization Name', required: true },
@@ -6119,7 +6239,7 @@ window.approveAdmission = async function (admissionId) {
 window.rejectAdmission = async function (admissionId) {
   const promptRes = await showCustomPrompt({
     title: 'Reject Admission',
-    message: 'Enter rejection reason:',
+    message: 'The applicant will see this reason',
     confirmText: 'Reject',
     fields: [{ name: 'reason', label: 'Reason', value: 'Incomplete documentation', required: true }]
   });
@@ -6540,7 +6660,7 @@ function renderAdminUsersTable() {
         </td>
         <td class="py-2.5 px-4 font-mono text-blue-600 font-semibold">${escHtml(u.staffId || '-')}</td>
         <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
-        <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || oxyfitDefaultBranchId()]).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
+        <td class="py-2.5 px-4"><div class="flex flex-wrap gap-1">${(u.branchIds?.length ? u.branchIds : [u.branchId || oxyfitDefaultBranchId()]).map(b => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[12px] bg-slate-100 border border-slate-200 font-mono text-[11px] text-slate-700" title="Branch code ${escHtml(b)}">${escHtml(oxyfitFullBranchId(b))}<span class="text-slate-400">${escHtml(b)}</span></span>`).join('')}</div>${isRoot && u.institutionId ? `<div class="text-[10px] text-slate-400 mt-0.5">${escHtml(u.institutionId)}</div>` : ''}</td>
         <td class="py-2.5 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
       </tr>
     `;
@@ -7214,7 +7334,7 @@ function staffAccountActionItems(u) {
   const rowLocked = isProtected || (!isRoot && isReserved);
   const id = escHtmlJs(u.id);
   const items = [];
-  if (!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view')) items.push({ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${id}','staff')` });
+  if (!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && canUserAccessModule('idcards', 'view')) items.push({ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${id}','staff')` });
   if (rowLocked) return { items, locked: isProtected ? 'Reserved account — managed by the platform.' : 'Default administrator — protected from changes.' };
   if (showPayslip) items.push({ icon: 'receipt_long', label: 'Payslip', onclick: `openStaffInvoiceModal('${id}')` });
   if (isRoot) {
@@ -8011,6 +8131,7 @@ window.onWhatsAppProviderChange = function (provider) {
   document.getElementById('wa-field-api-token')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-signature')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-consent')?.classList.toggle('hidden', isQr);
+  document.getElementById('btn-wa-remove-meta')?.classList.toggle('hidden', isQr);
 };
 
 function renderWhatsAppProviderCards(selectedId) {
@@ -10586,7 +10707,7 @@ function renderBugTrackerSection() {
     const prio = String(r.priority || 'normal').toLowerCase();
     const prioCls = prio === 'urgent' ? 'bg-red-100 text-red-700 border-red-200' : prio === 'high' ? 'bg-orange-100 text-orange-700 border-orange-200' : prio === 'low' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-blue-50 text-blue-700 border-blue-200';
     return `
-    <tr class="hover:bg-slate-50 align-top cursor-pointer" onclick="if(!event.target.closest('button,a,select,.oxy-row-actions,details,summary'))editBugReportNotes('${escHtml(r.id)}')">
+    <tr class="hover:bg-slate-50 align-top">
       <td class="py-3 px-3 cell-wrap">
         <div class="font-mono text-[10px] text-slate-400">${escHtml(r.id)}</div>
         <div class="font-semibold text-slate-900 mt-0.5">${escHtml(r.subject || '')}</div>
@@ -11078,31 +11199,40 @@ window.togglePaymentGatewayEnabled = async function (checked) {
 // ==========================================
 window.loadAdminPaymentOrders = async function () {
   const tbody = document.getElementById('admin-payment-orders-table-body');
-  if (tbody && !appState.paymentOrders.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">Loading payment orders...</td></tr>`;
+  if (tbody && !appState.paymentOrders.length && !(appState.partialRequests || []).length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">Loading payments...</td></tr>`;
   }
   const status = document.getElementById('admin-orders-status-filter')?.value || 'all';
   const provider = document.getElementById('admin-orders-provider-filter')?.value || 'all';
   const branch = appState.activeBranchId || 'all';
-  const qs = new URLSearchParams({ status, provider, branch });
-  try {
-    const res = await apiFetch(`/api/admin/payment-orders?${qs.toString()}`);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.success) {
-      appState.paymentOrders = [];
-      renderAdminPaymentOrdersTable(data.error || 'Could not load payment orders.');
-      if (res.status !== 403 && data.error) showToast(data.error);
-      return;
-    }
-    appState.paymentOrders = data.orders || [];
-    renderAdminPaymentOrdersTable();
-    const oc = document.getElementById('pv-count-orders');
-    if (oc) oc.textContent = String(appState.paymentOrders.filter(o => String(o.status || '').toLowerCase() === 'pending' && o.stage !== 'awaiting_payment').length || '');
-    loadAdminPartialRequests();
-  } catch (e) {
-    appState.paymentOrders = [];
-    renderAdminPaymentOrdersTable('Network error while loading payment orders.');
+  const orderStatus = { pending: 'pending', approved: 'paid', rejected: 'failed', expired: 'expired' }[status] || 'all';
+  const partialStatus = { pending: 'requested', approved: 'approved', rejected: 'rejected', expired: 'expired' }[status] || 'all';
+  const qs = new URLSearchParams({ status: orderStatus, provider, branch });
+  const getJson = async (url) => {
+    try {
+      const res = await apiFetch(url);
+      return { res, data: await res.json().catch(() => ({})) };
+    } catch (_) { return { res: null, data: {} }; }
+  };
+  const [ord, par] = await Promise.all([
+    getJson(`/api/admin/payment-orders?${qs.toString()}`),
+    getJson(`/api/admin/partial-payments?status=${encodeURIComponent(partialStatus)}&branch=${encodeURIComponent(branch)}`)
+  ]);
+  if (!ord.res) { appState.paymentOrders = []; renderAdminPaymentOrdersTable('Network error while loading payments.'); return; }
+  appState.paymentOrders = (ord.res.ok && ord.data.success) ? (ord.data.orders || []) : [];
+  appState.partialAllowed = !!par.res && par.res.status !== 403;
+  appState.partialRequests = (appState.partialAllowed && par.res.ok && par.data.success) ? (par.data.requests || []) : [];
+  document.querySelector('#pv-tabs [data-pv-tab="partial"]')?.classList.toggle('hidden', !appState.partialAllowed);
+  if (!appState.partialAllowed && appState.pvTab === 'partial') appState.pvTab = 'all';
+  const oc = document.getElementById('pv-count-orders');
+  if (oc) oc.textContent = String(appState.paymentOrders.filter(o => String(o.status || '').toLowerCase() === 'pending' && o.stage !== 'awaiting_payment').length || '');
+  const pc = document.getElementById('pv-count-partial');
+  if (pc) pc.textContent = String(appState.partialRequests.filter(r => r.status === 'requested').length || '');
+  if (!ord.res.ok || !ord.data.success) {
+    if (ord.res.status !== 403 && ord.data.error) showToast(ord.data.error);
+    if (!appState.partialRequests.length) { renderAdminPaymentOrdersTable(ord.data.error || 'Could not load payments.'); return; }
   }
+  applyPaymentVerificationTab();
 };
 
 function getPaymentOrderStatusBadge(status, stage = '') {
@@ -11127,69 +11257,78 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
     tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-500 text-xs">${escHtml(errorMessage)}</td></tr>`;
     return;
   }
-  const list = appState.paymentOrders || [];
-  if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">No payment orders match the selected filters.</td></tr>`;
-    return;
-  }
+  const tab = appState.pvTab || 'all';
   const providerLabel = (p) => {
     const k = String(p || '').toLowerCase();
-    if (k === 'upi') return 'UPI';
-    if (k === 'bank_transfer') return 'Bank Transfer';
-    if (k === 'netbanking') return 'Net Banking';
-    if (k === 'razorpay') return 'Razorpay';
-    if (k === 'stripe') return 'Stripe';
-    if (k === 'cashfree') return 'Cashfree';
-    if (k === 'billdesk') return 'BillDesk';
-    return k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Manual';
+    const map = { upi: 'UPI', bank_transfer: 'Bank Transfer', netbanking: 'Net Banking', razorpay: 'Razorpay', stripe: 'Stripe', cashfree: 'Cashfree', billdesk: 'BillDesk' };
+    return map[k] || (k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Manual');
   };
-  const fmtAmount = (o) => {
-    const v = Number(o.finalPaid ?? o.orderAmount ?? 0);
-    const orig = Number(o.orderAmount ?? v);
-    const disc = Number(o.discount ?? 0);
-    const main = `${formatMoney(v)}`;
-    return disc > 0
-      ? `<div class="font-bold text-slate-900">${main}</div><div class="text-[10px] text-slate-400">was ${formatMoney(orig)} (discount ${formatMoney(disc)})</div>`
-      : `<div class="font-bold text-slate-900">${main}</div>`;
-  };
-  tbody.innerHTML = list.map(o => {
-    const st = String(o.status || 'pending').toLowerCase();
-    const id = String(o.id || '');
-    const ref = String(o.transactionRef || '');
-    const customerUpi = String(o.customerUpi || '');
-    const submitted = String(o.createdAt || '').replace('T', ' ').slice(0, 16);
-    const recorded = o.recordedInvoiceId ? String(o.recordedInvoiceId) : (o.invoiceId ? String(o.invoiceId) : '');
-    const actionItems = [];
-    if (st === 'pending' && canManage) {
-      actionItems.push({ icon: 'check_circle', label: 'Approve', onclick: `approvePaymentOrder('${escHtmlJs(id)}')` });
-      actionItems.push({ icon: 'cancel', label: 'Reject', danger: true, onclick: `rejectPaymentOrder('${escHtmlJs(id)}')` });
-    }
-    if (st === 'paid' && recorded) {
-      actionItems.push({ icon: 'receipt_long', label: `Receipt #${recorded}`, onclick: `showToast('Receipt ${escHtmlJs(recorded)}')` });
-    }
-    if (o.studentId) {
-      actionItems.push({ icon: 'person', label: 'Open member', onclick: `openStudentProfileFromOrder('${escHtmlJs(o.studentId)}')` });
-    }
-    if (!actionItems.length) {
-      actionItems.push({ icon: 'info', label: st === 'failed' ? (o.failureReason || 'Rejected') : 'No actions', onclick: '' });
-    }
-    const actions = `<div class="oxy-row-actions-cell flex justify-end">${oxyfitRowActionsHtml(actionItems)}</div>`;
-    return `
-    <tr class="hover:bg-slate-50" onclick="if(!event.target.closest('.oxy-row-actions')) openStudentProfileFromOrder('${escHtmlJs(o.studentId || '')}')">
-      <td class="font-mono text-[10px] font-semibold text-indigo-600">${escHtml(id)}</td>
-      <td>
-        <div class="font-medium text-slate-800 truncate">${escHtml(o.studentName || '—')}</div>
-        <div class="text-[10px] text-slate-400 font-mono truncate">${escHtml(o.studentId || '—')}</div>
-      </td>
-      <td><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(o.branchId))}</span></td>
+  const typeBadge = (kind) => kind === 'partial'
+    ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-[12px] bg-indigo-50 text-indigo-700 border border-indigo-200"><span class="material-symbols-outlined text-[13px]">call_split</span>Partial request</span>'
+    : '<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-[12px] bg-emerald-50 text-emerald-700 border border-emerald-200"><span class="material-symbols-outlined text-[13px]">payments</span>Payment</span>';
+  const memberCell = (name, id) => `<td><div class="font-medium text-slate-800 truncate">${escHtml(name || '—')}</div><div class="text-[10px] text-slate-400 font-mono truncate">${escHtml(id || '—')}</div></td>`;
+  const branchCell = (b) => `<td><span class="px-2 py-0.5 text-[10px] font-medium rounded-[12px] bg-slate-100 text-slate-600 border border-slate-200">${escHtml(oxyfitBranchOrDefault(b))}</span></td>`;
+  const partialBadge = { requested: ['Awaiting', 'bg-amber-50 text-amber-700 border-amber-200'], approved: ['Approved', 'bg-emerald-50 text-emerald-700 border-emerald-200'], rejected: ['Declined', 'bg-red-50 text-red-700 border-red-200'], expired: ['Expired', 'bg-slate-100 text-slate-600 border-slate-200'], revoked: ['Revoked', 'bg-slate-100 text-slate-600 border-slate-200'] };
+  const rows = [];
+  if (tab !== 'partial') {
+    (appState.paymentOrders || []).forEach(o => {
+      const st = String(o.status || 'pending').toLowerCase();
+      const id = String(o.id || '');
+      const recorded = o.recordedInvoiceId ? String(o.recordedInvoiceId) : (o.invoiceId ? String(o.invoiceId) : '');
+      const items = [];
+      if (st === 'pending' && canManage) {
+        items.push({ icon: 'check_circle', label: 'Approve & Record Fee', onclick: `approvePaymentOrder('${escHtmlJs(id)}')` });
+        items.push({ icon: 'cancel', label: 'Reject Payment', danger: true, onclick: `rejectPaymentOrder('${escHtmlJs(id)}')` });
+      }
+      if (st === 'paid' && recorded) items.push({ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtmlJs(recorded)}')` });
+      if (o.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(o.studentId)}')` });
+      const amount = Number(o.finalPaid ?? o.orderAmount ?? 0);
+      rows.push({ ts: String(o.createdAt || ''), html: `
+    <tr class="hover:bg-slate-50">
+      <td>${typeBadge('order')}<div class="text-[10px] font-mono text-slate-400 mt-1 truncate">${escHtml(id)}</div></td>
+      ${memberCell(o.studentName, o.studentId)}
+      ${branchCell(o.branchId)}
+      <td class="font-bold text-slate-900">${escHtml(formatMoney(amount))}${o.partialApprovalId ? '<div class="text-[10px] font-medium text-indigo-600">Approved partial</div>' : ''}</td>
       <td class="font-medium text-slate-700">${escHtml(providerLabel(o.provider))}</td>
-      <td class="font-bold text-slate-900">${escHtml(formatMoney(Number(o.finalPaid ?? o.orderAmount ?? 0)))}${o.partialApprovalId ? '<div class="text-[10px] font-medium text-indigo-600">Approved partial</div>' : ''}</td>
-      <td class="font-mono text-[11px] text-slate-700 truncate">${escHtml(ref || customerUpi || '—')}</td>
-      <td class="text-[10px] text-slate-500">${escHtml(submitted)}</td>
-      <td>${getPaymentOrderStatusBadge(st, o.stage)}</td>
-      <td class="text-right">${actions}</td>
-    </tr>`;
-  }).join('');
+      <td class="font-mono text-[11px] text-slate-700 truncate">${escHtml(o.transactionRef || o.customerUpi || '—')}</td>
+      <td class="text-[10px] text-slate-500">${escHtml(String(o.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+      <td>${getPaymentOrderStatusBadge(st, o.stage)}${st === 'failed' && o.failureReason ? `<div class="text-[10px] text-slate-400 mt-0.5">${escHtml(o.failureReason)}</div>` : ''}</td>
+      <td class="text-right">${oxyfitRowActionsHtml(items)}</td>
+    </tr>` });
+    });
+  }
+  if (tab !== 'orders' && appState.partialAllowed !== false) {
+    (appState.partialRequests || []).forEach(r => {
+      const items = [];
+      if (r.status === 'requested') {
+        items.push({ icon: 'check_circle', label: 'Approve', onclick: `decidePartialRequest('${escHtmlJs(r.id)}','approve')` });
+        items.push({ icon: 'cancel', label: 'Decline', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','reject')` });
+      } else if (r.status === 'approved') {
+        items.push({ icon: 'block', label: 'Revoke', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','revoke')` });
+      }
+      if (r.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(r.studentId)}')` });
+      const [label, cls] = partialBadge[r.status] || partialBadge.expired;
+      rows.push({ ts: String(r.createdAt || ''), html: `
+    <tr class="hover:bg-slate-50">
+      <td>${typeBadge('partial')}</td>
+      ${memberCell(r.studentName, r.studentId)}
+      ${branchCell(r.branchId)}
+      <td class="font-bold text-slate-900">${escHtml(formatMoney(r.status === 'approved' ? r.approvedAmount : r.requestedAmount))}${r.status === 'approved' && Number(r.approvedAmount) !== Number(r.requestedAmount) ? `<div class="text-[10px] text-slate-400">requested ${escHtml(formatMoney(r.requestedAmount))}</div>` : ''}</td>
+      <td class="text-slate-600 whitespace-normal">${escHtml(r.reason || '—')}</td>
+      <td class="text-[11px] text-slate-400">—</td>
+      <td class="text-[10px] text-slate-500">${escHtml(String(r.createdAt || '').replace('T', ' ').slice(0, 16))}</td>
+      <td><span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${cls}">${escHtml(label)}</span>${r.decidedByName ? `<div class="text-[10px] text-slate-400 mt-0.5">by ${escHtml(r.decidedByName)}</div>` : ''}</td>
+      <td class="text-right">${oxyfitRowActionsHtml(items)}</td>
+    </tr>` });
+    });
+  }
+  if (!rows.length) {
+    const empty = { all: 'No payments or partial requests match the selected filters.', orders: 'No payments match the selected filters.', partial: 'No partial payment requests match the selected filters.' }[tab];
+    tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-xs">${escHtml(empty)}</td></tr>`;
+    return;
+  }
+  rows.sort((a, b) => b.ts.localeCompare(a.ts));
+  tbody.innerHTML = rows.map(r => r.html).join('');
 }
 
 const PLAN_FEE_KEYS = ['regFee', 'uniformFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee'];
@@ -11204,7 +11343,38 @@ window.loadPlanFees = async function () {
       const v = Number(data.fees?.[k] || 0);
       if (el) el.value = v > 0 ? String(v) : '';
     });
+    updatePlanFeePreview();
   } catch (_) { showToast('Network error — could not load plan fees.'); }
+};
+
+window.updatePlanFeePreview = function () {
+  const val = (k) => Math.max(0, parseFloat(document.getElementById(`fee-${k}`)?.value || '0') || 0);
+  const oneTime = val('regFee') + val('uniformFee');
+  const monthly = val('monthlyFee');
+  const sym = (formatMoney(0).match(/^[^\d\s-]+/) || ['₹'])[0];
+  document.querySelectorAll('#admin-sec-plans [data-cur-symbol]').forEach(el => { el.textContent = sym; });
+  const rows = [];
+  document.querySelectorAll('#admin-sec-plans [data-plan-card]').forEach(card => {
+    const key = card.dataset.planCard;
+    const months = parseInt(card.dataset.months, 10) || 1;
+    const price = val(key);
+    const state = card.querySelector('[data-plan-state]');
+    const meta = card.querySelector('[data-plan-meta]');
+    card.classList.toggle('is-off', price <= 0);
+    if (state) { state.textContent = price > 0 ? 'Offered' : 'Hidden'; state.className = `oxy-plan-state ${price > 0 ? 'is-on' : ''}`; }
+    if (meta) {
+      if (price <= 0) meta.textContent = 'Not shown on the registration form';
+      else if (months === 1) meta.textContent = `${formatMoney(price)} per month`;
+      else {
+        const perMonth = price / months;
+        const saving = monthly > 0 ? Math.round((1 - price / (monthly * months)) * 100) : 0;
+        meta.innerHTML = `${escHtml(formatMoney(Math.round(perMonth)))} per month${saving > 0 ? ` <span class="oxy-plan-save">Save ${saving}%</span>` : (saving < 0 && monthly > 0 ? ` <span class="oxy-plan-warn">Costs more than monthly</span>` : '')}`;
+      }
+    }
+    if (price > 0) rows.push(`<li class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200"><span class="font-semibold text-slate-700">${escHtml(card.querySelector('h5')?.textContent || key)}</span><span class="font-bold text-slate-900">${escHtml(formatMoney(price + oneTime))}</span></li>`);
+  });
+  const list = document.getElementById('plan-fee-preview');
+  if (list) list.innerHTML = rows.length ? rows.join('') + (oneTime > 0 ? `<li class="text-[10px] text-slate-500 px-1">Includes ${escHtml(formatMoney(oneTime))} one-time charges.</li>` : '') : '<li class="text-[11px] text-slate-500 p-2.5 rounded-xl bg-amber-50 border border-amber-200">No plans are offered yet. Set a price for at least one plan.</li>';
 };
 
 window.savePlanFees = async function () {
@@ -11285,9 +11455,11 @@ window.saveTaxSettings = async function () {
 function applyPaymentVerificationTab() {
   const tab = appState.pvTab || 'all';
   document.querySelectorAll('#pv-tabs [data-pv-tab]').forEach(b => b.classList.toggle('active', b.dataset.pvTab === tab));
-  document.getElementById('pv-block-orders')?.classList.toggle('hidden', tab === 'partial');
-  document.getElementById('admin-partial-requests')?.classList.toggle('hidden', tab === 'orders' || appState.partialAllowed === false);
-  document.getElementById('admin-sec-orders')?.classList.toggle('pv-single', tab !== 'all');
+  const prov = document.getElementById('admin-orders-provider-filter');
+  if (prov) prov.classList.toggle('hidden', tab === 'partial');
+  const sum = document.getElementById('pv-summary');
+  if (sum) sum.classList.toggle('hidden', tab === 'orders');
+  renderAdminPaymentOrdersTable();
 }
 
 window.setPaymentVerificationTab = function (tab) {
@@ -11295,45 +11467,7 @@ window.setPaymentVerificationTab = function (tab) {
   applyPaymentVerificationTab();
 };
 
-window.loadAdminPartialRequests = async function () {
-  const wrap = document.getElementById('admin-partial-requests');
-  const tbody = document.getElementById('admin-partial-requests-body');
-  if (!wrap || !tbody) return;
-  const status = document.getElementById('admin-partial-status-filter')?.value || 'all';
-  try {
-    const res = await apiFetch(`/api/admin/partial-payments?status=${encodeURIComponent(status)}&branch=${encodeURIComponent(appState.activeBranchId || 'all')}`);
-    const data = await res.json().catch(() => ({}));
-    appState.partialAllowed = res.status !== 403;
-    document.querySelector('#pv-tabs [data-pv-tab="partial"]')?.classList.toggle('hidden', !appState.partialAllowed);
-    if (!appState.partialAllowed) { wrap.classList.add('hidden'); if (appState.pvTab === 'partial') setPaymentVerificationTab('all'); return; }
-    const list = (res.ok && data.success) ? (data.requests || []) : [];
-    appState.partialRequests = list;
-    const pc = document.getElementById('pv-count-partial');
-    if (pc) pc.textContent = String(list.filter(r => r.status === 'requested').length || '');
-    applyPaymentVerificationTab();
-    if (!list.length) { tbody.innerHTML = renderEmptyStateRow(6, 'call_split', 'No partial payment requests', 'Requests from members appear here for approval.'); return; }
-    const badge = { requested: 'bg-amber-50 text-amber-700 border-amber-200', approved: 'bg-emerald-50 text-emerald-700 border-emerald-200', rejected: 'bg-red-50 text-red-700 border-red-200', expired: 'bg-slate-100 text-slate-600 border-slate-200', revoked: 'bg-slate-100 text-slate-600 border-slate-200' };
-    tbody.innerHTML = list.map(r => {
-      const items = [];
-      if (r.status === 'requested') {
-        items.push({ icon: 'check_circle', label: 'Approve', onclick: `decidePartialRequest('${escHtmlJs(r.id)}','approve')` });
-        items.push({ icon: 'cancel', label: 'Decline', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','reject')` });
-      } else if (r.status === 'approved') {
-        items.push({ icon: 'block', label: 'Revoke', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','revoke')` });
-      }
-      return `<tr>
-        <td><div class="font-medium text-slate-800 truncate">${escHtml(r.studentName || '—')}</div><div class="text-[10px] text-slate-400 font-mono truncate">${escHtml(r.studentId)}</div></td>
-        <td class="font-bold text-slate-900">${escHtml(formatMoney(r.status === 'approved' ? r.approvedAmount : r.requestedAmount))}</td>
-        <td class="text-slate-600 whitespace-normal">${escHtml(r.reason || '—')}</td>
-        <td class="text-[10px] text-slate-500">${escHtml(formatDate(r.createdAt))}</td>
-        <td><span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${badge[r.status] || badge.expired}">${escHtml(r.status)}</span>${r.decidedByName ? `<div class="text-[10px] text-slate-400 mt-0.5">by ${escHtml(r.decidedByName)}</div>` : ''}</td>
-        <td class="text-right">${items.length ? `<div class="oxy-row-actions-cell flex justify-end">${oxyfitRowActionsHtml(items)}</div>` : ''}</td>
-      </tr>`;
-    }).join('');
-  } catch (_) {
-    tbody.innerHTML = renderEmptyStateRow(6, 'wifi_off', 'Could not load requests', 'Check your connection and try again.');
-  }
-};
+window.loadAdminPartialRequests = () => window.loadAdminPaymentOrders();
 
 window.decidePartialRequest = async function (id, decision) {
   const r = (appState.partialRequests || []).find(x => x.id === id);
@@ -13434,6 +13568,8 @@ function openEnquiryCreateModal() {
     .map(u => `<option value="${escHtml(u.id)}">${escHtml(u.name || u.username)} (${escHtml(u.role || '')})</option>`).join('');
   showLightbox({
     title: 'New Enquiry',
+    subtitle: 'Capture a walk-in, call or website lead and plan the follow-up',
+    icon: 'person_add',
     type: 'info',
     wide: true,
     html: `
@@ -13466,8 +13602,8 @@ function openEnquiryCreateModal() {
         </fieldset>
         <div id="enq-new-duplicate" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800"></div>
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-          <button type="button" onclick="closeLightbox()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold">Cancel</button>
-          <button type="submit" id="enq-new-submit" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">Save Enquiry</button>
+          <button type="button" onclick="closeLightbox()" class="oxy-btn oxy-btn-secondary">Cancel</button>
+          <button type="submit" id="enq-new-submit" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">person_add</span>Save Enquiry</button>
         </div>
       </form>`
   });
@@ -13811,3 +13947,25 @@ async function saveBusinessCategorySettings() {
   applyTerminologyLabels();
   await loadBusinessCategorySettings();
 }
+
+window.setBrandingTab = function (tab) {
+  const root = document.getElementById('admin-sec-branding');
+  if (!root) return;
+  const key = root.querySelector(`[data-cfg-panel="${tab}"]`) ? tab : 'business';
+  root.querySelectorAll('[data-cfg-tab]').forEach(b => b.classList.toggle('active', b.dataset.cfgTab === key));
+  root.querySelectorAll('[data-cfg-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.cfgPanel !== key));
+  document.getElementById('branding-savebar')?.classList.toggle('hidden', !['identity', 'links', 'placement', 'idcard'].includes(key));
+  const hex = document.getElementById('cfg-primary-color')?.value || '';
+  const sw = root.querySelector('.oxy-cfg-swatch');
+  if (sw && /^#[0-9a-fA-F]{6}$/.test(hex)) sw.value = hex;
+};
+document.addEventListener('DOMContentLoaded', () => {
+  window.setBrandingTab?.('business');
+  // Required fields on a hidden tab would otherwise block the save silently.
+  document.getElementById('admin-config-form')?.addEventListener('invalid', (e) => {
+    const panel = e.target.closest?.('[data-cfg-panel]');
+    if (!panel || !panel.classList.contains('hidden')) return;
+    window.setBrandingTab(panel.dataset.cfgPanel);
+    setTimeout(() => e.target.reportValidity?.(), 0);
+  }, true);
+});

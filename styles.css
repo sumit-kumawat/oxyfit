@@ -1631,8 +1631,6 @@ html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
 
 .oxy-seg-count:empty { display: none; }
 .oxy-seg-count { display: inline-flex; min-width: 1.1rem; height: 1.1rem; padding: 0 0.3rem; margin-left: 0.25rem; align-items: center; justify-content: center; border-radius: 999px; background: #e11d48; color: #fff; font-size: 0.62rem; font-weight: 700; }
-#admin-sec-orders.pv-single .pv-block-title { display: none; }
-#admin-sec-orders #pv-block-orders + #admin-partial-requests:not(.hidden) { padding-top: 0.75rem; border-top: 1px dashed #e2e8f0; }
 
 /* Settings sections: header on the page canvas, body in a single card (Enquiries & CRM layout). */
 #view-admin-settings .admin-tab-area.oxy-sec { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
@@ -1651,3 +1649,115 @@ html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
 .oxy-pa-danger .material-symbols-outlined { color: #dc2626; }
 .oxy-pa-note { display: inline-flex; align-items: center; gap: 0.3rem; margin-right: auto; font-size: 0.7rem; color: #64748b; }
 .oxy-pa-note .material-symbols-outlined { font-size: 0.95rem; }
+
+/* ===== Standard buttons: one size across the app ===== */
+.oxy-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;
+  min-height: 2.25rem; padding: 0 1rem; font-size: 0.75rem; line-height: 1rem; font-weight: 600;
+  border-radius: 0.75rem; border: 1px solid transparent; white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.oxy-btn .material-symbols-outlined { font-size: 1rem; }
+.oxy-btn-primary { background: #dc2626; color: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+.oxy-btn-primary:hover { background: #b91c1c; }
+.oxy-btn-danger { background: #dc2626; color: #fff; }
+.oxy-btn-danger:hover { background: #b91c1c; }
+.oxy-btn-warning { background: #d97706; color: #fff; }
+.oxy-btn-warning:hover { background: #b45309; }
+.oxy-btn-success { background: #059669; color: #fff; }
+.oxy-btn-success:hover { background: #047857; }
+.oxy-btn-dark { background: #1e293b; color: #fff; }
+.oxy-btn-dark:hover { background: #0f172a; }
+.oxy-btn-secondary { background: #f1f5f9; color: #334155; }
+.oxy-btn-secondary:hover { background: #e2e8f0; }
+.oxy-btn-outline { background: #fff; color: #334155; border-color: #e2e8f0; }
+.oxy-btn-outline:hover { background: #f8fafc; border-color: #cbd5e1; }
+
+/* Normalise legacy utility-styled buttons to the same two sizes (standard + compact). */
+button:is(.px-3\.5, .px-4, .px-5, .px-6):is(.py-2, .py-2\.5, .py-3):not([class*="border-b-2"]):not(.sd-tab-btn):not(.sp-tab-btn),
+button.px-3.py-2:not([class*="border-b-2"]),
+.oxy-btn-refresh, .oxy-pa-btn {
+  min-height: 2.25rem; padding-top: 0; padding-bottom: 0; padding-left: 1rem; padding-right: 1rem;
+  font-size: 0.75rem; line-height: 1rem; border-radius: 0.75rem;
+}
+button:is(.px-2, .px-2\.5, .px-3):is(.py-1, .py-1\.5) {
+  min-height: 1.875rem; padding-top: 0; padding-bottom: 0; padding-left: 0.75rem; padding-right: 0.75rem;
+  font-size: 0.6875rem; line-height: 1rem; border-radius: 0.625rem;
+}
+
+/* Standard modal header icon (matches Create User Account) */
+.oxy-modal-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+#oxyfit-lightbox-modal #lb-message.lb-html { color: #334155; }
+
+/* ===== Record rows: whole row opens the record with its actions ===== */
+.oxy-rec-actions { display: none !important; }
+tr.oxy-rec-row { cursor: pointer; }
+tr.oxy-rec-row:hover { background: #f8fafc; }
+.oxy-col-hidden { display: none !important; }
+.oxy-icon-btn {
+  width: 2rem; height: 2rem; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 0.75rem; border: 1px solid #e2e8f0; background: #fff; color: #475569;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.oxy-icon-btn:hover { background: #0f172a; color: #fff; border-color: #0f172a; }
+.oxy-icon-btn .material-symbols-outlined { font-size: 1rem; }
+.oxy-icon-btn.is-danger:hover { background: #dc2626; border-color: #dc2626; }
+.oxy-rec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+.oxy-rec-field { padding: 0.75rem 0.875rem; border: 1px solid #e2e8f0; border-radius: 0.875rem; background: #f8fafc; min-width: 0; }
+.oxy-rec-field dt { font-size: 0.625rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; margin-bottom: 0.3rem; }
+.oxy-rec-field dd { font-size: 0.8125rem; color: #0f172a; overflow-wrap: anywhere; }
+.oxy-rec-field dd .truncate { white-space: normal; overflow: visible; }
+.oxy-rec-field dd [class*="max-w-"] { max-width: none !important; }
+
+/* Standard modal chrome (matches Create User Account) */
+.modal-backdrop-container .modal-box > div:first-child.border-b:not(.oxy-modal-head) { padding: 1.25rem; background: #f8fafc; border-color: #e2e8f0; }
+.modal-backdrop-container .modal-box > div:first-child.border-b h3 { font-size: 1rem; line-height: 1.5rem; font-weight: 600; color: #0f172a; letter-spacing: 0; }
+.modal-backdrop-container .modal-box > div:first-child.border-b h3 + p,
+.modal-backdrop-container .modal-box > div:first-child.border-b h3 ~ p { font-size: 0.75rem; line-height: 1rem; color: #64748b; font-weight: 400; }
+.modal-backdrop-container .modal-box > div:first-child.border-b > button:last-child { padding: 0.375rem; border-radius: 0.5rem; background: rgba(226, 232, 240, 0.8); color: #334155; }
+.modal-backdrop-container .modal-box > div:first-child.border-b > button:last-child:hover { background: #cbd5e1; }
+.modal-backdrop-container .modal-box label { color: #334155; }
+
+/* ===== Settings console (Branding & Application Configuration) ===== */
+.oxy-cfg-layout { display: grid; grid-template-columns: 1fr; gap: 1.25rem; }
+@media (min-width: 1024px) { .oxy-cfg-layout { grid-template-columns: 240px minmax(0, 1fr); align-items: start; } }
+.oxy-cfg-nav { display: flex; gap: 0.375rem; overflow-x: auto; padding-bottom: 2px; }
+@media (min-width: 1024px) { .oxy-cfg-nav { flex-direction: column; position: sticky; top: 0.5rem; overflow: visible; } }
+.oxy-cfg-nav button { display: flex; align-items: center; gap: 0.65rem; text-align: left; padding: 0.6rem 0.75rem; border-radius: 0.875rem; border: 1px solid transparent; color: #475569; white-space: nowrap; flex-shrink: 0; transition: background 0.15s, border-color 0.15s; }
+.oxy-cfg-nav button:hover { background: #f8fafc; }
+.oxy-cfg-nav button.active { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.oxy-cfg-nav .material-symbols-outlined { font-size: 1.15rem; }
+.oxy-cfg-nav strong { display: block; font-size: 0.8125rem; font-weight: 600; }
+.oxy-cfg-nav small { display: block; font-size: 0.6875rem; color: #94a3b8; }
+@media (max-width: 1023px) { .oxy-cfg-nav small { display: none; } }
+.oxy-cfg-panel { display: flex; flex-direction: column; gap: 1rem; }
+.oxy-cfg-panel.hidden { display: none; }
+.oxy-cfg-panel-head { display: flex; align-items: flex-start; gap: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid #f1f5f9; }
+.oxy-cfg-panel-head > .material-symbols-outlined { width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; background: #fef2f2; color: #dc2626; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; flex-shrink: 0; }
+.oxy-cfg-panel-head h4 { font-size: 0.9375rem; font-weight: 600; color: #0f172a; }
+.oxy-cfg-panel-head p { font-size: 0.75rem; color: #64748b; }
+.oxy-cfg-group { border: 1px solid #e2e8f0; border-radius: 1rem; padding: 1rem; background: #fff; display: flex; flex-direction: column; gap: 0.875rem; }
+.oxy-cfg-group-head h5 { font-size: 0.8125rem; font-weight: 600; color: #0f172a; }
+.oxy-cfg-group-head p { font-size: 0.6875rem; color: #64748b; margin-top: 0.125rem; }
+.oxy-cfg-upload { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.75rem; border: 1px dashed #cbd5e1; border-radius: 0.875rem; background: #f8fafc; }
+.oxy-cfg-thumb { width: 3.25rem; height: 3.25rem; border-radius: 0.75rem; border: 1px solid #e2e8f0; background: #fff; object-fit: contain; padding: 0.25rem; flex-shrink: 0; }
+.oxy-cfg-swatch { width: 2.5rem; height: 2.25rem; padding: 0.125rem; border: 1px solid #e2e8f0; border-radius: 0.625rem; background: #fff; cursor: pointer; flex-shrink: 0; }
+.oxy-cfg-note { font-size: 0.6875rem; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 0.5rem 0.75rem; }
+.oxy-cfg-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; padding: 0.75rem 1rem; border: 1px solid #e2e8f0; border-radius: 1rem; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(6px); box-shadow: 0 -6px 18px -12px rgba(15, 23, 42, 0.25); }
+.oxy-cfg-savebar > span { font-size: 0.6875rem; color: #64748b; }
+
+/* Plans & Fees */
+.oxy-money-input { display: flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 0.75rem; background: #fff; overflow: hidden; }
+.oxy-money-input:focus-within { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.oxy-money-input > span { padding: 0 0.625rem; color: #64748b; font-weight: 600; background: #f8fafc; align-self: stretch; display: inline-flex; align-items: center; border-right: 1px solid #e2e8f0; }
+.oxy-money-input > input { border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.oxy-plan-card { border: 1px solid #e2e8f0; border-radius: 1rem; padding: 0.875rem; display: flex; flex-direction: column; gap: 0.625rem; background: #fff; transition: border-color 0.15s, background 0.15s; }
+.oxy-plan-card:focus-within { border-color: #fca5a5; }
+.oxy-plan-card.is-off { background: #f8fafc; }
+.oxy-plan-card h5 { font-size: 0.8125rem; font-weight: 600; color: #0f172a; }
+.oxy-plan-card p { font-size: 0.6875rem; color: #64748b; }
+.oxy-plan-state { font-size: 0.625rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.15rem 0.5rem; border-radius: 999px; background: #e2e8f0; color: #475569; }
+.oxy-plan-state.is-on { background: #dcfce7; color: #166534; }
+.oxy-plan-meta { font-size: 0.6875rem; color: #475569; min-height: 1rem; }
+.oxy-plan-save { color: #047857; font-weight: 700; }
+.oxy-plan-warn { color: #b45309; font-weight: 700; }

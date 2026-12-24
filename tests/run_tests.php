@@ -2293,6 +2293,22 @@ $rApprRecCreate = httpReq('POST', '/api/staff', [
 ], $adminToken);
 $rApprRecLogin = httpReq('POST', '/api/login', ['username' => 'appr_rec_' . $uSuffix, 'password' => 'ApprRec@1234']);
 $recToken = $rApprRecLogin['json']['token'] ?? '';
+$rStaffMadeMember = httpReq('POST', '/api/staff', [
+    'name' => 'Desk Added Member', 'username' => 'desk_mem_' . $uSuffix, 'email' => 'desk.mem.' . $uSuffix . '@oxyfit.test',
+    'password' => 'DeskMem@1234', 'role' => 'member', 'branchId' => 'HQ'
+], $adminToken);
+$staffMadeRow = $googleDb->query("SELECT id, approvalStatus, signupSource FROM users WHERE username = " . $googleDb->quote('desk_mem_' . $uSuffix))->fetch(PDO::FETCH_ASSOC) ?: [];
+$rAllApprovals = httpReq('GET', '/api/member-approvals?status=all', null, $adminToken);
+$allApprovalIds = array_map(function ($m) { return (string)($m['id'] ?? ''); }, $rAllApprovals['json']['members'] ?? []);
+assertTrue(
+    $rStaffMadeMember['code'] === 200 &&
+    ($staffMadeRow['approvalStatus'] ?? '') === 'approved' &&
+    ($staffMadeRow['signupSource'] ?? '') === 'staff' &&
+    $rAllApprovals['code'] === 200 &&
+    !in_array((string)($staffMadeRow['id'] ?? ''), $allApprovalIds, true) &&
+    in_array($newGoogleUserId, $allApprovalIds, true),
+    'Staff-created members are approved immediately and never enter the Member Approvals queue; public sign-ups do'
+);
 $rMgrApprovals = httpReq('GET', '/api/member-approvals?status=pending', null, $mgrToken);
 $rRecApprovalsList = httpReq('GET', '/api/member-approvals?status=pending', null, $recToken);
 $mgrPendingIds = array_map(function ($m) { return (string)($m['id'] ?? ''); }, $rMgrApprovals['json']['members'] ?? []);

@@ -55,7 +55,7 @@ Tips:
 
 ## 4. Approve new members
 
-Members who sign up themselves (for example with Google) wait for approval.
+Only members who sign up themselves, through the public sign-up page, Google or your single sign-on provider, wait for approval. Accounts that you or your staff create are approved immediately and never appear in this queue.
 
 1. Open **Staff & Users → Member Approvals**.
 2. Review each **Pending** account and approve or reject it.
@@ -79,7 +79,7 @@ Track every lead from first contact to admission. The pipeline is **New → Foll
 
 If someone with the same phone or email already has an open enquiry, OxyFit shows the match so you don't create a duplicate. Click **Register Anyway** only if it really is a different person.
 
-**Work an enquiry:** click the row or its **⋮** menu to:
+**Work an enquiry:** click the row to open it, then use the buttons at the bottom to:
 
 - **Follow-up**: log a note and set the next follow-up date
 - **Convert to Admission**: turn the lead into a member admission
@@ -102,11 +102,21 @@ Each branch inherits the organisation details. To give a branch its own account 
 
 See [Payments and verification](payments.md) for how member payments are confirmed.
 
+### Plans & Fees
+
+Open **Finance & Payments → Plans & Fees** to set the standard prices for new registrations.
+
+1. Enter the one-time **Registration fee** and **Joining kit fee**. Leave a fee at 0 if you don't charge it.
+2. Set a price for each plan you offer: **Monthly**, **Quarterly**, **Half-yearly** and **Yearly**. Each card shows the price per month and the saving compared with paying monthly. A plan left at 0 is hidden from the registration form.
+3. Check **What a new member pays** on the right, then click **Save Plans & Fees**.
+
+You can still give any member a custom monthly fee from their profile.
+
 ## 7. Verify member payments
 
 When a member pays by UPI or bank transfer and taps **I have paid**, the payment waits in **Finance & Payments → Payment Verification** with the status **Verifying**.
 
-The page has three tabs: **All** (the default, showing payments and partial payment requests together), **Payments** and **Partial Requests**. Each tab shows how many items are waiting.
+Payments and partial payment requests share one table. The **Type** column shows which is which. Use the **All**, **Payments** and **Partial Requests** tabs to narrow the list; each tab shows how many items are waiting. Click a row to see the full record with its actions.
 
 1. Filter by status or method, then click **Refresh** to load the latest.
 2. Check the amount and time against your bank statement or UPI app (the UTR is shown when the member entered one; it is optional).
@@ -127,7 +137,7 @@ OxyFit never marks a payment as paid just because a member uploaded a screenshot
 - **Official Meta WhatsApp Cloud API** (recommended for production): enter the sender phone number, Phone Number ID, Business Account ID and access token from Meta Business.
 - **Direct WhatsApp Web QR Connection** (experimental): scan the QR code with the WhatsApp app on your business phone (*Linked devices → Link a device*). No token or URL is needed. Keep that phone online; you may need to scan again if the session disconnects.
 
-To stop sending from a number, click **Remove Connection**. To sign WhatsApp out of every linked device for your organisation, click **Log Out All Devices**; you will need to scan again to reconnect.
+To stop sending from a number on the Meta Cloud API, click **Remove Connection**. For a QR-linked phone, use the two icons at the end of the **Linked Device Session** row: the unlink icon removes this connection, and the log-out icon signs WhatsApp out of every linked device for your organisation. You will need to scan again to reconnect.
 
 ![WhatsApp settings](images/admin-whatsapp.jpg)
 

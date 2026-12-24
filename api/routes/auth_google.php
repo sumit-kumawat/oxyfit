@@ -569,6 +569,8 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
                        $now, $now, $legacyPermsJson, null, 0, $staffId, null
                    ]);
 
+                $tx->prepare("UPDATE users SET signupSource = 'google' WHERE id = ?")->execute([$newId]);
+
                 $tx->prepare("INSERT INTO user_branches (id, userId, institutionId, branchId, createdAt) VALUES (?, ?, ?, ?, ?)")
                    ->execute([generateUuid('ub'), $newId, $instId, $branchId, $now]);
 
