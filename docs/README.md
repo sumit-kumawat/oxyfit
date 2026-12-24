@@ -1,6 +1,6 @@
 # OxyFit User Guide
 
-Step-by-step guides for everyone who uses OxyFit at your academy, gym or studio. Pick the guide for your role. Your role is shown in the badge at the top-right corner after you sign in.
+Step-by-step guides for everyone who uses OxyFit at your gym, studio, academy or club. Pick the guide for your role. Your role is shown in the badge at the top-right corner after you sign in.
 
 | Your role | Guide | What you mainly do |
 |---|---|---|
@@ -20,4 +20,4 @@ Topics that apply to several roles:
 
 > What you see depends on the permissions your Admin has given your role. If a menu item from this guide is missing, ask your Admin to check **RBAC Policy**.
 
-The screenshots use a demo academy called "Peak Fitness Studio" with fictional people. Your screens show your own organisation's name, logo and data.
+The screenshots use a demo business called "Peak Fitness Studio" with fictional people. Your screens show your own organisation's name, logo and data.

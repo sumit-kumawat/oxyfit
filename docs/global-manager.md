@@ -34,7 +34,7 @@ Open **Members & Admissions → Member Directory**.
 - **Import Members (CSV)** adds many members at once from a spreadsheet.
 - **Export CSV** and **Export Excel** download the list as it is currently filtered.
 - Filter by level, account status or branch, or search by name, member ID, phone or email.
-- Click **⋮** on a row to view, edit or manage that member.
+- Click a row to open the member's profile. Notify, Edit, Deactivate and Delete are at the bottom of the profile.
 
 **Applications Console** lists admission forms submitted online that are waiting for approval.
 
@@ -58,7 +58,7 @@ Open **Staff & Branches → Staff Directory**. For security, OxyFit asks for you
 
 - **+ Create Staff Account** adds a Branch Manager, Receptionist, Instructor, Viewer or member login for your branches.
 - Filter by role, branch or status.
-- Click **⋮** on a row to edit, reset the password for, or retire an account.
+- Click a row to open the staff profile. ID Card, Payslip, Reset Password, Change Role, Enable/Disable and Retire are at the bottom of the profile.
 
 You cannot create or change Admin accounts. Ask your Admin.
 

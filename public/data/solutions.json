@@ -1,0 +1,12 @@
+{
+  "solutions": [
+    { "id": "gym", "icon": "fitness_center", "title": "Gyms & Fitness Centres", "summary": "Memberships, renewals, check-ins and trainer schedules in one place.", "points": ["Monthly to yearly membership plans", "QR check-in at the front desk", "Trainer schedules and staff attendance"] },
+    { "id": "studio", "icon": "sports_gymnastics", "title": "Personal Training Studios", "summary": "Keep clients, sessions and payments organised as you grow.", "points": ["Custom fees per client", "Session schedules by trainer", "Online payments with receipts"] },
+    { "id": "yoga", "icon": "self_improvement", "title": "Yoga & Meditation Centres", "summary": "Batches, attendance and gentle reminders for every student.", "points": ["Batch-wise schedules", "Attendance history for members", "WhatsApp class reminders"] },
+    { "id": "dance", "icon": "music_note", "title": "Dance & Zumba Academies", "summary": "Admissions, levels and fee collection for busy academies.", "points": ["Online admission form", "Levels that match your syllabus", "Dues tracking and reminders"] },
+    { "id": "martial-arts", "icon": "sports_martial_arts", "title": "Martial Arts Academies", "summary": "Belts, gradings, ID cards and multi-branch control.", "points": ["Belt levels and exam applications", "Branded ID cards with QR verification", "Multiple dojos under one account"] },
+    { "id": "cricket", "icon": "sports_cricket", "title": "Cricket Academies & Clubs", "summary": "Players, coaching sessions and fees for clubs of any size.", "points": ["Player directory and levels", "Coaching session schedules", "Fee plans with partial payments"] },
+    { "id": "sports", "icon": "sports_soccer", "title": "Football, Basketball & Sports Academies", "summary": "Run teams, batches and coaches across grounds and branches.", "points": ["Branch and coach management", "Attendance by session", "Parent communication by email and WhatsApp"] },
+    { "id": "swimming", "icon": "pool", "title": "Swimming & Training Centres", "summary": "Batches, pool timings and renewals without the paperwork.", "points": ["Time-slot schedules", "Quick QR check-in", "Renewal reminders"] }
+  ]
+}

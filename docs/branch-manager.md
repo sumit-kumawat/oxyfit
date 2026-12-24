@@ -39,7 +39,9 @@ Open **Operations & Classes → Training Schedule** to add, edit or switch off w
 
 ## 5. ID cards
 
-Every member and staff member has a digital ID card with a QR code. Open it from the person's profile: in **Member Directory**, open a member's profile to see the card; in **Staff Directory**, click **⋮ → ID Card**.
+Every member and staff member has a digital ID card with a QR code. Open it from the person's profile: in **Member Directory**, open a member's profile to see the card; in **Staff Directory**, click the person's row and choose **ID Card** at the bottom of the profile.
+
+![Digital ID card](images/branch-manager-idcards.jpg)
 
 - **Download** saves a print-quality image; **Print** prints a standard card-size copy.
 - **Copy Verify Link** copies the public page that confirms the card is genuine. Anyone who scans the QR code lands on it.

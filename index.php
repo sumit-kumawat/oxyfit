@@ -1128,7 +1128,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <th class="py-3 px-3 sm:px-4" data-term="level" data-term-tpl="Branch &amp; {term}">Branch &amp; Level</th>
                   <th class="py-3 px-3 sm:px-4 hidden md:table-cell">Contact</th>
                   <th class="py-3 px-3 sm:px-4">Status</th>
-                  <th class="py-3 px-3 sm:px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="student-directory-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
@@ -1399,7 +1398,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <th class="py-3.5 px-5">Branch &amp; Designation</th>
                     <th class="py-3.5 px-5">Salary</th>
                     <th class="py-3.5 px-5">Status</th>
-                    <th class="py-3.5 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="staff-directory-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
@@ -2097,19 +2095,19 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Footer Link URL</label>
-                  <input type="text" id="cfg-footer-link" class="w-full" placeholder="https://www.oxyfit.app" />
+                  <input type="text" id="cfg-footer-link" class="w-full" placeholder="https://oxyfit.conzex.com" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Support Link URL</label>
-                  <input type="text" id="cfg-support-url" class="w-full" placeholder="https://help.oxyfit.app" />
+                  <input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/support.php" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Privacy Policy URL</label>
-                  <input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.app/privacy" />
+                  <input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/privacy.php" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Terms of Service URL</label>
-                  <input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.app/terms" />
+                  <input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/terms.php" />
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Login Background Image — Upload or URL</label>
@@ -2554,7 +2552,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <th class="py-2.5 px-4">Role</th>
                     <th class="py-2.5 px-4">Branch Scope</th>
                     <th class="py-2.5 px-4">Status</th>
-                    <th class="py-2.5 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="admin-users-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
@@ -2652,7 +2649,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <!-- Free vs Paid Provider Selector Cards (Click Card to Select) -->
             <div class="space-y-1.5">
               <div class="text-xs font-medium text-slate-600">Select Provider Mode (click any card to switch configuration):</div>
-              <div id="wa-providers-comparison" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+              <div id="wa-providers-comparison" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs w-full"></div>
             </div>
 
             <form id="whatsapp-config-form" class="space-y-4 text-xs">
@@ -2676,12 +2673,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </div>
                 <div id="wa-field-api-token">
                   <label id="wa-api-token-label" class="font-semibold text-slate-700 block mb-1">API Access Token *</label>
-                  <input type="password" id="wa-api-token" placeholder="EAAG... / Provider Secret / Bridge Token" class="w-full font-mono" autocomplete="new-password" />
-                </div>
-                <div id="wa-field-api-base-url">
-                  <label id="wa-api-base-url-label" class="font-semibold text-slate-700 block mb-1">Gateway / QR Bridge URL (Optional)</label>
-                  <input type="url" id="wa-api-base-url" placeholder="http://127.0.0.1:3001 or https://wa-bridge.yourdomain.com" class="w-full font-mono" />
-                  <p id="wa-api-base-url-help" class="text-[10px] text-slate-500 mt-1">Leave blank to auto-detect: WA_BRIDGE_URL env, else WA_BRIDGE_HOST/PORT, else local http://127.0.0.1:3001. Remote/container bridge: use its public HTTPS URL.</p>
+                  <input type="password" id="wa-api-token" placeholder="EAAG…" class="w-full font-mono" autocomplete="new-password" />
                 </div>
                 <div id="wa-field-signature">
                   <label class="font-semibold text-slate-700 block mb-1">Message Signature</label>
@@ -2720,7 +2712,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <details class="text-[11px] text-slate-600 bg-white border border-slate-200 rounded-[10px] p-3">
                   <summary class="font-semibold cursor-pointer">Bridge setup (administrators)</summary>
                   <div class="mt-2 space-y-1.5 leading-relaxed">
-                    <p>Start the local bridge service, or set <em>Gateway / QR Bridge URL</em> to your hosted bridge HTTPS endpoint and matching token.</p>
+                    <p>The QR bridge is detected automatically on this server. For a hosted bridge, your server administrator sets the <code>WA_BRIDGE_URL</code> and <code>WA_BRIDGE_TOKEN</code> environment variables.</p>
                   </div>
                 </details>
               </div>
@@ -2731,9 +2723,13 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <span class="material-symbols-outlined text-sm">verified</span>
                     <span>Verify / Reconnect</span>
                   </button>
-                  <button type="button" onclick="disconnectWhatsApp()" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
+                  <button type="button" onclick="disconnectWhatsApp(false)" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-sm">link_off</span>
-                    <span>Disconnect</span>
+                    <span>Remove Connection</span>
+                  </button>
+                  <button type="button" id="btn-wa-logout-all" onclick="disconnectWhatsApp(true)" class="px-4 py-2 bg-white hover:bg-red-50 text-red-700 border border-red-200 font-semibold rounded-xl flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-sm">devices_off</span>
+                    <span>Log Out All Devices</span>
                   </button>
                 </div>
                 <button type="submit" class="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow">Save WhatsApp Config</button>
@@ -3080,61 +3076,71 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </form>
           </div>
 
-          <!-- Area 6.2b: Manual Payment Verification Queue (UPI / Bank Transfer) -->
+          <!-- Area 6.2b: Manual Payment Verification Queue (UPI / Bank Transfer) + Partial Payment Requests -->
           <div id="admin-sec-orders" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div class="min-w-0">
-                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">fact_check</span><span>Payment Verification Queue</span></h3>
-                <p class="text-xs text-slate-500">Review member-submitted UPI and bank transfer payments. Approving records the fee receipt and updates dues instantly.</p>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">fact_check</span><span>Payment Verification</span></h3>
+                <p class="text-xs text-slate-500">Review member-submitted payments and partial payment requests. Approving a payment records the receipt and updates dues instantly.</p>
               </div>
-              <div class="flex flex-col sm:flex-row sm:items-center gap-2 lg:shrink-0">
-                <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
-                  <option value="all" selected>All Status</option>
-                  <option value="pending">Pending Verification</option>
-                  <option value="paid">Approved</option>
-                  <option value="failed">Rejected</option>
-                  <option value="expired">Expired</option>
-                </select>
-                <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
-                  <option value="all" selected>All Providers</option>
-                  <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
-                  <option value="upi">UPI Only</option>
-                  <option value="netbanking">Net Banking Only</option>
-                  <option value="bank_transfer">Bank Transfer Only</option>
-                  <option value="gateway">Online Gateway</option>
-                </select>
-                <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
+              <div id="pv-tabs" class="oxy-seg lg:shrink-0" role="tablist">
+                <button type="button" data-pv-tab="all" class="active" onclick="setPaymentVerificationTab('all')">All</button>
+                <button type="button" data-pv-tab="orders" onclick="setPaymentVerificationTab('orders')">Payments <span id="pv-count-orders" class="oxy-seg-count"></span></button>
+                <button type="button" data-pv-tab="partial" onclick="setPaymentVerificationTab('partial')">Partial Requests <span id="pv-count-partial" class="oxy-seg-count"></span></button>
               </div>
             </div>
-            <div class="table-scroll-container border border-slate-200 rounded-xl">
-              <table class="oxy-data-table w-full text-left">
-                <thead>
-                  <tr>
-                    <th>Order ID</th>
-                    <th>Member</th>
-                    <th>Branch</th>
-                    <th>Method</th>
-                    <th>Amount</th>
-                    <th>UTR / Payer UPI</th>
-                    <th>Submitted</th>
-                    <th>Status</th>
-                    <th class="text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
-              </table>
+            <div id="pv-block-orders" class="space-y-3">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                <h4 class="pv-block-title font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">payments</span><span>Payments to verify</span></h4>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <select id="admin-orders-status-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
+                    <option value="all" selected>All Status</option>
+                    <option value="pending">Pending Verification</option>
+                    <option value="paid">Approved</option>
+                    <option value="failed">Rejected</option>
+                    <option value="expired">Expired</option>
+                  </select>
+                  <select id="admin-orders-provider-filter" onchange="loadAdminPaymentOrders()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
+                    <option value="all" selected>All Providers</option>
+                    <option value="manual">UPI, Net Banking &amp; Bank Transfer</option>
+                    <option value="upi">UPI Only</option>
+                    <option value="netbanking">Net Banking Only</option>
+                    <option value="bank_transfer">Bank Transfer Only</option>
+                    <option value="gateway">Online Gateway</option>
+                  </select>
+                  <button type="button" onclick="loadAdminPaymentOrders()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl shadow inline-flex items-center justify-center gap-1.5 whitespace-nowrap"><span class="material-symbols-outlined text-sm">refresh</span>Refresh</button>
+                </div>
+              </div>
+              <div class="table-scroll-container border border-slate-200 rounded-xl">
+                <table class="oxy-data-table w-full text-left">
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>Member</th>
+                      <th>Branch</th>
+                      <th>Method</th>
+                      <th>Amount</th>
+                      <th>UTR / Payer UPI</th>
+                      <th>Submitted</th>
+                      <th>Status</th>
+                      <th class="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-payment-orders-table-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
             </div>
-            <div id="admin-partial-requests" class="hidden space-y-3 pt-2">
+            <div id="admin-partial-requests" class="hidden space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <h4 class="font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">call_split</span><span>Partial Payment Requests</span></h4>
+                  <h4 class="pv-block-title font-semibold text-sm text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600 text-lg">call_split</span><span>Partial payment requests</span></h4>
                   <p class="text-xs text-slate-500">Members can pay a different amount only after an administrator or manager approves it. Approvals last 7 days.</p>
                 </div>
                 <select id="admin-partial-status-filter" onchange="loadAdminPartialRequests()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-44">
-                  <option value="requested" selected>Awaiting Decision</option>
+                  <option value="all" selected>All Status</option>
+                  <option value="requested">Awaiting Decision</option>
                   <option value="approved">Approved</option>
                   <option value="rejected">Declined</option>
-                  <option value="all">All</option>
                 </select>
               </div>
               <div class="table-scroll-container border border-slate-200 rounded-xl">
@@ -4213,9 +4219,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
       </div>
 
-      <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
-        <div id="sd-status-toggle-box"></div>
-        <button id="btn-close-sd-modal" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow">Close Details</button>
+      <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div id="sd-status-toggle-box" class="oxy-profile-actions flex-1 min-w-0"></div>
+        <button id="btn-close-sd-modal" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow shrink-0">Close</button>
       </div>
     </div>
   </div>
@@ -4830,6 +4836,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
         </div>
       </div>
+      <div id="sp-actions-footer" class="oxy-profile-actions p-4 bg-slate-50 border-t border-slate-200 shrink-0"></div>
     </div>
   </div>
 

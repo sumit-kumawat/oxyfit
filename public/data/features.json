@@ -1,688 +1,272 @@
 {
-  "site": "OxyFit",
-  "roles": [
-    { "key": "admin", "name": "Admin", "short": "Admin", "description": "Tenant administrator with full control of the academy's operations and configuration." },
-    { "key": "global_manager", "name": "Global Manager", "short": "Global Manager", "description": "Multi-branch operations manager overseeing students, training, applications, finance and support across branches." },
-    { "key": "branch_manager", "name": "Branch Manager", "short": "Branch Manager", "description": "Single-branch manager responsible for daily operations, staff, attendance, applications and finance at their branch." },
-    { "key": "receptionist", "name": "Receptionist", "short": "Receptionist", "description": "Front-desk role handling new admissions, attendance, fee collection and customer support." },
-    { "key": "member", "name": "Member (Student / Candidate)", "short": "Member", "description": "Student or candidate using the member portal to view membership, pay fees and raise support cases." },
-    { "key": "viewer", "name": "View Only", "short": "View Only", "description": "Read-only user who can review records and reports but does not change data." }
-  ],
   "categories": [
     {
-      "id": "overview",
-      "icon": "dashboard",
-      "title": "Dashboard & Overview",
-      "description": "Role-specific home views and the KPIs each role can see at a glance."
-    },
-    {
-      "id": "students",
-      "icon": "school",
-      "title": "Student & Candidate Directory",
-      "description": "Maintain the live student and candidate records used across admissions, attendance, billing and verification."
+      "id": "members",
+      "icon": "groups",
+      "title": "Members & Admissions",
+      "summary": "One live record for every member, from first enquiry to renewal.",
+      "items": [
+        {
+          "name": "Member directory",
+          "description": "Search, filter and sort members by plan, level, branch, account status or pending dues. Click any row to open the full profile."
+        },
+        {
+          "name": "Online admission form",
+          "description": "Share a public admission link. Applicants fill in their details and documents, and staff approve or reject them in the Applications Console."
+        },
+        {
+          "name": "Plans, levels and custom fees",
+          "description": "Set your own registration, monthly, quarterly, half-yearly and yearly prices. Give individual members a custom monthly fee when needed."
+        },
+        {
+          "name": "Bulk import and export",
+          "description": "Import existing members from CSV. Export the directory to CSV or Excel whenever you need it."
+        },
+        {
+          "name": "Wording that fits your business",
+          "description": "Labels follow your business type — for example Fitness Level for gyms or Belt for martial-arts academies."
+        }
+      ]
     },
     {
       "id": "attendance",
       "icon": "event_available",
-      "title": "Attendance, Kiosk & Training Schedule",
-      "description": "Daily attendance, QR kiosk check-ins, staff attendance, corrections and the training calendar."
+      "title": "Attendance & Check-in",
+      "summary": "Fast daily check-ins for members and staff, without extra hardware.",
+      "items": [
+        {
+          "name": "QR check-in kiosk",
+          "description": "Members scan the QR code on their ID card at the front desk, or staff enter an ID to log attendance in seconds."
+        },
+        {
+          "name": "One attendance screen",
+          "description": "Switch between Members and Staff tabs to mark Present, Half-Day or Absent, or mark everyone present at once."
+        },
+        {
+          "name": "Holiday notices",
+          "description": "Announce closures to members by email and WhatsApp from the attendance screen."
+        },
+        {
+          "name": "History and export",
+          "description": "Every member sees their own attendance history. Staff can export daily attendance to CSV."
+        }
+      ]
     },
     {
-      "id": "applications",
-      "icon": "folder_copy",
-      "title": "Admission Applications & Examinations",
-      "description": "Admission applications, custom application links, belt exam applications and promotion approvals."
+      "id": "classes",
+      "icon": "calendar_month",
+      "title": "Classes & Schedules",
+      "summary": "Plan sessions and keep instructors and members on the same page.",
+      "items": [
+        {
+          "name": "Training schedule",
+          "description": "Create weekly sessions with timings, branch and instructor. Members see the schedule in their portal."
+        },
+        {
+          "name": "Instructor view",
+          "description": "Instructors see their own sessions and can mark attendance for their classes."
+        }
+      ]
     },
     {
-      "id": "idcards",
-      "icon": "badge",
-      "title": "ID Cards & Verification",
-      "description": "Generate, print, export and verify member and student ID cards with public QR profiles."
-    },
-    {
-      "id": "branches-governance",
-      "icon": "verified_user",
-      "title": "Branches, Staff, RBAC & Configuration",
-      "description": "Branch directory, staff accounts, role permissions, tenant configuration and communications settings."
+      "id": "payments",
+      "icon": "payments",
+      "title": "Fees, Payments & Receipts",
+      "summary": "Collect fees online and at the desk, with receipts that look professional.",
+      "items": [
+        {
+          "name": "UPI, net banking and bank transfer",
+          "description": "Members pay from their portal. No UTR is needed — they tap \"I have paid\" and watch the status change from Verifying to Approved."
+        },
+        {
+          "name": "Payment verification",
+          "description": "Staff review submitted payments in one queue and approve or reject them. Nothing is marked paid until it is verified."
+        },
+        {
+          "name": "Partial payments with approval",
+          "description": "Members can request to pay a different amount. A manager or administrator approves or declines it first."
+        },
+        {
+          "name": "GST tax invoices",
+          "description": "Turn on tax with your GSTIN and rate. Receipts then show the taxable value and the CGST/SGST split."
+        },
+        {
+          "name": "Dues tracking and reminders",
+          "description": "See who owes what at a glance and send reminders by email or WhatsApp."
+        }
+      ]
     },
     {
       "id": "finance",
       "icon": "account_balance_wallet",
-      "title": "Financial Management & Ledger",
-      "description": "Fee collection, expenses, vendors, ledger entries and financial records for each branch."
+      "title": "Finance & Ledger",
+      "summary": "Know your collections, expenses and net position for any period.",
+      "items": [
+        {
+          "name": "Finance overview",
+          "description": "Filter by this month, last month, 90 days, this year or all time. Clickable summary cards and a six-month trend chart."
+        },
+        {
+          "name": "Expenses and vendors",
+          "description": "Record expenses against vendors and categories so the ledger shows the true picture."
+        },
+        {
+          "name": "Staff salaries and payslips",
+          "description": "Record salary payments and generate payslips for each staff member."
+        },
+        {
+          "name": "Ledger export",
+          "description": "Search the ledger and export it for your accountant."
+        }
+      ]
     },
     {
-      "id": "reporting",
-      "icon": "analytics",
-      "title": "Reporting & Insights",
-      "description": "Review and export financial reports built from verified transactions and branch data."
+      "id": "crm",
+      "icon": "handshake",
+      "title": "Enquiries & CRM",
+      "summary": "Turn walk-ins, calls and website enquiries into members.",
+      "items": [
+        {
+          "name": "Lead pipeline",
+          "description": "Track every enquiry through New, Follow-up, In Progress, Interested, Converted or Lost."
+        },
+        {
+          "name": "Follow-up reminders",
+          "description": "Set a follow-up date and owner so no lead is forgotten."
+        },
+        {
+          "name": "Convert to admission",
+          "description": "Convert an interested lead into a member without typing their details again."
+        }
+      ]
     },
     {
-      "id": "automation-support",
-      "icon": "notifications_active",
-      "title": "Workflows, Communications, Support & Audit",
-      "description": "Automated notifications and workflows, support tickets, audit history and the communications console."
+      "id": "communication",
+      "icon": "forum",
+      "title": "Email, WhatsApp & Automation",
+      "summary": "Reach members on the channels they actually read.",
+      "items": [
+        {
+          "name": "Email (SMTP)",
+          "description": "Send from your own mailbox using Gmail, Zoho, Outlook, Hostinger or any SMTP server."
+        },
+        {
+          "name": "WhatsApp",
+          "description": "Use the official Meta Cloud API, or link your business number by scanning a QR code. Log out every linked device in one click."
+        },
+        {
+          "name": "Message templates",
+          "description": "Edit email and WhatsApp templates with variables such as the member's name, amount due and receipt link."
+        },
+        {
+          "name": "Notification center and workflows",
+          "description": "Track every message, retry failures and automate routine messages such as fee reminders."
+        }
+      ]
     },
     {
-      "id": "member-portal",
-      "icon": "person",
+      "id": "staff",
+      "icon": "badge",
+      "title": "Staff, Branches & Access",
+      "summary": "Run one location or many, with the right access for every role.",
+      "items": [
+        {
+          "name": "Multiple branches",
+          "description": "Add branches with their own contacts. Managers work across permitted branches with a single branch switcher."
+        },
+        {
+          "name": "Roles and permissions",
+          "description": "Ready-made roles — Administrator, Global Manager, Branch Manager, Front Desk, Trainer, Viewer and Member — with permissions you can adjust."
+        },
+        {
+          "name": "Staff directory and profiles",
+          "description": "Every staff member has a profile with employment details, salary history, ID card and account actions."
+        }
+      ]
+    },
+    {
+      "id": "idcards",
+      "icon": "id_card",
+      "title": "ID Cards & Verification",
+      "summary": "Branded digital ID cards that anyone can verify.",
+      "items": [
+        {
+          "name": "Digital ID cards",
+          "description": "Generate member and staff ID cards with photo, ID and QR code. Download, print or share them from the profile."
+        },
+        {
+          "name": "Public QR verification",
+          "description": "Scanning the QR code opens a verification page showing the card holder's status."
+        }
+      ]
+    },
+    {
+      "id": "portal",
+      "icon": "smartphone",
       "title": "Member Portal",
-      "description": "The self-service portal available to students and candidates: membership, fees, tickets and their own records."
+      "summary": "Self-service for members on any phone or computer.",
+      "items": [
+        {
+          "name": "Profile and ID card",
+          "description": "Members view their profile, plan and digital ID card."
+        },
+        {
+          "name": "Fees and online payment",
+          "description": "See dues, pay online and download receipts."
+        },
+        {
+          "name": "Attendance and schedule",
+          "description": "Check attendance history and upcoming sessions."
+        },
+        {
+          "name": "Support tickets",
+          "description": "Raise a question or issue and follow its progress."
+        }
+      ]
     },
     {
-      "id": "account",
-      "icon": "lock",
-      "title": "Account & Security",
-      "description": "Self-service access controls available to every signed-in user."
+      "id": "reports",
+      "icon": "monitoring",
+      "title": "Dashboards, Reports & Audit",
+      "summary": "Every role starts the day with the numbers that matter to them.",
+      "items": [
+        {
+          "name": "Role dashboards",
+          "description": "Members, revenue, dues, expenses and today's attendance at a glance, filtered to the user's branches."
+        },
+        {
+          "name": "Data export center",
+          "description": "Export members, payments, attendance and more to CSV or Excel."
+        },
+        {
+          "name": "Audit logs",
+          "description": "See who changed what and when across the system."
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "icon": "verified_user",
+      "title": "Security & Reliability",
+      "summary": "Built to protect member data from day one.",
+      "items": [
+        {
+          "name": "Secure sign-in",
+          "description": "Password rules, forced password change on first login, account lockout after repeated failures and optional two-factor authentication."
+        },
+        {
+          "name": "Organisation isolation",
+          "description": "Every organisation's data is kept separate, and every action is checked against the user's role."
+        },
+        {
+          "name": "Safe payments",
+          "description": "Card details are never stored. Payments are confirmed by staff verification or a signed gateway notification — never by a browser redirect alone."
+        },
+        {
+          "name": "Your data stays yours",
+          "description": "Export members, payments and attendance whenever you want, in standard CSV or Excel files."
+        }
+      ]
     }
-  ],
-  "features": [
-    {
-      "id": "dashboard-view",
-      "category": "overview",
-      "name": "Role dashboard",
-      "description": "See the role's home screen with the KPIs, quick actions and alerts relevant to that job.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "students-view",
-      "category": "students",
-      "name": "View student directory",
-      "description": "Open the live directory of enrolled students and candidates with contact, belt, branch and fee status.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "students-create",
-      "category": "students",
-      "name": "Create new student records",
-      "description": "Register a new student or candidate and open an admission record within permitted permissions.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "students-edit",
-      "category": "students",
-      "name": "Edit student information",
-      "description": "Update contact details, belt, medical notes, documents and profile information.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "students-export",
-      "category": "students",
-      "name": "Export student directory",
-      "description": "Download the student directory for record-keeping and offline review.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "students-manage",
-      "category": "students",
-      "name": "Manage student records",
-      "description": "Manage records across the scope assigned to the role, including status and record cleanup.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-view",
-      "category": "attendance",
-      "name": "View attendance records",
-      "description": "Review daily and historical attendance for students and staff.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "attendance-create",
-      "category": "attendance",
-      "name": "Mark daily attendance",
-      "description": "Mark or correct today's attendance for students and staff from the attendance console.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-kiosk",
-      "category": "attendance",
-      "name": "Mark attendance via QR kiosk",
-      "description": "Scan a member QR at a self-service kiosk or camera device to mark attendance quickly.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-edit",
-      "category": "attendance",
-      "name": "Correct attendance entries",
-      "description": "Fix missed or incorrect attendance entries with the required correction workflow.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-approve",
-      "category": "attendance",
-      "name": "Approve attendance records",
-      "description": "Approve flagged, submitted or pending attendance records for the relevant period.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-manage",
-      "category": "attendance",
-      "name": "Manage staff attendance",
-      "description": "Manage staff attendance records and related exceptions for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "attendance-export",
-      "category": "attendance",
-      "name": "Export attendance reports",
-      "description": "Export attendance data for review, payroll input or reporting.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "schedules-view",
-      "category": "attendance",
-      "name": "View training schedule",
-      "description": "See class timings, batches, coaches and the training calendar.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "schedules-create-edit",
-      "category": "attendance",
-      "name": "Create or edit training schedule",
-      "description": "Add, reschedule or update batches, class slots and timetable entries.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "schedules-manage",
-      "category": "attendance",
-      "name": "Manage training calendar slots",
-      "description": "Manage calendar slots, capacity and scheduling rules for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "schedules-delete",
-      "category": "attendance",
-      "name": "Delete training slots",
-      "description": "Remove cancelled or outdated training slots from the calendar.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-view",
-      "category": "applications",
-      "name": "View admission applications",
-      "description": "Review public admission submissions, application status and supporting details.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "applications-create",
-      "category": "applications",
-      "name": "Create custom applications",
-      "description": "Create admission application forms or custom application records for the academy.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-edit",
-      "category": "applications",
-      "name": "Edit application details",
-      "description": "Update application information, documents or eligibility details before review.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-approve",
-      "category": "applications",
-      "name": "Admission approval",
-      "description": "Approve or reject admission applications and move eligible candidates into the academy.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-export",
-      "category": "applications",
-      "name": "Export application records",
-      "description": "Export admission application data for review, enrolment or reporting.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-manage",
-      "category": "applications",
-      "name": "Manage application console",
-      "description": "Manage the application console, queues and review workflow for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "applications-configure",
-      "category": "applications",
-      "name": "Configure dynamic application links",
-      "description": "Configure the public application links, rules and lifecycle for the academy.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-view",
-      "category": "applications",
-      "name": "View belt exam applications",
-      "description": "Review belt exam submissions, eligibility, exam status and promotion records.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "exams-create",
-      "category": "applications",
-      "name": "Create belt exam applications",
-      "description": "Create belt exam application records and exam registrations within permitted permissions.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-edit",
-      "category": "applications",
-      "name": "Edit exam records",
-      "description": "Update exam details, eligibility information and exam application records.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-approve",
-      "category": "applications",
-      "name": "Approve belt exam promotions",
-      "description": "Approve or reject belt exam promotions and record the resulting belt or promotion status.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-export",
-      "category": "applications",
-      "name": "Export belt exam records",
-      "description": "Export exam applications and promotion records for review or reporting.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-manage",
-      "category": "applications",
-      "name": "Manage exam console",
-      "description": "Manage the exam console, exam batches and related records for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-configure",
-      "category": "applications",
-      "name": "Configure exam configuration",
-      "description": "Configure exam schedules, rules and public exam links for the academy.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "exams-delete",
-      "category": "applications",
-      "name": "Delete exam applications",
-      "description": "Remove withdrawn or duplicate exam application records where permitted.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "idcards-view",
-      "category": "idcards",
-      "name": "View ID cards",
-      "description": "Open student and member ID cards and related card details.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": true, "viewer": true }
-    },
-    {
-      "id": "idcards-create",
-      "category": "idcards",
-      "name": "Generate ID cards",
-      "description": "Create printable or downloadable ID cards for students and members.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "idcards-export",
-      "category": "idcards",
-      "name": "Export ID cards",
-      "description": "Export ID card records or batches for printing and distribution.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "branches-view",
-      "category": "branches-governance",
-      "name": "View branch directory",
-      "description": "Open the branch/location directory and review branch details for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "users-view",
-      "category": "branches-governance",
-      "name": "View staff directory",
-      "description": "Review staff accounts, roles, branch assignment and account status.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "users-create",
-      "category": "branches-governance",
-      "name": "Create staff members",
-      "description": "Create staff accounts and assign permitted roles and branches.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "users-edit",
-      "category": "branches-governance",
-      "name": "Edit staff members",
-      "description": "Edit staff profiles, contact details, branch assignment and permitted role details.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "users-manage",
-      "category": "branches-governance",
-      "name": "Manage staff members",
-      "description": "Manage staff accounts and role assignments beyond standard editing where permitted.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "rbac-view",
-      "category": "branches-governance",
-      "name": "View RBAC policies",
-      "description": "Review role permissions and access policies configured for the tenant.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "rbac-manage",
-      "category": "branches-governance",
-      "name": "Manage user permissions",
-      "description": "Adjust role permissions and granular access policies for the tenant.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "rbac-configure",
-      "category": "branches-governance",
-      "name": "Configure role policies",
-      "description": "Configure role policies and permission behaviour for the tenant.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "settings-view",
-      "category": "branches-governance",
-      "name": "View tenant configuration",
-      "description": "Review the tenant's configured settings, preferences and account details.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "settings-configure",
-      "category": "branches-governance",
-      "name": "Manage email & SMTP settings",
-      "description": "Configure the email sender and SMTP settings used for system notifications.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "communications-view",
-      "category": "branches-governance",
-      "name": "View communication logs",
-      "description": "Review sent and scheduled communication history for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "communications-create",
-      "category": "branches-governance",
-      "name": "Send individual notifications",
-      "description": "Send one-to-one notifications or messages to staff and members.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "communications-edit",
-      "category": "branches-governance",
-      "name": "Edit notifications",
-      "description": "Edit pending or scheduled individual notifications before they are sent.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "communications-manage",
-      "category": "branches-governance",
-      "name": "Manage communication settings",
-      "description": "Manage communication preferences and channel settings for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "communications-configure",
-      "category": "branches-governance",
-      "name": "Configure WhatsApp integration",
-      "description": "Configure WhatsApp integration and messaging settings for the academy.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "financials-view",
-      "category": "finance",
-      "name": "View financial records",
-      "description": "Review recorded fees, payments, dues and financial summaries for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "financials-create",
-      "category": "finance",
-      "name": "Record fee payments",
-      "description": "Record incoming fee payments and payment status for students.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": false }
-    },
-    {
-      "id": "financials-edit",
-      "category": "finance",
-      "name": "Edit financial records",
-      "description": "Update financial record details within permitted permissions.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "financials-export",
-      "category": "finance",
-      "name": "Export financial records",
-      "description": "Export fee and financial records for accounting or review.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "financials-manage",
-      "category": "finance",
-      "name": "Manage financial records",
-      "description": "Manage financial records and payment workflows beyond standard entry.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-view",
-      "category": "finance",
-      "name": "View expenses & vendors",
-      "description": "Review operational expenses, vendors and expense summaries.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-create",
-      "category": "finance",
-      "name": "Submit expense requests",
-      "description": "Submit expense requests and operational payment information.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-edit",
-      "category": "finance",
-      "name": "Edit expense entries",
-      "description": "Edit expense entries and vendor information within permitted permissions.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-approve",
-      "category": "finance",
-      "name": "Approve operational expenses",
-      "description": "Approve pending operational expense requests.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-delete",
-      "category": "finance",
-      "name": "Delete expense entries",
-      "description": "Remove duplicate or incorrect expense entries where permitted.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "expenses-export",
-      "category": "finance",
-      "name": "Export expense records",
-      "description": "Export expense and vendor records for accounting or review.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "ledger-view",
-      "category": "finance",
-      "name": "View financial ledger",
-      "description": "Open the financial ledger and review recorded transactions.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "ledger-export",
-      "category": "finance",
-      "name": "Export financial ledger",
-      "description": "Export the financial ledger for accounting or audit review.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "reports-view",
-      "category": "reporting",
-      "name": "View financial reports",
-      "description": "Review financial reports generated from verified transactions and branch data.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": true }
-    },
-    {
-      "id": "reports-export",
-      "category": "reporting",
-      "name": "Export financial reports",
-      "description": "Export financial reports for review, accounting or record-keeping.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "workflows-view",
-      "category": "automation-support",
-      "name": "View workflow automations",
-      "description": "Review configured automated workflows and their current status.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "workflows-create",
-      "category": "automation-support",
-      "name": "Create workflow automations",
-      "description": "Create automated notification and action workflows.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "workflows-edit-delete",
-      "category": "automation-support",
-      "name": "Edit or delete workflow automations",
-      "description": "Update or remove existing workflow automations.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "workflows-manage",
-      "category": "automation-support",
-      "name": "Manage and run workflow automations",
-      "description": "Manage automation settings and run workflows when needed.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "workflows-configure",
-      "category": "automation-support",
-      "name": "Configure workflow rules",
-      "description": "Configure workflow rules, triggers and behaviour.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "support-view",
-      "category": "automation-support",
-      "name": "View support tickets",
-      "description": "Open support tickets, conversations and statuses for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "support-create",
-      "category": "automation-support",
-      "name": "Create support tickets",
-      "description": "Raise a support ticket with details for the support team.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": false, "viewer": true }
-    },
-    {
-      "id": "support-edit",
-      "category": "automation-support",
-      "name": "Respond & update tickets",
-      "description": "Reply to tickets and update their status or priority.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "support-manage",
-      "category": "automation-support",
-      "name": "Manage all support tickets",
-      "description": "Manage the support queue, assignments and escalation for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "audit-logs-view",
-      "category": "automation-support",
-      "name": "View system audit logs",
-      "description": "Review system audit history for the role's scope.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "audit-logs-export",
-      "category": "automation-support",
-      "name": "Export system audit logs",
-      "description": "Export the system audit log for review or record-keeping.",
-      "roles": { "admin": true, "global_manager": false, "branch_manager": false, "receptionist": false, "member": false, "viewer": false }
-    },
-    {
-      "id": "membership-view",
-      "category": "member-portal",
-      "name": "View membership details & profile",
-      "description": "See your membership plan, fee, join details, branch and account status in the member portal.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "member-idcard",
-      "category": "member-portal",
-      "name": "View own ID card & verification profile",
-      "description": "Open your own ID card and public verification profile with QR details.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "payments-create",
-      "category": "member-portal",
-      "name": "Submit fee payment",
-      "description": "Pay dues by UPI, net banking, bank transfer or the configured online gateway and submit payment references where required.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "payments-history",
-      "category": "member-portal",
-      "name": "View invoices, dues & payment history",
-      "description": "View your own invoices, dues and payment history in the member portal.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "member-support-create",
-      "category": "member-portal",
-      "name": "Raise support tickets",
-      "description": "Create a support ticket from the member portal with your own details.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "member-support-view",
-      "category": "member-portal",
-      "name": "Track support tickets",
-      "description": "View the status and conversation of your own support tickets.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "member-records",
-      "category": "member-portal",
-      "name": "View own attendance & schedule",
-      "description": "Read-only view of your own attendance history and training schedule.",
-      "roles": { "admin": false, "global_manager": false, "branch_manager": false, "receptionist": false, "member": true, "viewer": false }
-    },
-    {
-      "id": "account-self-service",
-      "category": "account",
-      "name": "Change own password & sign-in security",
-      "description": "Change your own password from any device once signed in.",
-      "roles": { "admin": true, "global_manager": true, "branch_manager": true, "receptionist": true, "member": true, "viewer": true }
-    }
-  ],
-  "publicPortals": [
-    {
-      "title": "New Admission Portal",
-      "description": "A public, browser-based form for prospective students and candidates to submit an admission application without installing anything."
-    },
-    {
-      "title": "Belt Exam Portal",
-      "description": "A public portal for belt exam applications, exam information and submission tracking."
-    },
-    {
-      "title": "Public Verification",
-      "description": "A QR-linked public verification profile for ID cards, allowing quick verification of a member or candidate."
-    }
-  ],
-  "notes": {
-    "availability": "Availability reflects the default role permissions shipped with the application. An administrator with policy management access may adjust a tenant's role configuration.",
-    "billing": "Every subscription duration provides the same global application features. Pricing differences relate to duration only.",
-    "accuracy": "Feature rows describe actual application modules and permissions. Internal platform-owner functions are intentionally not shown."
-  }
+  ]
 }

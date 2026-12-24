@@ -2461,6 +2461,7 @@ const PAGE_HEADERS = {
 };
 
 function applyStandardPageHeaders() {
+  standardizeAdminSections();
   const role = appState.userRole;
   const bothAttendance = isTabAllowedForRole('attendance', role) && isTabAllowedForRole('staff-attendance', role);
   Object.entries(PAGE_HEADERS).forEach(([tab, meta]) => {
@@ -2499,6 +2500,24 @@ function applyStandardPageHeaders() {
   });
   // One Attendance menu entry covers members and staff when the user can see both.
   document.getElementById('nav-staff-attendance-link')?.classList.toggle('nav-merged', bothAttendance);
+}
+
+/** Settings sections use the same chrome as Enquiries & CRM: page header on the canvas, content in one card. */
+function standardizeAdminSections() {
+  document.querySelectorAll('#view-admin-settings .admin-tab-area:not(.oxy-sec)').forEach(area => {
+    const head = area.firstElementChild;
+    if (!head || !head.querySelector('h3')) return;
+    area.classList.add('oxy-sec');
+    head.classList.remove('border-b', 'border-slate-100', 'pb-3');
+    head.classList.add('oxy-page-header', 'oxy-sec-header');
+    head.querySelector('h3')?.classList.add('oxy-page-title');
+    const rest = [...area.children].slice(1);
+    if (!rest.length) return;
+    const body = document.createElement('div');
+    body.className = 'oxy-sec-body';
+    rest.forEach(el => body.appendChild(el));
+    area.appendChild(body);
+  });
 }
 
 /** Mobile bar shows the first four permitted destinations; everything else lives under More. */
@@ -3068,7 +3087,7 @@ function updateDynamicBrandingUI() {
     setV('cfg-favicon-url', blankIfDemo(cfg.faviconUrl, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-app-icon', blankIfDemo(cfg.appIcon, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit']));
-    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app']));
+    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app', 'https://oxyfit.conzex.com']));
     setV('cfg-support-url', cfg.supportUrl || '');
     setV('cfg-privacy-url', cfg.privacyUrl || '');
     setV('cfg-terms-url', cfg.termsUrl || '');
@@ -4276,7 +4295,7 @@ function renderDirectory() {
   const canDelete = canUserAccessModule('students', 'delete');
 
   if (pageItems.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(7, 'groups', 'No Registered Members Found', 'Register a new student or adjust your search filters.');
+    tbody.innerHTML = renderEmptyStateRow(6, 'groups', 'No Registered Members Found', 'Register a new student or adjust your search filters.');
   } else {
     tbody.innerHTML = pageItems.map(s => {
       const isInactive = s.accountStatus === 'inactive';
@@ -4302,14 +4321,6 @@ function renderDirectory() {
             <div class="text-[10px] text-slate-400 truncate max-w-[150px]">${escHtml(s.contactEmail || s.email || '')}</div>
           </td>
           <td class="py-3 px-3 sm:px-4"><div class="flex flex-col items-start gap-1"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'} text-[10px]">${isInactive ? 'Inactive' : 'Active'}</span>${renderFeeStatusBadge(s)}</div></td>
-          <td class="py-3 px-3 sm:px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-            ${oxyfitRowActionsHtml([
-              { icon: 'person', label: 'Details', onclick: `openStudentDetailsModal('${escHtml(s.id)}')` },
-              { icon: 'notifications', label: 'Notify', onclick: `openQuickStudentNotification('${escHtml(s.id)}')` },
-              ...(canEdit ? [{ icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${escHtml(s.id)}')` }] : []),
-              ...(canDelete ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${escHtml(s.id)}')`, danger: true }] : [])
-            ])}
-          </td>
         </tr>
       `;
     }).join('');
@@ -4463,9 +4474,15 @@ window.openStudentDetailsModal = async function (studentIdStr) {
 
   const toggleBox = document.getElementById('sd-status-toggle-box');
   if (toggleBox) {
-    toggleBox.innerHTML = canUserAccessModule('students', 'edit')
-      ? `<button onclick="toggleStudentActive('${escHtml(student.id)}')" class="px-4 py-2 ${isInactive ? 'bg-emerald-600' : 'bg-amber-600'} text-white font-bold text-xs rounded-xl">${isInactive ? 'Reactivate Account' : 'Deactivate Account'}</button>`
-      : '';
+    const sid = escHtmlJs(student.id);
+    renderProfileActions(toggleBox, 'student-details-modal', [
+      { icon: 'notifications', label: 'Notify', onclick: `openQuickStudentNotification('${sid}')` },
+      ...(canUserAccessModule('students', 'edit') ? [
+        { icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${sid}')` },
+        { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Reactivate' : 'Deactivate', onclick: `toggleStudentActive('${sid}')`, keepOpen: true }
+      ] : []),
+      ...(canUserAccessModule('students', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${sid}')`, danger: true }] : [])
+    ]);
   }
 
   switchStudentDetailTab('profile');
@@ -6417,7 +6434,7 @@ function renderManagerUsers() {
   });
 
   if (filtered.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(7, 'person', 'No Staff Members Found', 'Adjust your filters or create a new staff account.');
+    tbody.innerHTML = renderEmptyStateRow(6, 'person', 'No Staff Members Found', 'Adjust your filters or create a new staff account.');
     return;
   }
 
@@ -6441,7 +6458,7 @@ function renderManagerUsers() {
           <div class="flex items-center gap-2.5">
             <img class="w-8 h-8 rounded-[12px] object-cover border border-slate-200 bg-white shrink-0" src="${escHtml(u.avatar || DEFAULT_AVATAR)}" alt=""/>
             <div>
-              <div class="font-semibold text-slate-900 flex items-center gap-1.5">${escHtml(u.name)}${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ${escHtml(isRoot ? 'OWNER' : 'ADMIN')}</span>` : ''}</div>
+              <div class="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5 min-w-0"><span class="truncate">${escHtml(u.name)}</span>${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ${escHtml(isRoot ? 'OWNER' : 'ADMIN')}</span>` : ''}</div>
               <div class="text-[10px] font-mono text-slate-500">@${escHtml(u.username)}${u.email ? ' • ' + escHtml(u.email) : ''}</div>
             </div>
           </div>
@@ -6453,23 +6470,6 @@ function renderManagerUsers() {
         </td>
         <td class="py-3 px-5 font-mono font-semibold text-slate-800">${escHtml(formatMoney(Number(u.monthlySalary || 0)))}</td>
         <td class="py-3 px-5"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
-        <td class="py-3 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-          ${rowLocked && isProtected
-            ? `<span class="text-[10px] font-mono text-slate-400 px-1">Reserved</span>`
-            : oxyfitRowActionsHtml([
-                { icon: 'person', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
-                ...(!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view') ? [{ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${escHtml(u.id)}','staff')` }] : []),
-                ...((isRoot || (isTenantAdm && !rowLocked)) ? [{ icon: 'lock_reset', label: 'Reset Pass', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
-                ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
-                ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
-                ...(showPayslip ? [{ icon: 'receipt_long', label: 'Payslip', onclick: `openStaffInvoiceModal('${escHtml(u.id)}')` }] : []),
-                ...(canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? [{ icon: 'admin_panel_settings', label: 'Role', onclick: `changeUserRolePrompt('${escHtml(u.id)}')` }] : []),
-                ...(!rowLocked && st !== 'retired' && canUserAccessModule('users', 'edit') ? [{ icon: st === 'disabled' ? 'check_circle' : 'block', label: st === 'disabled' ? 'Enable' : 'Disable', onclick: `toggleUserDisabled('${escHtml(u.id)}')` }] : []),
-                ...(canChangeRoleOrStatus && !rowLocked && st === 'retired' ? [{ icon: 'restart_alt', label: 'Reactivate', onclick: `reactivateUserAccount('${escHtml(u.id)}')` }] : []),
-                ...(canChangeRoleOrStatus && !rowLocked && st !== 'retired' ? [{ icon: 'person_off', label: 'Retire', onclick: `retireUserAccount('${escHtml(u.id)}')` }] : []),
-                ...(isRoot && !isProtected && !u.isSystemReserved ? [{ icon: 'delete', label: 'Delete', onclick: `deleteUserAccount('${escHtml(u.id)}')`, danger: true }] : [])
-              ])}
-        </td>
       </tr>
     `;
   }).join('');
@@ -6513,7 +6513,7 @@ function renderAdminUsersTable() {
   }).slice().sort((a, b) => primaryRank(a) - primaryRank(b));
 
   if (list.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(6, 'manage_accounts', 'No Users Found', 'No accounts match your filter criteria.');
+    tbody.innerHTML = renderEmptyStateRow(5, 'manage_accounts', 'No Users Found', 'No accounts match your filter criteria.');
     return;
   }
 
@@ -6532,8 +6532,8 @@ function renderAdminUsersTable() {
     return `
       <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
         <td class="py-2.5 px-4 font-semibold">
-          <div class="flex items-center gap-1.5">
-            <span>${escHtml(u.name)}</span>
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span class="truncate">${escHtml(u.name)}</span>
             ${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">${primaryLabel}</span>` : ''}
           </div>
           <div class="text-[10px] font-mono text-slate-400">@${escHtml(u.username)} • Last: ${u.lastLoginAt ? escHtml(u.lastLoginAt.slice(0, 16).replace('T', ' ')) : 'Never'}</div>
@@ -6542,22 +6542,6 @@ function renderAdminUsersTable() {
         <td class="py-2.5 px-4"><span class="role-badge role-${escHtml(badgeRole)}">${escHtml(roleLbl)}</span></td>
         <td class="py-2.5 px-4 font-mono">${escHtml((u.branchIds || [u.branchId || oxyfitDefaultBranchId()]).join(', '))}${isRoot && u.institutionId ? ` <span class="text-[10px] text-slate-400">(${escHtml(u.institutionId)})</span>` : ''}</td>
         <td class="py-2.5 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
-        <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-          ${rowLocked
-            ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isProtected ? 'Reserved' : 'Admin Locked'}</span>`
-            : oxyfitRowActionsHtml([
-                { icon: 'person', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
-                ...(!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view') ? [{ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${escHtml(u.id)}','staff')` }] : []),
-                ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
-                ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
-                ...((isRoot || canChangeRoleOrStatus) ? [{ icon: 'lock_reset', label: 'Reset Login', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
-                ...(st !== 'retired' && canChangeRoleOrStatus ? [{ icon: 'admin_panel_settings', label: 'Role', onclick: `changeUserRolePrompt('${escHtml(u.id)}')` }] : []),
-                ...(st !== 'retired' ? [{ icon: st === 'disabled' ? 'check_circle' : 'block', label: st === 'disabled' ? 'Enable' : 'Disable', onclick: `toggleUserDisabled('${escHtml(u.id)}')` }] : []),
-                ...(st !== 'retired' && canChangeRoleOrStatus ? [{ icon: 'person_off', label: 'Retire', onclick: `retireUserAccount('${escHtml(u.id)}')` }] : []),
-                ...(st === 'retired' && canChangeRoleOrStatus ? [{ icon: 'restart_alt', label: 'Reactivate', onclick: `reactivateUserAccount('${escHtml(u.id)}')` }] : []),
-                ...(isRoot && !isProtected && !isReserved ? [{ icon: 'delete', label: 'Delete', onclick: `deleteUserAccount('${escHtml(u.id)}')`, danger: true }] : [])
-              ])}
-        </td>
       </tr>
     `;
   }).join('');
@@ -7217,6 +7201,47 @@ window.updateCreateUserRoleHints = function () {
   renderRoleHintForSelect('new-staff-role', 'new-staff-role-hint', document.getElementById('new-staff-role')?.value || 'receptionist');
 };
 
+/** Account actions for a staff/user record; shown at the bottom of the staff profile. */
+function staffAccountActionItems(u) {
+  const isRoot = isSuperAdminRole(appState.userRole);
+  const isTenantAdm = isTenantAdminRole(appState.userRole);
+  const canChangeRoleOrStatus = isRoot || isTenantAdm;
+  const showPayslip = !isRoot && !isTenantAdm && canUserAccessModule('financials', 'create');
+  const st = String(u.status || 'active').toLowerCase();
+  const unLow = String(u.username || '').toLowerCase();
+  const isProtected = isProtectedPrivilegedAccountJs(u.username, u.role);
+  const isReserved = Boolean(u.isSystemReserved) || ['root', 'admin'].includes(unLow);
+  const rowLocked = isProtected || (!isRoot && isReserved);
+  const id = escHtmlJs(u.id);
+  const items = [];
+  if (!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view')) items.push({ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${id}','staff')` });
+  if (rowLocked) return { items, locked: isProtected ? 'Reserved account — managed by the platform.' : 'Default administrator — protected from changes.' };
+  if (showPayslip) items.push({ icon: 'receipt_long', label: 'Payslip', onclick: `openStaffInvoiceModal('${id}')` });
+  if (isRoot) {
+    items.push({ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${id}')` });
+    items.push({ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${id}')` });
+  }
+  if (canChangeRoleOrStatus) items.push({ icon: 'lock_reset', label: 'Reset Password', onclick: `resetUserPasswordPrompt('${id}')` });
+  if (st !== 'retired' && canChangeRoleOrStatus) items.push({ icon: 'admin_panel_settings', label: 'Change Role', onclick: `changeUserRolePrompt('${id}')` });
+  if (st !== 'retired' && (canChangeRoleOrStatus || canUserAccessModule('users', 'edit'))) items.push({ icon: st === 'disabled' ? 'check_circle' : 'block', label: st === 'disabled' ? 'Enable' : 'Disable', onclick: `toggleUserDisabled('${id}')` });
+  if (st !== 'retired' && canChangeRoleOrStatus) items.push({ icon: 'person_off', label: 'Retire', onclick: `retireUserAccount('${id}')` });
+  if (st === 'retired' && canChangeRoleOrStatus) items.push({ icon: 'restart_alt', label: 'Reactivate', onclick: `reactivateUserAccount('${id}')` });
+  if (isRoot && !isReserved) items.push({ icon: 'delete', label: 'Delete', onclick: `deleteUserAccount('${id}')`, danger: true });
+  return { items, locked: '' };
+}
+
+/** Renders profile action buttons; each closes the profile first unless keepOpen is set. */
+function renderProfileActions(container, modalId, items, note = '') {
+  if (!container) return;
+  const btns = items.map(it => {
+    const run = it.keepOpen ? it.onclick : `closeSpecificModal('${modalId}'); ${it.onclick}`;
+    const cls = it.danger ? 'oxy-pa-btn oxy-pa-danger' : 'oxy-pa-btn';
+    return `<button type="button" class="${cls}" onclick="${escHtml(run)}"><span class="material-symbols-outlined">${escHtml(it.icon)}</span><span>${escHtml(it.label)}</span></button>`;
+  }).join('');
+  container.innerHTML = `${note ? `<span class="oxy-pa-note"><span class="material-symbols-outlined">lock</span>${escHtml(note)}</span>` : ''}${btns}`;
+  container.classList.toggle('hidden', !btns && !note);
+}
+
 window.openStaffProfileModal = function (staffId) {
   const staff = (appState.users || []).find(u => String(u.id) === String(staffId) || u.staffId === staffId);
   if (!staff) return;
@@ -7235,6 +7260,17 @@ window.openStaffProfileModal = function (staffId) {
   document.getElementById('sp-overview-department').textContent = staff.department || 'Operations';
   document.getElementById('sp-overview-branch').textContent = staff.branchId || oxyfitDefaultBranchId();
   document.getElementById('sp-overview-joining').textContent = staff.joiningDate || 'N/A';
+  const joinedAt = staff.joiningDate || staff.createdAt || '';
+  const tenureDays = joinedAt ? Math.max(0, Math.floor((Date.now() - new Date(joinedAt).getTime()) / 86400000)) : null;
+  const tenureText = tenureDays === null || Number.isNaN(tenureDays) ? '—'
+    : tenureDays >= 365 ? `${Math.floor(tenureDays / 365)} yr ${Math.floor((tenureDays % 365) / 30)} mo`
+    : tenureDays >= 30 ? `${Math.floor(tenureDays / 30)} mo ${tenureDays % 30} days` : `${tenureDays} days`;
+  const setSp = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setSp('sp-header-tenure', tenureText);
+  setSp('sp-overview-tenure-full', tenureText);
+  const spSt = String(staff.status || 'active').toLowerCase();
+  const spStEl = document.getElementById('sp-header-status');
+  if (spStEl) { spStEl.textContent = spSt.toUpperCase(); spStEl.className = `status-badge ${spSt === 'active' ? 'status-active' : 'status-inactive'} text-[9px]`; }
   document.getElementById('sp-overview-username').textContent = staff.username;
   document.getElementById('sp-overview-email').textContent = staff.email || '';
   document.getElementById('sp-overview-phone').textContent = staff.phone || '';
@@ -7254,6 +7290,8 @@ window.openStaffProfileModal = function (staffId) {
     btn.onclick = () => activateSpTab(btn.getAttribute('data-sp-tab'));
   });
   activateSpTab('overview');
+  const acts = staffAccountActionItems(staff);
+  renderProfileActions(document.getElementById('sp-actions-footer'), 'staff-profile-modal', acts.items, acts.locked);
   document.getElementById('close-sp-modal').onclick = () => closeSpecificModal('staff-profile-modal');
   pushModalStack('staff-profile-modal');
 };
@@ -7942,7 +7980,6 @@ function setupWhatsAppConfigHandler() {
           phoneNumberId: document.getElementById('wa-phone-id').value.trim(),
           businessAccountId: document.getElementById('wa-waba-id').value.trim(),
           apiToken: document.getElementById('wa-api-token').value.trim(),
-          apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
           messageSignature: document.getElementById('wa-signature')?.value.trim() || '',
           consentRequired: document.getElementById('wa-consent-required')?.checked ?? true,
           status: document.getElementById('wa-status').value
@@ -7971,20 +8008,9 @@ window.onWhatsAppProviderChange = function (provider) {
   document.getElementById('wa-field-sender-phone')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-phone-id')?.classList.toggle('hidden', !isMeta);
   document.getElementById('wa-field-waba-id')?.classList.toggle('hidden', !isMeta);
-  // Meta requires a permanent token; QR bridge only needs an optional shared bridge token.
-  document.getElementById('wa-field-api-token')?.classList.toggle('hidden', false);
-  const tokLabel = document.getElementById('wa-api-token-label');
-  if (tokLabel) tokLabel.textContent = isQr ? 'Bridge API Token (Optional)' : 'API Access Token *';
+  document.getElementById('wa-field-api-token')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-signature')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-consent')?.classList.toggle('hidden', isQr);
-  document.getElementById('wa-field-api-base-url')?.classList.toggle('hidden', isMeta);
-  const urlLabel = document.getElementById('wa-api-base-url-label');
-  if (urlLabel) urlLabel.textContent = isQr ? 'Gateway / QR Bridge URL (Optional)' : 'Meta Graph API Base URL (Optional)';
-  const urlHelp = document.getElementById('wa-api-base-url-help');
-  if (urlHelp) urlHelp.textContent = isQr
-    ? 'Leave blank to auto-detect: WA_BRIDGE_URL env, else WA_BRIDGE_HOST/PORT, else local http://127.0.0.1:3001. Remote/container bridge: use its public HTTPS URL.'
-    : 'Optional. Defaults to https://graph.facebook.com when blank.';
-  if (urlHelp) urlHelp.classList.toggle('hidden', isMeta);
 };
 
 function renderWhatsAppProviderCards(selectedId) {
@@ -8038,7 +8064,6 @@ async function loadWhatsAppConfig() {
     document.getElementById('wa-phone-id').value = c.phoneNumberId || '';
     document.getElementById('wa-waba-id').value = c.businessAccountId || '';
     document.getElementById('wa-api-token').value = c.apiToken || '';
-    if (document.getElementById('wa-api-base-url')) document.getElementById('wa-api-base-url').value = c.apiBaseUrl || '';
     document.getElementById('wa-sender-phone').value = c.senderPhone || '';
     if (document.getElementById('wa-signature')) document.getElementById('wa-signature').value = c.messageSignature || '';
     if (document.getElementById('wa-consent-required')) document.getElementById('wa-consent-required').checked = String(c.consentRequired ?? '1') !== '0';
@@ -8123,9 +8148,7 @@ window.requestWhatsAppQr = async function () {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      provider: 'whatsapp_web_qr',
-      apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
-      apiToken: document.getElementById('wa-api-token')?.value.trim() || ''
+      provider: 'whatsapp_web_qr'
     })
   });
   const data = await res.json().catch(() => ({}));
@@ -8164,8 +8187,8 @@ window.requestWhatsAppQr = async function () {
       hintBox.innerHTML = `<strong>WhatsApp Web QR Bridge Required:</strong> ${escHtml(data.error || '')}`;
     }
     const msg = data.bridgeOffline
-      ? 'WhatsApp QR bridge is offline. Start the bridge service or set Gateway / QR Bridge URL, then try again.'
-      : (data.error || 'Could not generate a pairing QR right now. Verify bridge URL/token and retry.');
+      ? 'The WhatsApp connection service is not running on this server. Ask your server administrator to start it, then try again.'
+      : (data.error || 'Could not generate a pairing QR right now. Please try again in a moment.');
     if (hintBox) {
       hintBox.classList.remove('hidden');
       hintBox.innerHTML = `<strong>Pairing unavailable:</strong> ${escHtml(msg)}`;
@@ -8174,13 +8197,15 @@ window.requestWhatsAppQr = async function () {
   }
 };
 
-window.disconnectWhatsApp = async function () {
-  const ok = await showCustomConfirm({ title: 'Disconnect WhatsApp', message: 'Disconnect the active WhatsApp channel for this tenant?', confirmText: 'Disconnect', type: 'warning' });
+window.disconnectWhatsApp = async function (all = false) {
+  const ok = await showCustomConfirm(all
+    ? { title: 'Log Out All Devices', message: 'Log out every WhatsApp number linked to this organisation, including branch connections? Messages stop sending until a number is linked again.', confirmText: 'Log Out All', type: 'warning' }
+    : { title: 'Remove Connection', message: 'Remove the WhatsApp connection? The linked phone is logged out and messages stop sending until it is linked again.', confirmText: 'Remove', type: 'warning' });
   if (!ok) return;
   stopWhatsAppQrPolling();
   document.getElementById('wa-qr-display-box')?.classList.add('hidden');
   document.getElementById('wa-qr-bridge-hint')?.classList.add('hidden');
-  const res = await apiFetch('/api/whatsapp/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+  const res = await apiFetch('/api/whatsapp/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(all ? { all: true } : {}) });
   const data = await res.json();
   showToast(data.message || data.error || 'Disconnected.');
   loadWhatsAppConfig();
@@ -8193,8 +8218,7 @@ window.testWhatsAppConnection = async function () {
     body: JSON.stringify({
       provider: document.getElementById('wa-provider').value,
       phoneNumberId: document.getElementById('wa-phone-id').value.trim(),
-      apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
-      apiToken: document.getElementById('wa-api-token').value.trim()
+      apiToken: document.getElementById('wa-provider').value === 'meta_cloud_api' ? document.getElementById('wa-api-token').value.trim() : ''
     })
   });
   const data = await res.json();
@@ -11072,6 +11096,8 @@ window.loadAdminPaymentOrders = async function () {
     }
     appState.paymentOrders = data.orders || [];
     renderAdminPaymentOrdersTable();
+    const oc = document.getElementById('pv-count-orders');
+    if (oc) oc.textContent = String(appState.paymentOrders.filter(o => String(o.status || '').toLowerCase() === 'pending' && o.stage !== 'awaiting_payment').length || '');
     loadAdminPartialRequests();
   } catch (e) {
     appState.paymentOrders = [];
@@ -11256,18 +11282,35 @@ window.saveTaxSettings = async function () {
   } catch (_) { showToast('Network error — tax settings not saved.'); }
 };
 
+function applyPaymentVerificationTab() {
+  const tab = appState.pvTab || 'all';
+  document.querySelectorAll('#pv-tabs [data-pv-tab]').forEach(b => b.classList.toggle('active', b.dataset.pvTab === tab));
+  document.getElementById('pv-block-orders')?.classList.toggle('hidden', tab === 'partial');
+  document.getElementById('admin-partial-requests')?.classList.toggle('hidden', tab === 'orders' || appState.partialAllowed === false);
+  document.getElementById('admin-sec-orders')?.classList.toggle('pv-single', tab !== 'all');
+}
+
+window.setPaymentVerificationTab = function (tab) {
+  appState.pvTab = ['all', 'orders', 'partial'].includes(tab) ? tab : 'all';
+  applyPaymentVerificationTab();
+};
+
 window.loadAdminPartialRequests = async function () {
   const wrap = document.getElementById('admin-partial-requests');
   const tbody = document.getElementById('admin-partial-requests-body');
   if (!wrap || !tbody) return;
-  const status = document.getElementById('admin-partial-status-filter')?.value || 'requested';
+  const status = document.getElementById('admin-partial-status-filter')?.value || 'all';
   try {
     const res = await apiFetch(`/api/admin/partial-payments?status=${encodeURIComponent(status)}&branch=${encodeURIComponent(appState.activeBranchId || 'all')}`);
     const data = await res.json().catch(() => ({}));
-    if (res.status === 403) { wrap.classList.add('hidden'); return; }
-    wrap.classList.remove('hidden');
+    appState.partialAllowed = res.status !== 403;
+    document.querySelector('#pv-tabs [data-pv-tab="partial"]')?.classList.toggle('hidden', !appState.partialAllowed);
+    if (!appState.partialAllowed) { wrap.classList.add('hidden'); if (appState.pvTab === 'partial') setPaymentVerificationTab('all'); return; }
     const list = (res.ok && data.success) ? (data.requests || []) : [];
     appState.partialRequests = list;
+    const pc = document.getElementById('pv-count-partial');
+    if (pc) pc.textContent = String(list.filter(r => r.status === 'requested').length || '');
+    applyPaymentVerificationTab();
     if (!list.length) { tbody.innerHTML = renderEmptyStateRow(6, 'call_split', 'No partial payment requests', 'Requests from members appear here for approval.'); return; }
     const badge = { requested: 'bg-amber-50 text-amber-700 border-amber-200', approved: 'bg-emerald-50 text-emerald-700 border-emerald-200', rejected: 'bg-red-50 text-red-700 border-red-200', expired: 'bg-slate-100 text-slate-600 border-slate-200', revoked: 'bg-slate-100 text-slate-600 border-slate-200' };
     tbody.innerHTML = list.map(r => {

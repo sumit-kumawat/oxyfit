@@ -1116,16 +1116,7 @@ function handlePublicRoutes($path, $method) {
 
             // Notify the configured product contact inbox (best-effort, never blocks the response)
             try {
-                $notifyEmail = '';
-                try {
-                    $cStmt = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
-                    $cStmt->execute(['contactEmail']);
-                    $cRow = $cStmt->fetch();
-                    $notifyEmail = trim((string)($cRow['value'] ?? ''));
-                } catch (Throwable $e) {}
-                if ($notifyEmail === '' || !filter_var($notifyEmail, FILTER_VALIDATE_EMAIL)) {
-                    $notifyEmail = 'info@oxyfit.app';
-                }
+                $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
                 $eName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
                 $eEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
                 $ePhone = htmlspecialchars($safePhone !== '' ? $safePhone : 'Not provided', ENT_QUOTES, 'UTF-8');
@@ -1168,7 +1159,7 @@ function handlePublicRoutes($path, $method) {
             ]);
         } catch (Throwable $e) {
             error_log('[Public Contact] ' . $e->getMessage());
-            jsonError('We could not submit your enquiry right now. Please try again shortly or email info@oxyfit.app.', 500);
+            jsonError('We could not submit your enquiry right now. Please try again shortly or email oxyfit@conzex.com.', 500);
         }
     }
 

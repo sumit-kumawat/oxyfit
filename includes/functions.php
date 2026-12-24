@@ -1457,9 +1457,9 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     }
 
     $footerText = oxyfitSafeText($pick('footerText', 'footerText', 'OxyFit'), 200);
-    $footerLinkRaw = $pick('footerLink', 'footerLink', 'https://www.oxyfit.app');
+    $footerLinkRaw = $pick('footerLink', 'footerLink', 'https://oxyfit.conzex.com');
     $footerLink = sanitizeConfigUrl($footerLinkRaw);
-    if ($footerLink === '') $footerLink = 'https://www.oxyfit.app';
+    if ($footerLink === '') $footerLink = 'https://oxyfit.conzex.com';
 
     $supportUrl = sanitizeConfigUrl($pick('supportUrl', '', ''));
     $privacyUrl = sanitizeConfigUrl($pick('privacyUrl', '', ''));

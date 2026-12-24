@@ -2,7 +2,7 @@
 
 ## Signing in
 
-1. Open your OxyFit address in a browser (for example `https://app.youracademy.com`).
+1. Open your OxyFit address in a browser (for example `https://app.yourbusiness.com`).
 2. Enter your **Username or Email** and **Password**.
 3. Tick **Remember me on this device** only on a personal device.
 4. Click **Sign In to Portal**.
@@ -48,7 +48,8 @@ If no email arrives, check your spam folder. Otherwise ask your Admin to reset y
 - The **branch selector** at the top switches between the branches you are allowed to see. Choose *All Permitted Branches* to see everything at once.
 - Your **role badge** sits at the top-right. Click your name there to change your password or sign out.
 - On a phone, the main sections are in the bottom bar; tap **More** for the rest.
-- In tables, click a row to open its full profile. Use the **⋮** button at the end of a row for actions such as Edit or Delete.
+- In the Member, Staff and User directories, click a row to open the full profile. Actions such as Edit, Reset Password, Deactivate or Delete are at the bottom of the profile.
+- In other tables, such as Enquiries, use the **⋮** button at the end of a row for actions.
 
 ## Running OxyFit on your own computer (trial or testing)
 

@@ -24,7 +24,7 @@ Use the branch selector at the top to look at one branch or all branches.
 
 ![User Management](images/admin-users.jpg)
 
-To edit, disable, or reset the password for an account, click **⋮** at the end of its row. The default Admin account is pinned at the top and marked *Reserved*.
+To edit, disable, or reset the password for an account, click its row to open the profile, then use the buttons at the bottom. The default Admin account is pinned at the top and marked *Reserved*.
 
 **Choosing a role:**
 
@@ -106,6 +106,8 @@ See [Payments and verification](payments.md) for how member payments are confirm
 
 When a member pays by UPI or bank transfer and taps **I have paid**, the payment waits in **Finance & Payments → Payment Verification** with the status **Verifying**.
 
+The page has three tabs: **All** (the default, showing payments and partial payment requests together), **Payments** and **Partial Requests**. Each tab shows how many items are waiting.
+
 1. Filter by status or method, then click **Refresh** to load the latest.
 2. Check the amount and time against your bank statement or UPI app (the UTR is shown when the member entered one; it is optional).
 3. Click **Approve & Record Fee** only when the money has arrived. Approving issues the receipt and updates the member's dues. Otherwise click **Reject Payment** and give a reason.
@@ -123,7 +125,9 @@ OxyFit never marks a payment as paid just because a member uploaded a screenshot
 **WhatsApp:** open **Communication → WhatsApp Config** and choose a mode:
 
 - **Official Meta WhatsApp Cloud API** (recommended for production): enter the sender phone number, Phone Number ID, Business Account ID and access token from Meta Business.
-- **Direct WhatsApp Web QR Connection** (experimental): scan the QR code with the WhatsApp app on the academy phone (*Linked devices → Link a device*). Keep that phone online; you may need to scan again if the session disconnects.
+- **Direct WhatsApp Web QR Connection** (experimental): scan the QR code with the WhatsApp app on your business phone (*Linked devices → Link a device*). No token or URL is needed. Keep that phone online; you may need to scan again if the session disconnects.
+
+To stop sending from a number, click **Remove Connection**. To sign WhatsApp out of every linked device for your organisation, click **Log Out All Devices**; you will need to scan again to reconnect.
 
 ![WhatsApp settings](images/admin-whatsapp.jpg)
 

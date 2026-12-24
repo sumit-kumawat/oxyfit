@@ -1,125 +1,61 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' => 'OxyFit\'s privacy policy — how we collect, use and protect personal data.']);
+oxyPublicHeader(['file' => 'privacy.php', 'active' => 'company', 'suffix' => 'Privacy policy', 'description' => 'How OxyFit collects, uses and protects personal data.']);
 ?>
+<main id="main">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">Legal</span>
+      <h1>Privacy policy</h1>
+      <p>How OxyFit collects, uses and protects personal data on the platform and this website.</p>
+    </div>
+  </section>
 
-  <!-- ===== MAIN ===== -->
-  <main id="main">
+  <section class="section" style="padding-top:8px">
+    <div class="container prose">
+      <p class="updated">Last updated: December 2026</p>
 
-    <!-- PAGE HERO -->
-    <section class="page-hero" aria-labelledby="page-heading">
-      <div class="container">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="index.php">Home</a>
-          <span class="material-symbols-outlined">chevron_right</span>
-          <span aria-current="page">Privacy Policy</span>
-        </nav>
-        <div class="eyebrow"><span class="material-symbols-outlined">lock</span> Legal</div>
-        <h1 id="page-heading">Privacy Policy</h1>
-        <p class="lede">How OxyFit collects, uses and protects personal data across the platform and this website.</p>
-      </div>
-    </section>
+      <h2>1. Who we are</h2>
+      <p>OxyFit ("we", "us") provides the OxyFit membership management platform and this website at <a href="<?= OXY_PUBLIC_URL ?>">oxyfit.conzex.com</a>. This policy explains what information we collect, why, and the choices you have.</p>
 
-    <!-- LEGAL CONTENT -->
-    <section class="section">
-      <div class="container">
-        <div class="legal-content glass-panel" style="padding:36px 40px">
-          <span class="legal-date">Last updated: December 2026</span>
+      <h2>2. Information we collect</h2>
+      <p><strong>From subscribing businesses.</strong> Business and branch details, staff names, contact details and roles, and the member, attendance and payment records the business chooses to store.</p>
+      <p><strong>From members.</strong> Details entered in the member portal or admission form, such as name, contact details, photo, plan, payment references and support requests.</p>
+      <p><strong>From website visitors.</strong> The name, email, phone and message you submit through our forms, and standard server logs (IP address, browser, pages visited).</p>
 
-          <h2>1. Introduction</h2>
-          <p>OxyFit ("we", "us" or "our") operates the OxyFit platform and the associated marketing website at oxyfit.app. This Privacy Policy explains what personal information we collect, how we use it, with whom we share it, and the choices you have with respect to your information.</p>
-          <p>By using the OxyFit platform or this website, you agree to the collection and use of information as described in this policy. If you do not agree, please do not use the platform or website.</p>
+      <h2>3. How we use it</h2>
+      <ul>
+        <li>To run the platform and the features a business has enabled.</li>
+        <li>To reply to enquiries, demo requests and support tickets.</li>
+        <li>To send service messages such as renewal reminders and security notices.</li>
+        <li>To fix problems and improve the product, using aggregated data where possible.</li>
+        <li>To meet legal and tax obligations.</li>
+      </ul>
 
-          <h2>2. Information we collect</h2>
-          <h3>2.1 Information provided by academy administrators</h3>
-          <p>When an academy subscribes to OxyFit, the administrator provides information to set up and configure the platform, including:</p>
-          <ul>
-            <li>Academy name, branch names and contact details</li>
-            <li>Staff names, email addresses, phone numbers and assigned roles</li>
-            <li>Student or candidate names, contact information, belt rank, medical notes, emergency contacts and fee-payment records</li>
-            <li>Financial records including fee amounts, expense entries and payment references</li>
-          </ul>
+      <h2>4. Businesses and their members</h2>
+      <p>For member data stored by a subscribing business, that business is the data controller and OxyFit processes the data on its behalf. Businesses are responsible for obtaining any consent required, including from parents or guardians of minors.</p>
 
-          <h3>2.2 Information provided by members (students/candidates)</h3>
-          <p>Students and candidates using the member portal, public admission portal or belt exam portal may provide:</p>
-          <ul>
-            <li>Name, date of birth, contact information and profile photograph</li>
-            <li>Admission application details and supporting documents</li>
-            <li>Fee payment references and billing information</li>
-            <li>Support ticket content</li>
-          </ul>
+      <h2>5. Security</h2>
+      <ul>
+        <li>Encrypted connections (HTTPS) for data in transit.</li>
+        <li>Role-based access so staff only see what their role allows.</li>
+        <li>Separated data for each organisation and audit logs of sensitive actions.</li>
+        <li>Card numbers are never stored by OxyFit.</li>
+      </ul>
+      <p>No system is completely secure, but we work to protect your data and will notify affected customers of any serious incident.</p>
 
-          <h3>2.3 Information collected from website visitors</h3>
-          <p>When you visit this marketing website or submit an enquiry through the contact form, we may collect:</p>
-          <ul>
-            <li>Name, email address and phone number provided in enquiry forms</li>
-            <li>Message content submitted through the contact or demo request form</li>
-            <li>Standard web server logs (IP address, browser type, referring URL, page accessed)</li>
-          </ul>
+      <h2>6. Sharing</h2>
+      <p>We do not sell or rent personal data. We share it only with service providers that help us run the platform (for example hosting, email and messaging providers chosen by the business), when the law requires it, or as part of a business transfer under equivalent protections.</p>
 
-          <h2>3. How we use your information</h2>
-          <p>We use the information we collect for the following purposes:</p>
-          <ul>
-            <li><strong>To provide the platform:</strong> Operating the OxyFit application, enabling academy administration, attendance tracking, admissions, ID cards and financial management.</li>
-            <li><strong>To respond to enquiries:</strong> Responding to contact form submissions, demo requests and support tickets.</li>
-            <li><strong>To send important communications:</strong> Service notifications, renewal reminders and system-related messages necessary for the operation of the platform.</li>
-            <li><strong>To improve the platform:</strong> Analysing usage patterns to fix bugs and improve usability. We use aggregate, non-personally-identifiable data for this purpose.</li>
-            <li><strong>To comply with legal obligations:</strong> Retaining records as required by applicable Indian law.</li>
-          </ul>
+      <h2>7. Retention and your rights</h2>
+      <p>We keep data while a subscription is active and for a reasonable period afterwards to meet legal obligations. You can ask to access, correct, export or delete your data by writing to <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>. Members should usually contact their business first, as it controls their records.</p>
 
-          <h2>4. Data storage and security</h2>
-          <p>Your data is stored on servers hosted in India. We implement appropriate technical and organisational measures to protect personal information against unauthorised access, disclosure, alteration or destruction, including:</p>
-          <ul>
-            <li>HTTPS encryption for all data in transit</li>
-            <li>Role-based access controls (RBAC) limiting who can access what data within the platform</li>
-            <li>Audit logging of sensitive operations</li>
-            <li>Regular security reviews of the platform</li>
-          </ul>
-          <p>No method of electronic storage or transmission over the internet is 100% secure. While we strive to use commercially acceptable means to protect your personal information, we cannot guarantee absolute security.</p>
+      <h2>8. Cookies</h2>
+      <p>We use only the cookies needed to keep you signed in and to protect forms from abuse. We do not use advertising or third-party tracking cookies.</p>
 
-          <h2>5. Data retention</h2>
-          <p>We retain personal data for as long as it is necessary to provide the platform services and for a reasonable period afterwards to meet our legal obligations, resolve disputes and enforce our agreements. When an academy's subscription is cancelled, data deletion is handled in accordance with the agreed subscription terms. Contact us at <a href="mailto:info@oxyfit.app">info@oxyfit.app</a> to request data deletion or export.</p>
-
-          <h2>6. Sharing of information</h2>
-          <p>We do not sell, trade or rent your personal information to third parties. We may share information with:</p>
-          <ul>
-            <li><strong>Service providers:</strong> Third-party services that help us operate the platform (such as hosting providers), bound by confidentiality obligations.</li>
-            <li><strong>Legal requirements:</strong> When required by law or in response to valid requests by public authorities (e.g., a court order).</li>
-            <li><strong>Business transfers:</strong> In connection with a merger, acquisition or sale of assets, subject to standard confidentiality protections.</li>
-          </ul>
-
-          <h2>7. Your rights</h2>
-          <p>Depending on applicable law, you may have the right to:</p>
-          <ul>
-            <li>Access the personal information we hold about you</li>
-            <li>Request correction of inaccurate or incomplete information</li>
-            <li>Request deletion of your personal information</li>
-            <li>Withdraw consent where processing is based on consent</li>
-          </ul>
-          <p>To exercise any of these rights, contact us at <a href="mailto:info@oxyfit.app">info@oxyfit.app</a>. We will respond to requests within a reasonable timeframe and in accordance with applicable law.</p>
-
-          <h2>8. Cookies and tracking</h2>
-          <p>This website uses session cookies and a CSRF protection cookie strictly necessary for the secure operation of the contact and enquiry forms. We do not use third-party advertising or tracking cookies. Standard server logs are retained for a limited period for security and debugging purposes.</p>
-
-          <h2>9. Children's privacy</h2>
-          <p>OxyFit is a business-to-business platform used by academy administrators and staff. Student records stored in the platform by an academy may include records of minors; in those cases, the data controller is the academy (the OxyFit subscriber) and OxyFit acts as a data processor. Academy administrators are responsible for obtaining any necessary consents from guardians where required by applicable law.</p>
-
-          <h2>10. Changes to this policy</h2>
-          <p>We may update this Privacy Policy from time to time. Changes will be posted on this page with an updated revision date. We encourage you to review this policy periodically. Continued use of the platform after a change is published constitutes acceptance of the revised policy.</p>
-
-          <h2>11. Contact us</h2>
-          <p>For privacy-related questions, requests or concerns, please contact us at:</p>
-          <ul>
-            <li>Email: <a href="mailto:info@oxyfit.app">info@oxyfit.app</a></li>
-            <li>Phone: <a href="tel:+917040925257">+91 70409 25257</a></li>
-            <li>Or use the <a href="support.php">contact form</a></li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-  </main>
-
-  <!-- ===== FOOTER ===== -->
-
+      <h2>9. Changes and contact</h2>
+      <p>We will post any changes on this page with a new date. Questions? Email <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a>, call <?= OXY_PUBLIC_PHONE ?>, or use our <a href="support.php">contact form</a>.</p>
+    </div>
+  </section>
+</main>
 <?php oxyPublicFooter(); ?>

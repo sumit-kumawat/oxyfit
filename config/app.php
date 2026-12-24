@@ -10,6 +10,9 @@ if (function_exists('ini_set')) {
 error_reporting(E_ALL);
 
 define('APP_NAME', 'OxyFit Management Portal ERP');
+// Product website contact inbox and public domain (website enquiries are always delivered here).
+define('OXYFIT_PRODUCT_EMAIL', 'oxyfit@conzex.com');
+define('OXYFIT_PRODUCT_URL', 'https://oxyfit.conzex.com');
 
 $versionFile = __DIR__ . '/../version.txt';
 $appVersion = file_exists($versionFile) ? trim(file_get_contents($versionFile)) : '1.0.0';

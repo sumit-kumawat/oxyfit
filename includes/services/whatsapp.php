@@ -105,8 +105,15 @@ function getWhatsAppBridgeNotRunningHint($baseUrl) {
     return "WhatsApp Web QR Bridge is not reachable at {$baseUrl}. "
         . "Start the bundled bridge on this server (cd whatsapp-bridge && npm install && npm start), "
         . "or run it on another host/container with WA_BRIDGE_HOST=0.0.0.0, WA_BRIDGE_PORT and WA_BRIDGE_TOKEN, "
-        . "then set the Gateway / QR Bridge URL field or the WA_BRIDGE_URL environment variable to its public HTTPS URL. "
+        . "then set the WA_BRIDGE_URL (and WA_BRIDGE_TOKEN) environment variables on this server to its public HTTPS URL. "
         . "See whatsapp-bridge/README.md (OpenWA-compatible gateway reference: https://github.com/rmyndharis/OpenWA).";
+}
+
+/** Bridge shared secret: the server's WA_BRIDGE_TOKEN wins; a token saved by older versions is still honoured. */
+function whatsappBridgeAuthHeader(array $cfg): string {
+    $token = trim((string)(getenv('WA_BRIDGE_TOKEN') ?: ''));
+    if ($token === '') $token = trim((string)($cfg['apiToken'] ?? ''));
+    return $token !== '' && $token !== '••••••••' ? "Authorization: Bearer {$token}" : '';
 }
 
 function whatsappDecryptToken($value) {
@@ -291,8 +298,8 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
     }
 
     $headers = ['Accept: application/json', "X-Institution-Id: {$instId}"];
-    if (!empty($cfg['apiToken'])) {
-        $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
+    if (($auth = whatsappBridgeAuthHeader($cfg)) !== '') {
+        $headers[] = $auth;
     }
     $ch = curl_init($baseUrl . '/qr?institutionId=' . urlencode($instId));
     curl_setopt_array($ch, whatsappCurlMerge([
@@ -369,9 +376,9 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
     if (in_array(($row['provider'] ?? ''), ['whatsapp_web_qr', 'whatsapp_web_experimental'], true) && function_exists('curl_init')) {
         $bridgeUrl = resolveWhatsAppBridgeBaseUrl($row);
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
-        $bridgeToken = whatsappDecryptToken($row['apiToken'] ?? '');
-        if ($bridgeToken !== '') {
-            $headers[] = "Authorization: Bearer {$bridgeToken}";
+        $row['apiToken'] = whatsappDecryptToken($row['apiToken'] ?? '');
+        if (($auth = whatsappBridgeAuthHeader($row)) !== '') {
+            $headers[] = $auth;
         }
         $ch = curl_init($bridgeUrl . '/logout');
         curl_setopt_array($ch, whatsappCurlMerge([
@@ -389,6 +396,20 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
        ->execute([$now, $now, $targetId, $institutionId]);
 
     return ['success' => true, 'status' => 'disconnected', 'message' => 'WhatsApp account disconnected.'];
+}
+
+/** Logs out every linked WhatsApp Web device of a tenant (all branch configs) and clears their session details. */
+function disconnectAllWhatsAppDevices(PDO $db, $institutionId) {
+    $stmt = $db->prepare("SELECT id FROM whatsapp_configs WHERE institutionId = ?");
+    $stmt->execute([$institutionId]);
+    $ids = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    if (!$ids) {
+        return ['success' => false, 'error' => 'No WhatsApp connection found for this organisation.'];
+    }
+    foreach ($ids as $id) {
+        disconnectWhatsAppAccount($db, $institutionId, (string)$id);
+    }
+    return ['success' => true, 'status' => 'disconnected', 'count' => count($ids), 'message' => 'All linked WhatsApp devices have been logged out.'];
 }
 
 function testWhatsAppProviderConnection(PDO $db, array $cfg) {
@@ -459,7 +480,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         $baseUrl = resolveWhatsAppBridgeBaseUrl($cfg);
         $ch = curl_init($baseUrl . '/status?institutionId=' . urlencode($instId));
         $headers = ["X-Institution-Id: {$instId}"];
-        if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
+        if (($auth = whatsappBridgeAuthHeader($cfg)) !== '') $headers[] = $auth;
         curl_setopt_array($ch, whatsappCurlMerge([CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_HTTPHEADER => $headers], whatsappCurlSslOptions($baseUrl)));
         $resp = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -644,7 +665,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
     } elseif (in_array($provider, ['whatsapp_web_qr', 'whatsapp_web_experimental'], true)) {
         $baseUrl = resolveWhatsAppBridgeBaseUrl($cfg);
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
-        if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
+        if (($auth = whatsappBridgeAuthHeader($cfg)) !== '') $headers[] = $auth;
         $ch = curl_init($baseUrl . '/send');
         curl_setopt_array($ch, whatsappCurlMerge([
             CURLOPT_POST => true,

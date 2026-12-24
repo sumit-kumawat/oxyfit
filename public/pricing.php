@@ -1,154 +1,115 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Pricing', 'tagline' => '', 'description' => 'Transparent, India-first pricing for OxyFit. Monthly, quarterly, half-yearly and yearly plans — all features included on every plan.']);
+oxyPublicHeader(['file' => 'pricing.php', 'active' => 'pricing', 'suffix' => 'Pricing', 'description' => 'OxyFit pricing: one plan with every feature, from ₹1,799 per month. Save with quarterly, half-yearly or yearly billing.']);
+$pricing = oxyPublicData('pricing');
+$plans = oxyPublicPlans();
+$features = oxyPublicData('features')['categories'] ?? [];
+$popular = null;
+foreach ($plans as $p) { if (!empty($p['popular'])) { $popular = $p; break; } }
+$popular = $popular ?: ($plans[0] ?? null);
+$jsonPlans = json_encode(['baseMonthly' => $pricing['baseMonthly'] ?? 0, 'plans' => array_map(fn($p) => array_intersect_key($p, array_flip(['id', 'name', 'months', 'price', 'badge', 'popular', 'summary'])), $plans)], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE);
 ?>
+<main id="main">
+  <section class="page-hero center">
+    <div class="container">
+      <span class="eyebrow">Pricing</span>
+      <h1>Simple pricing. Every feature included.</h1>
+      <p>One plan for your whole business. Pick how often you want to pay — longer billing cycles cost less per month.</p>
+    </div>
+  </section>
 
-  <!-- ===== MAIN ===== -->
-  <main id="main">
-
-    <!-- PAGE HERO -->
-    <section class="page-hero" aria-labelledby="page-heading">
-      <div class="container">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="index.php">Home</a>
-          <span class="material-symbols-outlined">chevron_right</span>
-          <span aria-current="page">Pricing</span>
-        </nav>
-        <div class="eyebrow"><span class="material-symbols-outlined">payments</span> Transparent pricing</div>
-        <h1 id="page-heading">Simple pricing. All features included.</h1>
-        <p class="lede">Every plan gives your academy the full OxyFit feature set across all six roles. The only difference is billing duration — choose what suits your academy best.</p>
-        <div style="margin-top:16px">
-          <span class="badge badge-red"><span class="material-symbols-outlined">verified</span> <span data-pricing-guard>Same global application features for every plan.</span></span>
+  <section class="section" style="padding-top:8px" data-pricing>
+    <div class="container">
+      <div style="text-align:center">
+        <div class="cycle-switch" role="group" aria-label="Billing cycle">
+<?php foreach ($plans as $p): ?>
+          <button type="button" data-cycle="<?= oxyE($p['id']) ?>" aria-pressed="<?= $popular && $p['id'] === $popular['id'] ? 'true' : 'false' ?>"><?= oxyE($p['name']) ?><?php if (!empty($p['badge'])): ?><span class="cs-badge"><?= oxyE($p['badge']) ?></span><?php endif; ?></button>
+<?php endforeach; ?>
         </div>
       </div>
-    </section>
 
-    <!-- PRICING GRID -->
-    <section class="section" aria-labelledby="plans-heading">
-      <div class="container">
-        <h2 class="sr-only" id="plans-heading">Subscription plans</h2>
-
-        <!-- Fallback (shown if pricing.json fails) -->
-        <div class="price-fallback hidden" data-price-fallback hidden>
-          <span class="material-symbols-outlined">info</span>
-          Pricing details could not be loaded right now. Please <a href="support.php">contact us</a> for current pricing or try refreshing the page.
+      <div class="price-wrap">
+        <div class="price-card">
+<?php if ($popular): ?>
+          <span class="plan-badge" data-plan-badge<?= empty($popular['badge']) ? ' hidden' : '' ?>><?= oxyE($popular['badge'] ?? '') ?></span>
+          <div class="plan-name" data-plan-name><?= oxyE($popular['name']) ?> plan</div>
+          <div class="price-figure"><strong data-plan-price><?= oxyE(oxyMoney($popular['price'])) ?></strong><span data-plan-period><?= (int)$popular['months'] === 1 ? '/ month' : '/ ' . (int)$popular['months'] . ' months' ?></span></div>
+          <p class="price-meta" data-plan-meta><?= (int)$popular['months'] === 1 ? 'Billed monthly.' : 'Works out to ' . oxyE(oxyMoney($popular['perMonth'])) . ' / month.' ?><?php if ($popular['saving'] > 0): ?> <span class="save">You save <?= oxyE(oxyMoney($popular['saving'])) ?>.</span><?php endif; ?></p>
+          <p style="margin-top:6px;color:var(--muted);font-size:0.9rem" data-plan-summary><?= oxyE($popular['summary'] ?? '') ?></p>
+          <a href="demo.php?plan=<?= oxyE($popular['id']) ?>" class="btn btn-primary btn-lg" data-plan-cta>Get started</a>
+          <a href="support.php?type=subscription" class="btn btn-ghost" style="margin-top:10px">Talk to sales</a>
+          <p class="price-note"><?= oxyE($pricing['taxNote'] ?? '') ?></p>
+<?php endif; ?>
         </div>
-
-        <!-- Plans grid — hydrated by site.js -->
-        <div class="pricing-grid" data-pricing-grid aria-live="polite">
-          <!-- Populated by site.js from data/pricing.json -->
-        </div>
-
-        <!-- Notes (hidden until data loads) -->
-        <div class="hidden" data-pricing-notes>
-          <div class="pricing-note">
-            <span class="material-symbols-outlined">info</span>
-            <span>
-              <strong data-pricing-tax>Prices are shown exclusive of applicable GST.</strong>
-              <br>
-              <span data-pricing-billing></span>
-            </span>
-          </div>
-          <p style="margin-top:14px;font-size:0.86rem;color:var(--slate-500)" data-pricing-renewal></p>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- WHAT'S INCLUDED -->
-    <section class="section section-alt" aria-labelledby="included-heading">
-      <div class="container">
-        <div class="section-head center fade-up">
-          <div class="eyebrow"><span class="material-symbols-outlined">check_circle</span> Every plan includes</div>
-          <h2 id="included-heading">The complete OxyFit platform</h2>
-          <p class="section-sub">No feature tiers. No add-ons. Everything in one subscription.</p>
-        </div>
-        <div class="grid grid-3">
-          <div class="card fade-up">
-            <div class="card-icon"><span class="material-symbols-outlined">groups</span></div>
-            <h3>All six roles</h3>
-            <p>Admin, Global Manager, Branch Manager, Receptionist, View Only and the Member self-service portal.</p>
-          </div>
-          <div class="card fade-up">
-            <div class="card-icon"><span class="material-symbols-outlined">widgets</span></div>
-            <h3>All modules</h3>
-            <p>Attendance, admissions, belt exams, ID cards, finance, reporting, communications and support — all included.</p>
-          </div>
-          <div class="card fade-up">
-            <div class="card-icon"><span class="material-symbols-outlined">cloud_done</span></div>
-            <h3>Secure hosted access</h3>
-            <p>Your academy runs on the official OxyFit platform. No server to manage. No software to install.</p>
-          </div>
+        <div class="price-included">
+          <h3>Included in every plan</h3>
+          <ul class="ticks" role="list">
+<?php foreach ($pricing['included'] ?? [] as $inc): ?>
+            <li><span class="material-symbols-outlined">check_circle</span><?= oxyE($inc) ?></li>
+<?php endforeach; ?>
+          </ul>
+          <p style="margin-top:20px;font-size:0.9rem;color:var(--muted)"><?= oxyE($pricing['billingNote'] ?? '') ?></p>
         </div>
       </div>
-    </section>
 
-    <!-- SUBSCRIPTION TERMS -->
-    <section class="section" id="terms" aria-labelledby="terms-heading">
-      <div class="container">
-        <div class="section-head fade-up">
-          <div class="eyebrow"><span class="material-symbols-outlined">gavel</span> Subscription terms</div>
-          <h2 id="terms-heading">How subscriptions work</h2>
-        </div>
-        <div class="terms-grid" data-terms-grid aria-live="polite">
-          <!-- Populated by site.js from pricing.json terms -->
-        </div>
+      <table class="plan-table" aria-label="Billing options">
+        <thead><tr><th>Billing cycle</th><th>Price</th><th>Per month</th><th>You save</th></tr></thead>
+        <tbody>
+<?php foreach ($plans as $p): ?>
+          <tr data-plan-row="<?= oxyE($p['id']) ?>" style="cursor:pointer"<?= $popular && $p['id'] === $popular['id'] ? ' class="is-current"' : '' ?>>
+            <td><strong><?= oxyE($p['name']) ?></strong></td>
+            <td class="num"><?= oxyE(oxyMoney($p['price'])) ?></td>
+            <td><?= oxyE(oxyMoney($p['perMonth'])) ?></td>
+            <td><?= $p['saving'] > 0 ? oxyE(oxyMoney($p['saving'])) : '—' ?></td>
+          </tr>
+<?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+    <script type="application/json" id="pricing-data"><?= $jsonPlans ?></script>
+  </section>
+
+  <section class="section section-alt">
+    <div class="container" data-feature-explorer>
+      <div class="section-head center">
+        <span class="eyebrow">What you get</span>
+        <h2>Every feature, explained</h2>
+        <p>Open any section to see what is included and how it works.</p>
       </div>
-    </section>
-
-    <!-- FAQ -->
-    <section class="section section-alt" aria-labelledby="faq-heading">
-      <div class="container">
-        <div class="section-head center fade-up">
-          <h2 id="faq-heading">Frequently asked questions</h2>
-        </div>
-        <div class="faq" style="max-width:760px;margin:0 auto">
-          <details>
-            <summary>Do all plans include the same features? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>Yes. Every subscription duration — Monthly, Quarterly, Half-Yearly and Yearly — provides identical access to all OxyFit modules and all six role levels. The only difference is the billing duration and price.</p>
-          </details>
-          <details>
-            <summary>How many branches can I add? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>OxyFit supports multi-branch operations out of the box. Contact us to discuss your specific branch configuration requirements during the demo or onboarding process.</p>
-          </details>
-          <details>
-            <summary>Can I change my plan later? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>Yes. You can change your billing duration at renewal time. Contact the support team before your renewal date to switch to a different plan.</p>
-          </details>
-          <details>
-            <summary>Is GST included in the displayed prices? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>No. The prices shown on this page are exclusive of GST. Applicable GST is added at the time of invoicing, in line with Indian tax regulations.</p>
-          </details>
-          <details>
-            <summary>How do I cancel? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>Cancellation requests are handled by the support team. Contact us at <a href="mailto:info@oxyfit.app">info@oxyfit.app</a> before your renewal date and we will process your cancellation. Refunds, where applicable, are processed in line with the subscription terms agreed at purchase.</p>
-          </details>
-          <details>
-            <summary>What payment methods are accepted? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>Payment is completed through UPI, net banking or bank transfer as advised by the team during onboarding. Contact us for details about your preferred payment method.</p>
-          </details>
-        </div>
+      <div class="acc-tools">
+        <label class="acc-search"><span class="material-symbols-outlined">search</span><span class="sr-only">Search features</span><input type="search" placeholder="Search features, e.g. WhatsApp or GST" data-feature-search></label>
+        <button type="button" class="acc-toggle-all" data-toggle-all>Expand all</button>
       </div>
-    </section>
-
-    <!-- CTA -->
-    <section class="section-tight">
-      <div class="container">
-        <div class="cta-band">
-          <div>
-            <h2>Have questions before subscribing?</h2>
-            <p>Book a free demo — no commitment. Our team will walk you through the platform and answer any questions about pricing and setup.</p>
-          </div>
-          <div class="cta-actions">
-            <a href="demo.php" class="btn btn-primary btn-lg"><span class="material-symbols-outlined">calendar_month</span> Book a demo</a>
-            <a href="support.php" class="btn btn-secondary btn-lg"><span class="material-symbols-outlined">mail</span> Contact sales</a>
-          </div>
+<?php foreach ($features as $c): ?>
+      <details class="acc" id="<?= oxyE($c['id']) ?>">
+        <summary>
+          <span class="acc-ico"><span class="material-symbols-outlined"><?= oxyE($c['icon']) ?></span></span>
+          <span class="acc-title"><strong><?= oxyE($c['title']) ?></strong><small><?= oxyE($c['summary']) ?></small></span>
+          <span class="acc-count"><?= count($c['items'] ?? []) ?> features</span>
+          <span class="material-symbols-outlined acc-chev">expand_more</span>
+        </summary>
+        <div class="acc-body">
+<?php foreach ($c['items'] ?? [] as $it): ?>
+          <div class="acc-item"><strong><span class="material-symbols-outlined">check_circle</span><span data-hl><?= oxyE($it['name']) ?></span></strong><p data-hl><?= oxyE($it['description']) ?></p></div>
+<?php endforeach; ?>
         </div>
+      </details>
+<?php endforeach; ?>
+      <p class="acc-empty" data-feature-empty hidden>No features match your search.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head center"><h2>Pricing questions</h2></div>
+      <div class="faq">
+<?php foreach ($pricing['faq'] ?? [] as $f): ?>
+        <details><summary><?= oxyE($f['q']) ?> <span class="material-symbols-outlined">add</span></summary><p><?= oxyE($f['a']) ?></p></details>
+<?php endforeach; ?>
       </div>
-    </section>
+    </div>
+  </section>
 
-  </main>
-
-  <!-- ===== FOOTER ===== -->
-
+<?php oxyPublicCta(); ?>
+</main>
 <?php oxyPublicFooter(); ?>

@@ -380,9 +380,10 @@ function handleCommsAdminRoutes($path, $method) {
         $user = requirePermission('communications', 'configure');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
-        $res = disconnectWhatsAppAccount($db, $instId, $body['id'] ?? null);
+        $all = !empty($body['all']);
+        $res = $all ? disconnectAllWhatsAppDevices($db, $instId) : disconnectWhatsAppAccount($db, $instId, $body['id'] ?? null);
         if (!empty($res['success'])) {
-            logAudit('communications', 'whatsapp_disconnected', 'whatsapp_config', $body['id'] ?? $instId, 'Disconnected WhatsApp account.', [], $user);
+            logAudit('communications', $all ? 'whatsapp_logout_all' : 'whatsapp_disconnected', 'whatsapp_config', $body['id'] ?? $instId, $all ? 'Logged out all linked WhatsApp devices.' : 'Disconnected WhatsApp account.', [], $user);
         }
         jsonResponse($res, !empty($res['success']) ? 200 : 400);
     }
