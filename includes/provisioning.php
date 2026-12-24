@@ -37,6 +37,8 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
     $existingRoot = $rootStmt->fetch(PDO::FETCH_ASSOC);
 
     $suppliedRootPass = !empty($opts['rootPassword']) ? (string)$opts['rootPassword'] : getEnvCredential('OXYFIT_ROOT_PASSWORD');
+    // The installer types ROOT's own password, so it may waive ROOT's forced change separately.
+    $rootRequireChange = array_key_exists('requireRootChange', $opts) ? !empty($opts['requireRootChange']) : !empty($opts['requireChange']);
     $forceReset = !empty($opts['forceReset']);
 
     if (!$existingRoot) {
@@ -49,7 +51,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $rootMustChange = 1;
         } else {
             $rootPlain = $suppliedRootPass ?: generateStrongInitialSecret(18);
-            $rootMustChange = ($suppliedRootPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
+            $rootMustChange = ($suppliedRootPass === null) ? 1 : ($rootRequireChange ? 1 : 0);
         }
         $rootEmail = trim((string)($opts['rootEmail'] ?? 'root@platform.local'));
         $rootName = trim((string)($opts['rootName'] ?? 'Platform Root Administrator'));
@@ -83,7 +85,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $rootEmailUpd = trim((string)($opts['rootEmail'] ?? ($existingRoot['email'] ?? 'root@platform.local')));
             $rootNameUpd = trim((string)($opts['rootName'] ?? ($existingRoot['name'] ?? 'Platform Root Administrator')));
             $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, status = 'active', updatedAt = ? WHERE id = ?")
-                ->execute([password_hash($suppliedRootPass, PASSWORD_BCRYPT, ['cost' => 12]), $rootEmailUpd, $rootNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingRoot['id']]);
+                ->execute([password_hash($suppliedRootPass, PASSWORD_BCRYPT, ['cost' => 12]), $rootEmailUpd, $rootNameUpd, $rootRequireChange ? 1 : 0, $now, $existingRoot['id']]);
         }
     }
 

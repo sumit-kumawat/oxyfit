@@ -648,9 +648,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'rootEmail' => $rootEmail,
                 'adminPassword' => $effectiveAdminPass,
                 'adminName' => $adminName ?: 'OxyFit Administrator',
-                'adminEmail' => $adminEmail ?: 'admin@oxyfit.app',
+                'adminEmail' => $adminEmail,
                 'forceReset' => true,
                 'requireChange' => true,
+                'requireRootChange' => false,
                 'customerInstall' => true,
             ]);
 
@@ -1480,6 +1481,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         alert('Please fill in ROOT Full Name and ROOT Password (ROOT Email is optional).');
         return false;
       }
+      if (!(document.getElementById('org_name')?.value.trim())) {
+        alert('Please enter your Organisation Name.');
+        document.getElementById('org_name')?.focus();
+        return false;
+      }
       if (rEmail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rEmail)) {
         alert('If provided, please enter a valid ROOT Email address.');
         return false;
@@ -1610,6 +1616,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         updateStepUI();
       }
     }
+
+    // Browsers cannot show validation bubbles on fields inside hidden steps, so jump to that step first.
+    document.getElementById('wizard-form')?.addEventListener('invalid', (ev) => {
+      const stepEl = ev.target.closest('.step-content');
+      const step = stepEl ? parseInt(stepEl.id.replace('step-content-', ''), 10) : NaN;
+      if (!Number.isNaN(step) && step !== currentStep) {
+        currentStep = step;
+        updateStepUI();
+        setTimeout(() => ev.target.reportValidity(), 50);
+      }
+    }, true);
 
     document.addEventListener('DOMContentLoaded', () => {
       ['db_host', 'db_port', 'db_name', 'db_user', 'db_pass'].forEach(id => {
