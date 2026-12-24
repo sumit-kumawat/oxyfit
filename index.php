@@ -506,8 +506,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
         </div>
 
-        <a href="javascript:void(0)" id="sidebar-report-bug-btn" onclick="event.preventDefault(); openBugReportWizard(); return false;" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group">
-          <span class="flex items-center justify-center gap-1.5 text-[10px] font-medium text-slate-400 group-hover:text-indigo-600 transition-colors">
+        <a href="javascript:void(0)" id="sidebar-report-bug-btn" onclick="event.preventDefault(); openBugReportWizard(); return false;" class="block border-t border-slate-200 shrink-0 py-2.5 px-2 text-center group hover:bg-red-50 transition-colors">
+          <span class="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-red-600 group-hover:text-red-700 transition-colors">
             <span class="material-symbols-outlined text-sm">bug_report</span>
             <span class="report-bug-label">Report a Bug</span>
           </span>
@@ -529,7 +529,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
         </div>
 
-        <div class="flex-1 relative">
+        <div class="modern-search-wrapper flex-1 relative">
           <input id="mobile-search-input" type="text" placeholder="Search..." class="input-with-icon input-with-icon-right w-full h-9 bg-slate-100 border border-slate-200 text-xs font-medium rounded-xl" />
           <span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
           <button id="mobile-search-clear-btn" class="search-clear-btn hidden absolute right-1.5 top-1/2 -translate-y-1/2" type="button" title="Clear search">
@@ -578,7 +578,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               class="header-control-pill px-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 flex items-center gap-1.5 transition shadow-sm">
               <span class="material-symbols-outlined text-lg text-slate-700">account_circle</span>
               <span class="text-xs font-mono font-semibold hidden xl:inline" id="header-user-display">admin</span>
-              <span id="header-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'ROOT' : 'Admin' ?></span>
+              <span id="header-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'Owner' : 'Admin' ?></span>
               <span class="material-symbols-outlined text-sm text-slate-400">arrow_drop_down</span>
             </button>
 
@@ -587,7 +587,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="px-4 py-2 border-b border-slate-100">
                 <div class="font-semibold text-slate-900" id="dropdown-user-name">OxyFit Administrator</div>
                 <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.app</div>
-                <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'ROOT' : 'Admin' ?></span></div>
+                <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'Owner' : 'Admin' ?></span></div>
               </div>
               <a href="#" id="menu-view-profile" class="flex items-center gap-2.5 px-4 py-2.5 text-slate-700 hover:bg-slate-50 font-medium">
                 <span class="material-symbols-outlined text-red-600 text-base">person</span>
@@ -1355,7 +1355,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div class="flex items-center gap-2.5 flex-wrap w-full md:w-auto">
               <select id="staff-role-filter" onchange="renderManagerUsers()" class="px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold text-xs text-slate-700">
                 <option value="all">All Roles</option>
-                <option value="root">Root</option>
                 <option value="admin">Admin</option>
                 <option value="global_manager">Global Manager</option>
                 <option value="branch_manager">Branch Manager</option>
@@ -1941,7 +1940,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                   <span class="material-symbols-outlined text-teal-600">apartment</span>
-                  <span>Multi-Branch Management (Root Only)</span>
+                  <span>Multi-Branch Management</span>
                 </h3>
                 <p class="text-xs text-slate-500">Create, edit, enable/disable, reorder (drag row to top for Default Branch), and delete branches.</p>
               </div>
@@ -2030,7 +2029,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="root-only-nav grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
                 <div class="sm:col-span-2 text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">shield_lock</span>
-                  <span>Core Platform Branding (Root Administrator Only)</span>
+                  <span>Core Platform Branding</span>
                 </div>
                 <div>
                   <label class="font-semibold text-slate-700 block mb-1">Core Application Title</label>
@@ -2151,7 +2150,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="root-only-nav p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
                 <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">palette</span>
-                  <span>Section Branding &amp; Visibility (Root Administrator Only)</span>
+                  <span>Section Branding &amp; Visibility</span>
                 </div>
                 <p class="text-[10px] text-slate-500 -mt-2">Leave any override field blank to inherit the core value above. Toggles hide or show each element independently.</p>
 
@@ -2329,7 +2328,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </h3>
                 <p class="text-xs text-slate-500">Configure single sign-on for the login panel. Separate from Branding &amp; Application Configuration.</p>
               </div>
-              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Root Administrator Only</span>
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform Settings</span>
             </div>
             <form id="admin-oidc-form" class="space-y-3 text-xs">
               <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
@@ -2361,7 +2360,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <span class="material-symbols-outlined text-sm">hub</span>
                   <span>Generic OIDC (Microsoft Entra ID &amp; compatible IdPs)</span>
                 </div>
-                <p class="text-[11px] text-slate-600">Uses authorization code + PKCE, discovery, state/nonce and ID-token validation. Never auto-provisions ROOT accounts.</p>
+                <p class="text-[11px] text-slate-600">Uses authorization code + PKCE, discovery, state/nonce and ID-token validation. Never auto-provisions privileged accounts.</p>
                 <div class="flex items-center gap-2">
                   <input type="checkbox" id="cfg-oidc-enabled" class="oxy-check" />
                   <label for="cfg-oidc-enabled" class="font-semibold text-slate-700 cursor-pointer">Enable generic OIDC provider</label>
@@ -2393,7 +2392,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <code id="oidc-redirect-uri-display" class="font-mono text-[10px] bg-white border border-slate-200 rounded px-2 py-0.5 truncate"><?= $esc($brand['siteUrl']) ?>/api/auth/oidc/callback</code>
                 </div>
                 <div>
-                  <label class="font-semibold text-slate-700 block mb-1">Confirm ROOT password to save OIDC secrets</label>
+                  <label class="font-semibold text-slate-700 block mb-1">Confirm your password to save OIDC secrets</label>
                   <input type="password" id="cfg-oidc-confirm-password" class="w-full" autocomplete="current-password" placeholder="Required when changing OIDC secrets" />
                 </div>
               </div>
@@ -2413,7 +2412,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </h3>
                 <p class="text-xs text-slate-500">Configure ID format variables for Staff, Members, Tickets, Admissions, Exams &amp; Finance. Leave blank until you set your organisation standard.</p>
               </div>
-              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Root Global Scope</span>
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform-wide</span>
             </div>
               <!-- Root-Only Ecosystem ID Variables Config — placeholders only, no hardcoded demo values -->
               <form id="root-id-format-form" class="root-only-nav p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
@@ -2421,7 +2420,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div>
                     <h4 class="font-semibold text-xs text-slate-900 flex items-center gap-1.5">
                       <span class="material-symbols-outlined text-sm text-indigo-600">tag</span>
-                      <span>Ecosystem ID Variables (Root Global Standard)</span>
+                      <span>Ecosystem ID Variables</span>
                     </h4>
                     <p class="text-[11px] text-slate-500">Enter your organisation prefixes. Preview updates as you type.</p>
                   </div>
@@ -2484,7 +2483,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 class="font-bold text-xs text-slate-900 uppercase tracking-wider">Role-Based Permission Matrix</h4>
-                  <p class="text-[11px] text-slate-500" id="rbac-ceiling-hint">Root configures all platform roles including Admin; Tenant Admin manages subordinate roles inside their tenant.</p>
+                  <p class="text-[11px] text-slate-500" id="rbac-ceiling-hint">Administrators manage staff role permissions for their organisation.</p>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto">
                   <label class="text-xs font-semibold text-slate-600 shrink-0">Role:</label>
@@ -2523,7 +2522,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
               <select id="adm-users-role-filter" onchange="renderAdminUsersTable()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
                 <option value="all">All Roles</option>
-                <option value="root">Root</option>
                 <option value="admin">Admin</option>
                 <option value="global_manager">Global Manager</option>
                 <option value="branch_manager">Branch Manager</option>
@@ -2874,7 +2872,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div id="admin-sec-payments" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
-                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">credit_card</span><span>Platform Online Payment Gateway (Root Only)</span></h3>
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">credit_card</span><span>Platform Online Payment Gateway</span></h3>
                 <p class="text-xs text-slate-500">Enable online fee payments for members across tenants.</p>
               </div>
             </div>
@@ -3176,7 +3174,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">bug_report</span><span>Bug Tracker</span></h3>
-                <p class="text-xs text-slate-500">Root-only view of bug reports submitted by authorised users. Reporters can only see their own submissions.</p>
+                <p class="text-xs text-slate-500">Bug reports submitted by users. Reporters can only see their own submissions.</p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <select id="bug-tracker-status-filter" onchange="loadBugTrackerSection()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-auto sm:min-w-[140px]">
@@ -3341,7 +3339,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <p class="text-xs text-slate-500">RBAC and branch-scoped CSV, Excel, and PDF data exports in a unified table.</p>
               </div>
               <div id="root-full-db-export-bar" class="root-only-nav flex items-center gap-2 flex-wrap">
-                <span class="text-[11px] font-semibold text-red-700 uppercase">Full DB (Root):</span>
+                <span class="text-[11px] font-semibold text-red-700 uppercase">Full Database:</span>
                 <button type="button" onclick="downloadFullDatabaseBackup('sql')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-xl">SQL Dump</button>
                 <button type="button" onclick="downloadFullDatabaseBackup('json')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-xl">JSON Backup</button>
                 <button type="button" onclick="downloadFullDatabaseBackup('csv')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl">CSV Global</button>
@@ -3426,7 +3424,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div id="syslog-inst-filter-wrap" class="hidden lg:col-span-2">
                 <select id="syslog-inst-filter" onchange="loadSystemLogsTab()" class="w-full font-semibold">
                   <option value="">Active Tenant Only</option>
-                  <option value="all">All Tenants (Root View)</option>
+                  <option value="all">All Organisations</option>
                 </select>
               </div>
               <div class="lg:col-span-2 flex items-center gap-2">
@@ -3459,20 +3457,20 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div class="border-b border-slate-100 pb-3">
               <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2">
                 <span class="material-symbols-outlined text-slate-600">shield_lock</span>
-                <span>Platform Security Policy (ROOT)</span>
+                <span>Platform Security Policy</span>
               </h3>
               <p class="text-xs text-slate-600 mt-1">Password rules, brute-force lockouts, optional MFA, and sensitive-action step-up. Tenant Admins never see this panel.</p>
             </div>
             <form id="security-policy-form" class="space-y-4 text-xs" onsubmit="return false;">
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div><label class="font-semibold text-slate-700 block mb-1">Min password length</label><input type="number" id="sec-min-length" min="6" max="64" class="w-full" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">ROOT min length</label><input type="number" id="sec-root-min-length" min="8" max="64" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Owner min length</label><input type="number" id="sec-root-min-length" min="8" max="64" class="w-full" /></div>
                 <div><label class="font-semibold text-slate-700 block mb-1">Password history (users)</label><input type="number" id="sec-history" min="0" max="20" class="w-full" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">Password history (ROOT)</label><input type="number" id="sec-root-history" min="0" max="20" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Password history (owner)</label><input type="number" id="sec-root-history" min="0" max="20" class="w-full" /></div>
                 <div><label class="font-semibold text-slate-700 block mb-1">Max failed logins</label><input type="number" id="sec-max-fails" min="3" max="50" class="w-full" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">ROOT max failed logins</label><input type="number" id="sec-root-max-fails" min="3" max="50" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Owner max failed logins</label><input type="number" id="sec-root-max-fails" min="3" max="50" class="w-full" /></div>
                 <div><label class="font-semibold text-slate-700 block mb-1">Lockout minutes</label><input type="number" id="sec-lockout" min="5" max="1440" class="w-full" /></div>
-                <div><label class="font-semibold text-slate-700 block mb-1">ROOT lockout minutes</label><input type="number" id="sec-root-lockout" min="5" max="1440" class="w-full" /></div>
+                <div><label class="font-semibold text-slate-700 block mb-1">Owner lockout minutes</label><input type="number" id="sec-root-lockout" min="5" max="1440" class="w-full" /></div>
                 <div><label class="font-semibold text-slate-700 block mb-1">Step-up window (seconds)</label><input type="number" id="sec-stepup" min="60" max="7200" class="w-full" /></div>
               </div>
               <div class="flex flex-wrap gap-4">
@@ -3480,19 +3478,19 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-lower" /> Lowercase</label>
                 <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-digit" /> Digit</label>
                 <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-req-special" /> Special (users)</label>
-                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-req-special" /> Special (ROOT)</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-req-special" /> Special (owner)</label>
                 <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-mfa-global" /> MFA available platform-wide</label>
-                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-mfa-required" /> Require MFA for ROOT (after setup)</label>
+                <label class="inline-flex items-center gap-2 font-medium text-slate-700"><input type="checkbox" id="sec-root-mfa-required" /> Require MFA for the owner account (after setup)</label>
               </div>
               <div class="flex flex-col sm:flex-row gap-3 pt-2 border-t border-slate-100">
-                <input type="password" id="sec-confirm-password" placeholder="Confirm ROOT password to save" class="flex-1" autocomplete="current-password" />
+                <input type="password" id="sec-confirm-password" placeholder="Confirm your password to save" class="flex-1" autocomplete="current-password" />
                 <button type="button" id="btn-save-security-policy" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Security Policy</button>
               </div>
             </form>
             <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs">
               <div class="flex items-center justify-between gap-3">
                 <div>
-                  <strong class="text-slate-900 block">ROOT Multi-Factor Authentication (TOTP)</strong>
+                  <strong class="text-slate-900 block">Owner Multi-Factor Authentication (TOTP)</strong>
                   <span id="sec-mfa-status" class="text-slate-600">Status: loading…</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -3505,7 +3503,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <code id="sec-mfa-secret" class="block font-mono text-[11px] break-all bg-white border border-slate-200 rounded-xl p-2"></code>
                 <div class="flex flex-col sm:flex-row gap-2">
                   <input type="text" id="sec-mfa-code" maxlength="8" placeholder="6-digit code" class="flex-1 font-mono" autocomplete="one-time-code" />
-                  <input type="password" id="sec-mfa-confirm-password" placeholder="ROOT password" class="flex-1" autocomplete="current-password" />
+                  <input type="password" id="sec-mfa-confirm-password" placeholder="Your password" class="flex-1" autocomplete="current-password" />
                   <button type="button" id="btn-mfa-enable" class="px-4 py-2 bg-emerald-600 text-white rounded-xl font-semibold">Enable MFA</button>
                 </div>
               </div>
@@ -3518,7 +3516,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div>
                 <h3 class="font-semibold text-base text-red-700 flex items-center gap-2">
                   <span class="material-symbols-outlined text-red-600">warning</span>
-                  <span>Root Danger Zone — Deep Clean &amp; Factory Reset Wizard</span>
+                  <span>Danger Zone — Deep Clean &amp; Factory Reset Wizard</span>
                 </h3>
                 <p class="text-xs text-slate-600">Permanently destroy all operational data, settings, custom users, branches, logs, and reset to a fresh database.</p>
               </div>
@@ -3573,11 +3571,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <!-- Wizard Step 3: Verify Root Password -->
             <form id="danger-wipe-wizard-form" class="hidden space-y-4 text-xs wipe-wizard-step" data-step="3">
               <div class="p-4 bg-red-50 border border-red-200 rounded-xl text-red-900 font-medium">
-                Final Authorization Required: Enter your <strong>Root Password</strong> to execute immediate irreversible database destruction and fresh reset.
+                Final Authorization Required: Enter your <strong>password</strong> to execute immediate irreversible database destruction and fresh reset.
               </div>
               <div>
-                <label class="font-semibold text-slate-700 block mb-1">Root Administrator Password *</label>
-                <input type="password" id="wipe-root-password" required placeholder="Enter Root password" class="w-full" />
+                <label class="font-semibold text-slate-700 block mb-1">Your Password *</label>
+                <input type="password" id="wipe-root-password" required placeholder="Enter your password" class="w-full" />
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-slate-100">
                 <button type="button" onclick="setDangerWipeStep(2)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">&larr; Back</button>
@@ -3941,7 +3939,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div class="sm:col-span-2">
           <label class="font-semibold text-slate-700 block mb-1">Assign System Role *</label>
           <select id="usr-role" onchange="window.updateCreateUserRoleHints()" class="w-full font-semibold">
-            <option value="admin" id="usr-role-tenant-admin-option">Administrator (Admin) — Root Only</option>
+            <option value="admin" id="usr-role-tenant-admin-option">Administrator (Admin)</option>
             <option value="global_manager">Global Manager — Multi-Branch Operations</option>
             <option value="branch_manager">Branch Manager — Single Branch Management</option>
             <option value="receptionist">Receptionist — Attendance &amp; Front Desk</option>
@@ -4882,9 +4880,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <!-- MODAL: QUICK BUG REPORT (2-STEP WIZARD) -->
   <div id="bug-report-wizard" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
-      <div class="p-5 bg-indigo-50/60 flex items-center justify-between border-b border-slate-200 shrink-0">
+      <div class="p-5 bg-red-50/60 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
-          <span class="material-symbols-outlined text-indigo-600 text-xl">bug_report</span>
+          <span class="material-symbols-outlined text-red-600 text-xl">bug_report</span>
           <div>
             <h3 class="font-semibold text-base text-slate-900">Report a Bug</h3>
             <p class="text-xs text-slate-500">Quickly share a bug, glitch, or error — 2 quick steps</p>
@@ -4896,7 +4894,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <form id="bug-report-wizard-form" class="overflow-y-auto text-xs" onsubmit="return false;">
         <!-- WIZARD STEP 1: WHAT'S WRONG -->
         <div id="bug-wizard-step-1" class="p-5 space-y-3.5">
-          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-xl">Step 1 of 2 — What's wrong</span>
+          <span class="inline-block px-2.5 py-1 bg-red-100 text-red-700 text-[11px] font-semibold rounded-xl">Step 1 of 2 — What's wrong</span>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label class="font-semibold text-slate-700 block mb-1">Bug Type *</label>
@@ -4926,13 +4924,13 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <textarea id="bug-description" rows="3" required placeholder="What did you expect vs. what happened?" class="w-full"></textarea>
           </div>
           <div class="flex justify-end pt-2 border-t border-slate-100">
-            <button type="button" onclick="goToBugStep(2)" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Continue &rarr;</button>
+            <button type="button" onclick="goToBugStep(2)" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl">Continue &rarr;</button>
           </div>
         </div>
 
         <!-- WIZARD STEP 2: SCREENSHOT + CONFIRM -->
         <div id="bug-wizard-step-2" class="hidden p-5 space-y-3.5">
-          <span class="inline-block px-2.5 py-1 bg-indigo-100 text-indigo-700 text-[11px] font-semibold rounded-xl">Step 2 of 2 — Screenshot (optional)</span>
+          <span class="inline-block px-2.5 py-1 bg-red-100 text-red-700 text-[11px] font-semibold rounded-xl">Step 2 of 2 — Screenshot (optional)</span>
           <div>
             <label class="font-semibold text-slate-700 block mb-1">Attach Screenshot</label>
             <div class="flex flex-col sm:flex-row gap-2">
@@ -4949,7 +4947,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
           <div class="flex items-center justify-between pt-2 border-t border-slate-100">
             <button type="button" onclick="goToBugStep(1)" class="px-4 py-2 bg-slate-100 text-slate-700 font-medium rounded-xl">&larr; Back</button>
-            <button type="button" id="bug-submit-btn" onclick="submitBugReport()" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl">Submit Bug Report</button>
+            <button type="button" id="bug-submit-btn" onclick="submitBugReport()" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl">Submit Bug Report</button>
           </div>
         </div>
       </form>
@@ -5055,12 +5053,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
     </div>
   </div>
 
-  <!-- BOTTOM-RIGHT SYNCING NOTIFIER -->
-  <div id="global-loading-pill" class="hidden fixed bottom-5 right-5 z-[9995] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700 text-xs font-medium flex items-center gap-2">
-    <span class="material-symbols-outlined text-sm animate-spin text-red-400">sync</span>
-    <span>Syncing data...</span>
-  </div>
-
   <!-- FLOATING UPDATE SNACKBAR WITH DYNAMIC CHANGELOG DROPDOWN -->
   <div id="update-notification-snackbar" class="hidden fixed bottom-6 right-6 z-[1300] max-w-md w-[calc(100%-2rem)] bg-slate-900 text-white rounded-xl p-4 shadow-2xl border border-slate-700 space-y-3">
     <div class="flex items-start gap-3">
@@ -5068,7 +5060,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="flex-1 min-w-0 space-y-1">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <h4 class="font-semibold text-sm text-white truncate">New Code Update Published</h4>
+            <h4 class="font-semibold text-sm text-white truncate">New Update Published</h4>
             <span id="update-snackbar-version" class="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-600/25 text-emerald-300 border border-emerald-500/40 rounded-xl shrink-0"></span>
           </div>
           <button type="button" onclick="dismissUpdateSnackbar()" class="text-slate-400 hover:text-white p-1 shrink-0"><span class="material-symbols-outlined text-sm">close</span></button>
@@ -5079,7 +5071,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
     <div class="border-t border-slate-800 pt-2">
       <button type="button" id="update-snackbar-toggle-btn" onclick="toggleUpdateChangelogDropdown()" class="w-full flex items-center justify-between text-xs text-indigo-300 hover:text-indigo-200 font-medium py-1">
-        <span class="flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">list_alt</span><span id="update-snackbar-toggle-label">Updates &amp; Fixes</span></span>
+        <span class="flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">list_alt</span><span id="update-snackbar-toggle-label">What's new</span></span>
         <span id="update-snackbar-chevron" class="material-symbols-outlined text-sm transition-transform">expand_more</span>
       </button>
       <div id="update-snackbar-dropdown" class="hidden mt-1.5 p-2.5 bg-slate-800/80 border border-slate-700 rounded-xl max-h-40 overflow-y-auto">

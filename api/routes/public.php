@@ -80,6 +80,10 @@ function handlePublicRoutes($path, $method) {
     // 1. Version Endpoint (includes short dynamic release bullet points for update dropdown)
     if ($path === '/version' || $path === '/public/version') {
         $rel = getLatestReleaseUpdateInfo($db ?: null);
+        // Release notes reach every signed-in user, so platform-internal items are not listed.
+        $internal = '/\b(root|super\s*admin|backbone)\b/i';
+        $rel['updates'] = array_values(array_filter($rel['updates'], fn($u) => !preg_match($internal, (string)$u)));
+        if (preg_match($internal, (string)$rel['title'])) $rel['title'] = 'Platform release v' . ltrim((string)APP_VERSION, 'vV');
         jsonResponse([
             'success' => true,
             'version' => APP_VERSION,

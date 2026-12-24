@@ -339,7 +339,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         $isRoot = isRootUser($user);
         $userTier = supportTicketTierForRole($user['role'] ?? '');
         if (!$isRoot && $userTier < 0) {
-            jsonError('403 Forbidden. Only Branch Manager, Global Manager, Admin or Root can escalate support tickets.', 403);
+            jsonError('403 Forbidden. Only managers and administrators can escalate support tickets.', 403);
         }
         $body = getJsonBody();
         $id = trim((string)($body['id'] ?? $body['ticketId'] ?? ''));
@@ -359,7 +359,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
         $ticketLevel = (int)($ticket['escalationLevel'] ?? 0);
         if ($ticketLevel >= 3) {
-            jsonError('Ticket is already at the highest escalation level (Root).', 400);
+            jsonError('Ticket is already at the highest escalation level.', 400);
         }
         if (!$isRoot && $userTier < $ticketLevel) {
             jsonError('403 Forbidden. This ticket is already escalated to ' . supportTicketTierLabel($ticketLevel) . ' and can only be managed at that level or above.', 403);
@@ -434,7 +434,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         if ($method === 'GET') {
             $user = requireAuth();
             if (!isRootUser($user) && !isTenantAdmin($user['role'])) {
-                jsonError('403 Forbidden. Only Root Administrator can view platform payment gateway settings.', 403);
+                jsonError('403 Forbidden. You do not have permission to view platform payment gateway settings.', 403);
             }
             $isRoot = isRootUser($user);
             $rawCfg = [];
@@ -576,7 +576,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         if ($method === 'POST') {
             $user = requireAuth();
             if (!isRootUser($user) && !isTenantAdmin($user['role'])) {
-                jsonError('403 Forbidden. Only Tenant Admin or Root can configure bank payment details.', 403);
+                jsonError('403 Forbidden. Only an Administrator can configure bank payment details.', 403);
             }
             $body = getJsonBody();
             $instId = (isRootUser($user) && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
@@ -793,7 +793,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         if ($mode === 'gateway') {
             $gwSettingsLegacy = getPaymentGatewaySettings($db);
             if (!$gwSettingsLegacy['enabled'] || $gwSettingsLegacy['keyId'] === '') {
-                jsonError('Online payment gateway is not enabled by platform Root Administrator. Please use tenant Bank/UPI details.', 400);
+                jsonError('Online payment gateway is not enabled. Please use tenant Bank/UPI details.', 400);
             }
             if ($txnRef === '') {
                 $txnRef = 'GW-' . strtoupper(bin2hex(random_bytes(5)));
@@ -1091,7 +1091,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         // --- Online Payment Gateway (Razorpay / Stripe / Cashfree / BillDesk) ---
         $settings = getPaymentGatewaySettings($db);
         if (!$settings['enabled']) {
-            jsonError('Online payment gateway is not enabled by platform Root Administrator. Please use UPI or bank transfer.', 400);
+            jsonError('Online payment gateway is not enabled. Please use UPI or bank transfer.', 400);
         }
         if (!$settings['providerReady']) {
             jsonError('Payment gateway is not fully configured yet. Please use UPI or bank transfer.', 400);
@@ -1871,7 +1871,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             $user = requireAuth();
             if (!$db) jsonError('Database unavailable.', 503);
             if (isRootUser($user)) {
-                jsonError('Bug reporting is not available from the Root interface. Root reviews bug reports in the Bug Tracker.', 403);
+                jsonError('Bug reports are reviewed in the Bug Tracker.', 403);
             }
             $isMember = isMemberPortalRole($user['role'] ?? '');
             if ($isMember) {
@@ -2001,7 +2001,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             $user = requireAuth();
             if (!$db) jsonError('Database unavailable.', 503);
             if (!isRootUser($user)) {
-                jsonError('403 Forbidden. Only Root can review or update bug reports.', 403);
+                jsonError('403 Forbidden. You do not have permission to review or update bug reports.', 403);
             }
             $body = getJsonBody();
             $id = trim((string)($body['id'] ?? ($body['reportId'] ?? '')));

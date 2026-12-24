@@ -2706,6 +2706,19 @@ assertTrue(
 );
 
 $idxBugSrc = (string)file_get_contents($rootDir . '/index.php');
+$rVersionPub = httpReq('GET', '/api/version');
+$rootWordLeaks = [];
+foreach (['index.php', 'app.js'] as $srcFile) {
+    foreach (preg_split('/\R/', (string)file_get_contents($rootDir . '/' . $srcFile)) as $ln => $line) {
+        if (preg_match('/^\s*(\/\/|\*|<!--)/', $line)) continue;
+        if (preg_match('/(>[^<]*\b(ROOT|Root)\b[^<]*<|[\'"`][^\'"`]*\b(ROOT|Root)\b[^\'"`]*[\'"`])/', $line)) $rootWordLeaks[] = "$srcFile:" . ($ln + 1);
+    }
+}
+$versionText = json_encode([$rVersionPub['json']['releaseTitle'] ?? '', $rVersionPub['json']['updates'] ?? []]);
+assertTrue(
+    empty($rootWordLeaks) && !preg_match('/\broot\b/i', (string)$versionText),
+    'UI text and published update notes never mention the platform root account' . ($rootWordLeaks ? ' (' . implode(', ', array_slice($rootWordLeaks, 0, 5)) . ')' : '')
+);
 $appBugSrc = (string)file_get_contents($rootDir . '/app.js');
 assertTrue(
     preg_match('/<a[^>]*data-admin-sec="bug-tracker"[^>]*id="nav-admin-bug-tracker-link"[^>]*class="[^"]*root-only-nav/', $idxBugSrc) === 1 &&
@@ -2714,7 +2727,7 @@ assertTrue(
     strpos($appBugSrc, "'bug-tracker'") !== false &&
     strpos($appBugSrc, "/api/bug-reports") !== false &&
     preg_match('/sidebar-report-bug-btn\'?\)?\?\.classList\.toggle\(\'hidden\', isRoot\)/', $appBugSrc) === 1 &&
-    strpos((string)file_get_contents($rootDir . '/api/routes/support_member.php'), "if (isRootUser(\$user)) {\n                jsonError('Bug reporting is not available from the Root interface.") !== false,
+    strpos((string)file_get_contents($rootDir . '/api/routes/support_member.php'), "if (isRootUser(\$user)) {\n                jsonError('Bug reports are reviewed in the Bug Tracker.") !== false,
     'Bug Tracker UI: Root-only sidebar section in ROOT dashboard, Report Bug hidden for Root (and guarded), reporting retained for other authorised roles'
 );
 

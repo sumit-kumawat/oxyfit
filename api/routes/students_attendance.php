@@ -1173,7 +1173,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $targetRole = strtolower((string)($staff['role'] ?? ''));
             $targetUname = strtolower((string)($staff['username'] ?? ''));
             if (isProtectedPrivilegedAccount(['username' => $targetUname, 'role' => $targetRole])) {
-                jsonError('403 Forbidden. Admin and Root accounts are exempt from Staff Attendance marking.', 403);
+                jsonError('403 Forbidden. Administrator accounts are exempt from Staff Attendance marking.', 403);
             }
             $branchId = $staff['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
             assertBranchAccess($user, $branchId, $instId);

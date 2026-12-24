@@ -76,7 +76,7 @@ if (($path === '/cron/update') && ($method === 'GET' || $method === 'POST')) {
         }
     }
     if (!$isAuthorizedCron) {
-        jsonError('403 Forbidden. Cron update requires CLI access, valid cron secret, or Root Administrator authentication.', 403);
+        jsonError('403 Forbidden. Cron update requires CLI access, valid cron secret, or platform authentication.', 403);
     }
     $projectDir = realpath(__DIR__ . '/..');
     $localCommit = '';

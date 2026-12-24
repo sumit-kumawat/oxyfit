@@ -346,8 +346,7 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
 }
 
 function setLoadingState(isLoading) {
-  const pill = document.getElementById('global-loading-pill');
-  if (pill) pill.classList.toggle('hidden', !isLoading);
+  document.documentElement.classList.toggle('oxy-busy', !!isLoading);
 }
 
 function showDashboardError(msg) {
@@ -704,6 +703,29 @@ async function verifyActiveSession() {
   }
 }
 
+/** Copies each table's header text onto its cells so phones can show rows as labelled cards. */
+function labelResponsiveTables(root = document) {
+  root.querySelectorAll('table').forEach(table => {
+    const heads = [...table.querySelectorAll('thead tr:last-child th')].map(th => th.textContent.replace(/\s+/g, ' ').trim());
+    if (!heads.length) return;
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      let col = 0;
+      [...tr.children].forEach(td => {
+        const label = heads[col] || '';
+        if (td.dataset.label !== label) td.dataset.label = label;
+        col += Math.max(1, td.colSpan || 1);
+      });
+    });
+  });
+}
+let _tableLabelQueued = false;
+function queueResponsiveTableLabels() {
+  if (_tableLabelQueued) return;
+  _tableLabelQueued = true;
+  requestAnimationFrame(() => { _tableLabelQueued = false; labelResponsiveTables(); });
+}
+new MutationObserver(queueResponsiveTableLabels).observe(document.documentElement, { childList: true, subtree: true });
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initApp);
 } else {
@@ -716,7 +738,7 @@ if (document.readyState === 'loading') {
 const OXYFIT_ROLES = ['root', 'admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
 const OXYFIT_ASSIGNABLE_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
 const OXYFIT_ROLE_LABELS = {
-  root: 'ROOT',
+  root: 'OWNER',
   admin: 'ADMIN',
   global_manager: 'GLOBAL MANAGER',
   branch_manager: 'BRANCH MANAGER',
@@ -853,17 +875,7 @@ function oxyfitBranchEcosystemSerial(branch) {
 }
 
 function oxyfitShowPreloader(on = true) {
-  // Non-blocking inline busy indicator (no full-screen overlay).
-  let el = document.getElementById('oxy-inline-busy');
-  if (!el && on) {
-    el = document.createElement('div');
-    el.id = 'oxy-inline-busy';
-    el.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(el);
-  }
-  if (!el) return;
-  el.classList.toggle('is-on', !!on);
-  el.setAttribute('aria-busy', on ? 'true' : 'false');
+  document.documentElement.classList.toggle('oxy-busy', !!on);
 }
 window.oxyfitShowPreloader = oxyfitShowPreloader;
 
@@ -2380,6 +2392,8 @@ function applyRolePermissions() {
     const ls = el.getAttribute('data-admin-sec');
     el.classList.toggle('hidden', !isTabAllowedForRole(lt, role, ls));
   });
+  // Operational roles already reach CRM from their own menu.
+  if (!hideOpsControls) document.getElementById('nav-admin-enquiries-link')?.classList.add('hidden');
 
   const canWriteStudents = !hideOpsControls && canUserAccessModule('students', 'create');
   const canWriteFinance = !hideOpsControls && canUserAccessModule('financials', 'create');
@@ -2417,10 +2431,83 @@ function applyRolePermissions() {
     });
   });
 
+  applyStandardPageHeaders();
+  capMobileBottomNav();
   refreshMobileMoreSheet();
   // Keep tablet collapse tooltips in sync after permission changes.
   const sidebar = document.getElementById('desktop-sidebar');
   if (sidebar?.classList.contains('sidebar-collapsed')) applySidebarCollapsed(true);
+}
+
+/** One header pattern for every operational page: icon, title, subtitle, actions (Enquiries & CRM style). */
+const PAGE_HEADERS = {
+  'admin-dashboard': { icon: 'analytics', color: 'text-red-600', title: 'Administration Overview', sub: 'Organisation health, members, revenue and activity at a glance' },
+  dashboard: { icon: 'dashboard', color: 'text-red-600', title: 'Dashboard', sub: "Today's attendance, dues and activity for your branches" },
+  attendance: { icon: 'event_available', color: 'text-emerald-600', title: 'Attendance', sub: 'Mark and review daily attendance', attendanceTabs: true },
+  'staff-attendance': { icon: 'event_available', color: 'text-emerald-600', title: 'Attendance', sub: 'Staff check-ins for the selected date', attendanceTabs: true },
+  kiosk: { icon: 'qr_code_scanner', color: 'text-red-600', title: 'QR Attendance Scan', sub: 'Scan a QR code or enter an ID to log attendance' },
+  schedule: { icon: 'calendar_month', color: 'text-blue-600', title: 'Training Schedule', sub: 'Weekly sessions, timings and instructors' },
+  directory: { icon: 'groups', color: 'text-blue-600', title: 'Member Directory', term: 'member', tpl: '{term} Directory', sub: 'Search, register and manage records' },
+  financials: { icon: 'account_balance_wallet', color: 'text-emerald-600', title: 'Finance, Ledger & Expenses', sub: 'Collections, dues, expenses and net position' },
+  branches: { icon: 'apartment', color: 'text-teal-600', title: 'Branch Management', sub: 'Branches, contacts and the default branch' },
+  'manager-users': { icon: 'badge', color: 'text-blue-600', title: 'Staff Directory', sub: 'Staff accounts, roles and access' },
+  'belt-exam': { icon: 'folder_copy', color: 'text-amber-600', title: 'Applications Console', sub: 'Applications awaiting review' },
+  support: { icon: 'support_agent', color: 'text-indigo-600', title: 'Support Tickets', sub: 'Track and resolve requests' },
+};
+
+function applyStandardPageHeaders() {
+  const role = appState.userRole;
+  const bothAttendance = isTabAllowedForRole('attendance', role) && isTabAllowedForRole('staff-attendance', role);
+  Object.entries(PAGE_HEADERS).forEach(([tab, meta]) => {
+    const view = document.getElementById(`view-${tab}`);
+    if (!view) return;
+    let header = view.querySelector(':scope > .oxy-page-header');
+    if (!header) {
+      header = document.createElement('div');
+      header.className = 'oxy-page-header';
+      const termAttrs = meta.term ? ` data-term="${meta.term}" data-term-tpl="${escHtml(meta.tpl)}"` : '';
+      header.innerHTML = `<div class="min-w-0">
+          <h2 class="oxy-page-title text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined ${meta.color}">${meta.icon}</span><span${termAttrs}>${escHtml(meta.term ? meta.tpl.replace('{term}', tTerm(meta.term, 'Member')) : meta.title)}</span></h2>
+          <p class="oxy-page-sub text-xs text-slate-500">${escHtml(meta.sub)}</p>
+        </div>
+        <div class="oxy-page-header-actions"></div>`;
+      const actions = header.querySelector('.oxy-page-header-actions');
+      const first = view.firstElementChild;
+      if (first && first.matches('div.justify-end')) {
+        while (first.firstChild) actions.appendChild(first.firstChild);
+        first.remove();
+      }
+      if (meta.attendanceTabs) {
+        const seg = document.createElement('div');
+        seg.className = 'oxy-seg attendance-switch';
+        seg.setAttribute('role', 'tablist');
+        seg.innerHTML = `<button type="button" role="tab" data-att="attendance" aria-selected="${tab === 'attendance'}">${escHtml(tTerm('member_plural', 'Members'))}</button><button type="button" role="tab" data-att="staff-attendance" aria-selected="${tab === 'staff-attendance'}">Staff</button>`;
+        seg.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-att]');
+          if (b && b.dataset.att !== appState.activeTab) switchTab(b.dataset.att);
+        });
+        actions.prepend(seg);
+      }
+      view.prepend(header);
+    }
+    header.querySelector('.attendance-switch')?.classList.toggle('hidden', !bothAttendance);
+  });
+  // One Attendance menu entry covers members and staff when the user can see both.
+  document.getElementById('nav-staff-attendance-link')?.classList.toggle('nav-merged', bothAttendance);
+}
+
+/** Mobile bar shows the first four permitted destinations; everything else lives under More. */
+const MOBILE_BOTTOM_NAV_SLOTS = 4;
+function capMobileBottomNav() {
+  ['mobile-ops-bottom-links', 'mobile-admin-bottom-links', 'mobile-member-bottom-links'].forEach(id => {
+    let shown = 0;
+    document.querySelectorAll(`#${id} > a`).forEach(link => {
+      link.classList.remove('mob-nav-overflow');
+      if (link.classList.contains('hidden')) return;
+      shown += 1;
+      if (shown > MOBILE_BOTTOM_NAV_SLOTS) link.classList.add('mob-nav-overflow');
+    });
+  });
 }
 
 function setupAdminProfileDropdown() {
@@ -3007,7 +3094,7 @@ function updateDynamicBrandingUI() {
 
   const bBadge = document.getElementById('branding-scope-badge');
   if (bBadge) {
-    bBadge.textContent = isSuperAdminRole(appState.userRole) ? 'Root Global Scope' : `Tenant Scope (${appState.activeInstitutionId})`;
+    bBadge.textContent = isSuperAdminRole(appState.userRole) ? 'All Organisations' : `Tenant Scope (${appState.activeInstitutionId})`;
   }
   const vBadge = document.getElementById('ver-current-badge');
   if (vBadge && version) vBadge.textContent = version;
@@ -3093,9 +3180,10 @@ function setupNavigation() {
 }
 
 function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeMemberSec || 'profile') {
+  const mergedStaffAtt = document.getElementById('nav-staff-attendance-link')?.classList.contains('nav-merged');
   document.querySelectorAll('#operational-sidebar-nav [data-tab]').forEach(link => {
     const lt = link.getAttribute('data-tab');
-    const isTarget = lt === tabId;
+    const isTarget = lt === tabId || (mergedStaffAtt && tabId === 'staff-attendance' && lt === 'attendance');
     link.classList.toggle('sidebar-nav-active', isTarget);
     link.classList.toggle('sidebar-nav-inactive', !isTarget);
   });
@@ -4415,7 +4503,7 @@ window.toggleStudentActive = async function (idStr) {
 
 window.deleteStudent = async function (idStr) {
   if (!isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Root Only Action', message: 'Permanent profile deletion is restricted strictly to Root Administrator. You may Disable/Deactivate the profile instead.', type: 'warning' });
+    showLightbox({ title: 'Not Permitted', message: 'Permanent profile deletion is not available for your account. You may Disable/Deactivate the profile instead.', type: 'warning' });
     return;
   }
   const student = appState.students.find(s => String(s.id) === String(idStr));
@@ -4876,7 +4964,7 @@ function buildReceiptHtml(inv, org = getDocumentOrg()) {
           ${inv.branchId ? `<div class="text-[10px] text-slate-500">Branch ${escHtml(oxyfitBranchOrDefault(inv.branchId))}</div>` : ''}
         </div>
       </div>
-      <table class="w-full mt-3">
+      <table class="keep-grid w-full mt-3">
         <thead><tr class="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400"><th class="py-1.5 text-left font-bold">Description</th><th class="py-1.5 text-right font-bold">Amount</th></tr></thead>
         <tbody>
           ${row(inv.category || 'Membership Fee', formatMoney(orig))}
@@ -5511,7 +5599,7 @@ window.toggleRootBranchStatus = async function (branchId, nextStatus) {
 window.openAddRootBranchModal = async function () {
   if (!isSuperAdminRole(appState.userRole)) return;
   const result = await showCustomPrompt({
-    title: 'Create New Branch (Root Only)',
+    title: 'Create New Branch',
     message: 'Configure branch details:',
     confirmText: 'Create Branch',
     fields: [
@@ -6238,7 +6326,7 @@ function renderManagerUsers() {
           <div class="flex items-center gap-2.5">
             <img class="w-8 h-8 rounded-[12px] object-cover border border-slate-200 bg-white shrink-0" src="${escHtml(u.avatar || DEFAULT_AVATAR)}" alt=""/>
             <div>
-              <div class="font-semibold text-slate-900 flex items-center gap-1.5">${escHtml(u.name)}${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ${escHtml(isRoot ? 'ROOT' : 'ADMIN')}</span>` : ''}</div>
+              <div class="font-semibold text-slate-900 flex items-center gap-1.5">${escHtml(u.name)}${isPrimary ? `<span class="px-1.5 py-0.5 text-[9px] font-mono bg-amber-100 text-amber-800 border border-amber-300 rounded-[12px]">PRIMARY ${escHtml(isRoot ? 'OWNER' : 'ADMIN')}</span>` : ''}</div>
               <div class="text-[10px] font-mono text-slate-500">@${escHtml(u.username)}${u.email ? ' • ' + escHtml(u.email) : ''}</div>
             </div>
           </div>
@@ -6280,8 +6368,8 @@ function renderAdminUsersTable() {
 
   const scopeBadge = document.getElementById('adm-users-scope-badge');
   const scopeDesc = document.getElementById('adm-users-scope-desc');
-  if (scopeBadge) scopeBadge.textContent = isRoot ? 'Global All-Users Directory (Root)' : 'Tenant & Branch Scoped';
-  if (scopeDesc) scopeDesc.textContent = isRoot ? 'Root backend control across all platform users, tenants, roles & password resets.' : 'Manage managers and staff accounts across your branches (Default Admin pinned at top).';
+  if (scopeBadge) scopeBadge.textContent = isRoot ? 'All Users Directory' : 'Tenant & Branch Scoped';
+  if (scopeDesc) scopeDesc.textContent = isRoot ? 'Platform-wide control of users, organisations, roles and password resets.' : 'Manage managers and staff accounts across your branches (Default Admin pinned at top).';
 
   const q = (document.getElementById('adm-users-search')?.value || '').toLowerCase().trim();
   const roleF = document.getElementById('adm-users-role-filter')?.value || 'all';
@@ -6325,7 +6413,7 @@ function renderAdminUsersTable() {
     const rowLocked = isProtected || (!isRoot && isReserved);
     const badgeRole = isSuperAdminRole(roleKey) ? 'root' : (isMemberPortalRole(roleKey) ? 'member' : roleKey);
     const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
-    const primaryLabel = isRoot ? 'PRIMARY ROOT' : 'PRIMARY ADMIN';
+    const primaryLabel = isRoot ? 'PRIMARY OWNER' : 'PRIMARY ADMIN';
     return `
       <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
         <td class="py-2.5 px-4 font-semibold">
@@ -6562,13 +6650,13 @@ window.viewMemberApprovalHistory = async function (userId) {
 window.sendUserResetLink = async function (userId) {
   const isRoot = isSuperAdminRole(appState.userRole);
   if (!isRoot) {
-    showLightbox({ title: 'Restricted', message: 'Only Root Administrator can send password reset links.', type: 'warning' });
+    showLightbox({ title: 'Restricted', message: 'You do not have permission to send password reset links.', type: 'warning' });
     return;
   }
   const u = (appState.users || []).find(x => String(x.id) === String(userId));
   if (!u) return;
   if (isProtectedPrivilegedAccountJs(u.username, u.role)) {
-    showLightbox({ title: 'Exempt Account', message: 'Root and Admin accounts are exempt from password reset links. Root can reset the password directly.', type: 'info' });
+    showLightbox({ title: 'Exempt Account', message: 'Administrator accounts are exempt from password reset links.', type: 'info' });
     return;
   }
   const ok = await showCustomConfirm({
@@ -6610,7 +6698,7 @@ window.resetUserPasswordPrompt = async function (userId) {
   fields.push({ name: 'newPassword', label: 'New Password (min 6 chars, optional if only changing username)', type: 'password', required: isReserved });
 
   const resPrompt = await showCustomPrompt({
-    title: isRoot ? 'Reset Login / Password (Root)' : 'Reset Login / Password (Admin)',
+    title: isRoot ? 'Reset Login / Password' : 'Reset Login / Password',
     message: `Update login credentials for ${u.name} (@${u.username}):`,
     confirmText: 'Update Credentials',
     fields
@@ -6692,7 +6780,7 @@ window.toggleUserDisabled = async function (userId) {
   }
   const isRoot = isSuperAdminRole(appState.userRole);
   if (!isRoot && isProtectedPrivilegedAccountJs(u.username, u.role)) {
-    showLightbox({ title: 'Locked Role', message: 'Admin and Root accounts can only be modified by Root.', type: 'warning' });
+    showLightbox({ title: 'Locked Role', message: 'Administrator accounts are locked and cannot be changed here.', type: 'warning' });
     return;
   }
   const nextStatus = u.status === 'disabled' ? 'active' : 'disabled';
@@ -6770,7 +6858,7 @@ window.deleteUserAccount = async function (userId) {
   if (!u) return;
   const isRoot = isSuperAdminRole(appState.userRole);
   if (!isRoot) {
-    showLightbox({ title: 'Root Only Action', message: 'Permanent profile deletion is restricted strictly to Root Administrator. Use Disable or Retire instead.', type: 'warning' });
+    showLightbox({ title: 'Not Permitted', message: 'Permanent profile deletion is not available for your account. Use Disable or Retire instead.', type: 'warning' });
     return;
   }
   const ok = await showCustomConfirm({
@@ -6799,15 +6887,15 @@ window.changeUserRolePrompt = async function (userId) {
   if (!u) return;
   const isRoot = isSuperAdminRole(appState.userRole);
   if (!isRoot && !isTenantAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Restricted', message: 'Only Admin or Root can change staff roles.', type: 'warning' });
+    showLightbox({ title: 'Restricted', message: 'Only an Administrator can change staff roles.', type: 'warning' });
     return;
   }
   if (!isRoot && isProtectedPrivilegedAccountJs(u.username, u.role)) {
-    showLightbox({ title: 'Locked Role', message: 'Admin and Root accounts can only be modified by Root Administrator.', type: 'warning' });
+    showLightbox({ title: 'Locked Role', message: 'Administrator accounts are locked and cannot be changed here.', type: 'warning' });
     return;
   }
   if (isProtectedPrivilegedAccountJs(u.username, u.role)) {
-    showLightbox({ title: 'Reserved Account', message: 'The system core Root/Admin account role is locked and cannot be changed.', type: 'warning' });
+    showLightbox({ title: 'Reserved Account', message: 'This reserved system account role is locked and cannot be changed.', type: 'warning' });
     return;
   }
   const roleOptions = isRoot
@@ -7058,7 +7146,7 @@ window.closeStaffProfileModal = () => closeSpecificModal('staff-profile-modal');
 
 window.openStaffInvoiceModal = function (userId) {
   if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Feature Disabled', message: 'Payslips generation is disabled for Admin and Root accounts.', type: 'warning' });
+    showLightbox({ title: 'Feature Disabled', message: 'Payslips generation is disabled for Administrator accounts.', type: 'warning' });
     return;
   }
   const staff = (appState.users || []).find(u => String(u.id) === String(userId));
@@ -7185,9 +7273,9 @@ const RBAC_PERMISSION_GROUPS = [
     icon: 'verified_user',
     items: [
       { mod: 'branches', act: 'view', label: 'View Branch Directory' },
-      { mod: 'branches', act: 'create', label: 'Create New Branches (ROOT)' },
+      { mod: 'branches', act: 'create', label: 'Create New Branches' },
       { mod: 'branches', act: 'edit', label: 'Edit Branch Operations (not Name/ID)' },
-      { mod: 'branches', act: 'delete', label: 'Delete Branches (ROOT)' },
+      { mod: 'branches', act: 'delete', label: 'Delete Branches' },
       { mod: 'branches', act: 'manage', label: 'Manage Branches' },
       { mod: 'users', act: 'view', label: 'View Staff Directory' },
       { mod: 'users', act: 'create', label: 'Create Staff Members' },
@@ -7395,7 +7483,7 @@ function renderRbacPolicyMatrix() {
   const globalCeiling = appState.rbacGlobal || matrix;
 
   const badge = document.getElementById('rbac-scope-badge');
-  if (badge) badge.textContent = isRoot ? 'Root Global Policy' : `Tenant Policy (${appState.activeInstitutionId})`;
+  if (badge) badge.textContent = isRoot ? 'Platform Policy' : `Tenant Policy (${appState.activeInstitutionId})`;
 
   const editableRoles = RBAC_ROLES.filter(r => isRoot || r !== 'admin');
   const activeRole = editableRoles.includes(getDefaultRbacRoleForEditor()) ? getDefaultRbacRoleForEditor() : editableRoles[0];
@@ -8511,7 +8599,7 @@ function renderSystemLogsSection() {
   iWrap?.classList.toggle('hidden', !isRoot);
   if (iSel && isRoot) {
     const cur = iSel.value;
-    iSel.innerHTML = `<option value="">Active Tenant Only</option><option value="all">All Tenants (Root View)</option>` +
+    iSel.innerHTML = `<option value="">Active Tenant Only</option><option value="all">All Organisations</option>` +
       (appState.institutions || []).map(i => `<option value="${escHtml(i.id)}">${escHtml(i.name)} (${escHtml(i.code)})</option>`).join('');
     if (cur) iSel.value = cur;
   }
@@ -8519,8 +8607,8 @@ function renderSystemLogsSection() {
   const hintEl = document.getElementById('logs-isolation-hint');
   if (hintEl) {
     hintEl.textContent = isRoot
-      ? 'Platform Root View: includes private core administrative logs across tenants.'
-      : 'Tenant-Isolated Logs: showing events strictly within your assigned organization (Root logs remain private).';
+      ? 'Platform view: administrative logs across all organisations.'
+      : 'Showing events within your organisation.';
   }
 
   loadSystemLogsTab(appState.activeLogsTab || 'overview');
@@ -8768,7 +8856,7 @@ window.openGlobalNotificationsModal = function (defaultTab = 'history') {
 window.openIndividualNotificationModal = function (targetType = 'student', targetId = '') {
   renderDynamicNotificationTagChips('ind-dynamic-tags-bar', 'ind-notif-message');
   if (targetType === 'user' && !isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Restricted Action', message: 'Sending direct notifications to portal users is restricted to Root Administrator.', type: 'warning' });
+    showLightbox({ title: 'Restricted Action', message: 'Sending direct notifications to portal users is not available for your account.', type: 'warning' });
     return;
   }
   const item = targetType === 'student'
@@ -9374,7 +9462,7 @@ function setupAdminSettingsForms() {
     if (form.id === 'admin-config-form') {
       e.preventDefault();
       if (!isSuperAdminRole(appState.userRole)) {
-        showLightbox({ title: 'Restricted', message: 'Branding & Application Configuration is restricted to Root.', type: 'warning' });
+        showLightbox({ title: 'Restricted', message: 'Branding & Application Configuration is not available for your account.', type: 'warning' });
         return;
       }
       const v = (id) => document.getElementById(id)?.value.trim() || '';
@@ -9448,7 +9536,7 @@ function setupAdminSettingsForms() {
     if (form.id === 'admin-oidc-form') {
       e.preventDefault();
       if (!isSuperAdminRole(appState.userRole)) {
-        showLightbox({ title: 'Restricted', message: 'OIDC / Google Sign-In configuration is restricted to Root.', type: 'warning' });
+        showLightbox({ title: 'Restricted', message: 'OIDC / Google Sign-In configuration is not available for your account.', type: 'warning' });
         return;
       }
       const v = (id) => document.getElementById(id)?.value.trim() || '';
@@ -9768,12 +9856,12 @@ window.triggerSystemUpdateSnackbar = async function (info = null) {
   const pts = Array.isArray(payload?.updates)
     ? payload.updates.map(p => String(p || '').trim()).filter(Boolean)
     : [];
-  const validDesc = (payload?.releaseTitle && String(payload.releaseTitle).trim()) || pts[0] || (ver ? `Platform release ${ver} is ready.` : 'New platform updates are ready.');
+  const validDesc = (payload?.releaseTitle && String(payload.releaseTitle).trim()) || pts[0] || (ver ? `Version ${ver} is ready. Refresh to start using it.` : 'A new version is ready. Refresh to start using it.');
   if (titleEl) {
     titleEl.textContent = validDesc;
   }
   if (toggleLbl) {
-    toggleLbl.textContent = pts.length > 0 ? `Updates & Fixes (${pts.length})` : 'Updates & Fixes';
+    toggleLbl.textContent = pts.length > 0 ? `What's new (${pts.length})` : "What's new";
   }
   if (ul) {
     ul.innerHTML = (pts.length > 0 ? pts : [validDesc]).map(p => `<li>${escHtml(p)}</li>`).join('');
@@ -9794,7 +9882,7 @@ setInterval(() => {
 // SUPPORT TICKETS, PAYMENT GATEWAY, TENANT BANK & MEMBER PORTAL
 // ==========================================
 // Escalation chain: Branch Manager (0) → Global Manager (1) → Admin (2) → Root (3)
-const SUPPORT_TIER_LABELS = ['Branch Manager', 'Global Manager', 'Admin', 'Root'];
+const SUPPORT_TIER_LABELS = ['Branch Manager', 'Global Manager', 'Admin', 'Platform Support'];
 
 function getSupportTicketTierForRole(role) {
   const r = normalizeRoleKey(role);
@@ -9979,7 +10067,7 @@ window.escalateSupportTicket = async function (ticketId, scope = 'ops') {
     return;
   }
   if (level >= 3) {
-    showLightbox({ title: 'Already Escalated', message: 'This ticket is already at the highest escalation level (Root).', type: 'info' });
+    showLightbox({ title: 'Already Escalated', message: 'This ticket is already at the highest escalation level.', type: 'info' });
     return;
   }
   const nextLevel = Math.min(3, Math.max(level, userTier) + 1);
@@ -10009,7 +10097,7 @@ window.escalateSupportTicket = async function (ticketId, scope = 'ops') {
 
 window.deleteSupportTicket = async function (ticketId, scope = 'ops') {
   if (!isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Root Only Action', message: 'Only Root Administrator can delete support tickets.', type: 'warning' });
+    showLightbox({ title: 'Not Permitted', message: 'You do not have permission to delete support tickets.', type: 'warning' });
     return;
   }
   const ok = await showCustomConfirm({
@@ -10125,7 +10213,7 @@ let _bugScreenshotData = '';
 
 window.openBugReportWizard = function () {
   if (isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Bug Tracker', message: 'Bug reporting is not available from the Root interface. Review submitted bug reports in the Bug Tracker section.', type: 'info' });
+    showLightbox({ title: 'Bug Tracker', message: 'Review submitted bug reports in the Bug Tracker section.', type: 'info' });
     return;
   }
   ['bug-type', 'bug-priority', 'bug-subject', 'bug-description'].forEach(id => {
@@ -10364,7 +10452,7 @@ function renderBugTrackerSection() {
         <div class="font-mono text-[10px] text-slate-400">${escHtml(r.id)}</div>
         <div class="font-semibold text-slate-900 mt-0.5">${escHtml(r.subject || '')}</div>
         <div class="mt-1 flex flex-wrap gap-1">
-          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-indigo-50 text-indigo-700 border-indigo-200">${escHtml(r.bugType || 'Other')}</span>
+          <span class="px-1.5 py-0.5 text-[10px] rounded border bg-red-50 text-red-700 border-red-200">${escHtml(r.bugType || 'Other')}</span>
           <span class="px-1.5 py-0.5 text-[10px] rounded border ${prioCls}">${escHtml(prio)}</span>
         </div>
       </td>
@@ -10382,7 +10470,7 @@ function renderBugTrackerSection() {
         ${r.errorInfo ? `<details class="mt-1.5"><summary class="cursor-pointer text-[11px] font-medium text-indigo-600">Error information</summary><pre class="mt-1 p-2 rounded-lg bg-slate-900 text-slate-100 text-[10px] whitespace-pre-wrap break-all max-h-48 overflow-auto">${escHtml(r.errorInfo)}</pre></details>` : ''}
         ${r.pageUrl ? `<div class="mt-1 text-[10px] text-slate-400 break-all">Page: ${escHtml(r.pageUrl)}</div>` : ''}
         ${r.userAgent ? `<div class="mt-0.5 text-[10px] text-slate-400 break-all">UA: ${escHtml(r.userAgent)}</div>` : ''}
-        ${hasShot ? `<button type="button" onclick="viewBugReportScreenshot('${escHtml(r.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-indigo-600 hover:underline">
+        ${hasShot ? `<button type="button" onclick="viewBugReportScreenshot('${escHtml(r.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-red-600 hover:underline">
           <img src="${escHtml(shot)}" alt="Bug screenshot thumbnail" loading="lazy" class="w-10 h-10 object-cover rounded border border-slate-200 bg-slate-100" />
           <span>View Screenshot</span></button>` : ''}
         ${r.adminNotes ? `<div class="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1"><span class="font-semibold">Admin Notes:</span> ${escHtml(r.adminNotes)}</div>` : ''}
@@ -10425,7 +10513,7 @@ window.viewBugReportScreenshot = function (reportId) {
 
 window.updateBugReportStatus = async function (reportId, status) {
   if (!isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Access Denied', message: 'Only Root can update bug report statuses.', type: 'error' });
+    showLightbox({ title: 'Access Denied', message: 'You do not have permission to update bug report statuses.', type: 'error' });
     return;
   }
   try {
@@ -10551,7 +10639,7 @@ function setupSecurityPolicyHandlers() {
   document.getElementById('btn-save-security-policy')?.addEventListener('click', async () => {
     const confirmPassword = document.getElementById('sec-confirm-password')?.value || '';
     if (!confirmPassword) {
-      showLightbox({ title: 'Password Required', message: 'Re-enter your ROOT password to save security policy.', type: 'warning' });
+      showLightbox({ title: 'Password Required', message: 'Re-enter your password to save the security policy.', type: 'warning' });
       return;
     }
     const policy = {
@@ -10593,7 +10681,7 @@ function setupSecurityPolicyHandlers() {
       || document.getElementById('sec-mfa-confirm-password')?.value
       || '';
     if (!confirmPassword) {
-      showLightbox({ title: 'Password Required', message: 'Enter your ROOT password (in the Save field or MFA confirm field) to begin MFA setup.', type: 'warning' });
+      showLightbox({ title: 'Password Required', message: 'Enter your password (in the Save field or MFA confirm field) to begin MFA setup.', type: 'warning' });
       return;
     }
     const res = await apiFetch('/api/admin/security/mfa/setup', {
@@ -10625,7 +10713,7 @@ function setupSecurityPolicyHandlers() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.success) {
-      showToast('ROOT MFA enabled.');
+      showToast('Two-factor authentication enabled.');
       document.getElementById('sec-mfa-setup-box')?.classList.add('hidden');
       loadSecurityPolicySection();
     } else {
@@ -10638,7 +10726,7 @@ function setupSecurityPolicyHandlers() {
       || document.getElementById('sec-mfa-confirm-password')?.value
       || '';
     if (!confirmPassword) {
-      showLightbox({ title: 'Password Required', message: 'Enter your ROOT password to disable MFA.', type: 'warning' });
+      showLightbox({ title: 'Password Required', message: 'Enter your password to disable MFA.', type: 'warning' });
       return;
     }
     const res = await apiFetch('/api/admin/security/mfa/disable', {
@@ -10648,7 +10736,7 @@ function setupSecurityPolicyHandlers() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.success) {
-      showToast('ROOT MFA disabled.');
+      showToast('Two-factor authentication disabled.');
       loadSecurityPolicySection();
     } else {
       showLightbox({ title: 'MFA Disable Failed', message: data.error || 'Could not disable MFA.', type: 'error' });
@@ -10658,7 +10746,7 @@ function setupSecurityPolicyHandlers() {
 
 window.downloadFullDatabaseBackup = async function (format = 'json') {
   if (!isSuperAdminRole(appState.userRole)) {
-    showLightbox({ title: 'Root Only Action', message: 'Full platform database export is restricted to Root Administrator.', type: 'warning' });
+    showLightbox({ title: 'Not Permitted', message: 'Full platform database export is not available for your account.', type: 'warning' });
     return;
   }
   const res = await apiFetch(`/api/admin/backup?format=${encodeURIComponent(format)}`);
@@ -13422,7 +13510,7 @@ function openDashboardDetail(kind) {
 function applyTerminologyLabels() {
   document.querySelectorAll('.term-members-label').forEach(el => { el.textContent = `${tTerm('member', 'Member')} Directory`; });
   document.querySelectorAll('.term-members-plural').forEach(el => { el.textContent = `Total ${tTerm('member_plural', 'Members')}`; });
-  document.querySelectorAll('.term-attendance-label').forEach(el => { el.textContent = `${tTerm('member', 'Member')} Attendance`; });
+  document.querySelectorAll('.term-attendance-label').forEach(el => { el.textContent = 'Attendance'; });
   document.querySelectorAll('.term-exam-label').forEach(el => { el.textContent = `${tTerm('exam', 'Exam')} Candidates`; });
   const examEnabled = !!(appState.terminology?.exam_enabled) || isModuleEnabled('exams');
   document.querySelectorAll('.module-exams-only').forEach(el => {

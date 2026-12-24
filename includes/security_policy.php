@@ -514,7 +514,7 @@ function requireRootStepUp(array $body = []): array {
     }
     $password = (string)($body['confirmPassword'] ?? ($body['rootPassword'] ?? ($body['password'] ?? '')));
     if ($password === '') {
-        jsonError('Additional authentication required. Re-enter your ROOT password to continue.', 403);
+        jsonError('Additional authentication required. Re-enter your password to continue.', 403);
     }
     $db = getDB();
     $stmt = $db->prepare("SELECT id, username, password, role FROM users WHERE id = ? LIMIT 1");
@@ -524,7 +524,7 @@ function requireRootStepUp(array $body = []): array {
         if (function_exists('logAudit')) {
             logAudit('security', 'stepup_failed', 'user', $user['id'], 'ROOT step-up password verification failed.', [], $user);
         }
-        jsonError('Invalid ROOT password. Sensitive action aborted.', 403);
+        jsonError('Invalid password. Sensitive action aborted.', 403);
     }
     oxyfitMarkRootStepUp();
     if (function_exists('logAudit')) {

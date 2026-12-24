@@ -1000,7 +1000,7 @@ function requireRoot() {
         jsonError('Unauthorized. Session expired or invalid token.', 401);
     }
     if (!isRootUser($user)) {
-        jsonError('403 Forbidden. Root Core Administrator privileges required.', 403);
+        jsonError('403 Forbidden. You do not have permission to perform this action.', 403);
     }
     return $user;
 }

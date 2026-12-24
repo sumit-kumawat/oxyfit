@@ -132,7 +132,7 @@ function handleCoreRoutes($path, $method) {
     if ($path === '/auth/switch-branch' && $method === 'POST') {
         $user = requireAuth();
         if (isSuperAdminRole($user['role'])) {
-            jsonError('403 Forbidden. Root Administrator does not use primary branch switching.', 403);
+            jsonError('403 Forbidden. This account does not use branch switching.', 403);
         }
         $body = getJsonBody();
         $targetBranch = trim((string)($body['branchId'] ?? ''));
@@ -1119,7 +1119,7 @@ function handleCoreRoutes($path, $method) {
                 jsonError('Branch not found.', 404);
             }
             if (!$isUpdate && !isRootUser($user)) {
-                jsonError('Only ROOT can create new branches.', 403);
+                jsonError('You do not have permission to create new branches.', 403);
             }
 
             // Identity fields: name + code locked for non-ROOT on updates
@@ -1128,10 +1128,10 @@ function handleCoreRoutes($path, $method) {
                 $code = (string)($existingRow['code'] ?? '');
                 $id = (string)$existingRow['id'];
                 if (isset($body['name']) && trim((string)$body['name']) !== '' && trim((string)$body['name']) !== $name) {
-                    jsonError('Only ROOT can change Branch Name.', 403);
+                    jsonError('You do not have permission to change Branch Name.', 403);
                 }
                 if (isset($body['code']) && strtoupper(trim((string)$body['code'])) !== '' && strtoupper(trim((string)$body['code'])) !== strtoupper($code)) {
-                    jsonError('Only ROOT can change Branch ID / code.', 403);
+                    jsonError('You do not have permission to change Branch ID / code.', 403);
                 }
             } else {
                 $code = strtoupper(trim($body['code'] ?? ($existingRow['code'] ?? '')));
@@ -1675,13 +1675,13 @@ function handleCoreRoutes($path, $method) {
 
         assertBranchAccess($user, $target['branchId'], $target['institutionId']);
         if (isRootUser($target) && !isRootUser($user)) {
-            jsonError('403 Forbidden. Reserved Core Root account cannot be accessed or modified.', 403);
+            jsonError('403 Forbidden. This reserved system account cannot be accessed or modified.', 403);
         }
         if (isProtectedPrivilegedAccount($target) && !isRootUser($user) && $target['id'] !== $user['id']) {
-            jsonError('403 Forbidden. Admin accounts are locked and can only be modified by Root Administrator.', 403);
+            jsonError('403 Forbidden. Administrator accounts are locked and cannot be changed here.', 403);
         }
         if (strtolower((string)$target['username']) === 'admin' && !isRootUser($user) && $target['id'] !== $user['id']) {
-            jsonError('Only Root or the default Admin themselves can update this profile.', 403);
+            jsonError('Only the account owner can update this profile.', 403);
         }
 
         $currentTargetRole = normalizeRoleKey($target['role']);
@@ -1691,16 +1691,16 @@ function handleCoreRoutes($path, $method) {
         }
         $newRole = normalizeRoleKey($rawNewRole);
         if ($newRole !== $currentTargetRole && !isRootUser($user) && !isTenantAdmin($user['role'])) {
-            jsonError('403 Forbidden. Only Admin or Root can change user roles.', 403);
+            jsonError('403 Forbidden. Only an Administrator can change user roles.', 403);
         }
         if (!isValidRoleKey($newRole)) {
             jsonError("Invalid role '{$rawNewRole}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
         if ($newRole === 'root' && !isRootUser($target)) {
-            jsonError('Cannot escalate accounts into reserved Root role.', 403);
+            jsonError('This role cannot be assigned.', 403);
         }
         if ($newRole === 'admin' && !isRootUser($user) && $newRole !== $currentTargetRole) {
-            jsonError('403 Forbidden. Only Root Administrator can assign the Admin role.', 403);
+            jsonError('403 Forbidden. You do not have permission to assign the Admin role.', 403);
         }
         if ($newRole === 'admin' && $currentTargetRole !== 'admin' && strtolower((string)$target['username']) !== 'admin') {
             jsonError('Cannot duplicate the reserved default admin role.', 403);
@@ -1720,7 +1720,7 @@ function handleCoreRoutes($path, $method) {
         if ($isRootActor && !empty($body['institutionId'])) {
             $targetInstId = trim((string)$body['institutionId']);
         } elseif (isset($body['institutionId']) && trim((string)$body['institutionId']) !== '' && trim((string)$body['institutionId']) !== $target['institutionId']) {
-            jsonError('403 Forbidden. Only Root can move accounts between institutions.', 403);
+            jsonError('403 Forbidden. You do not have permission to move accounts between institutions.', 403);
         }
 
         $hasBranchInput = array_key_exists('branchId', $body) || array_key_exists('branchIds', $body);
@@ -1850,7 +1850,7 @@ function handleCoreRoutes($path, $method) {
                 jsonError('403 Forbidden.', 403);
             }
             if ((isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) && $rawStatus !== 'active') {
-                jsonError('Cannot disable reserved core accounts (root / admin).', 403);
+                jsonError('Cannot disable reserved system accounts.', 403);
             }
             $newStatus = $rawStatus;
         }
@@ -2064,8 +2064,8 @@ function handleCoreRoutes($path, $method) {
         $target = $stmt->fetch();
         if (!$target) jsonError('Staff user not found.', 404);
         if (isRootUser($target) && !isRootUser($user)) jsonError('403 Forbidden. Access denied.', 403);
-        if (isProtectedPrivilegedAccount($target) && !isRootUser($user)) jsonError('403 Forbidden. Admin accounts are locked to Root Administrator.', 403);
-        if (isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) jsonError('Cannot disable reserved core accounts (root / admin).', 403);
+        if (isProtectedPrivilegedAccount($target) && !isRootUser($user)) jsonError('403 Forbidden. Administrator accounts are locked and cannot be changed here.', 403);
+        if (isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) jsonError('Cannot disable reserved system accounts.', 403);
         assertBranchAccess($user, $target['branchId'], $target['institutionId']);
 
         $now = date('c');
@@ -2090,7 +2090,7 @@ function handleCoreRoutes($path, $method) {
         $target = $stmt->fetch();
         if (!$target) jsonError('User not found.', 404);
         if (isRootUser($target) || isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) {
-            jsonError('Cannot delete reserved core system accounts (root / admin).', 403);
+            jsonError('Cannot delete reserved system accounts.', 403);
         }
 
         dbRunInTransaction(function () use ($db, $target, $user) {
@@ -2107,7 +2107,7 @@ function handleCoreRoutes($path, $method) {
         $isRoot = isRootUser($user);
         $isAdm = isTenantAdmin($user['role'] ?? '');
         if (!$isRoot && !$isAdm) {
-            jsonError('403 Forbidden. Only Root or Administrator can reset user login credentials.', 403);
+            jsonError('403 Forbidden. Only an Administrator can reset user login credentials.', 403);
         }
 
         $body = getJsonBody();
@@ -2125,7 +2125,7 @@ function handleCoreRoutes($path, $method) {
 
         if (!$isRoot) {
             if (isProtectedPrivilegedAccount($target) || !empty($target['isSystemReserved'])) {
-                jsonError('403 Forbidden. Only Root Administrator can reset Admin or reserved core account credentials.', 403);
+                jsonError('403 Forbidden. You do not have permission to reset Admin or reserved core account credentials.', 403);
             }
             if (($target['institutionId'] ?? 'inst_default') !== ($user['institutionId'] ?? 'inst_default')) {
                 jsonError('403 Forbidden. Cross-tenant password reset denied.', 403);
@@ -2152,13 +2152,13 @@ function handleCoreRoutes($path, $method) {
         $updatedUsername = $target['username'];
         if ($newUsername !== '' && strtolower($newUsername) !== strtolower((string)$target['username'])) {
             if (isReservedCoreUsername($target['username']) || !empty($target['isSystemReserved'])) {
-                jsonError('Reserved login username (root / admin) cannot be renamed.', 403);
+                jsonError('Reserved system usernames cannot be renamed.', 403);
             }
             if (!preg_match('/^[a-zA-Z0-9._-]{3,40}$/', $newUsername)) {
                 jsonError('Username must be 3-40 alphanumeric, dot, underscore, or hyphen characters.');
             }
             if (isReservedCoreUsername($newUsername)) {
-                jsonError('Cannot assign reserved username (root / admin).', 403);
+                jsonError('This username is reserved.', 403);
             }
             $dup = $db->prepare("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1");
             $dup->execute([$newUsername, $target['id']]);
@@ -2208,7 +2208,7 @@ function handleCoreRoutes($path, $method) {
     if ($path === '/staff/send-reset-link' && $method === 'POST') {
         $user = requireAuth();
         if (!isRootUser($user)) {
-            jsonError('403 Forbidden. Only Root Administrator can send password reset links.', 403);
+            jsonError('403 Forbidden. You do not have permission to send password reset links.', 403);
         }
 
         $body = getJsonBody();
@@ -2276,7 +2276,7 @@ function handleCoreRoutes($path, $method) {
     if (($path === '/staff/invoice' || $path === '/staff-salary') && $method === 'POST') {
         $user = requirePermission('financials', 'create');
         if (isRootUser($user) || isTenantAdmin($user['role'])) {
-            jsonError('403 Forbidden. Payslips feature is disabled for Admin and Root accounts.', 403);
+            jsonError('403 Forbidden. Payslips feature is disabled for Administrator accounts.', 403);
         }
         $body = getJsonBody();
         $staffId = trim($body['staffId'] ?? '');
@@ -2369,7 +2369,7 @@ function handleCoreRoutes($path, $method) {
             jsonError('Custom role label is required (min 2 characters).');
         }
         if (!in_array($baseRole, ['global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'], true)) {
-            jsonError('Base role must be a subordinate system role (not root/admin).');
+            jsonError('Base role must be a staff role (not Administrator).');
         }
         if ($rawKey === '') {
             $slug = preg_replace('/[^a-z0-9]+/', '_', strtolower($label));
@@ -2469,7 +2469,7 @@ function handleCoreRoutes($path, $method) {
             $stmt->execute([$targetUserId]);
             $target = $stmt->fetch();
             if (!$target) jsonError('Target user not found.', 404);
-            if (isRootUser($target)) jsonError('403 Forbidden. Root permissions cannot be modified or restricted.', 403);
+            if (isRootUser($target)) jsonError('403 Forbidden. The permissions of this account cannot be modified.', 403);
             if (!$isRoot && $target['institutionId'] !== $user['institutionId']) {
                 jsonError('403 Forbidden. Cross-tenant permission modification denied.', 403);
             }
@@ -2508,13 +2508,13 @@ function handleCoreRoutes($path, $method) {
         $rawRoleKey = strtolower(trim((string)($body['role'] ?? '')));
         $roleKey = normalizeRoleKey($rawRoleKey);
         if ($roleKey === '' || $roleKey === 'root' || in_array($rawRoleKey, ['root', 'super_admin'], true)) {
-            jsonError('Root Core Administrator does not use RBAC policies and cannot be modified.', 403);
+            jsonError('This account does not use role policies.', 403);
         }
         if (!isValidRoleKey($roleKey)) {
             jsonError("Invalid role '{$rawRoleKey}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
         if (!$isRoot && $roleKey === 'admin') {
-            jsonError('403 Forbidden. Admin role permissions are locked and managed strictly by Root.', 403);
+            jsonError('403 Forbidden. Administrator role permissions are locked.', 403);
         }
         if (!$isRoot && !$isAdm && in_array($roleKey, ['admin', 'global_manager'], true)) {
             jsonError('403 Forbidden. Managers can only adjust subordinate staff roles.', 403);
@@ -2529,7 +2529,7 @@ function handleCoreRoutes($path, $method) {
             $callerCeiling = $globalCeiling[$callerRoleKey] ?? [];
             $allowedActions = $callerCeiling[$mod] ?? [];
             if (!in_array('*', $allowedActions, true) && !in_array($act, $allowedActions, true) && !hasPermission($user, $mod, $act)) {
-                jsonError("403 Forbidden. Permission '{$mod}:{$act}' is not authorized by Root for your tenant.", 403);
+                jsonError("403 Forbidden. Permission '{$mod}:{$act}' is not enabled for your organisation.", 403);
             }
         }
 
@@ -2571,7 +2571,7 @@ function handleCoreRoutes($path, $method) {
         assertBranchAccess($user, $target['branchId'], $target['institutionId']);
 
         if (isRootUser($target)) {
-            jsonError('403 Forbidden. Root User does not use RBAC assignments.', 403);
+            jsonError('403 Forbidden. This account does not use role assignments.', 403);
         }
 
         if (!isSuperAdminRole($user['role']) && is_array($perms)) {
@@ -2770,7 +2770,7 @@ function handleCoreRoutes($path, $method) {
             $allowedTenantCfgKeys = array_merge($allowedBeltKeys, $allowedAdmissionKeys);
             foreach (array_keys($body) as $k) {
                 if (!in_array($k, $allowedTenantCfgKeys, true)) {
-                    jsonError('403 Forbidden. Core platform configuration is restricted to Root Administrator.', 403);
+                    jsonError('403 Forbidden. Core platform configuration is not available for your account.', 403);
                 }
             }
             $roleKey = normalizeRoleKey($user['role']);
@@ -2834,7 +2834,7 @@ function handleCoreRoutes($path, $method) {
         $feeConfigKeys = ['regFee', 'monthlyFee', 'monthly_fee', 'quarterlyFee', 'halfYearlyFee', 'uniformFee'];
         foreach (array_keys($body) as $k) {
             if (in_array($k, $feeConfigKeys, true)) {
-                jsonError('403 Forbidden. Tuition Fees Management is removed from Root permissions.', 403);
+                jsonError('403 Forbidden. Fee management is not available for this account.', 403);
             }
             if (!in_array($k, $allowedRootKeys, true)) {
                 jsonError("Unsupported configuration key: {$k}.");
@@ -3096,7 +3096,7 @@ function handleCoreRoutes($path, $method) {
             $role = normalizeRoleKey($user['role'] ?? '');
             $canManage = isRootUser($user) || isTenantAdmin($role) || in_array($role, ['global_manager', 'branch_manager'], true) || hasPermission($user, 'schedules', 'manage') || hasPermission($user, 'schedules', 'edit');
             if (!$canManage) {
-                jsonError('403 Forbidden. Only Admin, Manager, or Root can manage training schedule.', 403);
+                jsonError('403 Forbidden. Only an Administrator or Manager can manage training schedule.', 403);
             }
             $body = getJsonBody();
             $instId = (isRootUser($user) && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');

@@ -782,17 +782,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   max-width: 100%;
 }
 
-@media (max-width: 639px) {
-  .table-scroll-container {
-    overflow-x: auto;
-  }
-  .table-scroll-container table,
-  .oxy-data-table,
-  .std-data-table {
-    table-layout: auto;
-    min-width: 100%;
-  }
-}
 
 .oxy-table-toolbar {
   display: flex;
@@ -825,43 +814,56 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
-/* Header Search Box — unified across roles + subtle rainbow focus */
+/* Header search: slow moving rainbow border; on focus the same border with a soft glow. */
 .modern-search-wrapper {
+  --oxy-search-rainbow: linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ec4899, #ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ec4899, #ef4444);
   position: relative;
   min-width: 0;
   max-width: 28rem;
   width: 100%;
+  isolation: isolate;
 }
-.modern-search-wrapper::before {
+.modern-search-wrapper::before,
+.modern-search-wrapper::after {
   content: "";
   position: absolute;
+  border-radius: 14px;
+  background: var(--oxy-search-rainbow);
+  background-size: 200% 100%;
+  animation: oxySearchRainbow 14s linear infinite;
+  pointer-events: none;
+}
+.modern-search-wrapper::before {
   inset: -1.5px;
-  border-radius: 13px;
   padding: 1.5px;
-  background: linear-gradient(90deg, #d90429, #f59e0b, #10b981, #3b82f6, #a855f7, #d90429);
-  background-size: 300% 100%;
-  opacity: 0;
-  transition: opacity 0.2s ease;
+  opacity: 0.75;
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  pointer-events: none;
   z-index: 0;
+  transition: opacity 0.3s ease;
+}
+.modern-search-wrapper::after {
+  inset: 2px;
+  filter: blur(12px);
+  opacity: 0;
+  z-index: -1;
+  transition: opacity 0.35s ease, inset 0.35s ease;
 }
 .modern-search-wrapper:focus-within::before,
-.modern-search-wrapper.is-active::before {
-  opacity: 0.85;
-  animation: oxySearchRainbow 4s linear infinite;
-  box-shadow: 0 0 0 1px rgba(217, 4, 41, 0.08), 0 6px 16px rgba(15, 23, 42, 0.06);
-}
+.modern-search-wrapper.is-active::before { opacity: 1; }
+.modern-search-wrapper:focus-within::after,
+.modern-search-wrapper.is-active::after { opacity: 0.45; inset: -3px; }
 @keyframes oxySearchRainbow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 300% 50%; }
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .modern-search-wrapper:focus-within::before { animation: none; }
+  .modern-search-wrapper::before, .modern-search-wrapper::after { animation: none; }
 }
+.modern-search-wrapper input { border-color: transparent !important; background-color: #fff !important; }
+.modern-search-wrapper input:focus { outline: none; box-shadow: none !important; }
 .modern-search-input {
   position: relative;
   z-index: 1;
@@ -1431,27 +1433,7 @@ tr.oxy-row-highlight {
 .oxy-row-actions-menu button.is-danger { color: #b91c1c; }
 .oxy-row-actions-menu .material-symbols-outlined { font-size: 1rem; }
 
-/* Subtle inline busy indicator (no full-screen overlay) */
-#oxy-inline-busy {
-  position: fixed;
-  top: 0.75rem;
-  right: 0.75rem;
-  z-index: 1200;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 999px;
-  border: 2px solid #e2e8f0;
-  border-top-color: #d90429;
-  display: none;
-  animation: oxySpin 0.7s linear infinite;
-}
-#oxy-inline-busy.is-on { display: block; }
-@keyframes oxySpin {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #oxy-inline-busy { animation: none; opacity: 0.7; }
-}
+html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
 
 /* Sidebar logo — no card, no border; keep within header height */
 .sidebar-logo-slot {
@@ -1584,3 +1566,54 @@ tr.oxy-row-highlight {
 [data-income-card].is-hidden-income {
   display: none !important;
 }
+
+#mobile-bottom-nav a.mob-nav-overflow { display: none !important; }
+#mobile-bottom-nav > div > a, #mobile-more-btn { flex: 1 1 0; min-width: 0; }
+
+/* Phones: every data table becomes a list of labelled cards, so nothing scrolls sideways. */
+@media (max-width: 639px) {
+  .table-scroll-container,
+  .overflow-x-auto { overflow-x: hidden !important; }
+  #app-main-scroll table:not(.keep-grid),
+  .modal-box table:not(.keep-grid) { display: block; width: 100% !important; min-width: 0 !important; table-layout: auto; }
+  #app-main-scroll table:not(.keep-grid) thead,
+  .modal-box table:not(.keep-grid) thead { display: none; }
+  #app-main-scroll table:not(.keep-grid) tbody,
+  .modal-box table:not(.keep-grid) tbody { display: block; }
+  #app-main-scroll table:not(.keep-grid) tbody tr,
+  .modal-box table:not(.keep-grid) tbody tr {
+    display: block; height: auto !important; margin: 0 0 0.6rem; padding: 0.4rem 0.2rem;
+    border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
+  }
+  #app-main-scroll table:not(.keep-grid) tbody td,
+  .modal-box table:not(.keep-grid) tbody td {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    width: 100% !important; min-width: 0 !important; height: auto !important; max-height: none !important;
+    padding: 0.35rem 0.65rem !important; border: 0 !important;
+    white-space: normal !important; overflow: visible !important; text-align: right;
+  }
+  #app-main-scroll table:not(.keep-grid) tbody td::before,
+  .modal-box table:not(.keep-grid) tbody td::before {
+    content: attr(data-label); flex: 0 0 auto; max-width: 45%;
+    font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    color: #64748b; text-align: left;
+  }
+  #app-main-scroll table:not(.keep-grid) tbody td[data-label=""]::before,
+  .modal-box table:not(.keep-grid) tbody td[data-label=""]::before,
+  #app-main-scroll table:not(.keep-grid) tbody td[colspan]::before,
+  .modal-box table:not(.keep-grid) tbody td[colspan]::before { content: none; }
+  #app-main-scroll table:not(.keep-grid) tbody td[colspan],
+  .modal-box table:not(.keep-grid) tbody td[colspan] { justify-content: center; text-align: center; }
+  #app-main-scroll table:not(.keep-grid) tbody td > *,
+  .modal-box table:not(.keep-grid) tbody td > * { min-width: 0; }
+}
+
+#nav-staff-attendance-link.nav-merged { display: none !important; }
+.oxy-seg { display: inline-flex; padding: 3px; gap: 2px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 12px; }
+.oxy-seg > button { padding: 0.4rem 0.85rem; font-size: 0.75rem; font-weight: 600; color: #475569; border-radius: 9px !important; background: transparent; }
+.oxy-seg > button[aria-selected="true"] { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
+/* Attendance lists grow with the page instead of scrolling inside a second scrollbar. */
+#view-attendance .table-scroll-container,
+#view-staff-attendance .table-scroll-container { max-height: none !important; overflow-y: visible !important; }
+#staff-attendance-table-body td:last-child { overflow: visible !important; white-space: normal !important; height: auto !important; max-height: none !important; }
+#staff-attendance-table-body td:last-child > div { flex-wrap: wrap; justify-content: flex-end; }

@@ -610,14 +610,14 @@ function handleCommsAdminRoutes($path, $method) {
             ], $vars);
         } elseif (!empty($body['userId'])) {
             if (!isSuperAdminRole($user['role'])) {
-                jsonError('403 Forbidden. Sending direct notifications to portal users is restricted to Root Administrator.', 403);
+                jsonError('403 Forbidden. Sending direct notifications to portal users is not available for your account.', 403);
             }
             $uStmt = $db->prepare("SELECT id, institutionId, branchId, username, name, phone, email, role FROM users WHERE id = ? LIMIT 1");
             $uStmt->execute([trim($body['userId'])]);
             $tu = $uStmt->fetch();
             if (!$tu) jsonError('User record not found.', 404);
             if (isProtectedPrivilegedAccount($tu)) {
-                jsonError('Root and Admin accounts are exempt from user-management notifications.', 403);
+                jsonError('Administrator accounts are exempt from user-management notifications.', 403);
             }
             $instId = $tu['institutionId'] ?: $instId;
             $branchId = $tu['branchId'] ?: $branchId;
@@ -797,7 +797,7 @@ function handleCommsAdminRoutes($path, $method) {
         $user = requirePermission('workflows', 'manage');
         // Global workflow/job runners touch every tenant; only root may run them cross-tenant.
         if (!isRootUser($user)) {
-            jsonError('403 Forbidden. Only root can trigger the global workflow and job runner.', 403);
+            jsonError('403 Forbidden. You do not have permission to trigger the global workflow and job runner.', 403);
         }
         $res = runScheduledWorkflows($db);
         $qRes = processPendingJobs($db, 25);
@@ -1209,7 +1209,7 @@ function handleCommsAdminRoutes($path, $method) {
     if ($path === '/admin/jobs/run' && $method === 'POST') {
         $user = requirePermission('workflows', 'manage');
         if (!isRootUser($user)) {
-            jsonError('403 Forbidden. Only root can trigger the global job queue runner.', 403);
+            jsonError('403 Forbidden. You do not have permission to trigger the global job queue runner.', 403);
         }
         $res = processPendingJobs($db, 25);
         logAudit('system', 'job_queue_run', 'job_queue', '', "Manually triggered queue run: {$res['succeeded']}/{$res['processed']} succeeded.", $res, $user);
@@ -1219,7 +1219,7 @@ function handleCommsAdminRoutes($path, $method) {
     if ($path === '/admin/jobs/retry' && $method === 'POST') {
         $user = requirePermission('workflows', 'manage');
         if (!isRootUser($user)) {
-            jsonError('403 Forbidden. Only root can trigger the global job queue runner.', 403);
+            jsonError('403 Forbidden. You do not have permission to trigger the global job queue runner.', 403);
         }
         $body = getJsonBody();
         $id = trim($body['id'] ?? '');
@@ -1467,14 +1467,14 @@ function handleCommsAdminRoutes($path, $method) {
         }
         // Always require live password confirmation for irreversible wipe (step-up alone is not enough).
         if ($password === '') {
-            jsonError('Root password verification is required.', 400);
+            jsonError('Password verification is required.', 400);
         }
         $stmt = $db->prepare("SELECT password FROM users WHERE id = ? LIMIT 1");
         $stmt->execute([$user['id']]);
         $storedHash = (string)$stmt->fetchColumn();
         if (!oxyfitVerifyStoredPassword($password, $storedHash)) {
             logAudit('security', 'danger_wipe_denied', 'system', 'wipe', 'Root password verification failed during Danger Zone wipe attempt.', [], $user);
-            jsonError('Invalid Root password. Wipe aborted.', 403);
+            jsonError('Invalid password. Wipe aborted.', 403);
         }
         oxyfitMarkRootStepUp();
 
