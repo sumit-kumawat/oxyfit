@@ -16,6 +16,29 @@ let appState = {
   activeInstitutionId: 'inst_default',
   directoryPage: 1,
   directoryPageSize: 25,
+  terminology: {
+    member: 'Member',
+    member_plural: 'Members',
+    member_student: 'Member (Student)',
+    staff: 'Staff',
+    staff_plural: 'Staff',
+    instructor: 'Trainer',
+    branch: 'Branch',
+    branch_plural: 'Branches',
+    class: 'Session',
+    class_plural: 'Sessions',
+    batch: 'Batch',
+    level: 'Level',
+    admission: 'Admission',
+    exam: 'Assessment',
+    exam_enabled: false,
+    mat_hours: false
+  },
+  businessCategory: 'martial_arts',
+  enabledModules: [],
+  currency: 'INR',
+  enquiries: [],
+  enquiryPipeline: null,
   config: {
     appTitle: 'OxyFit Manager',
     appSubtitle: 'Where Champions Are Made',
@@ -734,22 +757,32 @@ function canUserAccessModule(module, action = 'view') {
   const role = String(appState.userRole || 'viewer').toLowerCase();
   if (isSuperAdminRole(role)) return true;
   const user = appState.currentUser || {};
+  const aliases = {
+    students: ['students', 'members'],
+    members: ['members', 'students'],
+    enquiries: ['enquiries', 'crm', 'leads'],
+    crm: ['enquiries', 'crm'],
+    exams: ['exams', 'belt_exams'],
+    belt_exams: ['exams', 'belt_exams']
+  };
+  const mods = aliases[module] || [module];
   const up = user.userPermissions || {};
-  if (up && typeof up === 'object' && Array.isArray(up[module])) {
-    if (up[module].includes('*') || up[module].includes(action)) return true;
-    // Explicit per-user module map that omits this action acts as an explicit restrict (mirrors PHP hasPermission).
-    return false;
+  for (const mod of mods) {
+    if (up && typeof up === 'object' && Array.isArray(up[mod])) {
+      if (up[mod].includes('*') || up[mod].includes(action)) return true;
+      if (Object.prototype.hasOwnProperty.call(up, mod)) return false;
+    }
   }
-  if (up && typeof up === 'object' && Object.prototype.hasOwnProperty.call(up, module)) {
+  if (up && typeof up === 'object' && Object.prototype.hasOwnProperty.call(up, module) && !Array.isArray(up[module])) {
     return false;
   }
   const gp = user.granularPermissions || {};
   if (gp['*'] && gp['*'].includes('*')) return true;
-  if (Array.isArray(gp[module])) {
-    return gp[module].includes('*') || gp[module].includes(action);
+  for (const mod of mods) {
+    if (Array.isArray(gp[mod]) && (gp[mod].includes('*') || gp[mod].includes(action))) return true;
   }
   const perms = user.permissions || [];
-  if (Array.isArray(perms) && (perms.includes('*') || (perms.includes(module) && action === 'view'))) {
+  if (Array.isArray(perms) && (perms.includes('*') || (mods.some(m => perms.includes(m)) && action === 'view'))) {
     return true;
   }
   return false;
@@ -769,12 +802,13 @@ function hasRbacPermissionData() {
 // Canonical tab -> RBAC module/action requirements for operational (non-admin) roles.
 const OPS_TAB_PERMISSION_MAP = {
   dashboard: [['dashboard', 'view']],
-  directory: [['students', 'view']],
+  directory: [['students', 'view'], ['members', 'view']],
   attendance: [['attendance', 'view']],
   'staff-attendance': [['attendance', 'view']],
   kiosk: [['attendance', 'view']],
   idcards: [['idcards', 'view']],
   'belt-exam': [['applications', 'view'], ['exams', 'view']],
+  enquiries: [['enquiries', 'view']],
   financials: [['financials', 'view'], ['expenses', 'view'], ['ledger', 'view']],
   expenses: [['financials', 'view'], ['expenses', 'view']],
   branches: [['branches', 'view']],
@@ -785,14 +819,31 @@ const OPS_TAB_PERMISSION_MAP = {
 
 // Role-default fallback when a user has no granular permission payload yet (e.g. fresh install / legacy session).
 const OPS_ROLE_DEFAULT_TABS = {
-  global_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
-  branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
-  receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'support'],
-  instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support'],
-  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'schedule', 'support']
+  global_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'schedule', 'support'],
+  instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'schedule', 'support'],
+  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'schedule', 'support']
 };
 
-const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
+const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'enquiries', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
+
+/** Resolve configurable industry terminology (Member / Trainer / Branch / etc.). */
+function tTerm(key, fallback = '') {
+  const terms = appState.terminology || {};
+  if (terms[key] !== undefined && terms[key] !== null && String(terms[key]).trim() !== '') {
+    return terms[key];
+  }
+  return fallback || key;
+}
+
+function isModuleEnabled(module) {
+  const mods = appState.enabledModules;
+  if (!Array.isArray(mods) || mods.length === 0) return true;
+  const aliases = { students: 'members', directory: 'members', belt_exams: 'exams', crm: 'enquiries', leads: 'enquiries', whatsapp: 'communications' };
+  const normalized = aliases[module] || module;
+  return mods.includes(normalized) || mods.includes(module);
+}
 
 // Roles allowed to review the member approval queue (mirrors backend $approvalManagerRoles).
 function isMemberApprovalManagerRole(role) {
@@ -817,7 +868,9 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     // Admin is strictly scoped to System Administration (Operations Console & Root Core are hidden deeply)
     if (tabId === 'admin-dashboard') return true;
     if (tabId === 'admin-settings') {
-      const rootOnlySecs = ['institutions', 'branches', 'branding', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger', 'bug-tracker'];
+      // Branding is available to tenant Admin for white-label (org logo, category, terminology).
+      // Root-only platform controls remain gated by .root-only-nav inside the branding section.
+      const rootOnlySecs = ['institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'health', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -2147,6 +2200,10 @@ function handleLightboxCancel() {
   if (lightboxResolve) { lightboxResolve(null); lightboxResolve = null; }
 }
 
+function closeLightbox() {
+  handleLightboxCancel();
+}
+
 function handleLightboxConfirm() {
   const modal = document.getElementById('oxyfit-lightbox-modal');
   const fieldsContainer = document.getElementById('lb-fields-container');
@@ -2178,14 +2235,26 @@ window.showCustomPrompt = (opts = {}) => showLightbox({ ...opts, type: opts.type
 function showLightbox(opts = {}) {
   return new Promise((resolve) => {
     lightboxResolve = resolve;
-    const { title = 'System Message', message = '', type = 'info', confirmText = 'OK', cancelText = 'Cancel', fields = [], isPrompt = false } = opts;
+    const { title = 'System Message', message = '', html = '', type = 'info', confirmText = 'OK', cancelText = 'Cancel', fields = [], isPrompt = false, wide = false } = opts;
     const modal = document.getElementById('oxyfit-lightbox-modal');
     if (!modal) { resolve(null); return; }
     document.getElementById('lb-title').textContent = title;
-    document.getElementById('lb-message').textContent = message;
+    const msgEl = document.getElementById('lb-message');
+    if (msgEl) {
+      if (html) {
+        msgEl.innerHTML = html;
+      } else {
+        msgEl.textContent = message;
+      }
+    }
     document.getElementById('lb-confirm-text').textContent = confirmText;
     document.getElementById('lb-btn-cancel').textContent = cancelText;
     document.getElementById('lb-error-box')?.classList.add('hidden');
+    const panel = modal.querySelector('.bg-white, [data-lb-panel], .rounded-2xl');
+    if (panel) {
+      panel.classList.toggle('max-w-3xl', !!wide);
+      panel.classList.toggle('w-full', !!wide);
+    }
 
     const fc = document.getElementById('lb-fields-container');
     if (isPrompt && fields.length > 0 && fc) {
@@ -2213,7 +2282,7 @@ function showLightbox(opts = {}) {
 
     _modalZSeq += 20;
     modal.style.zIndex = String(Math.max(1000, _modalZSeq + 200));
-    document.getElementById('lb-btn-cancel')?.classList.toggle('hidden', type !== 'confirm' && !isPrompt);
+    document.getElementById('lb-btn-cancel')?.classList.toggle('hidden', type !== 'confirm' && !isPrompt && !html);
     const iconEl = document.getElementById('lb-icon');
     const iconBox = document.getElementById('lb-icon-box');
     const confirmBtn = document.getElementById('lb-btn-confirm');
@@ -2450,17 +2519,24 @@ function updateDynamicBrandingUI() {
   toggleEl(mobLogo, mobileShowLogo, null, 'hidden');
   toggleEl(mobTitle, mobileShowTitle && mobileTitle !== '', null, 'hidden');
 
-  // Login background image (server-rendered inline style; kept in sync live)
+  // Login background image via CSS variable (avoids CSS !important fights)
   const loginView = document.getElementById('view-login');
   if (loginView) {
-    if (cfg.loginBackgroundUrl) {
-      loginView.style.backgroundImage = `url("${String(cfg.loginBackgroundUrl).replace(/"/g, '\\"')}")`;
-      loginView.style.backgroundSize = 'cover';
-      loginView.style.backgroundPosition = 'center';
+    const bgUrl = String(cfg.loginBackgroundUrl || '').trim();
+    if (bgUrl) {
+      const safe = bgUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      loginView.style.setProperty('--login-bg-image', `url("${safe}")`);
+      loginView.classList.add('has-login-bg');
     } else {
-      loginView.style.backgroundImage = '';
+      loginView.style.removeProperty('--login-bg-image');
+      loginView.classList.remove('has-login-bg');
     }
   }
+  // Keep terminology + category on appState for dynamic labels
+  if (cfg.terminology) appState.terminology = cfg.terminology;
+  if (cfg.businessCategory) appState.businessCategory = cfg.businessCategory;
+  if (cfg.enabledModules) appState.enabledModules = cfg.enabledModules;
+  if (cfg.currency) appState.currency = cfg.currency;
 
   // External links: hidden when unconfigured, safe target/rel when configured
   const linkRules = [
@@ -2821,6 +2897,7 @@ function switchAdminSection(secName, pushHistory = true) {
     const cfgForm = document.getElementById('admin-config-form');
     if (cfgForm) cfgForm.dataset.dirty = '0';
     updateDynamicBrandingUI();
+    loadBusinessCategorySettings();
   }
   if (secName === 'oidc') {
     const oidcForm = document.getElementById('admin-oidc-form');
@@ -2895,6 +2972,10 @@ async function renderAllViews() {
   safe(renderManagerUsers);
   safe(renderBeltExamApplications);
   safe(renderApplicationForms);
+  safe(applyTerminologyLabels);
+  if (canUserAccessModule('enquiries', 'view')) {
+    try { await loadEnquiries(); } catch (e) { console.error(e); }
+  }
   if (canUserAccessModule('rbac', 'manage')) {
     safe(renderRbacPolicyMatrix);
   }
@@ -6549,9 +6630,9 @@ function setupStaffInvoiceFormHandler() {
 }
 
 // Dedicated RBAC Policy Page Logic (Full Meaningful Names + Single-Click Instant Persistence + 2s White Tooltip)
-const RBAC_MODULES = ['dashboard', 'branches', 'users', 'rbac', 'students', 'attendance', 'schedules', 'idcards', 'applications', 'exams', 'financials', 'expenses', 'ledger', 'communications', 'workflows', 'support', 'reports', 'audit_logs', 'settings'];
+const RBAC_MODULES = ['dashboard', 'branches', 'users', 'rbac', 'students', 'members', 'attendance', 'schedules', 'batches', 'idcards', 'applications', 'enquiries', 'exams', 'financials', 'expenses', 'ledger', 'equipment', 'communications', 'workflows', 'support', 'reports', 'audit_logs', 'settings'];
 const RBAC_ROLES = ['admin', 'global_manager', 'branch_manager', 'receptionist', 'instructor', 'viewer', 'member'];
-const RBAC_ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'];
+const RBAC_ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage', 'configure'];
 
 const RBAC_ROLE_LABELS = {
   admin: 'Default Admin (Admin)',
@@ -6565,17 +6646,33 @@ const RBAC_ROLE_LABELS = {
 
 const RBAC_PERMISSION_GROUPS = [
   {
-    group: 'Student & Candidate Management',
-    icon: 'school',
+    group: 'Member & Candidate Management',
+    icon: 'groups',
     items: [
-      { mod: 'students', act: 'view', label: 'View Student Directory' },
-      { mod: 'students', act: 'create', label: 'Create New Admissions' },
-      { mod: 'students', act: 'edit', label: 'Edit Student Information' },
-      { mod: 'students', act: 'delete', label: 'Delete Student Records' },
-      { mod: 'students', act: 'manage', label: 'Manage Student Records' },
-      { mod: 'students', act: 'export', label: 'Export Student Directory' },
+      { mod: 'students', act: 'view', label: 'View Member Directory' },
+      { mod: 'students', act: 'create', label: 'Create New Members' },
+      { mod: 'students', act: 'edit', label: 'Edit Member Information' },
+      { mod: 'students', act: 'delete', label: 'Delete Member Records' },
+      { mod: 'students', act: 'approve', label: 'Approve Member Profiles' },
+      { mod: 'students', act: 'reject', label: 'Reject Member Profiles' },
+      { mod: 'students', act: 'manage', label: 'Manage Member Records' },
+      { mod: 'students', act: 'export', label: 'Export Member Directory' },
       { mod: 'idcards', act: 'view', label: 'View ID Cards' },
       { mod: 'idcards', act: 'create', label: 'Generate ID Cards' }
+    ]
+  },
+  {
+    group: 'CRM — Enquiries & Follow-ups',
+    icon: 'handshake',
+    items: [
+      { mod: 'enquiries', act: 'view', label: 'View Enquiries & Leads' },
+      { mod: 'enquiries', act: 'create', label: 'Register New Enquiries' },
+      { mod: 'enquiries', act: 'edit', label: 'Update Enquiries & Follow-ups' },
+      { mod: 'enquiries', act: 'approve', label: 'Convert Enquiries to Admission' },
+      { mod: 'enquiries', act: 'reject', label: 'Mark Enquiries as Lost' },
+      { mod: 'enquiries', act: 'delete', label: 'Delete Enquiries' },
+      { mod: 'enquiries', act: 'export', label: 'Export Enquiry Reports' },
+      { mod: 'enquiries', act: 'manage', label: 'Manage CRM Pipeline' }
     ]
   },
   {
@@ -6590,7 +6687,9 @@ const RBAC_PERMISSION_GROUPS = [
       { mod: 'attendance', act: 'export', label: 'Export Attendance Reports' },
       { mod: 'schedules', act: 'view', label: 'View Training Schedule' },
       { mod: 'schedules', act: 'edit', label: 'Edit Training Schedule & Timings' },
-      { mod: 'schedules', act: 'manage', label: 'Manage Training Calendar Slots' }
+      { mod: 'schedules', act: 'manage', label: 'Manage Training Calendar Slots' },
+      { mod: 'batches', act: 'view', label: 'View Batches / Classes' },
+      { mod: 'batches', act: 'manage', label: 'Manage Batches & Coach Allocation' }
     ]
   },
   {
@@ -6600,10 +6699,12 @@ const RBAC_PERMISSION_GROUPS = [
       { mod: 'applications', act: 'view', label: 'View Admission Applications' },
       { mod: 'applications', act: 'create', label: 'Create Custom Applications' },
       { mod: 'applications', act: 'approve', label: 'Approve Admission Applications' },
+      { mod: 'applications', act: 'reject', label: 'Reject Admission Applications' },
       { mod: 'applications', act: 'manage', label: 'Manage Application Console' },
       { mod: 'applications', act: 'configure', label: 'Configure Dynamic Application Links' },
-      { mod: 'exams', act: 'view', label: 'View Belt Exam Applications' },
-      { mod: 'exams', act: 'approve', label: 'Approve Belt Exam Promotions' },
+      { mod: 'exams', act: 'view', label: 'View Exam / Assessment Applications' },
+      { mod: 'exams', act: 'approve', label: 'Approve Exam Promotions' },
+      { mod: 'exams', act: 'reject', label: 'Reject Exam Applications' },
       { mod: 'exams', act: 'configure', label: 'Manage Exam Configuration' }
     ]
   },
@@ -6612,9 +6713,9 @@ const RBAC_PERMISSION_GROUPS = [
     icon: 'verified_user',
     items: [
       { mod: 'branches', act: 'view', label: 'View Branch Directory' },
-      { mod: 'branches', act: 'create', label: 'Create New Branches' },
-      { mod: 'branches', act: 'edit', label: 'Edit Branch Details' },
-      { mod: 'branches', act: 'delete', label: 'Delete Branches' },
+      { mod: 'branches', act: 'create', label: 'Create New Branches (ROOT)' },
+      { mod: 'branches', act: 'edit', label: 'Edit Branch Operations (not Name/ID)' },
+      { mod: 'branches', act: 'delete', label: 'Delete Branches (ROOT)' },
       { mod: 'branches', act: 'manage', label: 'Manage Branches' },
       { mod: 'users', act: 'view', label: 'View Staff Directory' },
       { mod: 'users', act: 'create', label: 'Create Staff Members' },
@@ -6955,16 +7056,14 @@ function setupWhatsAppConfigHandler() {
 }
 
 window.onWhatsAppProviderChange = function (provider) {
-  const isQr = provider === 'whatsapp_web_experimental';
+  const isQr = provider === 'whatsapp_web_qr' || provider === 'whatsapp_web_experimental';
   const isMeta = provider === 'meta_cloud_api';
-  const isBsp = !isQr && !isMeta;
   document.getElementById('wa-qr-pairing-panel')?.classList.toggle('hidden', !isQr);
   document.getElementById('wa-field-sender-name')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-sender-phone')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-phone-id')?.classList.toggle('hidden', !isMeta);
   document.getElementById('wa-field-waba-id')?.classList.toggle('hidden', !isMeta);
-  // Meta requires a permanent token; QR bridge only needs an optional shared bridge token; BSP requires one.
-  // All three share the token field, so the label is swapped for the QR provider.
+  // Meta requires a permanent token; QR bridge only needs an optional shared bridge token.
   document.getElementById('wa-field-api-token')?.classList.toggle('hidden', false);
   const tokLabel = document.getElementById('wa-api-token-label');
   if (tokLabel) tokLabel.textContent = isQr ? 'Bridge API Token (Optional)' : 'API Access Token *';
@@ -6972,13 +7071,12 @@ window.onWhatsAppProviderChange = function (provider) {
   document.getElementById('wa-field-consent')?.classList.toggle('hidden', isQr);
   document.getElementById('wa-field-api-base-url')?.classList.toggle('hidden', isMeta);
   const urlLabel = document.getElementById('wa-api-base-url-label');
-  if (urlLabel) urlLabel.textContent = isQr ? 'Gateway / QR Bridge URL (Optional)' : 'Approved BSP API Base URL *';
+  if (urlLabel) urlLabel.textContent = isQr ? 'Gateway / QR Bridge URL (Optional)' : 'Meta Graph API Base URL (Optional)';
   const urlHelp = document.getElementById('wa-api-base-url-help');
   if (urlHelp) urlHelp.textContent = isQr
     ? 'Leave blank to auto-detect: WA_BRIDGE_URL env, else WA_BRIDGE_HOST/PORT, else local http://127.0.0.1:3001. Remote/container bridge: use its public HTTPS URL.'
-    : 'Public HTTPS base URL of your Approved BSP / webhook gateway.';
+    : 'Optional. Defaults to https://graph.facebook.com when blank.';
   if (urlHelp) urlHelp.classList.toggle('hidden', isMeta);
-  void isBsp;
 };
 
 function renderWhatsAppProviderCards(selectedId) {
@@ -7045,7 +7143,7 @@ async function loadWhatsAppConfig() {
     }
     const qrInfo = document.getElementById('wa-qr-connected-info');
     if (qrInfo) {
-      const showConnected = c.provider === 'whatsapp_web_experimental' && c.connectionStatus === 'connected';
+      const showConnected = (c.provider === 'whatsapp_web_qr' || c.provider === 'whatsapp_web_experimental') && c.connectionStatus === 'connected';
       qrInfo.classList.toggle('hidden', !showConnected);
       if (showConnected) {
         const devEl = document.getElementById('wa-qr-device-name');
@@ -7094,7 +7192,7 @@ function startWhatsAppQrPolling() {
 
 window.requestWhatsAppQr = async function () {
   const provEl = document.getElementById('wa-provider');
-  if (provEl) provEl.value = 'whatsapp_web_experimental';
+  if (provEl) provEl.value = 'whatsapp_web_qr';
   const box = document.getElementById('wa-qr-display-box');
   const hintBox = document.getElementById('wa-qr-bridge-hint');
   hintBox?.classList.add('hidden');
@@ -7107,7 +7205,7 @@ window.requestWhatsAppQr = async function () {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      provider: 'whatsapp_web_experimental',
+      provider: 'whatsapp_web_qr',
       apiBaseUrl: document.getElementById('wa-api-base-url')?.value.trim() || '',
       apiToken: document.getElementById('wa-api-token')?.value.trim() || ''
     })
@@ -11396,4 +11494,361 @@ function setupSupportAndMemberPortalHandlers() {
   document.getElementById('ops-support-status-filter')?.addEventListener('change', () => loadSupportTickets('ops'));
   document.getElementById('admin-support-status-filter')?.addEventListener('change', () => loadSupportTickets('admin'));
   document.getElementById('idcards-type-filter')?.addEventListener('change', () => renderIDCards());
+}
+
+// ==========================================
+// CRM ENQUIRIES + DASHBOARD DETAIL LIGHTBOXES
+// ==========================================
+const ENQUIRY_STATUS_LABELS = {
+  new: 'New',
+  follow_up: 'Follow-up',
+  in_progress: 'In Progress',
+  interested: 'Interested',
+  converted: 'Converted',
+  lost: 'Lost'
+};
+
+async function loadEnquiries() {
+  if (!canUserAccessModule('enquiries', 'view')) return;
+  const branch = appState.activeBranchId || 'all';
+  const { data, error } = await fetchWithRetry(`/api/enquiries?branch=${encodeURIComponent(branch)}`);
+  if (error || !data?.success) return;
+  appState.enquiries = data.enquiries || [];
+  appState.enquiryPipeline = data.pipeline || null;
+  renderEnquiryPipeline();
+  renderEnquiriesTable();
+  const openEl = document.getElementById('stat-open-enquiries');
+  if (openEl && data.pipeline) {
+    const openCount = (data.pipeline.new || 0) + (data.pipeline.follow_up || 0) + (data.pipeline.in_progress || 0) + (data.pipeline.interested || 0);
+    openEl.textContent = String(openCount);
+  }
+}
+
+function renderEnquiryPipeline() {
+  const el = document.getElementById('enquiry-pipeline-cards');
+  if (!el) return;
+  const p = appState.enquiryPipeline || {};
+  const cards = [
+    ['new', 'New', 'bg-sky-50 text-sky-700 border-sky-200'],
+    ['follow_up', 'Follow-up', 'bg-amber-50 text-amber-700 border-amber-200'],
+    ['in_progress', 'In Progress', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+    ['interested', 'Interested', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+    ['converted', 'Converted', 'bg-teal-50 text-teal-700 border-teal-200'],
+    ['lost', 'Lost', 'bg-slate-50 text-slate-600 border-slate-200']
+  ];
+  el.innerHTML = cards.map(([key, label, cls]) => `
+    <button type="button" onclick="document.getElementById('enquiry-status-filter').value='${key}'; renderEnquiriesTable();" class="p-3 rounded-xl border ${cls} text-left hover:shadow transition">
+      <div class="text-[10px] font-semibold uppercase tracking-wider opacity-80">${label}</div>
+      <div class="text-xl font-bold mt-1">${Number(p[key] || 0)}</div>
+    </button>`).join('');
+}
+
+function renderEnquiriesTable() {
+  const body = document.getElementById('enquiries-table-body');
+  if (!body) return;
+  const q = String(document.getElementById('enquiry-search')?.value || '').toLowerCase().trim();
+  const st = String(document.getElementById('enquiry-status-filter')?.value || '');
+  let rows = appState.enquiries || [];
+  if (st) rows = rows.filter(r => String(r.status || '') === st);
+  if (q) {
+    rows = rows.filter(r => [r.enquiryId, r.name, r.phone, r.email, r.interest, r.assignedName]
+      .some(v => String(v || '').toLowerCase().includes(q)));
+  }
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">No enquiries found.</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map(r => `
+    <tr class="hover:bg-slate-50 cursor-pointer" onclick="openEnquiryDetail('${escHtml(r.id)}')">
+      <td class="px-4 py-3 font-mono text-[11px] font-semibold text-violet-700">${escHtml(r.enquiryId || r.id)}</td>
+      <td class="px-4 py-3 font-semibold text-slate-900">${escHtml(r.name || '')}</td>
+      <td class="px-4 py-3 text-slate-600">${escHtml(r.phone || '—')}<div class="text-[10px] text-slate-400">${escHtml(r.email || '')}</div></td>
+      <td class="px-4 py-3 text-slate-600 max-w-[180px] truncate" title="${escHtml(r.interest || '')}">${escHtml(r.interest || '—')}</td>
+      <td class="px-4 py-3"><span class="status-badge status-${escHtml(r.status || 'new')}">${escHtml(ENQUIRY_STATUS_LABELS[r.status] || r.status)}</span></td>
+      <td class="px-4 py-3 text-slate-600">${escHtml((r.nextFollowUpAt || '').slice(0, 16).replace('T', ' ') || '—')}</td>
+      <td class="px-4 py-3 text-slate-600">${escHtml(r.assignedName || 'Unassigned')}</td>
+    </tr>`).join('');
+}
+
+async function openEnquiryDetail(id) {
+  const { data, error } = await fetchWithRetry(`/api/enquiries/${encodeURIComponent(id)}`);
+  if (error || !data?.success) {
+    showToast(error || data?.error || 'Failed to load enquiry', 'error');
+    return;
+  }
+  const e = data.enquiry;
+  const acts = data.activities || [];
+  const canEdit = canUserAccessModule('enquiries', 'edit');
+  const canConvert = canUserAccessModule('enquiries', 'approve');
+  const canLose = canUserAccessModule('enquiries', 'reject');
+  const statusOpts = Object.entries(ENQUIRY_STATUS_LABELS).map(([k, v]) =>
+    `<option value="${k}" ${e.status === k ? 'selected' : ''}>${v}</option>`).join('');
+  const timeline = acts.map(a => `
+    <div class="border-l-2 border-violet-200 pl-3 py-1.5">
+      <div class="text-[11px] font-semibold text-slate-800">${escHtml(a.activityType || 'note')} · ${escHtml((a.createdAt || '').slice(0, 16).replace('T', ' '))}</div>
+      <div class="text-[11px] text-slate-600">${escHtml(a.note || '')}</div>
+      <div class="text-[10px] text-slate-400">${escHtml(a.actorName || '')}</div>
+    </div>`).join('') || '<p class="text-xs text-slate-400">No activity yet.</p>';
+
+  showLightbox({
+    title: `Enquiry ${e.enquiryId || e.id}`,
+    type: 'info',
+    wide: true,
+    html: `
+      <div class="space-y-4 text-left text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="font-semibold text-slate-600">Name</label><div class="font-bold text-slate-900 text-sm">${escHtml(e.name)}</div></div>
+          <div><label class="font-semibold text-slate-600">Status</label>
+            <select id="enq-detail-status" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" ${canEdit ? '' : 'disabled'}>${statusOpts}</select>
+          </div>
+          <div><label class="font-semibold text-slate-600">Phone</label><div>${escHtml(e.phone || '—')}</div></div>
+          <div><label class="font-semibold text-slate-600">Email</label><div>${escHtml(e.email || '—')}</div></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Interest</label><div>${escHtml(e.interest || '—')}</div></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Notes</label><div class="whitespace-pre-wrap">${escHtml(e.notes || '—')}</div></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Follow-up note</label>
+            <textarea id="enq-detail-note" rows="2" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" placeholder="Add follow-up note…" ${canEdit ? '' : 'disabled'}></textarea>
+          </div>
+          <div><label class="font-semibold text-slate-600">Next follow-up</label>
+            <input type="datetime-local" id="enq-detail-followup" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" ${canEdit ? '' : 'disabled'} />
+          </div>
+        </div>
+        <div class="space-y-1 max-h-40 overflow-y-auto"><h4 class="font-bold text-slate-800">Activity</h4>${timeline}</div>
+        <div class="flex flex-wrap gap-2 justify-end pt-2 border-t border-slate-100">
+          ${canEdit ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white font-semibold" onclick="saveEnquiryFollowUp('${escHtml(e.id)}')">Save Follow-up</button>` : ''}
+          ${canConvert && e.status !== 'converted' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold" onclick="convertEnquiry('${escHtml(e.id)}')">Convert to Admission</button>` : ''}
+          ${canLose && e.status !== 'lost' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-slate-700 text-white font-semibold" onclick="loseEnquiry('${escHtml(e.id)}')">Mark Lost</button>` : ''}
+        </div>
+      </div>`
+  });
+}
+
+async function saveEnquiryFollowUp(id) {
+  const note = document.getElementById('enq-detail-note')?.value || '';
+  const status = document.getElementById('enq-detail-status')?.value || '';
+  const next = document.getElementById('enq-detail-followup')?.value || '';
+  const body = { status, activityNote: note || 'Follow-up saved.', nextFollowUpAt: next ? new Date(next).toISOString() : null, markContacted: true };
+  const { data, error } = await fetchWithRetry(`/api/enquiries/${encodeURIComponent(id)}/follow-up`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (error || !data?.success) { showToast(error || data?.error || 'Save failed', 'error'); return; }
+  showToast('Follow-up saved');
+  await loadEnquiries();
+  openEnquiryDetail(id);
+}
+
+async function convertEnquiry(id) {
+  const { data, error } = await fetchWithRetry(`/api/enquiries/${encodeURIComponent(id)}/convert`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (error || !data?.success) { showToast(error || data?.error || 'Convert failed', 'error'); return; }
+  showToast(`Converted to admission ${data.admissionId || ''}`);
+  await loadEnquiries();
+  closeLightbox?.();
+}
+
+async function loseEnquiry(id) {
+  const reason = prompt('Lost reason:') || 'Not interested';
+  const { data, error } = await fetchWithRetry(`/api/enquiries/${encodeURIComponent(id)}/lose`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
+  if (error || !data?.success) { showToast(error || data?.error || 'Update failed', 'error'); return; }
+  showToast('Marked as lost');
+  await loadEnquiries();
+  closeLightbox?.();
+}
+
+function openEnquiryCreateModal() {
+  showLightbox({
+    title: 'New Enquiry',
+    type: 'info',
+    wide: true,
+    html: `
+      <form id="enq-create-form" class="space-y-3 text-left text-xs" onsubmit="return submitNewEnquiry(event)">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2"><label class="font-semibold">Name *</label><input required id="enq-new-name" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
+          <div><label class="font-semibold">Phone</label><input id="enq-new-phone" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
+          <div><label class="font-semibold">Email</label><input type="email" id="enq-new-email" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
+          <div class="sm:col-span-2"><label class="font-semibold">Interest / Programme</label><input id="enq-new-interest" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5" /></div>
+          <div><label class="font-semibold">Source</label>
+            <select id="enq-new-source" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5">
+              <option value="walk_in">Walk-in</option><option value="phone">Phone</option><option value="website">Website</option>
+              <option value="referral">Referral</option><option value="social">Social Media</option><option value="other">Other</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2"><label class="font-semibold">Notes</label><textarea id="enq-new-notes" rows="2" class="w-full mt-1 rounded-lg border border-slate-200 px-2 py-1.5"></textarea></div>
+        </div>
+        <div class="flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl bg-violet-600 text-white font-semibold">Register Enquiry</button></div>
+      </form>`
+  });
+}
+
+async function submitNewEnquiry(ev) {
+  ev.preventDefault();
+  const body = {
+    name: document.getElementById('enq-new-name')?.value?.trim(),
+    phone: document.getElementById('enq-new-phone')?.value?.trim(),
+    email: document.getElementById('enq-new-email')?.value?.trim(),
+    interest: document.getElementById('enq-new-interest')?.value?.trim(),
+    source: document.getElementById('enq-new-source')?.value || 'walk_in',
+    notes: document.getElementById('enq-new-notes')?.value?.trim(),
+    branchId: appState.activeBranchId === 'all' ? (appState.currentUser?.branchId || 'HQ') : appState.activeBranchId
+  };
+  const { data, error } = await fetchWithRetry('/api/enquiries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (error || !data?.success) { showToast(error || data?.error || 'Create failed', 'error'); return false; }
+  showToast('Enquiry registered');
+  closeLightbox?.();
+  await loadEnquiries();
+  return false;
+}
+
+function openDashboardDetail(kind) {
+  const students = appState.students || [];
+  const financials = appState.financials || [];
+  const attendance = appState.attendance || [];
+  const admissions = appState.pendingAdmissions || [];
+  const exams = appState.beltExams || [];
+  const today = new Date().toISOString().slice(0, 10);
+  const monthPrefix = today.slice(0, 7);
+  let title = 'Details';
+  let rows = [];
+  let headers = [];
+
+  const isVerified = (f) => {
+    const st = String(f.status || '').toUpperCase();
+    const vs = String(f.verificationStatus || 'verified').toLowerCase();
+    return (st === 'PAID' || st === 'VERIFIED' || st === 'COMPLETED') && vs !== 'pending' && vs !== 'rejected';
+  };
+
+  if (kind === 'members') {
+    title = `${tTerm('member_plural', 'Members')}`;
+    headers = ['ID', 'Name', 'Branch', 'Plan', 'Status'];
+    rows = students.filter(s => String(s.accountStatus || 'active').toLowerCase() === 'active').map(s => [
+      s.studentId || s.id, s.name, s.branchId, s.membershipPlan || '—', s.accountStatus || 'active'
+    ]);
+  } else if (kind === 'attendance') {
+    title = "Today's Attendance";
+    headers = ['Member', 'Branch', 'Time', 'Status'];
+    rows = attendance.filter(a => String(a.date || '').startsWith(today)).map(a => [
+      a.studentName || a.studentId, a.branchId, a.time || '—', a.status
+    ]);
+  } else if (kind === 'admissions') {
+    title = 'New Admissions This Month';
+    headers = ['ID', 'Name', 'Branch', 'Join Date', 'Plan'];
+    rows = students.filter(s => String(s.joinDate || s.createdAt || '').startsWith(monthPrefix)).map(s => [
+      s.studentId, s.name, s.branchId, (s.joinDate || '').slice(0, 10), s.membershipPlan || '—'
+    ]);
+  } else if (kind === 'revenue') {
+    title = 'Verified Received Payments';
+    headers = ['Member', 'ID', 'Branch', 'Date', 'Total', 'Paid', 'Method', 'Status'];
+    rows = financials.filter(isVerified).map(f => [
+      f.studentName || '—', f.studentId || '—', f.branchId || '—', (f.date || '').slice(0, 10),
+      formatCurrency?.(f.origAmount || f.amount || 0) || (f.origAmount || f.amount || 0),
+      formatCurrency?.(f.finalPaid || f.amount || 0) || (f.finalPaid || f.amount || 0),
+      f.paymentMethod || '—', f.status || 'PAID'
+    ]);
+  } else if (kind === 'dues') {
+    title = 'Pending Dues';
+    headers = ['Member', 'ID', 'Branch', 'Due', 'Plan'];
+    rows = students.filter(s => Number(s.dueAmount || 0) > 0).map(s => [
+      s.name, s.studentId, s.branchId,
+      formatCurrency?.(s.dueAmount) || s.dueAmount,
+      s.membershipPlan || '—'
+    ]);
+  } else if (kind === 'exams') {
+    title = tTerm('exam', 'Assessments');
+    headers = ['Candidate', 'Current', 'Target', 'Status'];
+    rows = exams.filter(x => String(x.status || '') === 'pending').map(x => [
+      x.candidateName || x.studentId, x.currentBelt || '—', x.targetBelt || '—', x.status
+    ]);
+  } else if (kind === 'expenses') {
+    title = 'Expenses';
+    headers = ['Date', 'Category', 'Vendor', 'Amount', 'Branch', 'Status'];
+    rows = (appState.expenses || []).map(e => [
+      (e.date || '').slice(0, 10), e.category, e.vendor || '—',
+      formatCurrency?.(e.amount) || e.amount, e.branchId, e.approvalStatus || e.status
+    ]);
+  } else if (kind === 'staff') {
+    title = tTerm('staff_plural', 'Staff');
+    headers = ['ID', 'Name', 'Role', 'Branch', 'Status'];
+    rows = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase())).map(u => [
+      u.staffId || u.username, u.name, u.role, u.branchId, u.status
+    ]);
+  }
+
+  const table = `
+    <div class="overflow-x-auto max-h-[60vh]">
+      <table class="w-full text-left text-xs std-data-table">
+        <thead class="bg-slate-50 sticky top-0"><tr>${headers.map(h => `<th class="px-3 py-2 font-semibold text-slate-500 uppercase text-[10px]">${escHtml(h)}</th>`).join('')}</tr></thead>
+        <tbody class="divide-y divide-slate-100">
+          ${rows.length ? rows.map(r => `<tr class="hover:bg-slate-50">${r.map(c => `<td class="px-3 py-2 text-slate-700">${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No records</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-[10px] text-slate-400 mt-2">${rows.length} record(s)</p>`;
+
+  showLightbox({ title, type: 'info', wide: true, html: table });
+}
+
+function applyTerminologyLabels() {
+  document.querySelectorAll('.term-members-label').forEach(el => { el.textContent = `${tTerm('member', 'Member')} Directory`; });
+  document.querySelectorAll('.term-members-plural').forEach(el => { el.textContent = `Total ${tTerm('member_plural', 'Members')}`; });
+  document.querySelectorAll('.term-attendance-label').forEach(el => { el.textContent = `${tTerm('member', 'Member')} Attendance`; });
+  document.querySelectorAll('.term-exam-label').forEach(el => { el.textContent = `${tTerm('exam', 'Exam')} Candidates`; });
+  const examEnabled = !!(appState.terminology?.exam_enabled) || isModuleEnabled('exams');
+  document.querySelectorAll('.module-exams-only').forEach(el => {
+    el.classList.toggle('hidden', !examEnabled);
+  });
+}
+
+// ==========================================
+// WHITE-LABEL BUSINESS CATEGORY SETTINGS
+// ==========================================
+async function loadBusinessCategorySettings() {
+  const sel = document.getElementById('cfg-business-category');
+  if (!sel) return;
+  const { data, error } = await fetchWithRetry('/api/admin/business-categories');
+  if (error || !data?.success) return;
+  const cats = data.categories || [];
+  const cur = data.current || {};
+  sel.innerHTML = cats.map(c =>
+    `<option value="${escHtml(c.id)}" ${c.id === cur.businessCategory ? 'selected' : ''}>${escHtml(c.name)}</option>`
+  ).join('');
+  const terms = cur.terminology || {};
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  setV('cfg-term-member', terms.member);
+  setV('cfg-term-member-plural', terms.member_plural);
+  setV('cfg-term-staff', terms.staff);
+  setV('cfg-term-branch', terms.branch);
+  setV('cfg-currency', cur.currency || 'INR');
+  setV('cfg-timezone', cur.timezone || 'Asia/Kolkata');
+  setV('cfg-institution-domain', cur.domain || '');
+  appState._businessCategories = cats;
+  appState.businessCategory = cur.businessCategory;
+  if (cur.terminology) appState.terminology = cur.terminology;
+  if (cur.enabledModules) appState.enabledModules = cur.enabledModules;
+  applyTerminologyLabels();
+}
+
+async function saveBusinessCategorySettings() {
+  const body = {
+    businessCategory: document.getElementById('cfg-business-category')?.value || 'gym_fitness',
+    terminology: {
+      member: document.getElementById('cfg-term-member')?.value?.trim() || '',
+      member_plural: document.getElementById('cfg-term-member-plural')?.value?.trim() || '',
+      staff: document.getElementById('cfg-term-staff')?.value?.trim() || '',
+      branch: document.getElementById('cfg-term-branch')?.value?.trim() || ''
+    },
+    currency: document.getElementById('cfg-currency')?.value?.trim() || 'INR',
+    timezone: document.getElementById('cfg-timezone')?.value?.trim() || 'Asia/Kolkata',
+    domain: document.getElementById('cfg-institution-domain')?.value?.trim() || ''
+  };
+  const { data, error } = await fetchWithRetry('/api/admin/business-category', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (error || !data?.success) {
+    showToast(error || data?.error || 'Failed to save business category', 'error');
+    return;
+  }
+  showToast(data.message || 'Business category saved');
+  if (data.result?.terminology) appState.terminology = data.result.terminology;
+  if (data.result?.enabledModules) appState.enabledModules = data.result.enabledModules;
+  if (data.result?.businessCategory) appState.businessCategory = data.result.businessCategory;
+  applyTerminologyLabels();
+  await loadBusinessCategorySettings();
 }

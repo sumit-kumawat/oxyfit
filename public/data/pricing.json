@@ -1,0 +1,134 @@
+{
+  "currency": "INR",
+  "currencySymbol": "₹",
+  "country": "India",
+  "taxNote": "Prices are shown exclusive of applicable GST. GST is added at checkout where applicable.",
+  "billingNote": "All billing options include the same global application features. The only difference between plans is the subscription duration and the price for that duration. No features are restricted based on the billing cycle.",
+  "renewalNote": "Each option renews automatically at the end of its duration unless cancelled. Renewal uses the price shown for that billing cycle.",
+  "plans": [
+    {
+      "id": "monthly",
+      "name": "Monthly",
+      "durationLabel": "1 month",
+      "durationMonths": 1,
+      "cycleCount": 1,
+      "price": 2999,
+      "priceDisplay": "₹2,999",
+      "billingFrequency": "Monthly",
+      "billingPeriodLabel": "Every 1 month",
+      "equivalentMonthly": 2999,
+      "equivalentMonthlyDisplay": "₹2,999 / month",
+      "savings": 0,
+      "savingsDisplay": "—",
+      "popular": false,
+      "summary": "A flexible month-to-month start for testing or short-term needs.",
+      "features": [
+        "Full access to every global application feature",
+        "All five customer-facing role levels (Admin, Branch Manager, Global Manager, Receptionist and View Only), plus the Member portal",
+        "Student directory, admission applications, belt exam applications",
+        "Attendance, training schedule and staff attendance management",
+        "Fee collection, expenses, ledger and financial reports",
+        "ID card generation and public QR verification",
+        "Support tickets, communications and workflow automations",
+        "Secure hosted access on the official OxyFit platform"
+      ]
+    },
+    {
+      "id": "quarterly",
+      "name": "Quarterly",
+      "durationLabel": "3 months",
+      "durationMonths": 3,
+      "cycleCount": 1,
+      "price": 7999,
+      "priceDisplay": "₹7,999",
+      "billingFrequency": "Quarterly",
+      "billingPeriodLabel": "Every 3 months",
+      "equivalentMonthly": 2666.33,
+      "equivalentMonthlyDisplay": "₹2,666.33 / month",
+      "savings": 1003,
+      "savingsDisplay": "Save ₹1,003 versus 3 × Monthly",
+      "popular": true,
+      "summary": "A balanced three-month option for growing academies and clubs.",
+      "features": [
+        "Full access to every global application feature",
+        "All five customer-facing role levels (Admin, Branch Manager, Global Manager, Receptionist and View Only), plus the Member portal",
+        "Student directory, admission applications, belt exam applications",
+        "Attendance, training schedule and staff attendance management",
+        "Fee collection, expenses, ledger and financial reports",
+        "ID card generation and public QR verification",
+        "Support tickets, communications and workflow automations",
+        "Secure hosted access on the official OxyFit platform"
+      ]
+    },
+    {
+      "id": "half-yearly",
+      "name": "Half-Yearly",
+      "durationLabel": "6 months",
+      "durationMonths": 6,
+      "cycleCount": 1,
+      "price": 14999,
+      "priceDisplay": "₹14,999",
+      "billingFrequency": "Half-Yearly",
+      "billingPeriodLabel": "Every 6 months",
+      "equivalentMonthly": 2499.83,
+      "equivalentMonthlyDisplay": "₹2,499.83 / month",
+      "savings": 4995,
+      "savingsDisplay": "Save ₹4,995 versus 6 × Monthly",
+      "popular": false,
+      "summary": "A six-month commitment for academies running a full training season.",
+      "features": [
+        "Full access to every global application feature",
+        "All five customer-facing role levels (Admin, Branch Manager, Global Manager, Receptionist and View Only), plus the Member portal",
+        "Student directory, admission applications, belt exam applications",
+        "Attendance, training schedule and staff attendance management",
+        "Fee collection, expenses, ledger and financial reports",
+        "ID card generation and public QR verification",
+        "Support tickets, communications and workflow automations",
+        "Secure hosted access on the official OxyFit platform"
+      ]
+    },
+    {
+      "id": "yearly",
+      "name": "Yearly",
+      "durationLabel": "12 months",
+      "durationMonths": 12,
+      "cycleCount": 1,
+      "price": 27999,
+      "priceDisplay": "₹27,999",
+      "billingFrequency": "Yearly",
+      "billingPeriodLabel": "Every 12 months",
+      "equivalentMonthly": 2333.25,
+      "equivalentMonthlyDisplay": "₹2,333.25 / month",
+      "savings": 10002,
+      "savingsDisplay": "Save ₹10,002 versus 12 × Monthly",
+      "popular": false,
+      "summary": "A full-year plan for established academies that want one simple renewal date.",
+      "features": [
+        "Full access to every global application feature",
+        "All five customer-facing role levels (Admin, Branch Manager, Global Manager, Receptionist and View Only), plus the Member portal",
+        "Student directory, admission applications, belt exam applications",
+        "Attendance, training schedule and staff attendance management",
+        "Fee collection, expenses, ledger and financial reports",
+        "ID card generation and public QR verification",
+        "Support tickets, communications and workflow automations",
+        "Secure hosted access on the official OxyFit platform"
+      ]
+    }
+  ],
+  "featureGuards": {
+    "note": "Every plan grants the same feature set. Billing cycle affects duration and price only.",
+    "allPlans": "Same global application features for Monthly, Quarterly, Half-Yearly and Yearly."
+  },
+  "terms": {
+    "enquiry": "Click Enquire or Request a demo. The website sends the request to the existing customer support and sales workflow, where the team confirms availability and next steps.",
+    "renewal": "Subscriptions renew automatically at the end of the selected duration at the price shown for that cycle. Renewal can be cancelled or changed before the renewal date by contacting support.",
+    "cancellation": "Cancellation requests are handled by the support team. Refunds, where applicable, are processed in line with the subscription terms agreed at purchase.",
+    "payment": "Payment is completed through the organisation's existing payment method chosen during onboarding or by bank transfer/UPI as advised by the team.",
+    "config": "Plan amounts and billing options are configurable by authorised administrators from this single pricing data file (public/data/pricing.json), so amounts can be updated without editing individual pages."
+  },
+  "contact": {
+    "email": "info@oxyfit.app",
+    "phoneDisplay": "+91 70409 25257",
+    "phoneE164": "+917040925257"
+  }
+}

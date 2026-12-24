@@ -1052,6 +1052,26 @@ function handlePublicRoutes($path, $method) {
         $description = implode("\n", $descriptionLines);
 
         try {
+            $crmLeadTypes = ['subscription', 'sales', 'demo', 'general'];
+            $useCrm = in_array($typeKey, $crmLeadTypes, true) && $typeKey !== 'support' && $typeKey !== 'technical';
+            // Sales / demo / general website leads → CRM pipeline; technical support → tickets.
+            if ($useCrm) {
+                require_once __DIR__ . '/../../includes/services/crm.php';
+                $enq = createEnquiry($db, [
+                    'institutionId' => $instId,
+                    'branchId' => $branchId,
+                    'name' => $name,
+                    'email' => $email,
+                    'phone' => $safePhone,
+                    'source' => 'website',
+                    'interest' => trim($typeLabel . ($plan !== '' ? (' / ' . $plan) : '') . ($subject !== '' ? (' — ' . $subject) : '')),
+                    'status' => 'new',
+                    'notes' => $message,
+                    'custom' => ['plan' => $plan, 'billingCycle' => $cycle, 'subject' => $subject]
+                ], ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website']);
+                $ticketId = $enq['enquiryId'] ?? ($enq['id'] ?? '');
+                logAudit('enquiries', 'public_enquiry_submitted', 'enquiry', $enq['id'] ?? $ticketId, "Website CRM enquiry {$ticketId}: {$subject}", ['type' => $typeLabel, 'plan' => $plan, 'cycle' => $cycle], null, $instId, $branchId);
+            } else {
             $ticketId = generateSupportTicketId($db, $branchId, $instId);
             $id = generateUuid('tkt');
             $now = date('c');
@@ -1077,6 +1097,7 @@ function handlePublicRoutes($path, $method) {
             $webActor = ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website'];
             supportTicketLogEvent($db, ['ticketId' => $ticketId, 'institutionId' => $instId, 'branchId' => $branchId], 'created', 0, 0, $webActor, "Website enquiry submitted by {$name} ({$typeLabel}); routed to Branch Manager.");
             logAudit('support', 'public_contact_submitted', 'support_ticket', $ticketId, "Website enquiry {$ticketId}: {$subject}", ['type' => $typeLabel, 'plan' => $plan, 'cycle' => $cycle], null, $instId, $branchId);
+            }
 
             // Notify the configured product contact inbox (best-effort, never blocks the response)
             try {

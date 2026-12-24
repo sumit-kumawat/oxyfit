@@ -551,7 +551,8 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
                     $name = oxyfitSafeText(ucwords(str_replace(['.', '_', '-'], ' ', $local)), 120) ?: 'Member';
                 }
                 $username = generateUniqueUsername($tx, $name);
-                $staffId = generateStaffId($branchId, $instId);
+                // Member / Staff IDs are issued only after authorised approval — not at registration.
+                $staffId = null;
                 $newId = generateUuid('usr');
                 $now = date('c');
                 $avatar = sanitizeConfigUrl((string)($signup['picture'] ?? ''), false) ?: 'assets/user.jpg';

@@ -2,6 +2,7 @@
 // OxyFit Manager - Application Helper Functions, Audit Logging & Utilities
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/business_categories.php';
 
 function jsonResponse($data, $statusCode = 200) {
     http_response_code($statusCode);
@@ -1225,6 +1226,37 @@ function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = nul
  * @param bool $includeSecrets Only true for root-only admin responses.
  * @return array
  */
+/**
+ * Resolve tenant institution from HTTP Host when a custom domain is configured.
+ * Falls back to inst_default for shared / single-tenant installs.
+ */
+function resolveInstitutionIdByHost(?PDO $db = null, $fallback = 'inst_default') {
+    $db = $db ?: (function_exists('getDB') ? getDB() : null);
+    if (!$db) return $fallback;
+    $host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    $host = explode(':', $host)[0];
+    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+        return $fallback;
+    }
+    try {
+        $stmt = $db->prepare("SELECT id FROM institutions WHERE LOWER(TRIM(COALESCE(domain, ''))) = ? AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1");
+        $stmt->execute([$host]);
+        $id = $stmt->fetchColumn();
+        if ($id) return (string)$id;
+        // Also match without leading www.
+        if (strpos($host, 'www.') === 0) {
+            $stmt->execute([substr($host, 4)]);
+            $id = $stmt->fetchColumn();
+            if ($id) return (string)$id;
+        } else {
+            $stmt->execute(['www.' . $host]);
+            $id = $stmt->fetchColumn();
+            if ($id) return (string)$id;
+        }
+    } catch (Throwable $e) {}
+    return $fallback;
+}
+
 function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default', $includeSecrets = false) {
     $cfg = oxyfitLoadConfigMap($db);
     $inst = [];
@@ -1350,6 +1382,13 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $googleClientSecretPlain = $googleClientSecretRaw !== '' ? oxyfitDecryptSecret($googleClientSecretRaw) : '';
     $googleLoginReady = $googleEnabled && $googleClientId !== '' && $googleClientSecretPlain !== '';
 
+    $businessCategory = normalizeBusinessCategoryId($cfg['businessCategory'] ?? ($inst['businessCategory'] ?? 'martial_arts'));
+    $terminology = resolveInstitutionTerminology($inst ?: [], $cfg);
+    $enabledModules = resolveInstitutionEnabledModules($inst ?: [], $cfg);
+    $currency = oxyfitSafeText($cfg['currency'] ?? ($inst['currency'] ?? 'INR'), 10) ?: 'INR';
+    $timezone = oxyfitSafeText($cfg['timezone'] ?? ($inst['timezone'] ?? 'Asia/Kolkata'), 64) ?: 'Asia/Kolkata';
+    $locale = oxyfitSafeText($cfg['locale'] ?? ($inst['locale'] ?? 'en-IN'), 20) ?: 'en-IN';
+
     $data = [
         'appTitle' => $title,
         'appSubtitle' => $subtitle,
@@ -1370,6 +1409,13 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'whatsappSignature' => $whatsappSignature,
         'contactPhone' => $contactPhone,
         'contactEmail' => $contactEmail,
+        'businessCategory' => $businessCategory,
+        'businessCategoryLabel' => getBusinessCategoryDefinition($businessCategory)['name'],
+        'terminology' => $terminology,
+        'enabledModules' => $enabledModules,
+        'currency' => $currency,
+        'timezone' => $timezone,
+        'locale' => $locale,
         'sidebarShowLogo' => $sidebarShowLogo,
         'sidebarShowTitle' => $sidebarShowTitle,
         'sidebarShowSubtitle' => $sidebarShowSubtitle,
@@ -1421,7 +1467,9 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
  * Branding payload safe to expose on unauthenticated pages / public APIs.
  */
 function getPublicBrandingPayload(?PDO $db = null) {
-    $b = getSiteBrandingConfig($db, 'inst_default', false);
+    $db = $db ?: (function_exists('getDB') ? getDB() : null);
+    $instId = resolveInstitutionIdByHost($db, 'inst_default');
+    $b = getSiteBrandingConfig($db, $instId, false);
     return [
         'appTitle' => $b['appTitle'],
         'appSubtitle' => $b['appSubtitle'],
@@ -1439,6 +1487,13 @@ function getPublicBrandingPayload(?PDO $db = null) {
         'legalContent' => $b['legalContent'],
         'contactPhone' => $b['contactPhone'],
         'contactEmail' => $b['contactEmail'],
+        'businessCategory' => $b['businessCategory'] ?? 'martial_arts',
+        'businessCategoryLabel' => $b['businessCategoryLabel'] ?? '',
+        'terminology' => $b['terminology'] ?? getDefaultTerminologyForCategory('martial_arts'),
+        'enabledModules' => $b['enabledModules'] ?? getDefaultModulesForCategory('martial_arts'),
+        'currency' => $b['currency'] ?? 'INR',
+        'timezone' => $b['timezone'] ?? 'Asia/Kolkata',
+        'locale' => $b['locale'] ?? 'en-IN',
         'sidebarShowLogo' => $b['sidebarShowLogo'],
         'sidebarShowTitle' => $b['sidebarShowTitle'],
         'sidebarShowSubtitle' => $b['sidebarShowSubtitle'],
@@ -1502,7 +1557,9 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
         'sidebarTitle' => 120, 'sidebarSubtitle' => 120,
         'loginTitle' => 120, 'loginSubtitle' => 120,
         'mobileTitle' => 120,
-        'idCardTitle' => 120, 'idCardFooterNote' => 200
+        'idCardTitle' => 120, 'idCardFooterNote' => 200,
+        'businessCategory' => 50, 'currency' => 10, 'timezone' => 64, 'locale' => 20,
+        'terminologyJson' => 8000, 'enabledModules' => 4000
     ];
 
     $boolKeys = [

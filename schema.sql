@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS `institutions` (
   `upiEnabled` TINYINT(1) DEFAULT 1,
   `bankTransferEnabled` TINYINT(1) DEFAULT 1,
   `netBankingEnabled` TINYINT(1) DEFAULT 1,
+  `businessCategory` VARCHAR(50) DEFAULT 'martial_arts',
+  `terminologyJson` LONGTEXT NULL,
+  `enabledModulesJson` LONGTEXT NULL,
+  `currency` VARCHAR(10) DEFAULT 'INR',
+  `timezone` VARCHAR(64) DEFAULT 'Asia/Kolkata',
+  `locale` VARCHAR(20) DEFAULT 'en-IN',
+  `loginBackgroundUrl` LONGTEXT NULL,
+  `domain` VARCHAR(255) NULL,
+  `faviconUrl` LONGTEXT NULL,
+  `appIcon` LONGTEXT NULL,
   `status` VARCHAR(30) DEFAULT 'active',
   `createdAt` VARCHAR(100) NULL,
   `updatedAt` VARCHAR(100) NULL
@@ -851,4 +861,127 @@ CREATE TABLE IF NOT EXISTS `bug_reports` (
   `updatedAt` VARCHAR(100) NOT NULL,
   INDEX `idx_bug_reports_status` (`status`),
   INDEX `idx_bug_reports_inst` (`institutionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `enquiries` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `enquiryId` VARCHAR(50) NOT NULL UNIQUE,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) DEFAULT 'HQ',
+  `name` VARCHAR(180) NOT NULL,
+  `phone` VARCHAR(50) NULL,
+  `email` VARCHAR(150) NULL,
+  `source` VARCHAR(50) DEFAULT 'walk_in',
+  `interest` VARCHAR(150) NULL,
+  `status` VARCHAR(30) DEFAULT 'new',
+  `priority` VARCHAR(30) DEFAULT 'normal',
+  `assignedTo` VARCHAR(50) NULL,
+  `assignedName` VARCHAR(150) NULL,
+  `ownerUserId` VARCHAR(50) NULL,
+  `nextFollowUpAt` VARCHAR(100) NULL,
+  `lastContactedAt` VARCHAR(100) NULL,
+  `convertedAt` VARCHAR(100) NULL,
+  `convertedStudentId` VARCHAR(50) NULL,
+  `convertedAdmissionId` VARCHAR(50) NULL,
+  `lostReason` TEXT NULL,
+  `notes` TEXT NULL,
+  `tagsJson` LONGTEXT NULL,
+  `customJson` LONGTEXT NULL,
+  `createdBy` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  `updatedAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_enquiries_inst_status` (`institutionId`, `status`),
+  INDEX `idx_enquiries_followup` (`institutionId`, `nextFollowUpAt`),
+  INDEX `idx_enquiries_branch` (`institutionId`, `branchId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `enquiry_activities` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `enquiryId` VARCHAR(50) NOT NULL,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) DEFAULT 'HQ',
+  `activityType` VARCHAR(50) NOT NULL DEFAULT 'note',
+  `statusFrom` VARCHAR(30) NULL,
+  `statusTo` VARCHAR(30) NULL,
+  `subject` VARCHAR(200) NULL,
+  `note` TEXT NULL,
+  `nextFollowUpAt` VARCHAR(100) NULL,
+  `channel` VARCHAR(40) NULL,
+  `actorId` VARCHAR(50) NULL,
+  `actorName` VARCHAR(150) NULL,
+  `actorRole` VARCHAR(50) NULL,
+  `metaJson` LONGTEXT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_enquiry_activities_enquiry` (`enquiryId`),
+  INDEX `idx_enquiry_activities_inst` (`institutionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `training_batches` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) NOT NULL DEFAULT 'HQ',
+  `name` VARCHAR(150) NOT NULL,
+  `code` VARCHAR(50) NULL,
+  `program` VARCHAR(150) NULL,
+  `levelLabel` VARCHAR(100) NULL,
+  `coachUserId` VARCHAR(50) NULL,
+  `coachName` VARCHAR(150) NULL,
+  `capacity` INT DEFAULT 30,
+  `scheduleJson` LONGTEXT NULL,
+  `status` VARCHAR(30) DEFAULT 'active',
+  `createdAt` VARCHAR(100) NULL,
+  `updatedAt` VARCHAR(100) NULL,
+  INDEX `idx_batches_inst` (`institutionId`, `branchId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `batch_members` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `batchId` VARCHAR(50) NOT NULL,
+  `studentId` VARCHAR(50) NOT NULL,
+  `assignedAt` VARCHAR(100) NULL,
+  `status` VARCHAR(30) DEFAULT 'active',
+  UNIQUE KEY `uniq_batch_member` (`batchId`, `studentId`),
+  INDEX `idx_batch_members_student` (`studentId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `equipment_assets` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) DEFAULT 'HQ',
+  `name` VARCHAR(150) NOT NULL,
+  `category` VARCHAR(80) DEFAULT 'General',
+  `assetCode` VARCHAR(50) NULL,
+  `quantity` INT DEFAULT 1,
+  `conditionStatus` VARCHAR(40) DEFAULT 'good',
+  `notes` TEXT NULL,
+  `status` VARCHAR(30) DEFAULT 'active',
+  `createdAt` VARCHAR(100) NULL,
+  `updatedAt` VARCHAR(100) NULL,
+  INDEX `idx_equipment_inst` (`institutionId`, `branchId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `facilities` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+  `branchId` VARCHAR(50) DEFAULT 'HQ',
+  `name` VARCHAR(150) NOT NULL,
+  `facilityType` VARCHAR(80) DEFAULT 'General',
+  `capacity` INT DEFAULT 0,
+  `notes` TEXT NULL,
+  `status` VARCHAR(30) DEFAULT 'active',
+  `createdAt` VARCHAR(100) NULL,
+  `updatedAt` VARCHAR(100) NULL,
+  INDEX `idx_facilities_inst` (`institutionId`, `branchId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `rbac_policy_history` (
+  `id` VARCHAR(50) NOT NULL PRIMARY KEY,
+  `institutionId` VARCHAR(50) NOT NULL DEFAULT 'global',
+  `role` VARCHAR(50) NOT NULL,
+  `permissionsJson` LONGTEXT NOT NULL,
+  `changedBy` VARCHAR(100) NULL,
+  `changeSummary` TEXT NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  INDEX `idx_rbac_hist_inst_role` (`institutionId`, `role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -61,14 +61,16 @@ php api/cron.php
 - Use the **Test SMTP Connection** action before enabling notifications in production.
 
 ### WhatsApp Integration
+Only two integration options are supported:
 - Configure under **Admin → Settings → WhatsApp**:
-  - **Official Meta Cloud API (`meta_cloud_api`)**: Set Phone Number ID, Business Account ID, permanent/system user Bearer Token, and verify connection status.
-  - **Approved BSP REST Gateway (`approved_bsp`)**: Set your BSP endpoint URL (public HTTPS), API Key/Bearer token, and sender number.
-  - **Experimental WhatsApp Web QR Bridge (`whatsapp_web_experimental`)**: Link a phone by scanning a QR code (Settings → Linked Devices). Available to Root and tenant admins. Works with the bundled Node bridge on the PHP server, or on a remote/container host:
+  - **Official Meta WhatsApp Cloud API (`meta_cloud_api`)** — recommended for production. Set Phone Number ID, Business Account ID, permanent/system user Bearer Token, and verify connection status.
+  - **Direct WhatsApp Web QR Connection (`whatsapp_web_qr`)** — authorised Admin/Manager scans a QR code to link their WhatsApp account. Optional on shared hosting; the bundled Node bridge in `whatsapp-bridge/` is only needed for this option:
     - Same server: `cd whatsapp-bridge && npm install && npm start` (listens on `http://127.0.0.1:3001`; auto-detected).
-    - Remote/Docker: start the bridge with `WA_BRIDGE_HOST=0.0.0.0`, `WA_BRIDGE_PORT`, `WA_BRIDGE_TOKEN`, expose it over HTTPS, then set `WA_BRIDGE_URL` on the PHP host or save the HTTPS URL in **Gateway / QR Bridge URL** and the token in **Bridge API Token**. `WA_BRIDGE_HOST`/`WA_BRIDGE_PORT`/`WA_BRIDGE_SCHEME` are also honoured on the PHP host when no URL is saved. Private/local non-loopback IPs are rejected as bridge URLs.
-    - See `whatsapp-bridge/README.md` (architecture reference: [OpenWA](https://github.com/rmyndharis/OpenWA)). Unofficial automation — non-zero ban risk, use a dedicated number.
+    - Remote: set `WA_BRIDGE_URL` / save the HTTPS bridge URL and token in Admin Settings.
+    - Subject to WhatsApp terms and linked-device limits. Prefer Meta Cloud API for commercial volume.
+- Third-party BSP providers are **not** supported. Legacy `approved_bsp` configs are remapped to Meta Cloud API.
 - All dispatches and failures are logged in `whatsapp_logs`.
+- Cron (`api/cron.php`) handles outbound queues without requiring Redis, Supervisor, or Docker.
 
 ## 6. Backups & Verification
 - **Database Backups**: Super Administrators can export full database backups from **System & Admin → Settings / Database Health**, or automate `mysqldump` daily via cron.

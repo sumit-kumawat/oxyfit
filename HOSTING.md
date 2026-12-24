@@ -43,7 +43,7 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
   `https://yourdomain.com/api/cron.php?secret=<cron_secret>` (generated at install and shown on the
   final setup step), or use the PHP CLI command `php /path/to/api/cron.php` in the cron Command field.
   Do **not** use `/api/cron/update` — that endpoint is the git self-updater, not the queue worker.
-- WhatsApp integration (optional): Official Meta Cloud API / Approved BSP, or the bundled experimental QR bridge (`whatsapp-bridge/README.md`). For remote/container hosting set `WA_BRIDGE_HOST=0.0.0.0`, `WA_BRIDGE_PORT`, `WA_BRIDGE_TOKEN` on the bridge, expose it over HTTPS, and set `WA_BRIDGE_URL` on the PHP host (or save the HTTPS URL in Admin → Settings → WhatsApp).
+- WhatsApp integration (optional): Official Meta Cloud API (recommended) or Direct WhatsApp Web QR via the optional `whatsapp-bridge/` (see README). No third-party BSP providers. For remote/container QR bridge hosting set `WA_BRIDGE_HOST=0.0.0.0`, `WA_BRIDGE_PORT`, `WA_BRIDGE_TOKEN`, expose over HTTPS, and set `WA_BRIDGE_URL` on the PHP host.
 - Keep `.htaccess` intact — it blocks direct web access to `config/`, `includes/`, `.sqlite`, `db.json`,
   `backups/` and other sensitive files.
 

@@ -284,11 +284,18 @@ function handleCommsAdminRoutes($path, $method) {
             if ($apiBaseUrl === '' && $provider !== 'meta_cloud_api') {
                 $apiBaseUrl = trim((string)($exWa['apiBaseUrl'] ?? ''));
             }
-            if ($apiBaseUrl !== '' && $provider === 'approved_bsp' && !isSafeExternalHttpUrl($apiBaseUrl, true)) {
-                jsonError('Approved BSP API Base URL must be a valid public HTTPS endpoint (private/local IPs denied).', 400);
+            if (function_exists('normalizeWhatsAppProviderId')) {
+                $provider = normalizeWhatsAppProviderId($provider);
+                $body['provider'] = $provider;
             }
-            if ($apiBaseUrl !== '' && $provider === 'whatsapp_web_experimental' && !isValidWhatsAppBridgeUrl($apiBaseUrl)) {
+            if ($apiBaseUrl !== '' && in_array($provider, ['whatsapp_web_qr', 'whatsapp_web_experimental'], true) && !isValidWhatsAppBridgeUrl($apiBaseUrl)) {
                 jsonError('WhatsApp Web QR Bridge URL must be a loopback http:// URL (local bridge on this server) or a public HTTPS endpoint (private/local IPs denied).', 400);
+            }
+            if ($apiBaseUrl !== '' && $provider === 'meta_cloud_api' && !isSafeExternalHttpUrl($apiBaseUrl, true) && $apiBaseUrl !== '') {
+                // Meta Graph API base is optional; if provided must be public HTTPS
+                if (!preg_match('#^https://graph\.facebook\.com#i', $apiBaseUrl) && !isSafeExternalHttpUrl($apiBaseUrl, true)) {
+                    jsonError('Meta Cloud API Base URL must be a valid public HTTPS endpoint.', 400);
+                }
             }
             $oldToken = (string)($exWa['apiToken'] ?? '');
             $inToken = trim((string)($body['apiToken'] ?? ''));
@@ -345,7 +352,7 @@ function handleCommsAdminRoutes($path, $method) {
         $merged = array_merge($cfg, array_filter($filteredBody, fn($v) => $v !== '' && $v !== '••••••••'));
         $merged['institutionId'] = $instId;
         $merged['branchId'] = $branchId;
-        $merged['provider'] = 'whatsapp_web_experimental';
+        $merged['provider'] = 'whatsapp_web_qr';
         if (empty($merged['id']) || (isset($cfg['institutionId']) && $cfg['institutionId'] !== $instId)) {
             $merged['id'] = $branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}";
         }
@@ -360,8 +367,8 @@ function handleCommsAdminRoutes($path, $method) {
     if ($path === '/whatsapp/qr/status' && $method === 'GET') {
         $user = requirePermission('communications', 'view');
         $instId = $user['institutionId'] ?? 'inst_default';
-        $cfg = getWhatsAppConfig($db, $instId, $_GET['branch'] ?? null) ?: ['institutionId' => $instId, 'provider' => 'whatsapp_web_experimental'];
-        $cfg['provider'] = 'whatsapp_web_experimental';
+        $cfg = getWhatsAppConfig($db, $instId, $_GET['branch'] ?? null) ?: ['institutionId' => $instId, 'provider' => 'whatsapp_web_qr'];
+        $cfg['provider'] = 'whatsapp_web_qr';
         $res = testWhatsAppProviderConnection($db, $cfg);
         jsonResponse($res, 200);
     }
@@ -392,8 +399,11 @@ function handleCommsAdminRoutes($path, $method) {
         if (empty($merged['id']) || (isset($cfg['institutionId']) && $cfg['institutionId'] !== $instId)) {
             $merged['id'] = $branchId ? "wa_{$instId}_{$branchId}" : "wa_{$instId}";
         }
-        if (!in_array((string)($merged['provider'] ?? 'meta_cloud_api'), ['meta_cloud_api', 'approved_bsp', 'whatsapp_web_experimental'], true)) {
-            jsonError('Unsupported WhatsApp provider.', 400);
+        if (function_exists('normalizeWhatsAppProviderId')) {
+            $merged['provider'] = normalizeWhatsAppProviderId($merged['provider'] ?? 'meta_cloud_api');
+        }
+        if (!in_array((string)($merged['provider'] ?? 'meta_cloud_api'), ['meta_cloud_api', 'whatsapp_web_qr', 'whatsapp_web_experimental'], true)) {
+            jsonError('Unsupported WhatsApp provider. Use Meta Cloud API or WhatsApp Web QR.', 400);
         }
         $res = testWhatsAppProviderConnection($db, $merged);
         jsonResponse($res, !empty($res['success']) ? 200 : 400);

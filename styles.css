@@ -139,11 +139,26 @@ h1, h2, h3, h4, strong, b {
   box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
 }
 
-/* Login View Background Image */
+/* Login View Background Image
+   Uses CSS variables so uploaded/URL branding can override the default gradient.
+   Do NOT use !important on background-image — inline styles and JS must win. */
 #view-login {
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.70) 50%, rgba(15, 23, 42, 0.88) 100%),
-              url('assets/bg.png') center/cover no-repeat fixed !important;
+  --login-bg-image: none;
+  background-color: #0f172a;
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.70) 50%, rgba(15, 23, 42, 0.88) 100%),
+    var(--login-bg-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   overflow-y: auto;
+}
+#view-login.has-login-bg {
+  /* When a configured image is present, keep the dark overlay + image */
+  background-image:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.72) 0%, rgba(15, 23, 42, 0.58) 50%, rgba(15, 23, 42, 0.78) 100%),
+    var(--login-bg-image);
 }
 
 #view-login.hidden,

@@ -415,6 +415,9 @@ $rootPass = (string)($_POST['root_pass'] ?? '');
 $adminName = trim($_POST['admin_name'] ?? '');
 $adminEmail = trim($_POST['admin_email'] ?? '');
 $adminPass = (string)($_POST['admin_pass'] ?? '');
+$orgName = trim($_POST['org_name'] ?? '');
+$orgCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($_POST['org_code'] ?? '')));
+$businessCategory = trim((string)($_POST['business_category'] ?? 'gym_fitness'));
 $cronInterval = $_POST['cron_interval'] ?? '5';
 $dbMode = strtolower(trim($_POST['db_mode'] ?? ''));
 $overwriteDb = ($dbMode === 'fresh') || !empty($_POST['overwrite_db']);
@@ -642,6 +645,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'forceReset' => true,
                 'requireChange' => false
             ]);
+
+            // Apply organisation identity + business category (modules, terminology, fees)
+            require_once __DIR__ . '/includes/business_categories.php';
+            $businessCategory = normalizeBusinessCategoryId($businessCategory);
+            $catDef = getBusinessCategoryDefinition($businessCategory);
+            try {
+                if ($orgName !== '') {
+                    $pdo->prepare("UPDATE institutions SET name = ?, appTitle = COALESCE(NULLIF(appTitle, ''), ?), updatedAt = ? WHERE id = 'inst_default'")
+                        ->execute([$orgName, $orgName . ' Manager', date('c')]);
+                    $cfgUpsert = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+                        ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+                        : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
+                    $pdo->prepare($cfgUpsert)->execute(['appTitle', $orgName . ' Manager']);
+                }
+                if ($orgCode !== '') {
+                    $pdo->prepare("UPDATE institutions SET code = ? WHERE id = 'inst_default'")->execute([$orgCode]);
+                }
+                applyBusinessCategoryToInstitution($pdo, 'inst_default', $businessCategory);
+                $pdo->prepare("UPDATE institutions SET appSubtitle = ? WHERE id = 'inst_default'")->execute([$catDef['subtitle']]);
+            } catch (Throwable $catEx) {
+                error_log('[Setup Category] ' . $catEx->getMessage());
+            }
 
             // Post-install credential verification: prove the form-provided passwords actually work now
             $credChecks = [];
@@ -1116,11 +1141,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-3">
-              <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">2. Default Institution Admin (username: admin)</div>
+              <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">2. Organisation &amp; Business Category</div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Organisation Name <span class="text-red-600">*</span></label>
+                  <input type="text" name="org_name" id="org_name" value="<?= htmlspecialchars($orgName ?: '') ?>" required placeholder="e.g. Peak Fitness Studio" class="w-full" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Organisation Code / ID</label>
+                  <input type="text" name="org_code" id="org_code" value="<?= htmlspecialchars($orgCode ?: '') ?>" placeholder="e.g. PEAKFIT" class="w-full font-mono uppercase" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Business Category <span class="text-red-600">*</span></label>
+                <select name="business_category" id="business_category" required class="w-full">
+                  <?php
+                  require_once __DIR__ . '/includes/business_categories.php';
+                  $setupCats = getBusinessCategoryCatalog();
+                  $selectedCat = normalizeBusinessCategoryId($businessCategory ?: 'gym_fitness');
+                  foreach ($setupCats as $cid => $cdef) {
+                      $sel = $cid === $selectedCat ? ' selected' : '';
+                      echo '<option value="' . htmlspecialchars($cid) . '"' . $sel . '>' . htmlspecialchars($cdef['name']) . ' — ' . htmlspecialchars($cdef['description']) . '</option>';
+                  }
+                  ?>
+                </select>
+                <p class="text-[11px] text-slate-500 mt-1">Sets default modules, terminology (Member / Trainer / Coach), and fee presets. You can refine these later in Admin Settings.</p>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-[12px] bg-slate-50 border border-slate-200 space-y-3">
+              <div class="text-xs font-semibold text-slate-800 uppercase tracking-wider">3. Default Institution Admin (username: admin)</div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Display Name</label>
-                  <input type="text" name="admin_name" id="admin_name" value="OxyFit Administrator" placeholder="OxyFit Administrator" class="w-full" />
+                  <input type="text" name="admin_name" id="admin_name" value="" placeholder="Organisation Administrator" class="w-full" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Admin Email (Optional)</label>

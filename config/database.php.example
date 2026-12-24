@@ -1,0 +1,24 @@
+<?php
+/**
+ * OxyFit — Database configuration template
+ *
+ * Copy this file to config/database.php and fill in your hosting credentials,
+ * OR set the equivalent environment variables in cPanel / .htaccess / php-fpm.
+ * Never commit config/database.php with real passwords.
+ */
+
+// mysql | sqlite | auto (try MySQL, fall back to SQLite)
+define('DB_DRIVER', getenv('DB_DRIVER') ?: 'mysql');
+
+define('DB_HOST', getenv('DB_HOST') ?: '127.0.0.1');
+define('DB_PORT', getenv('DB_PORT') ?: '3306');
+define('DB_NAME', getenv('DB_NAME') ?: 'oxyfit_manager');
+define('DB_USER', getenv('DB_USER') ?: 'your_db_user');
+define('DB_PASS', getenv('DB_PASS') ?: 'your_db_password');
+define('DB_CHARSET', 'utf8mb4');
+
+// Used when DB_DRIVER is sqlite or when auto falls back
+define('SQLITE_FILE', getenv('SQLITE_FILE') ?: (__DIR__ . '/../oxyfit_manager.sqlite'));
+
+// Legacy JSON import path (optional; leave as-is)
+define('JSON_DB_FILE', getenv('JSON_DB_FILE') ?: (__DIR__ . '/../db.json'));

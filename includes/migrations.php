@@ -26,7 +26,7 @@ function runDatabaseMigrations(PDO $pdo) {
         // SQLite compatible DDL
         $sqliteTables = [
             "CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT)",
-            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, appTitle TEXT, appSubtitle TEXT, receiptHeader TEXT, receiptFooter TEXT, whatsappSignature TEXT, beltExamEnabled INTEGER DEFAULT 0, notificationPrefsJson TEXT, bankName TEXT, bankAccountName TEXT, bankAccountNumber TEXT, bankIfsc TEXT, upiId TEXT, paymentInstructions TEXT, upiPayeeName TEXT, upiBrandName TEXT, upiLogoUrl TEXT, upiBranchLabel TEXT, upiEnabled INTEGER DEFAULT 1, bankTransferEnabled INTEGER DEFAULT 1, netBankingEnabled INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS institutions (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE, email TEXT, phone TEXT, address TEXT, city TEXT, state TEXT, logoUrl TEXT, primaryColor TEXT DEFAULT '#d90429', plan TEXT DEFAULT 'enterprise', maxBranches INTEGER DEFAULT 50, maxStudents INTEGER DEFAULT 10000, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, appTitle TEXT, appSubtitle TEXT, receiptHeader TEXT, receiptFooter TEXT, whatsappSignature TEXT, beltExamEnabled INTEGER DEFAULT 0, notificationPrefsJson TEXT, bankName TEXT, bankAccountName TEXT, bankAccountNumber TEXT, bankIfsc TEXT, upiId TEXT, paymentInstructions TEXT, upiPayeeName TEXT, upiBrandName TEXT, upiLogoUrl TEXT, upiBranchLabel TEXT, upiEnabled INTEGER DEFAULT 1, bankTransferEnabled INTEGER DEFAULT 1, netBankingEnabled INTEGER DEFAULT 1, businessCategory TEXT DEFAULT 'martial_arts', terminologyJson TEXT, enabledModulesJson TEXT, currency TEXT DEFAULT 'INR', timezone TEXT DEFAULT 'Asia/Kolkata', locale TEXT DEFAULT 'en-IN', loginBackgroundUrl TEXT, domain TEXT)",
             "CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', name TEXT NOT NULL, code TEXT NOT NULL, city TEXT, state TEXT, address TEXT, phone TEXT, email TEXT, logoUrl TEXT, accentColor TEXT DEFAULT '#d90429', serialCode TEXT, isDefault INTEGER DEFAULT 0, sortOrder INTEGER DEFAULT 1, managerUserId TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
             "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, name TEXT NOT NULL, email TEXT, phone TEXT, role TEXT NOT NULL DEFAULT 'receptionist', branchId TEXT DEFAULT 'HQ', branchIdsJson TEXT, designation TEXT, department TEXT, joiningDate TEXT, avatar TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT, lastLoginAt TEXT, permissions TEXT, userPermissionsJson TEXT, isSystemReserved INTEGER DEFAULT 0, mustChangePassword INTEGER DEFAULT 0, passwordChangedAt TEXT, monthlySalary REAL DEFAULT 0, staffId TEXT)",
             "CREATE TABLE IF NOT EXISTS user_branches (id TEXT PRIMARY KEY, userId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL, createdAt TEXT)",
@@ -76,7 +76,17 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_branch_inst_code ON branches (institutionId, code)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_tmpl_inst_code ON email_templates (institutionId, code)",
             "CREATE UNIQUE INDEX IF NOT EXISTS uniq_rbac_inst_role ON rbac_policies (institutionId, role)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_msg_tmpl_inst_code ON message_templates (institutionId, code)"
+            "CREATE UNIQUE INDEX IF NOT EXISTS uniq_msg_tmpl_inst_code ON message_templates (institutionId, code)",
+            "CREATE TABLE IF NOT EXISTS enquiries (id TEXT PRIMARY KEY, enquiryId TEXT UNIQUE NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, phone TEXT, email TEXT, source TEXT DEFAULT 'walk_in', interest TEXT, status TEXT DEFAULT 'new', priority TEXT DEFAULT 'normal', assignedTo TEXT, assignedName TEXT, ownerUserId TEXT, nextFollowUpAt TEXT, lastContactedAt TEXT, convertedAt TEXT, convertedStudentId TEXT, convertedAdmissionId TEXT, lostReason TEXT, notes TEXT, tagsJson TEXT, customJson TEXT, createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS enquiry_activities (id TEXT PRIMARY KEY, enquiryId TEXT NOT NULL, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', activityType TEXT NOT NULL DEFAULT 'note', statusFrom TEXT, statusTo TEXT, subject TEXT, note TEXT, nextFollowUpAt TEXT, channel TEXT, actorId TEXT, actorName TEXT, actorRole TEXT, metaJson TEXT, createdAt TEXT NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS idx_enquiries_inst_status ON enquiries (institutionId, status)",
+            "CREATE INDEX IF NOT EXISTS idx_enquiries_followup ON enquiries (institutionId, nextFollowUpAt)",
+            "CREATE INDEX IF NOT EXISTS idx_enquiry_activities_enquiry ON enquiry_activities (enquiryId)",
+            "CREATE TABLE IF NOT EXISTS training_batches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT NOT NULL DEFAULT 'HQ', name TEXT NOT NULL, code TEXT, program TEXT, levelLabel TEXT, coachUserId TEXT, coachName TEXT, capacity INTEGER DEFAULT 30, scheduleJson TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS batch_members (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', batchId TEXT NOT NULL, studentId TEXT NOT NULL, assignedAt TEXT, status TEXT DEFAULT 'active', UNIQUE(batchId, studentId))",
+            "CREATE TABLE IF NOT EXISTS equipment_assets (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, category TEXT DEFAULT 'General', assetCode TEXT, quantity INTEGER DEFAULT 1, conditionStatus TEXT DEFAULT 'good', notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS facilities (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT DEFAULT 'HQ', name TEXT NOT NULL, facilityType TEXT DEFAULT 'General', capacity INTEGER DEFAULT 0, notes TEXT, status TEXT DEFAULT 'active', createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS rbac_policy_history (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'global', role TEXT NOT NULL, permissionsJson TEXT NOT NULL, changedBy TEXT, changeSummary TEXT, createdAt TEXT NOT NULL)"
         ];
 
         foreach ($sqliteTables as $ddl) {
@@ -110,6 +120,16 @@ function runDatabaseMigrations(PDO $pdo) {
         ['institutions', 'upiEnabled', 'TINYINT(1) DEFAULT 1'],
         ['institutions', 'bankTransferEnabled', 'TINYINT(1) DEFAULT 1'],
         ['institutions', 'netBankingEnabled', 'TINYINT(1) DEFAULT 1'],
+        ['institutions', 'businessCategory', "VARCHAR(50) DEFAULT 'martial_arts'"],
+        ['institutions', 'terminologyJson', 'LONGTEXT NULL'],
+        ['institutions', 'enabledModulesJson', 'LONGTEXT NULL'],
+        ['institutions', 'currency', "VARCHAR(10) DEFAULT 'INR'"],
+        ['institutions', 'timezone', "VARCHAR(64) DEFAULT 'Asia/Kolkata'"],
+        ['institutions', 'locale', "VARCHAR(20) DEFAULT 'en-IN'"],
+        ['institutions', 'loginBackgroundUrl', 'TEXT NULL'],
+        ['institutions', 'domain', 'VARCHAR(255) NULL'],
+        ['institutions', 'faviconUrl', 'TEXT NULL'],
+        ['institutions', 'appIcon', 'TEXT NULL'],
 
         ['branches', 'institutionId', 'VARCHAR(50) DEFAULT \'inst_default\''],
         ['branches', 'state', 'VARCHAR(100) NULL'],
@@ -235,7 +255,19 @@ function runDatabaseMigrations(PDO $pdo) {
         ['support_tickets', 'assignedRole', 'VARCHAR(50) NULL'],
         ['support_tickets', 'escalationLevel', 'INT DEFAULT 0'],
         ['support_tickets', 'escalatedBy', 'VARCHAR(100) NULL'],
-        ['support_tickets', 'escalatedAt', 'VARCHAR(100) NULL']
+        ['support_tickets', 'escalatedAt', 'VARCHAR(100) NULL'],
+
+        ['students', 'batchId', 'VARCHAR(50) NULL'],
+        ['students', 'levelLabel', 'VARCHAR(100) NULL'],
+        ['students', 'coachUserId', 'VARCHAR(50) NULL'],
+        ['students', 'membershipExpiresAt', 'VARCHAR(50) NULL'],
+        ['financials', 'verificationStatus', "VARCHAR(30) DEFAULT 'verified'"],
+        ['financials', 'verifiedAt', 'VARCHAR(100) NULL'],
+        ['financials', 'verifiedBy', 'VARCHAR(100) NULL'],
+        ['financials', 'periodType', 'VARCHAR(30) NULL'],
+        ['training_schedules', 'batchId', 'VARCHAR(50) NULL'],
+        ['training_schedules', 'coachUserId', 'VARCHAR(50) NULL'],
+        ['training_schedules', 'capacity', 'INT DEFAULT 0']
     ];
 
     $existingColsCache = [];
@@ -348,7 +380,7 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
     $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
     $requiredTables = [
         'config' => ['key', 'value'],
-        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'bankTransferEnabled', 'netBankingEnabled', 'status'],
+        'institutions' => ['id', 'name', 'code', 'email', 'phone', 'appTitle', 'appSubtitle', 'beltExamEnabled', 'businessCategory', 'terminologyJson', 'enabledModulesJson', 'bankName', 'bankAccountNumber', 'upiId', 'upiPayeeName', 'upiBrandName', 'upiLogoUrl', 'upiBranchLabel', 'upiEnabled', 'bankTransferEnabled', 'netBankingEnabled', 'status'],
         'branches' => ['id', 'institutionId', 'name', 'code', 'serialCode', 'isDefault', 'sortOrder', 'status'],
         'users' => ['id', 'institutionId', 'username', 'password', 'name', 'email', 'role', 'branchId', 'branchIdsJson', 'status', 'userPermissionsJson', 'isSystemReserved', 'staffId', 'linkedStudentId'],
         'user_branches' => ['id', 'userId', 'institutionId', 'branchId'],
@@ -384,7 +416,14 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'training_schedules' => ['id', 'institutionId', 'branchId', 'dayOfWeek', 'startTime', 'endTime', 'sessionTitle'],
         'payment_orders' => ['id', 'institutionId', 'referenceKey', 'provider', 'providerOrderId', 'providerTransactionId', 'status', 'orderAmount', 'finalPaid', 'recordedInvoiceId', 'expiresAt'],
         'support_tickets' => ['id', 'ticketId', 'institutionId', 'branchId', 'subject', 'status', 'escalationLevel', 'assignedRole'],
-        'support_ticket_events' => ['id', 'ticketId', 'institutionId', 'action', 'createdAt']
+        'support_ticket_events' => ['id', 'ticketId', 'institutionId', 'action', 'createdAt'],
+        'enquiries' => ['id', 'enquiryId', 'institutionId', 'branchId', 'name', 'status', 'createdAt'],
+        'enquiry_activities' => ['id', 'enquiryId', 'institutionId', 'activityType', 'createdAt'],
+        'training_batches' => ['id', 'institutionId', 'branchId', 'name', 'status'],
+        'batch_members' => ['id', 'institutionId', 'batchId', 'studentId'],
+        'equipment_assets' => ['id', 'institutionId', 'branchId', 'name', 'status'],
+        'facilities' => ['id', 'institutionId', 'branchId', 'name', 'status'],
+        'rbac_policy_history' => ['id', 'institutionId', 'role', 'permissionsJson', 'createdAt']
     ];
 
     $existingTables = [];
@@ -561,18 +600,22 @@ function seedDefaultSystemData(PDO $pdo) {
     // 4. Default configs & granular RBAC matrix (Industry-Standard Roles; branch_admin removed in favor of branch_manager)
     $tenantFullPerms = [
         'dashboard' => ['view'],
-        'branches' => ['view'],
+        'branches' => ['view', 'edit', 'manage'],
         'users' => ['view', 'create', 'edit', 'manage'],
         'rbac' => ['view', 'manage', 'configure'],
-        'students' => ['view', 'create', 'edit', 'export', 'manage'],
+        'students' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage'],
+        'members' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage'],
         'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
         'schedules' => ['view', 'create', 'edit', 'delete', 'manage'],
+        'batches' => ['view', 'create', 'edit', 'delete', 'manage'],
         'idcards' => ['view', 'create', 'export'],
-        'applications' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
-        'exams' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage', 'configure'],
-        'financials' => ['view', 'create', 'edit', 'export', 'manage'],
-        'expenses' => ['view', 'create', 'edit', 'delete', 'approve', 'export', 'manage'],
+        'applications' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage', 'configure'],
+        'enquiries' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage'],
+        'exams' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage', 'configure'],
+        'financials' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+        'expenses' => ['view', 'create', 'edit', 'delete', 'approve', 'reject', 'export', 'manage'],
         'ledger' => ['view', 'export'],
+        'equipment' => ['view', 'create', 'edit', 'delete', 'manage'],
         'communications' => ['view', 'create', 'edit', 'manage', 'configure'],
         'workflows' => ['view', 'create', 'edit', 'delete', 'manage', 'configure'],
         'reports' => ['view', 'export'],
@@ -585,17 +628,21 @@ function seedDefaultSystemData(PDO $pdo) {
         'admin' => $tenantFullPerms,
         'global_manager' => [
             'dashboard' => ['view'],
-            'branches' => ['view'],
+            'branches' => ['view', 'edit'],
             'users' => ['view', 'create', 'edit'],
-            'students' => ['view', 'create', 'edit', 'export', 'manage'],
+            'students' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
+            'members' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
             'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
             'schedules' => ['view', 'create', 'edit', 'delete', 'manage'],
+            'batches' => ['view', 'create', 'edit', 'manage'],
             'idcards' => ['view', 'create', 'export'],
-            'applications' => ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
-            'exams' => ['view', 'create', 'edit', 'approve', 'export', 'manage', 'configure'],
-            'financials' => ['view', 'create', 'edit', 'export', 'manage'],
-            'expenses' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+            'applications' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage', 'configure'],
+            'enquiries' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
+            'exams' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage', 'configure'],
+            'financials' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
+            'expenses' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
             'ledger' => ['view', 'export'],
+            'equipment' => ['view', 'create', 'edit', 'manage'],
             'communications' => ['view', 'create', 'manage'],
             'workflows' => ['view', 'create', 'manage'],
             'support' => ['view', 'create', 'edit', 'manage'],
@@ -606,12 +653,15 @@ function seedDefaultSystemData(PDO $pdo) {
             'dashboard' => ['view'],
             'branches' => ['view'],
             'users' => ['view', 'create', 'edit'],
-            'students' => ['view', 'create', 'edit', 'export', 'manage'],
+            'students' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
+            'members' => ['view', 'create', 'edit', 'approve', 'reject', 'export', 'manage'],
             'attendance' => ['view', 'create', 'edit', 'approve', 'export', 'manage'],
             'schedules' => ['view', 'create', 'edit', 'manage'],
+            'batches' => ['view', 'create', 'edit', 'manage'],
             'idcards' => ['view', 'create', 'export'],
-            'applications' => ['view', 'create', 'edit', 'approve', 'export'],
-            'exams' => ['view', 'create', 'edit', 'approve', 'export'],
+            'applications' => ['view', 'create', 'edit', 'approve', 'reject', 'export'],
+            'enquiries' => ['view', 'create', 'edit', 'approve', 'reject', 'export'],
+            'exams' => ['view', 'create', 'edit', 'approve', 'reject', 'export'],
             'financials' => ['view', 'create', 'edit', 'export'],
             'expenses' => ['view', 'create', 'edit', 'export'],
             'ledger' => ['view', 'export'],
@@ -622,10 +672,12 @@ function seedDefaultSystemData(PDO $pdo) {
         'receptionist' => [
             'dashboard' => ['view'],
             'students' => ['view', 'create', 'edit'],
+            'members' => ['view', 'create', 'edit'],
             'attendance' => ['view', 'create'],
             'schedules' => ['view'],
             'idcards' => ['view'],
             'applications' => ['view', 'create'],
+            'enquiries' => ['view', 'create', 'edit'],
             'exams' => ['view'],
             'financials' => ['view', 'create'],
             'support' => ['view', 'create'],
@@ -634,23 +686,27 @@ function seedDefaultSystemData(PDO $pdo) {
         'instructor' => [
             'dashboard' => ['view'],
             'students' => ['view'],
+            'members' => ['view'],
             'attendance' => ['view', 'create'],
             'schedules' => ['view'],
+            'batches' => ['view'],
             'idcards' => ['view'],
             'applications' => ['view'],
+            'enquiries' => ['view'],
             'exams' => ['view'],
             'support' => ['view', 'create']
         ],
         'viewer' => [
             'dashboard' => ['view'],
             'students' => ['view'],
+            'members' => ['view'],
             'attendance' => ['view'],
             'schedules' => ['view'],
             'idcards' => ['view'],
             'applications' => ['view'],
+            'enquiries' => ['view'],
             'exams' => ['view'],
             'reports' => ['view'],
-            // Self-service bug reports / support requests are available to every signed-in role.
             'support' => ['view', 'create']
         ],
         'member' => [
@@ -957,6 +1013,22 @@ function seedDefaultSystemData(PDO $pdo) {
                     ->execute([$seedTitle, $seedNotes, $notesMeta['releasedAt'] ?? $now]);
             }
         } catch (Throwable $ve) {}
+    }
+
+    // 11. Backfill business category / terminology for institutions missing it (non-destructive).
+    // Existing Karate/OxyFit tenants default to martial_arts for backward compatibility.
+    try {
+        require_once __DIR__ . '/business_categories.php';
+        $instRows = $pdo->query("SELECT id, businessCategory, terminologyJson, enabledModulesJson FROM institutions")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($instRows as $instRow) {
+            $cat = trim((string)($instRow['businessCategory'] ?? ''));
+            $needs = ($cat === '' || empty($instRow['terminologyJson']) || empty($instRow['enabledModulesJson']));
+            if ($needs) {
+                applyBusinessCategoryToInstitution($pdo, $instRow['id'], $cat !== '' ? $cat : 'martial_arts');
+            }
+        }
+    } catch (Throwable $bcErr) {
+        error_log('[Migration Business Category] ' . $bcErr->getMessage());
     }
 }
 

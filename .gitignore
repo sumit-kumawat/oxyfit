@@ -15,15 +15,27 @@ config/installed.lock
 *.sqlite-shm
 
 # Per-installation runtime directories
-uploads/
-backups/
+uploads/**
+!uploads/.htaccess
+!uploads/.gitkeep
+backups/**
+!backups/.htaccess
+!backups/.gitkeep
 logs/
 whatsapp-bridge/*.log
 whatsapp-bridge/sessions/
 whatsapp-bridge/node_modules/
 
-# Keep the .gitkeep placeholders so directories still ship
+# Keep the .gitkeep / deny-htaccess placeholders so directories still ship
 !**/.gitkeep
+!**/uploads/.htaccess
+!**/backups/.htaccess
+
+# Local seed dumps / credential artefacts (never ship)
+db.json
+.bootstrap_credentials.json
 
 # Build / deployment artifacts
 *.zip
+oxyfit_manager.sqlite*
+kai_manager.sqlite*

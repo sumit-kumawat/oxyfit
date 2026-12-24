@@ -1069,48 +1069,74 @@ function handleCoreRoutes($path, $method) {
             jsonResponse(['success' => true, 'branches' => $stmt->fetchAll()]);
         }
         if ($method === 'POST' || $method === 'PUT') {
-            $user = requireRoot();
-            $action = $method === 'PUT' ? 'edit' : 'create';
             $body = getJsonBody();
-            $code = strtoupper(trim($body['code'] ?? ''));
-            $name = trim($body['name'] ?? '');
-            if ($name === '' || $code === '') {
-                jsonError('Branch name and code are required.');
+            $idLookup = trim((string)($body['id'] ?? ''));
+            $codeLookup = strtoupper(trim((string)($body['code'] ?? '')));
+            $isLikelyUpdate = ($method === 'PUT') || $idLookup !== '';
+
+            // Create = ROOT only. Operational update = Admin/GM with branches:edit. Identity (name/code) = ROOT only.
+            if (!$isLikelyUpdate) {
+                $user = requireRoot();
+            } else {
+                $user = requireAuth();
+                if (!isRootUser($user) && !hasPermission($user, 'branches', 'edit') && !hasPermission($user, 'branches', 'manage')) {
+                    jsonError('403 Forbidden. Branch edit permission required.', 403);
+                }
             }
-            if (!preg_match('/^[A-Z0-9_\-]{2,32}$/', $code)) {
-                jsonError('Branch code must be 2-32 characters using letters, numbers, hyphen or underscore.');
-            }
+
             $requestedInstId = trim((string)($body['institutionId'] ?? ''));
-            $instId = $requestedInstId !== '' ? $requestedInstId : ($user['institutionId'] ?? 'inst_default');
+            $instId = isRootUser($user)
+                ? ($requestedInstId !== '' ? $requestedInstId : ($user['institutionId'] ?? 'inst_default'))
+                : ($user['institutionId'] ?? 'inst_default');
             $instCheckStmt = $db->prepare("SELECT id FROM institutions WHERE id = ?");
             $instCheckStmt->execute([$instId]);
             if (!$instCheckStmt->fetchColumn()) {
                 jsonError('Target institution not found.', 404);
             }
-            $id = trim((string)($body['id'] ?? ''));
-            if ($id === '') {
-                $id = $code;
-            }
-            $now = date('c');
 
-            // Locate existing branch scoped by institution (avoid cross-tenant overwrite by id/code collision)
+            $now = date('c');
             $existingRow = [];
-            $existingByIdStmt = $db->prepare("SELECT * FROM branches WHERE id = ? AND institutionId = ? LIMIT 1");
-            $existingByIdStmt->execute([$id, $instId]);
-            $existingRow = $existingByIdStmt->fetch() ?: [];
-            if (empty($existingRow)) {
+            if ($idLookup !== '') {
+                $existingByIdStmt = $db->prepare("SELECT * FROM branches WHERE id = ? AND institutionId = ? LIMIT 1");
+                $existingByIdStmt->execute([$idLookup, $instId]);
+                $existingRow = $existingByIdStmt->fetch() ?: [];
+            }
+            if (empty($existingRow) && $codeLookup !== '') {
                 $existingByCodeStmt = $db->prepare("SELECT * FROM branches WHERE code = ? AND institutionId = ? LIMIT 1");
-                $existingByCodeStmt->execute([$code, $instId]);
+                $existingByCodeStmt->execute([$codeLookup, $instId]);
                 $existingRow = $existingByCodeStmt->fetch() ?: [];
             }
             $isUpdate = !empty($existingRow);
             if ($method === 'PUT' && !$isUpdate) {
                 jsonError('Branch not found.', 404);
             }
-            if ($isUpdate) {
-                $id = $existingRow['id'];
+            if (!$isUpdate && !isRootUser($user)) {
+                jsonError('Only ROOT can create new branches.', 403);
             }
-            // Code uniqueness within institution (excluding self)
+
+            // Identity fields: name + code locked for non-ROOT on updates
+            if ($isUpdate && !isRootUser($user)) {
+                $name = (string)($existingRow['name'] ?? '');
+                $code = (string)($existingRow['code'] ?? '');
+                $id = (string)$existingRow['id'];
+                if (isset($body['name']) && trim((string)$body['name']) !== '' && trim((string)$body['name']) !== $name) {
+                    jsonError('Only ROOT can change Branch Name.', 403);
+                }
+                if (isset($body['code']) && strtoupper(trim((string)$body['code'])) !== '' && strtoupper(trim((string)$body['code'])) !== strtoupper($code)) {
+                    jsonError('Only ROOT can change Branch ID / code.', 403);
+                }
+            } else {
+                $code = strtoupper(trim($body['code'] ?? ($existingRow['code'] ?? '')));
+                $name = trim($body['name'] ?? ($existingRow['name'] ?? ''));
+                if ($name === '' || $code === '') {
+                    jsonError('Branch name and code are required.');
+                }
+                if (!preg_match('/^[A-Z0-9_\-]{2,32}$/', $code)) {
+                    jsonError('Branch code must be 2-32 characters using letters, numbers, hyphen or underscore.');
+                }
+                $id = $isUpdate ? $existingRow['id'] : (trim((string)($body['id'] ?? '')) ?: $code);
+            }
+
             $dupStmt = $db->prepare("SELECT id FROM branches WHERE institutionId = ? AND UPPER(code) = ? AND id != ? LIMIT 1");
             $dupStmt->execute([$instId, $code, $id]);
             if ($dupStmt->fetchColumn()) {
@@ -1129,6 +1155,11 @@ function handleCoreRoutes($path, $method) {
                     $serialCode = ($idCfg['branchPrefix'] ?? 'B') . str_pad((string)($cntB + 1), (int)($idCfg['branchDigits'] ?? 3), '0', STR_PAD_LEFT);
                 }
             }
+            // Non-ROOT cannot rewrite serial identity either
+            if ($isUpdate && !isRootUser($user)) {
+                $serialCode = (string)($existingRow['serialCode'] ?? $serialCode);
+            }
+
             $instCountStmt = $db->prepare("SELECT COUNT(*) FROM branches WHERE institutionId = ?");
             $instCountStmt->execute([$instId]);
             $instBranchCount = (int)$instCountStmt->fetchColumn();
@@ -1181,9 +1212,11 @@ function handleCoreRoutes($path, $method) {
                 $db->prepare("INSERT INTO branches (" . implode(', ', $cols) . ") VALUES ({$placeholders})")->execute(array_values($fields));
             }
             $auditAction = $isUpdate ? 'branch_updated' : 'branch_created';
-            logAudit('branches', $auditAction, 'branch', $id, "Root User saved branch '{$name}' ({$code}) for tenant {$instId}.", $body, $user, $instId);
+            logAudit('branches', $auditAction, 'branch', $id, "Branch '{$name}' ({$code}) saved for tenant {$instId}.", $body, $user, $instId);
 
-            $allBranches = $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$branchOrderSql}")->fetchAll();
+            $allBranches = isRootUser($user)
+                ? $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$branchOrderSql}")->fetchAll()
+                : [];
             $stmt = $db->prepare("SELECT * FROM branches WHERE institutionId = ? ORDER BY {$branchOrderSql}");
             $stmt->execute([$user['institutionId'] ?? 'inst_default']);
             jsonResponse(['success' => true, 'branches' => $stmt->fetchAll(), 'allBranches' => $allBranches, 'message' => 'Branch updated successfully.']);
@@ -1955,10 +1988,20 @@ function handleCoreRoutes($path, $method) {
         $toStatus = $isApprove ? 'approved' : 'rejected';
         $action = $isApprove ? 'approved' : 'rejected';
 
-        dbRunInTransaction(function (PDO $tx) use ($isApprove, $targetUserId, $actorId, $actorName, $now, $note, $targetInstId, $targetBranchId, $toStatus, $action, $currentStatus, $actorRole) {
+        dbRunInTransaction(function (PDO $tx) use ($isApprove, $targetUserId, $actorId, $actorName, $now, $note, $targetInstId, $targetBranchId, $toStatus, $action, $currentStatus, $actorRole, $target) {
             if ($isApprove) {
-                $tx->prepare("UPDATE users SET approvalStatus = 'approved', approvedBy = ?, approvedAt = ?, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
-                   ->execute([$actorId !== '' ? $actorId : $actorName, $now, $now, $targetUserId]);
+                // Issue Member/Staff ID only on authorised approval when missing.
+                $issuedStaffId = trim((string)($target['staffId'] ?? ''));
+                if ($issuedStaffId === '' && function_exists('generateStaffId')) {
+                    $issuedStaffId = generateStaffId($targetBranchId, $targetInstId);
+                }
+                if ($issuedStaffId !== '') {
+                    $tx->prepare("UPDATE users SET approvalStatus = 'approved', approvedBy = ?, approvedAt = ?, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, staffId = COALESCE(NULLIF(staffId, ''), ?), updatedAt = ? WHERE id = ?")
+                       ->execute([$actorId !== '' ? $actorId : $actorName, $now, $issuedStaffId, $now, $targetUserId]);
+                } else {
+                    $tx->prepare("UPDATE users SET approvalStatus = 'approved', approvedBy = ?, approvedAt = ?, rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = ? WHERE id = ?")
+                       ->execute([$actorId !== '' ? $actorId : $actorName, $now, $now, $targetUserId]);
+                }
             } else {
                 $tx->prepare("UPDATE users SET approvalStatus = 'rejected', rejectedBy = ?, rejectedAt = ?, rejectionReason = ?, approvedBy = NULL, approvedAt = NULL, updatedAt = ? WHERE id = ?")
                    ->execute([$actorId !== '' ? $actorId : $actorName, $now, $note, $now, $targetUserId]);
@@ -2451,9 +2494,18 @@ function handleCoreRoutes($path, $method) {
             jsonResponse(['success' => true, 'tenant' => $stmt->fetch()]);
         }
         if ($method === 'POST') {
-            $user = requireRoot();
+            $user = requireAuth();
+            if (!isRootUser($user) && !isTenantAdmin($user) && !hasPermission($user, 'settings', 'configure')) {
+                jsonError('403 Forbidden. Admin role required to update organisation branding.', 403);
+            }
             $body = getJsonBody();
-            $targetInst = isSuperAdminRole($user['role']) && !empty($body['institutionId']) ? trim($body['institutionId']) : $user['institutionId'];
+            // Non-root can only update their own institution (white-label isolation).
+            $targetInst = isRootUser($user) && !empty($body['institutionId'])
+                ? trim((string)$body['institutionId'])
+                : ($user['institutionId'] ?? 'inst_default');
+            if (!isRootUser($user) && $targetInst !== ($user['institutionId'] ?? 'inst_default')) {
+                jsonError('403 Forbidden. Cross-tenant branding changes are not allowed.', 403);
+            }
             $stmt = $db->prepare("SELECT * FROM institutions WHERE id = ?");
             $stmt->execute([$targetInst]);
             $inst = $stmt->fetch();
@@ -2572,7 +2624,8 @@ function handleCoreRoutes($path, $method) {
             'beltExamEnabled', 'belt_exam_active', 'beltExamLimit', 'beltExamExpiry',
             'newAdmissionEnabled', 'new_admission_active',
             'googleOAuthEnabled', 'googleClientId', 'googleClientSecret', 'googleClientSecretClear',
-            'smtp'
+            'smtp',
+            'businessCategory', 'terminologyJson', 'enabledModules', 'currency', 'timezone', 'locale'
         ];
         $feeConfigKeys = ['regFee', 'monthlyFee', 'monthly_fee', 'quarterlyFee', 'halfYearlyFee', 'uniformFee'];
         foreach (array_keys($body) as $k) {
@@ -2868,6 +2921,78 @@ function handleCoreRoutes($path, $method) {
     }
 
     // 15. Root Ecosystem ID Format Variables Config
+    // Business category catalog + apply (Root / Tenant Admin)
+    if ($path === '/admin/business-categories' && $method === 'GET') {
+        $user = requireAuth();
+        if (!isRootUser($user) && !isTenantAdmin($user) && !hasPermission($user, 'settings', 'configure')) {
+            jsonError('403 Forbidden.', 403);
+        }
+        require_once __DIR__ . '/../../includes/business_categories.php';
+        $instId = $user['institutionId'] ?? 'inst_default';
+        $row = $db->prepare("SELECT businessCategory, terminologyJson, enabledModulesJson, currency, timezone, locale, domain FROM institutions WHERE id = ? LIMIT 1");
+        $row->execute([$instId]);
+        $inst = $row->fetch(PDO::FETCH_ASSOC) ?: [];
+        jsonResponse([
+            'success' => true,
+            'categories' => array_values(getBusinessCategoryCatalog()),
+            'current' => [
+                'businessCategory' => normalizeBusinessCategoryId($inst['businessCategory'] ?? 'martial_arts'),
+                'terminology' => resolveInstitutionTerminology($inst, []),
+                'enabledModules' => resolveInstitutionEnabledModules($inst, []),
+                'currency' => $inst['currency'] ?? 'INR',
+                'timezone' => $inst['timezone'] ?? 'Asia/Kolkata',
+                'locale' => $inst['locale'] ?? 'en-IN',
+                'domain' => $inst['domain'] ?? ''
+            ]
+        ]);
+    }
+
+    if ($path === '/admin/business-category' && $method === 'POST') {
+        $user = requireAuth();
+        if (!isRootUser($user) && !isTenantAdmin($user) && !hasPermission($user, 'settings', 'configure')) {
+            jsonError('403 Forbidden. Admin role required to change business category.', 403);
+        }
+        require_once __DIR__ . '/../../includes/business_categories.php';
+        $body = getJsonBody();
+        $instId = isRootUser($user) && !empty($body['institutionId'])
+            ? trim((string)$body['institutionId'])
+            : ($user['institutionId'] ?? 'inst_default');
+        $categoryId = normalizeBusinessCategoryId($body['businessCategory'] ?? ($body['category'] ?? ''));
+        $overrides = [];
+        if (!empty($body['terminology']) && is_array($body['terminology'])) {
+            $overrides['terminology'] = $body['terminology'];
+        }
+        if (!empty($body['modules']) && is_array($body['modules'])) {
+            $overrides['modules'] = $body['modules'];
+        }
+        $result = applyBusinessCategoryToInstitution($db, $instId, $categoryId, $overrides);
+        if (!empty($body['currency'])) {
+            $db->prepare("UPDATE institutions SET currency = ? WHERE id = ?")->execute([oxyfitSafeText($body['currency'], 10), $instId]);
+            $result['currency'] = oxyfitSafeText($body['currency'], 10);
+        }
+        if (!empty($body['timezone'])) {
+            $db->prepare("UPDATE institutions SET timezone = ? WHERE id = ?")->execute([oxyfitSafeText($body['timezone'], 64), $instId]);
+            $result['timezone'] = oxyfitSafeText($body['timezone'], 64);
+        }
+        if (!empty($body['locale'])) {
+            $db->prepare("UPDATE institutions SET locale = ? WHERE id = ?")->execute([oxyfitSafeText($body['locale'], 20), $instId]);
+            $result['locale'] = oxyfitSafeText($body['locale'], 20);
+        }
+        if (array_key_exists('domain', $body)) {
+            $domain = strtolower(trim((string)$body['domain']));
+            $domain = preg_replace('#^https?://#', '', $domain);
+            $domain = rtrim(explode('/', $domain)[0], '.');
+            $domain = explode(':', $domain)[0];
+            if ($domain !== '' && !preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $domain) && $domain !== 'localhost') {
+                jsonError('Custom domain must be a valid hostname (e.g. club.example.com).', 400);
+            }
+            $db->prepare("UPDATE institutions SET domain = ? WHERE id = ?")->execute([$domain !== '' ? $domain : null, $instId]);
+            $result['domain'] = $domain;
+        }
+        logAudit('settings', 'business_category_updated', 'institution', $instId, "Business category set to {$categoryId}.", $result, $user, $instId);
+        jsonResponse(['success' => true, 'message' => 'Business category applied. Modules and terminology updated.', 'result' => $result]);
+    }
+
     if ($path === '/admin/id-formats') {
         if ($method === 'GET') {
             $user = requireAuth();

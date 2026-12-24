@@ -59,8 +59,11 @@ function isSuperAdminRole($roleOrUser) {
     return isRootUser($roleOrUser);
 }
 
-function isTenantAdmin($role) {
-    return normalizeRoleKey($role) === 'admin';
+function isTenantAdmin($roleOrUser) {
+    if (is_array($roleOrUser)) {
+        return normalizeRoleKey($roleOrUser['role'] ?? '') === 'admin';
+    }
+    return normalizeRoleKey($roleOrUser) === 'admin';
 }
 
 function isMemberPortalRole($role) {
@@ -860,16 +863,38 @@ function hasPermission(array $user, $module, $action = 'view') {
         return false;
     }
 
+    // Module aliases (students ↔ members, crm ↔ enquiries) so either key works.
+    $moduleAliases = [
+        'students' => ['students', 'members'],
+        'members' => ['members', 'students'],
+        'enquiries' => ['enquiries', 'crm', 'leads'],
+        'crm' => ['enquiries', 'crm'],
+        'leads' => ['enquiries', 'leads'],
+        'exams' => ['exams', 'belt_exams'],
+        'belt_exams' => ['exams', 'belt_exams'],
+    ];
+    $modulesToCheck = $moduleAliases[$module] ?? [$module];
+
+    $checkMap = static function ($map, $mods, $act) {
+        if (!is_array($map)) return null;
+        foreach ($mods as $mod) {
+            if (isset($map[$mod]) && is_array($map[$mod])) {
+                if (in_array($act, $map[$mod], true)) return true;
+                // Explicit module key with empty/missing action = deny for user overrides only
+                return false;
+            }
+        }
+        return null;
+    };
+
     // Check explicit structured user-specific permissions (userPermissionsJson).
     // Wildcards stored on non-root accounts are intentionally ignored.
     $uSpecific = $user['userPermissions'] ?? [];
-    if (is_array($uSpecific) && isset($uSpecific[$module]) && is_array($uSpecific[$module])) {
-        if (in_array($action, $uSpecific[$module], true)) {
-            return true;
-        }
-        if (array_key_exists($module, $uSpecific)) {
-            return false; // explicit user override restricts actions on this module
-        }
+    $uHit = $checkMap(is_array($uSpecific) ? $uSpecific : [], $modulesToCheck, $action);
+    if ($uHit === true) return true;
+    if ($uHit === false) {
+        // Only deny when the primary module was explicitly listed
+        if (is_array($uSpecific) && array_key_exists($module, $uSpecific)) return false;
     }
 
     // Check explicit user permission overrides if structured in legacy field
@@ -878,18 +903,16 @@ function hasPermission(array $user, $module, $action = 'view') {
         $decodedPerms = json_decode($userPerms, true);
         $userPerms = is_array($decodedPerms) ? $decodedPerms : [];
     }
-    if (is_array($userPerms) && isset($userPerms[$module]) && is_array($userPerms[$module])) {
-        if (in_array($action, $userPerms[$module], true)) {
-            return true;
-        }
-    }
+    $pHit = $checkMap(is_array($userPerms) ? $userPerms : [], $modulesToCheck, $action);
+    if ($pHit === true) return true;
 
     // Check role granular matrix (tenant-scoped clamped to root ceiling).
-    // 'all' user-permission overrides never grant wildcard actions to non-root.
     $matrix = $user['granularPermissions'] ?? [];
-    if (isset($matrix[$module]) && is_array($matrix[$module])) {
-        if (in_array($action, $matrix[$module], true)) {
-            return true;
+    if (is_array($matrix)) {
+        foreach ($modulesToCheck as $mod) {
+            if (isset($matrix[$mod]) && is_array($matrix[$mod]) && in_array($action, $matrix[$mod], true)) {
+                return true;
+            }
         }
     }
 

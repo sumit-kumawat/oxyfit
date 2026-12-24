@@ -1,6 +1,14 @@
 <?php
 // OxyFit Manager - Application Configuration
 
+// Production-safe defaults (entry pages inherit this when they require app.php).
+if (function_exists('ini_set')) {
+    @ini_set('display_errors', '0');
+    @ini_set('display_startup_errors', '0');
+    @ini_set('log_errors', '1');
+}
+error_reporting(E_ALL);
+
 define('APP_NAME', 'OxyFit Management Portal ERP');
 
 $versionFile = __DIR__ . '/../version.txt';

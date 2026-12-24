@@ -211,6 +211,7 @@ require_once __DIR__ . '/routes/finance.php';
 require_once __DIR__ . '/routes/comms_admin.php';
 require_once __DIR__ . '/routes/support_member.php';
 require_once __DIR__ . '/routes/auth_google.php';
+require_once __DIR__ . '/routes/crm.php';
 
 try {
     handlePublicRoutes($path, $method);
@@ -220,6 +221,7 @@ try {
     handleFinanceRoutes($path, $method);
     handleCommsAdminRoutes($path, $method);
     handleSupportAndMemberRoutes($path, $method);
+    handleCrmRoutes($path, $method);
 } catch (Throwable $e) {
     error_log('[API Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     jsonError('A server error occurred. Please try again later.', 500);

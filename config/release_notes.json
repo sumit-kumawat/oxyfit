@@ -1,12 +1,1 @@
-{
-  "version": "1.4.6",
-  "title": "Enterprise Governance, Support & Rollover Versioning",
-  "updates": [
-    "Sticky exempt Admin row in Staff Attendance with options disabled",
-    "Single-institution Root Multi-Branch CRUD and strict Root delete control",
-    "Searchable candidate/staff ticket picker with closed-ticket read-only lock",
-    "Global SQL, JSON, and CSV database exports + Root 3-step Danger Zone wipe",
-    "0-9 rollover semantic versioning and dynamic update changelog dropdown"
-  ],
-  "releasedAt": "2026-12-21T11:30:00+05:30"
-}
+{"version":"1.5.1","title":"Fitness SaaS white-label & production hardening","releasedAt":"2026-12-24","updates":["Business category white-label presets and Admin UI","CRM enquiries pipeline with admission conversion","Login background branding fix","Meta + WhatsApp Web QR only","Hosting security (.htaccess, uploads deny)","Tenant branding isolation and domain resolution","INSTALL.md and config templates"]}

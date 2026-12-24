@@ -5,42 +5,49 @@ require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';
 
 function getWhatsAppProvidersMetadata() {
+    // Only two supported integration options (product policy):
+    // 1) Official Meta WhatsApp Cloud API
+    // 2) Direct WhatsApp Web QR connection via the bundled bridge
     return [
         [
             'id' => 'meta_cloud_api',
-            'name' => 'Official Meta WhatsApp Business Cloud API',
-            'tier' => 'Official Production (Free Tier + Meta Tariff)',
+            'name' => 'Official Meta WhatsApp Cloud API',
+            'tier' => 'Official Production',
             'recommended' => true,
             'supportsQr' => false,
-            'costSummary' => 'Free first 1,000 service conversations/month; utility & marketing template rates apply per Meta pricing.',
-            'capabilities' => ['Approved templates & buttons', 'Delivery webhooks & message IDs', 'High throughput SLA', 'Zero account ban risk'],
-            'limitations' => ['Requires Meta Business verification & approved templates for outbound-initiated messages.']
+            'costSummary' => 'Meta Cloud API conversation rates apply. Utility templates recommended for receipts and reminders.',
+            'capabilities' => ['Approved message templates', 'Delivery status & message IDs', 'PDF/media notifications', 'High throughput'],
+            'limitations' => ['Requires Meta Business verification and approved templates for business-initiated messages.']
         ],
         [
-            'id' => 'approved_bsp',
-            'name' => 'Approved WhatsApp BSP REST Gateway',
-            'tier' => 'Paid Commercial Provider',
-            'recommended' => true,
-            'supportsQr' => false,
-            'costSummary' => 'Requires paid BSP subscription (360dialog / Gupshup / WATI / Twilio) plus Meta conversation charges.',
-            'capabilities' => ['Managed WABA onboarding', 'Template & media messaging', 'Dedicated commercial support SLA'],
-            'limitations' => ['Monthly platform fee applies alongside per-conversation charges.']
-        ],
-        [
-            'id' => 'whatsapp_web_experimental',
-            'name' => 'Experimental Free WhatsApp Web QR Bridge',
-            'tier' => 'Free / Unofficial Experimental Mode',
+            'id' => 'whatsapp_web_qr',
+            'name' => 'Direct WhatsApp Web QR Connection',
+            'tier' => 'Linked Device (QR)',
             'recommended' => false,
             'supportsQr' => true,
-            'costSummary' => 'Free bridge option using QR linked-device pairing.',
-            'capabilities' => ['QR code phone scan pairing', 'Displays linked device, account name, and number'],
+            'costSummary' => 'Uses a linked WhatsApp account via QR pairing. Subject to WhatsApp terms and linked-device limits.',
+            'capabilities' => ['QR code scan pairing', 'Send receipts, PDFs and permitted notifications', 'Connection status & session management'],
             'limitations' => [
-                'Experimental mode: WhatsApp may restrict accounts using unofficial Web automation under heavy volume.',
-                'Phone sessions may disconnect and require re-scanning QR.',
-                'No official template delivery guarantees or provider SLA.'
+                'Must comply with WhatsApp terms of service and linked-device restrictions.',
+                'Sessions may disconnect and require re-scanning the QR code.',
+                'Not a substitute for Meta Business API at high commercial volume.'
             ]
         ]
     ];
+}
+
+/** @deprecated Legacy alias retained for existing configs stored as whatsapp_web_experimental */
+function normalizeWhatsAppProviderId($provider) {
+    $p = strtolower(trim((string)$provider));
+    if ($p === 'whatsapp_web_experimental' || $p === 'baileys' || $p === 'qr') {
+        return 'whatsapp_web_qr';
+    }
+    if ($p === 'approved_bsp' || $p === 'bsp') {
+        // Third-party BSP integrations removed — migrate callers to Meta Cloud API.
+        return 'meta_cloud_api';
+    }
+    if ($p === 'whatsapp_web_qr' || $p === 'meta_cloud_api') return $p;
+    return 'meta_cloud_api';
 }
 
 function normalizeWhatsAppPhone($phone) {
@@ -207,9 +214,10 @@ function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
     // Whitelist mutable fields so callers cannot overwrite ownership/credential columns inadvertently.
     $allowedUpdates = ['provider', 'phoneNumberId', 'businessAccountId', 'apiToken', 'webhookVerifyToken', 'apiBaseUrl', 'senderName', 'senderPhone', 'messageSignature', 'consentRequired', 'notificationPrefsJson', 'qrPairingData', 'connectionStatus', 'connectedDevice', 'connectedAccount', 'connectedPhone', 'lastCheckedAt', 'status'];
     $updates = array_intersect_key($updates, array_flip($allowedUpdates));
-    $allowedProviders = ['meta_cloud_api', 'approved_bsp', 'whatsapp_web_experimental'];
-    $providerOut = $updates['provider'] ?? ($existing['provider'] ?? 'whatsapp_web_experimental');
-    if (!in_array($providerOut, $allowedProviders, true)) $providerOut = 'whatsapp_web_experimental';
+    $allowedProviders = ['meta_cloud_api', 'whatsapp_web_qr', 'whatsapp_web_experimental'];
+    $providerOut = normalizeWhatsAppProviderId($updates['provider'] ?? ($existing['provider'] ?? 'meta_cloud_api'));
+    if ($providerOut === 'whatsapp_web_experimental') $providerOut = 'whatsapp_web_qr';
+    if (!in_array($providerOut, ['meta_cloud_api', 'whatsapp_web_qr'], true)) $providerOut = 'meta_cloud_api';
 
     $tokenIn = $updates['apiToken'] ?? null;
     if ($tokenIn === '••••••••') $tokenIn = null;
@@ -263,7 +271,7 @@ function upsertWhatsAppExperimentalConfig(PDO $db, array $cfg, array $updates) {
 
 function requestWhatsAppQrPairing(PDO $db, array $cfg) {
     $provider = $cfg['provider'] ?? 'meta_cloud_api';
-    if ($provider !== 'whatsapp_web_experimental') {
+    if (!in_array($provider, ['whatsapp_web_qr', 'whatsapp_web_experimental'], true)) {
         return [
             'success' => false,
             'error' => 'QR pairing is only supported on the Experimental Free WhatsApp Web QR Bridge provider. Meta Cloud API uses Phone Number ID + Permanent Token.'
@@ -292,7 +300,7 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
 
     if ($curlErr || $httpCode >= 400 || $httpCode === 0) {
         upsertWhatsAppExperimentalConfig($db, $cfg, [
-            'provider' => 'whatsapp_web_experimental',
+            'provider' => 'whatsapp_web_qr',
             'connectionStatus' => 'disconnected',
             'connectedDevice' => '',
             'connectedAccount' => '',
@@ -316,7 +324,7 @@ function requestWhatsAppQrPairing(PDO $db, array $cfg) {
     $acctPhone = $decoded['phone'] ?? $decoded['number'] ?? '';
 
     upsertWhatsAppExperimentalConfig($db, $cfg, [
-        'provider' => 'whatsapp_web_experimental',
+        'provider' => 'whatsapp_web_qr',
         'qrPairingData' => $qrData,
         'senderName' => $acctName ?: ($cfg['senderName'] ?? ''),
         'senderPhone' => $acctPhone ?: ($cfg['senderPhone'] ?? ''),
@@ -352,7 +360,7 @@ function disconnectWhatsAppAccount(PDO $db, $institutionId, $configId = null) {
         return ['success' => false, 'error' => 'WhatsApp configuration not found for this tenant.'];
     }
 
-    if (($row['provider'] ?? '') === 'whatsapp_web_experimental' && function_exists('curl_init')) {
+    if (in_array(($row['provider'] ?? ''), ['whatsapp_web_qr', 'whatsapp_web_experimental'], true) && function_exists('curl_init')) {
         $bridgeUrl = resolveWhatsAppBridgeBaseUrl($row);
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
         $bridgeToken = whatsappDecryptToken($row['apiToken'] ?? '');
@@ -440,7 +448,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         return ['success' => false, 'status' => 'disconnected', 'error' => "WhatsApp API verification failed: {$apiErr}"];
     }
 
-    if ($provider === 'whatsapp_web_experimental') {
+    if (in_array($provider, ['whatsapp_web_qr', 'whatsapp_web_experimental'], true)) {
         $instId = $cfg['institutionId'] ?? 'inst_default';
         $baseUrl = resolveWhatsAppBridgeBaseUrl($cfg);
         $ch = curl_init($baseUrl . '/status?institutionId=' . urlencode($instId));
@@ -466,7 +474,7 @@ function testWhatsAppProviderConnection(PDO $db, array $cfg) {
         $acctName = $decoded['accountName'] ?? $decoded['name'] ?? $decoded['pushname'] ?? ($cfg['senderName'] ?? '');
         $acctPhone = $decoded['phone'] ?? $decoded['number'] ?? ($cfg['senderPhone'] ?? '');
         upsertWhatsAppExperimentalConfig($db, $cfg, [
-            'provider' => 'whatsapp_web_experimental',
+            'provider' => 'whatsapp_web_qr',
             'senderName' => $acctName,
             'senderPhone' => $acctPhone,
             'connectionStatus' => $status,
@@ -627,7 +635,7 @@ function dispatchWhatsAppMessage(PDO $db, array $opts) {
                 $errMsg = $decoded['error']['message'] ?? "HTTP {$httpCode}";
             }
         }
-    } elseif ($provider === 'whatsapp_web_experimental') {
+    } elseif (in_array($provider, ['whatsapp_web_qr', 'whatsapp_web_experimental'], true)) {
         $baseUrl = resolveWhatsAppBridgeBaseUrl($cfg);
         $headers = ['Content-Type: application/json', "X-Institution-Id: {$institutionId}"];
         if (!empty($cfg['apiToken'])) $headers[] = "Authorization: Bearer {$cfg['apiToken']}";
