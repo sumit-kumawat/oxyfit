@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OxyFit Manager — Complete Martial Arts Academy Management Software</title>
+  <meta name="description" content="OxyFit Manager is an all-in-one SaaS platform for martial arts academies. Manage students, attendance, fees, belt exams, ID cards and more.">
+  <meta name="theme-color" content="#d90429">
+  <link rel="icon" type="image/png" href="assets/img/oxyfit-icon.png">
+  <link rel="apple-touch-icon" href="assets/img/oxyfit-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to main content</a>
+
+  <!-- TOP BANNER -->
+  <div class="top-banner" role="banner">
+    🎉 OxyFit v1.5 is live — WhatsApp integration, QR kiosk &amp; more.
+    <a href="demo.html">See what's new →</a>
+  </div>
+
+  <!-- HEADER -->
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img data-pb-logo src="assets/img/oxyfit-logo.png" alt="OxyFit" />
+        <span class="brand-text"><span class="brand-name" data-pb-title>OxyFit Manager</span><span class="brand-sub">Academy SaaS</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <div class="nav-item has-mega">
+          <button type="button" class="nav-link nav-mega-trigger" aria-expanded="false">Product <span class="material-symbols-outlined" style="font-size:1rem">expand_more</span></button>
+          <div class="mega-panel">
+            <a class="mega-item" href="features.html"><span class="material-symbols-outlined">dashboard</span><span><strong>Features</strong><small>Role matrix &amp; modules</small></span></a>
+            <a class="mega-item" href="services.html"><span class="material-symbols-outlined">handshake</span><span><strong>Services</strong><small>Onboarding &amp; support</small></span></a>
+            <a class="mega-item" href="demo.html"><span class="material-symbols-outlined">play_circle</span><span><strong>Live demo</strong><small>Product walkthrough</small></span></a>
+            <a class="mega-item" href="pricing.html"><span class="material-symbols-outlined">payments</span><span><strong>Pricing</strong><small>Transparent plans</small></span></a>
+          </div>
+        </div>
+        <a class="nav-link" href="about.html">About</a>
+        <a class="nav-link" href="support.html">Support</a>
+        <a class="nav-link" href="pricing.html">Pricing</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-primary btn-sm" href="../index.php">Open app</a>
+        <button type="button" class="nav-toggle" data-nav-toggle aria-controls="mobile-nav" aria-expanded="false" aria-label="Open menu">
+          <span class="material-symbols-outlined" data-nav-icon>menu</span>
+        </button>
+      </div>
+    </div>
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile">
+      <a href="features.html">Features</a>
+      <a href="services.html">Services</a>
+      <a href="demo.html">Demo</a>
+      <a href="pricing.html">Pricing</a>
+      <a href="about.html">About</a>
+      <a href="support.html">Support</a>
+      <div class="mobile-actions">
+        <a class="btn btn-primary" href="../index.php">Open app</a>
+        <a class="btn btn-secondary" href="support.html?type=demo">Request demo</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+
+    <!-- HERO -->
+    <section class="hero" aria-label="Hero">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="hero hero-glass" aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;"></div>
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-content">
+            <div class="eyebrow">
+              <span class="material-symbols-outlined">verified</span>
+              Martial Arts Academy SaaS
+            </div>
+            <h1>Run your academy with <span class="accent">total clarity</span></h1>
+            <p class="lede">OxyFit Manager is the all-in-one management platform for martial arts academies — students, attendance, fees, belt exams, ID cards and communications, all in one place.</p>
+            <div class="hero-actions">
+              <a href="demo.html" class="btn btn-primary btn-lg">
+                <span class="material-symbols-outlined">rocket_launch</span>Request a Free Demo
+              </a>
+              <a href="features.html" class="btn btn-secondary btn-lg">
+                <span class="material-symbols-outlined">verified_user</span>Explore Features
+              </a>
+            </div>
+            <ul class="hero-points">
+              <li><span class="material-symbols-outlined">check_circle</span>No setup fees</li>
+              <li><span class="material-symbols-outlined">check_circle</span>All features included</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Multi-branch ready</li>
+              <li><span class="material-symbols-outlined">check_circle</span>QR kiosk check-in</li>
+            </ul>
+          </div>
+          <div class="hero-visual">
+            <div class="hero-shot">
+              <div class="hero-shot-bar" aria-hidden="true">
+                <span></span><span></span><span></span>
+                <em>OxyFit Manager — Dashboard</em>
+              </div>
+              <img src="assets/gallery/dashboar.png" alt="OxyFit Manager dashboard screenshot" width="680" height="420" loading="eager">
+            </div>
+            <div class="hero-badge-card" aria-hidden="true">
+              <div class="badge-ico"><span class="material-symbols-outlined">groups</span></div>
+              <div>
+                <strong>Multi-role access control</strong>
+                <small>Admin · Manager · Receptionist · Member</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stat strip -->
+        <div class="stat-strip" aria-label="Key metrics">
+          <div class="stat">
+            <strong>6<span class="unit">+</span></strong>
+            <span>Role levels included</span>
+          </div>
+          <div class="stat">
+            <strong>9<span class="unit">+</span></strong>
+            <span>Management modules</span>
+          </div>
+          <div class="stat">
+            <strong>60<span class="unit">+</span></strong>
+            <span>Granular permissions</span>
+          </div>
+          <div class="stat">
+            <strong>₹2,999<span class="unit">/mo</span></strong>
+            <span>Starting price, all features</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURES OVERVIEW -->
+    <section class="section" aria-labelledby="features-heading">
+      <div class="container">
+        <div class="section-head center">
+          <div class="eyebrow"><span class="material-symbols-outlined">widgets</span>Everything you need</div>
+          <h2 id="features-heading">One platform, every module</h2>
+          <p class="section-sub">From the moment a student enquires to their belt promotions and renewals — OxyFit Manager handles it all without switching tools.</p>
+        </div>
+        <div class="grid grid-3">
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">school</span></div>
+            <h3>Student Management</h3>
+            <p>Maintain a live directory of students and candidates with belt rank, branch, fees and medical notes.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>Multi-branch directory</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Belt rank &amp; grading history</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Export &amp; bulk management</li>
+            </ul>
+            <a href="services.html#members" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">event_available</span></div>
+            <h3>Attendance &amp; Kiosk</h3>
+            <p>Console-based daily attendance or self-service QR kiosk check-in for members — no extra hardware needed.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>QR self-check-in kiosk</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Staff &amp; student attendance</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Correction &amp; approval workflow</li>
+            </ul>
+            <a href="services.html#attendance" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">account_balance_wallet</span></div>
+            <h3>Financial Management</h3>
+            <p>Collect fees, track expenses, manage vendors and maintain a full ledger across every branch.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>Fee collection &amp; recording</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Expense &amp; vendor tracking</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Branch-level reports &amp; export</li>
+            </ul>
+            <a href="services.html#finance" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">folder_copy</span></div>
+            <h3>Admission Applications</h3>
+            <p>Shareable public application links let prospects apply without installing anything — your team reviews and approves from the console.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>Custom public application links</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Review, approve or reject</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Auto notifications on status change</li>
+            </ul>
+            <a href="services.html#applications" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">military_tech</span></div>
+            <h3>Belt Exam Management</h3>
+            <p>Run the full belt exam cycle — from public registration to eligibility checks, promotions and automatic rank updates.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>Public exam registration portal</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Approve or reject promotions</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Auto rank update on approval</li>
+            </ul>
+            <a href="services.html#belt-exams" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+          <article class="card fade-up">
+            <div class="card-icon"><span class="material-symbols-outlined">badge</span></div>
+            <h3>ID Cards &amp; Verification</h3>
+            <p>Generate print-ready member ID cards with QR codes that link to public verification profiles — no login required for verifiers.</p>
+            <ul class="card-list">
+              <li><span class="material-symbols-outlined">check_circle</span>Print-ready ID card generation</li>
+              <li><span class="material-symbols-outlined">check_circle</span>QR-linked public verification</li>
+              <li><span class="material-symbols-outlined">check_circle</span>Batch export for bulk printing</li>
+            </ul>
+            <a href="services.html#idcards" class="card-link">Learn more <span class="material-symbols-outlined">arrow_forward</span></a>
+          </article>
+        </div>
+        <div style="text-align:center;margin-top:32px;">
+          <a href="services.html" class="btn btn-secondary btn-lg">View all 9 modules <span class="material-symbols-outlined">arrow_forward</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="section section-alt" aria-labelledby="how-heading">
+      <div class="container">
+        <div class="section-head center">
+          <div class="eyebrow"><span class="material-symbols-outlined">auto_awesome</span>Simple workflow</div>
+          <h2 id="how-heading">From enquiry to renewal — automated</h2>
+          <p class="section-sub">OxyFit Manager guides every step of the academy lifecycle, keeping your team focused on training, not paperwork.</p>
+        </div>
+        <div class="steps">
+          <div class="step fade-up">
+            <div class="step-num">1</div>
+            <h3>Prospect applies online</h3>
+            <p>Share a branded admission link. Prospects fill a form from any device — no account needed.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">2</div>
+            <h3>Team reviews &amp; approves</h3>
+            <p>Your admin or receptionist reviews the application, checks eligibility and approves or requests more info.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">3</div>
+            <h3>Member onboards &amp; attends</h3>
+            <p>Approved members get a QR ID card and check in daily at the kiosk. Attendance is recorded automatically.</p>
+          </div>
+          <div class="step fade-up">
+            <div class="step-num">4</div>
+            <h3>Fees, exams &amp; renewals</h3>
+            <p>Collect fees, track belt exam applications and manage renewals — all with automated reminders.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREENSHOT GALLERY TEASER -->
+    <section class="section" aria-labelledby="gallery-heading">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow"><span class="material-symbols-outlined">photo_library</span>Product screenshots</div>
+          <h2 id="gallery-heading">Built for real academy work</h2>
+          <p class="section-sub">Every module is designed for the actual workflow of a martial arts academy, not a generic CRM. See the difference.</p>
+        </div>
+        <div class="gallery-grid" id="home-gallery">
+          <button type="button" class="gallery-card" data-gallery-open="0" data-gallery-src="assets/gallery/dashboar.png" data-gallery-title="Dashboard Overview" data-gallery-desc="Role-specific home screen with KPIs, quick actions and live alerts.">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/dashboar.png" alt="OxyFit dashboard" loading="lazy" width="640" height="400">
+              <span class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span>
+            </div>
+            <div class="gallery-body">
+              <span class="gallery-tag"><span class="material-symbols-outlined">dashboard</span>Dashboard</span>
+              <h3>Role-based home view</h3>
+              <p>Every user sees KPIs, alerts and quick actions relevant to their role — from admin to receptionist.</p>
+            </div>
+          </button>
+          <button type="button" class="gallery-card" data-gallery-open="1" data-gallery-src="assets/gallery/member.png" data-gallery-title="Member Directory" data-gallery-desc="Live student and candidate directory with belt rank, branch and fee status.">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/member.png" alt="Member management" loading="lazy" width="640" height="400">
+              <span class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span>
+            </div>
+            <div class="gallery-body">
+              <span class="gallery-tag"><span class="material-symbols-outlined">school</span>Members</span>
+              <h3>Student directory</h3>
+              <p>Searchable, filterable live directory with belt level, branch, fee status and profile details.</p>
+            </div>
+          </button>
+          <button type="button" class="gallery-card" data-gallery-open="2" data-gallery-src="assets/gallery/financial.png" data-gallery-title="Financial Records" data-gallery-desc="Fee collection, expense tracking and financial ledger across branches.">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/financial.png" alt="Financial management" loading="lazy" width="640" height="400">
+              <span class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span>
+            </div>
+            <div class="gallery-body">
+              <span class="gallery-tag"><span class="material-symbols-outlined">account_balance_wallet</span>Finance</span>
+              <h3>Financial management</h3>
+              <p>Record fees, track expenses, manage the ledger and export reports — all in one screen.</p>
+            </div>
+          </button>
+          <button type="button" class="gallery-card" data-gallery-open="3" data-gallery-src="assets/gallery/reports.png" data-gallery-title="Reports & Analytics" data-gallery-desc="Financial and operational reports built from verified transaction data.">
+            <div class="gallery-thumb">
+              <img src="assets/gallery/reports.png" alt="Reports and analytics" loading="lazy" width="640" height="400">
+              <span class="gallery-zoom" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span>
+            </div>
+            <div class="gallery-body">
+              <span class="gallery-tag"><span class="material-symbols-outlined">analytics</span>Reports</span>
+              <h3>Reports &amp; insights</h3>
+              <p>Branch-level and cross-academy reports exportable by any authorised manager.</p>
+            </div>
+          </button>
+        </div>
+        <div style="text-align:center;margin-top:28px;">
+          <a href="demo.html" class="btn btn-secondary btn-lg">View full product tour <span class="material-symbols-outlined">arrow_forward</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROLES OVERVIEW -->
+    <section class="section section-dark" aria-labelledby="roles-heading">
+      <div class="container">
+        <div class="section-head center">
+          <div class="eyebrow" style="background:rgba(255,255,255,0.1);border-color:rgba(255,255,255,0.15);color:#fca5a5;">
+            <span class="material-symbols-outlined">groups</span>Role-based access
+          </div>
+          <h2 id="roles-heading">The right access for every team member</h2>
+          <p class="section-sub">Six role levels ensure each staff member sees only what they need — from the admin who configures everything, to the student who just tracks their own progress.</p>
+        </div>
+        <div class="role-grid">
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar red">AD</div>
+              <div><h3>Admin</h3></div>
+            </div>
+            <p>Full control over the academy, branches, staff, billing and all configuration.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">verified_user</span>Full access</span>
+          </div>
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar">GM</div>
+              <div><h3>Global Manager</h3></div>
+            </div>
+            <p>Multi-branch oversight across students, training, finance and support.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">public</span>Multi-branch</span>
+          </div>
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar slate">BM</div>
+              <div><h3>Branch Manager</h3></div>
+            </div>
+            <p>Single-branch operations — daily management, staff, finance and applications.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">store</span>Single branch</span>
+          </div>
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar green">RC</div>
+              <div><h3>Receptionist</h3></div>
+            </div>
+            <p>Front-desk tasks — admissions, attendance, fee collection and customer support.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">desk</span>Front desk</span>
+          </div>
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar" style="background:#7c3aed;">MB</div>
+              <div><h3>Member</h3></div>
+            </div>
+            <p>Self-service portal for membership details, fee payments and support tickets.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">person</span>Self-service</span>
+          </div>
+          <div class="role-card">
+            <div class="role-card-top">
+              <div class="role-avatar" style="background:#0369a1;">VO</div>
+              <div><h3>View Only</h3></div>
+            </div>
+            <p>Read-only access to review records and reports without changing data.</p>
+            <span class="role-tag"><span class="material-symbols-outlined">visibility</span>Read only</span>
+          </div>
+        </div>
+        <div style="text-align:center;margin-top:32px;">
+          <a href="features.html" class="btn btn-secondary" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border-color:rgba(255,255,255,0.2);">
+            <span class="material-symbols-outlined">table_chart</span>View full RBAC matrix
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRICING TEASER -->
+    <section class="section" aria-labelledby="pricing-heading">
+      <div class="container">
+        <div class="section-head center">
+          <div class="eyebrow"><span class="material-symbols-outlined">payments</span>Transparent pricing</div>
+          <h2 id="pricing-heading">All features, every plan</h2>
+          <p class="section-sub">Every subscription includes every module. The only difference is the billing duration — pay monthly for flexibility or save with a longer commitment.</p>
+        </div>
+        <div id="pricing-grid" class="pricing-grid">
+          <!-- Populated by site.js from data/pricing.json -->
+          <div class="price-fallback">Loading pricing…</div>
+        </div>
+        <div style="text-align:center;margin-top:28px;">
+          <a href="pricing.html" class="btn btn-secondary btn-lg">Compare all plans <span class="material-symbols-outlined">arrow_forward</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA BAND -->
+    <section class="section-tight" aria-labelledby="cta-heading">
+      <div class="container">
+        <div class="cta-band">
+          <div>
+            <h2 id="cta-heading">Ready to run your academy smarter?</h2>
+            <p>Request a free demo and see OxyFit Manager in action with your own data.</p>
+          </div>
+          <div class="cta-actions">
+            <a href="demo.html" class="btn btn-primary btn-lg">
+              <span class="material-symbols-outlined">rocket_launch</span>Request Free Demo
+            </a>
+            <a href="support.html" class="btn btn-secondary btn-lg">
+              <span class="material-symbols-outlined">chat</span>Talk to Sales
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer" role="contentinfo">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="assets/img/oxyfit-logo.png" alt="OxyFit Manager" data-pb-logo width="130" height="38">
+          <p>Complete management software for martial arts academies — admissions, attendance, billing, ID cards and more.</p>
+          <p class="footer-tagline">Built for dojos. Trusted by academies.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Platform</h4>
+          <ul>
+            <li><a href="features.html">Features &amp; Roles</a></li>
+            <li><a href="services.html">Modules</a></li>
+            <li><a href="demo.html">Product Tour</a></li>
+            <li><a href="pricing.html">Pricing</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Company</h4>
+          <ul>
+            <li><a href="about.html">About OxyFit</a></li>
+            <li><a href="support.html">Support &amp; Contact</a></li>
+            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="terms.html">Terms of Service</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Contact</h4>
+          <ul>
+            <li><a href="mailto:info@oxyfit.app">info@oxyfit.app</a></li>
+            <li><a href="tel:+917040925257">+91 70409 25257</a></li>
+            <li><span>OxyFit Manager v1.5</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-legal">OxyFit Manager is a fitness and martial arts academy management platform. Prices shown are exclusive of applicable GST. By using this website you agree to our <a href="terms.html">Terms of Service</a> and <a href="privacy.html">Privacy Policy</a>.</p>
+      <div class="footer-bottom">
+        <p>© <span data-year></span> OxyFit. All rights reserved.</p>
+        <div class="footer-links-inline">
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="support.html">Contact</a>
+          <a href="/">App Login <span class="material-symbols-outlined external-ico" aria-hidden="true">open_in_new</span></a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- FLOATING BUG REPORTER -->
+  <a href="support.html?type=technical#contact-form" class="bug-reporter" aria-label="Report a bug or issue">
+    <span class="material-symbols-outlined">bug_report</span>
+    <span class="bug-reporter-label">Report Bug</span>
+  </a>
+
+  <dialog id="gallery-dialog" class="lightbox" aria-label="Screenshot viewer">
+    <div class="lightbox-inner">
+      <div class="lightbox-media"><img id="lightbox-img" src="" alt="" loading="lazy"></div>
+      <div class="lightbox-bar">
+        <div class="lightbox-copy">
+          <strong id="lightbox-title"></strong>
+          <span id="lightbox-desc"></span>
+        </div>
+        <div class="lightbox-controls">
+          <button class="lightbox-btn" id="lb-prev" aria-label="Previous"><span class="material-symbols-outlined">arrow_back</span></button>
+          <span class="lightbox-count" id="lb-count"></span>
+          <button class="lightbox-btn" id="lb-next" aria-label="Next"><span class="material-symbols-outlined">arrow_forward</span></button>
+          <button class="lightbox-btn" id="lb-close" aria-label="Close viewer"><span class="material-symbols-outlined">close</span></button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>
