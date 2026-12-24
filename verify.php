@@ -116,7 +116,7 @@ $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
         document.getElementById('verify-rank').textContent = m.roleOrBelt || m.belt || 'Member';
         const branchText = m.branchName && m.branchCode && m.branchName !== m.branchCode
           ? m.branchName + ' (' + m.branchCode + ')'
-          : (m.branchName || m.branchId || 'HQ');
+          : (m.branchName || m.branchCode || m.branchId || m.defaultBranchId || '—');
         document.getElementById('verify-branch').textContent = branchText;
         if (m.idCardShowBranch === false) {
           document.getElementById('verify-branch-cell').classList.add('hidden');

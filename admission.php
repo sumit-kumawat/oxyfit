@@ -247,7 +247,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
               <label class="block text-xs font-bold text-slate-700 mb-1">Preferred Branch *</label>
               <select id="adm-branch" required
                 class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold focus:ring-2 focus:ring-red-600 focus:outline-none">
-                <option value="HQ">Main HQ Dojo (HQ)</option>
+                <option value="">Select branch</option>
               </select>
             </div>
           </div>
@@ -707,12 +707,16 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         }
         const branchSel = document.getElementById('adm-branch');
         if (branchSel && Array.isArray(data.branches) && data.branches.length > 0) {
-          branchSel.innerHTML = data.branches.map(b => {
+          const sorted = data.branches.slice().sort((a, b) => Number(b.isDefault || 0) - Number(a.isDefault || 0));
+          branchSel.innerHTML = sorted.map(b => {
             const code = escHtml(b.code || b.id);
             const name = escHtml(b.name);
             return `<option value="${code}">${name} (${code})</option>`;
           }).join('');
-          if (data.form && data.form.branchId) branchSel.value = data.form.branchId;
+          const preferred = (data.form && data.form.branchId)
+            || (sorted.find(b => Number(b.isDefault) === 1)?.code || sorted.find(b => Number(b.isDefault) === 1)?.id)
+            || (sorted[0].code || sorted[0].id);
+          if (preferred) branchSel.value = preferred;
         }
       } catch (e) {}
     }
@@ -853,7 +857,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         firstName,
         middleName,
         lastName,
-        branchId: document.getElementById('adm-branch')?.value || 'HQ',
+        branchId: document.getElementById('adm-branch')?.value || '',
         formSlug: dynamicFormSlug || '',
         gender: document.getElementById('adm-gender').value,
         dob: document.getElementById('adm-dob').value,
