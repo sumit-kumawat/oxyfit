@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Pricing', 'tagline' => '', 'description' => 'Transparent, India-first pricing for OxyFit Manager. Monthly, quarterly, half-yearly and yearly plans — all features included on every plan.']);
+oxyPublicHeader(['suffix' => 'Pricing', 'tagline' => '', 'description' => 'Transparent, India-first pricing for OxyFit. Monthly, quarterly, half-yearly and yearly plans — all features included on every plan.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -109,7 +109,7 @@ oxyPublicHeader(['suffix' => 'Pricing', 'tagline' => '', 'description' => 'Trans
           </details>
           <details>
             <summary>How many branches can I add? <span class="material-symbols-outlined">expand_more</span></summary>
-            <p>OxyFit Manager supports multi-branch operations out of the box. Contact us to discuss your specific branch configuration requirements during the demo or onboarding process.</p>
+            <p>OxyFit supports multi-branch operations out of the box. Contact us to discuss your specific branch configuration requirements during the demo or onboarding process.</p>
           </details>
           <details>
             <summary>Can I change my plan later? <span class="material-symbols-outlined">expand_more</span></summary>

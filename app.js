@@ -1,5 +1,5 @@
 /**
- * OxyFit Manager - Education & Institution SaaS Management Controller
+ * OxyFit - Education & Institution SaaS Management Controller
  * Complete Multi-Tenant, Multi-Branch, RBAC, Financial Ledger, Comms & Audit Engine
  */
 
@@ -801,15 +801,15 @@ window.syncLogoDisplayMode = function (area, checkbox) {
 
 function applyLiveLogoDisplayClasses() {
   const loginFull = document.getElementById('cfg-login-logo-full')?.checked
-    || (appState.config && appState.config.loginLogoIconOnly === false && appState.config.loginLogoFull !== false && !brandBoolSafe('loginLogoIconOnly', false));
+    || (appState.config && appState.config.loginLogoIconOnly === false && appState.config.loginLogoFull !== false && !brandBoolSafe('loginLogoIconOnly', true));
   const loginIconOnly = document.getElementById('cfg-login-logo-icon-only')?.checked
-    || brandBoolSafe('loginLogoIconOnly', false);
+    || brandBoolSafe('loginLogoIconOnly', true);
   const box = document.getElementById('login-logo-box');
   if (box) {
     box.classList.toggle('logo-display-full', !loginIconOnly);
     box.classList.toggle('logo-display-icon', !!loginIconOnly);
   }
-  const sideIconOnly = brandBoolSafe('sidebarLogoIconOnly', false)
+  const sideIconOnly = brandBoolSafe('sidebarLogoIconOnly', true)
     || !!document.getElementById('cfg-sidebar-logo-icon-only')?.checked;
   const sideBox = document.getElementById('sidebar-logo-box');
   if (sideBox) {
@@ -968,14 +968,14 @@ const OPS_TAB_PERMISSION_MAP = {
 
 // Role-default fallback when a user has no granular permission payload yet (e.g. fresh install / legacy session).
 const OPS_ROLE_DEFAULT_TABS = {
-  global_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
-  branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
-  receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'financials', 'expenses', 'schedule', 'support'],
-  instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'schedule', 'support'],
-  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'enquiries', 'schedule', 'support']
+  global_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  branch_manager: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'enquiries', 'financials', 'expenses', 'branches', 'schedule', 'support', 'manager-users'],
+  receptionist: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'enquiries', 'financials', 'expenses', 'schedule', 'support'],
+  instructor: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'enquiries', 'schedule', 'support'],
+  viewer: ['dashboard', 'directory', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'enquiries', 'schedule', 'support']
 };
 
-const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'enquiries', 'attendance', 'staff-attendance', 'kiosk', 'idcards', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
+const OPS_TAB_PRIORITY = ['dashboard', 'directory', 'enquiries', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'financials', 'expenses', 'schedule', 'branches', 'support', 'manager-users'];
 
 /** Resolve configurable industry terminology (Member / Trainer / Branch / etc.). */
 function tTerm(key, fallback = '') {
@@ -1018,7 +1018,7 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     if (tabId === 'admin-dashboard' || tabId === 'enquiries') return true;
     if (tabId === 'admin-settings') {
       // Core Branding & Config is ROOT-only. Tenant Admin uses Bank/UPI and gateway sections for payments.
-      const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
+      const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'tax', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -1095,7 +1095,7 @@ function populateContextSwitchers() {
   const branchOptsHtml = `<option value="all">All Branches</option>` + branchOptionsFromList(permittedBranches);
   const branchRequiredHtml = `<option value="">-- Choose ${escHtml(tTerm('branch', 'Branch'))} --</option>` + branchOptionsFromList(permittedBranches);
 
-  ['dir-branch-filter', 'attendance-branch-filter', 'idcards-branch-filter', 'expense-branch-filter', 'staff-branch-filter', 'schedule-branch-filter', 'wa-bulk-branch'].forEach(id => {
+  ['dir-branch-filter', 'attendance-branch-filter', 'expense-branch-filter', 'staff-branch-filter', 'schedule-branch-filter', 'wa-bulk-branch'].forEach(id => {
     const el = document.getElementById(id);
     if (el) {
       const cur = el.value;
@@ -1507,7 +1507,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     html += fMatches.map(f => `
       <div onclick="selectSearchInvoice('${escHtml(f.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex justify-between">
         <div><strong class="font-mono text-red-600">${escHtml(f.invoiceId || f.id)}</strong> • ${escHtml(f.studentName)}</div>
-        <strong class="text-emerald-700">₹${Number(f.finalPaid || f.amount || 0).toLocaleString('en-IN')}</strong>
+        <strong class="text-emerald-700">${formatMoney(Number(f.finalPaid || f.amount || 0))}</strong>
       </div>
     `).join('') + `</div>`;
   }
@@ -2760,11 +2760,11 @@ function formatVersionLabel(v) {
 
 function updateDynamicBrandingUI() {
   const cfg = appState.config;
-  const title = cfg.appTitle || 'OxyFit Manager';
-  const subtitle = cfg.appSubtitle || 'Where Champions Are Made';
+  const title = cfg.appTitle || 'OxyFit';
+  const subtitle = cfg.appSubtitle || '';
   const version = formatVersionLabel(cfg.appVersion || (window.activeServerVersion ? 'v' + window.activeServerVersion : ''));
   const logo = cfg.logoUrl || DEFAULT_LOGO;
-  const appIcon = cfg.appIcon || logo;
+  const appIcon = cfg.appIcon || cfg.faviconUrl || DEFAULT_LOGO;
   const footerText = cfg.footerText || subtitle;
   const footerLink = cfg.footerLink || '';
   const legalContent = cfg.legalContent || '';
@@ -2781,8 +2781,8 @@ function updateDynamicBrandingUI() {
   };
   const sidebarShowLogo = brandBool('sidebarShowLogo', true);
   const sidebarShowTitle = brandBool('sidebarShowTitle', true);
-  const sidebarShowSubtitle = brandBool('sidebarShowSubtitle', true);
-  const sidebarLogoIconOnly = brandBool('sidebarLogoIconOnly', false);
+  const sidebarShowSubtitle = brandBool('sidebarShowSubtitle', false);
+  const sidebarLogoIconOnly = brandBool('sidebarLogoIconOnly', true);
   const sidebarLogo = cfg.sidebarLogoUrl || (sidebarLogoIconOnly ? appIcon : logo);
   const sidebarTitle = cfg.sidebarTitle || title;
   const sidebarSubtitle = cfg.sidebarSubtitle || footerText;
@@ -2790,13 +2790,13 @@ function updateDynamicBrandingUI() {
   const loginShowTitle = brandBool('loginShowTitle', true);
   const loginShowSubtitle = brandBool('loginShowSubtitle', true);
   const loginShowVersion = brandBool('loginShowVersion', true);
-  const loginLogoIconOnly = brandBool('loginLogoIconOnly', false);
+  const loginLogoIconOnly = brandBool('loginLogoIconOnly', true);
   const loginLogo = cfg.loginLogoUrl || (loginLogoIconOnly ? appIcon : logo);
   const loginTitle = cfg.loginTitle || title;
   const loginSubtitle = cfg.loginSubtitle || subtitle;
   const mobileShowLogo = brandBool('mobileShowLogo', true);
   const mobileShowTitle = brandBool('mobileShowTitle', true);
-  const mobileLogoIconOnly = brandBool('mobileLogoIconOnly', false);
+  const mobileLogoIconOnly = brandBool('mobileLogoIconOnly', true);
   const mobileLogo = cfg.mobileLogoUrl || (mobileLogoIconOnly ? appIcon : logo);
   const mobileTitle = cfg.mobileTitle || title;
   const idCardShowLogo = brandBool('idCardShowLogo', true);
@@ -2810,11 +2810,11 @@ function updateDynamicBrandingUI() {
     if (showCls) el.classList.toggle(showCls, show);
   };
 
-  document.title = `${title} - ${subtitle} (${version})`;
+  document.title = subtitle ? `${title} - ${subtitle}` : title;
   const htmlTitleEl = document.getElementById('html-title');
   if (htmlTitleEl) htmlTitleEl.textContent = `${title} — Portal`;
   const metaDesc = document.querySelector('meta[name="description"]');
-  if (metaDesc) metaDesc.setAttribute('content', `${title} — ${subtitle}`);
+  if (metaDesc) metaDesc.setAttribute('content', subtitle ? `${title} — ${subtitle}` : title);
   const themeColor = document.querySelector('meta[name="theme-color"]');
   if (themeColor && cfg.primaryColor) themeColor.setAttribute('content', cfg.primaryColor);
 
@@ -2930,9 +2930,9 @@ function updateDynamicBrandingUI() {
   if (cfgForm && !cfgFormDirty) {
     setChkDef('cfg-sidebar-show-logo', 'sidebarShowLogo', true);
     setChkDef('cfg-sidebar-show-title', 'sidebarShowTitle', true);
-    setChkDef('cfg-sidebar-show-subtitle', 'sidebarShowSubtitle', true);
-    setChkDef('cfg-sidebar-logo-icon-only', 'sidebarLogoIconOnly', false);
-    setChk('cfg-sidebar-logo-full', !brandBool('sidebarLogoIconOnly', false));
+    setChkDef('cfg-sidebar-show-subtitle', 'sidebarShowSubtitle', false);
+    setChkDef('cfg-sidebar-logo-icon-only', 'sidebarLogoIconOnly', true);
+    setChk('cfg-sidebar-logo-full', !brandBool('sidebarLogoIconOnly', true));
     setV('cfg-sidebar-logo-url', cfg.sidebarLogoUrl || '');
     setV('cfg-sidebar-title', cfg.sidebarTitle || '');
     setV('cfg-sidebar-subtitle', cfg.sidebarSubtitle || '');
@@ -2940,15 +2940,15 @@ function updateDynamicBrandingUI() {
     setChkDef('cfg-login-show-title', 'loginShowTitle', true);
     setChkDef('cfg-login-show-subtitle', 'loginShowSubtitle', true);
     setChkDef('cfg-login-show-version', 'loginShowVersion', true);
-    setChkDef('cfg-login-logo-icon-only', 'loginLogoIconOnly', false);
-    setChk('cfg-login-logo-full', !brandBool('loginLogoIconOnly', false));
+    setChkDef('cfg-login-logo-icon-only', 'loginLogoIconOnly', true);
+    setChk('cfg-login-logo-full', !brandBool('loginLogoIconOnly', true));
     setV('cfg-login-logo-url', cfg.loginLogoUrl || '');
     setV('cfg-login-title', cfg.loginTitle || '');
     setV('cfg-login-subtitle', cfg.loginSubtitle || '');
     setChkDef('cfg-mobile-show-logo', 'mobileShowLogo', true);
     setChkDef('cfg-mobile-show-title', 'mobileShowTitle', true);
-    setChkDef('cfg-mobile-logo-icon-only', 'mobileLogoIconOnly', false);
-    setChk('cfg-mobile-logo-full', !brandBool('mobileLogoIconOnly', false));
+    setChkDef('cfg-mobile-logo-icon-only', 'mobileLogoIconOnly', true);
+    setChk('cfg-mobile-logo-full', !brandBool('mobileLogoIconOnly', true));
     setV('cfg-mobile-logo-url', cfg.mobileLogoUrl || '');
     setV('cfg-mobile-title', cfg.mobileTitle || '');
     setChkDef('cfg-idcard-show-logo', 'idCardShowLogo', true);
@@ -2969,13 +2969,13 @@ function updateDynamicBrandingUI() {
       if (!v) return '';
       return demos.some(d => v.toLowerCase() === String(d).toLowerCase()) ? '' : v;
     };
-    setV('cfg-app-title', blankIfDemo(title, ['OxyFit Manager', 'OxyFit']));
+    setV('cfg-app-title', blankIfDemo(title, ['OxyFit', 'OxyFit']));
     setV('cfg-app-subtitle', blankIfDemo(subtitle, ['Where Champions Are Made']));
     setV('cfg-app-version', version);
     setV('cfg-logo-url', blankIfDemo(logo, ['assets/oxyfit-logo.png']));
     setV('cfg-favicon-url', blankIfDemo(cfg.faviconUrl, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-app-icon', blankIfDemo(cfg.appIcon, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
-    setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit Manager']));
+    setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit']));
     setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app']));
     setV('cfg-support-url', cfg.supportUrl || '');
     setV('cfg-privacy-url', cfg.privacyUrl || '');
@@ -2985,7 +2985,7 @@ function updateDynamicBrandingUI() {
     setV('cfg-contact-phone', cfg.contactPhone || '');
     setV('cfg-contact-email', cfg.contactEmail || '');
     setV('cfg-primary-color', cfg.primaryColor || '#d90429');
-    setV('cfg-receipt-header', blankIfDemo(cfg.receiptHeader, ['OXYFIT', 'OxyFit Manager', subtitle, title]));
+    setV('cfg-receipt-header', blankIfDemo(cfg.receiptHeader, ['OXYFIT', 'OxyFit', subtitle, title]));
     setV('cfg-wa-signature', blankIfDemo(cfg.whatsappSignature, [subtitle, title, 'Where Champions Are Made']));
   }
   // Dedicated OIDC / Google Sign-In panel (separate from Branding), own dirty guard.
@@ -3278,6 +3278,8 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'users') renderAdminUsersTable();
   if (secName === 'approvals') loadMemberApprovalsSection();
   if (secName === 'payments') loadAdminPaymentGateway();
+  if (secName === 'tax') loadTaxSettings();
+  if (secName === 'plans') loadPlanFees();
   if (secName === 'bank') loadTenantBankDetails();
   if (secName === 'orders') loadAdminPaymentOrders();
   if (secName === 'support') loadSupportTickets('admin');
@@ -3349,7 +3351,6 @@ async function renderAllViews() {
   if (canUserAccessModule('rbac', 'manage')) {
     safe(renderRbacPolicyMatrix);
   }
-  try { await renderIDCards(); } catch (e) {}
 }
 
 // ==========================================
@@ -3382,18 +3383,18 @@ function renderAdminDashboard() {
     setT('adm-kpi-staff-sub', `${ov.activeStaff || 0} Active Staff`);
     setT('adm-kpi-attendance-rate', `${ov.attendanceRate || 0}%`);
     setT('adm-kpi-attendance-sub', `${ov.presentToday || 0} Present Today`);
-    setT('adm-kpi-total-revenue', `₹${Number(ov.totalRevenue || 0).toLocaleString('en-IN')}`);
-    setT('adm-kpi-revenue-sub', `Today ₹${Number(ov.revenueToday || 0).toLocaleString('en-IN')} • This month ₹${Number(ov.revenueThisMonth || 0).toLocaleString('en-IN')}`);
-    setT('adm-kpi-total-expenses', `₹${Number(ov.totalExpenses || 0).toLocaleString('en-IN')}`);
-    setT('adm-kpi-outstanding-dues', `₹${Number(ov.outstandingDues || 0).toLocaleString('en-IN')}`);
+    setT('adm-kpi-total-revenue', `${formatMoney(Number(ov.totalRevenue || 0))}`);
+    setT('adm-kpi-revenue-sub', `Today ${formatMoney(Number(ov.revenueToday || 0))} • This month ${formatMoney(Number(ov.revenueThisMonth || 0))}`);
+    setT('adm-kpi-total-expenses', `${formatMoney(Number(ov.totalExpenses || 0))}`);
+    setT('adm-kpi-outstanding-dues', `${formatMoney(Number(ov.outstandingDues || 0))}`);
     setT('adm-kpi-dues-sub', `${ov.dueStudents || 0} Due • ${ov.upcomingStudents || 0} Upcoming • ${ov.advanceStudents || 0} Advance`);
-    setT('adm-fin-upcoming', `₹${Number(ov.upcomingExpected || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-upcoming', `${formatMoney(Number(ov.upcomingExpected || 0))}`);
     setT('adm-fin-upcoming-sub', `${ov.upcomingStudents || 0} upcoming admission${(ov.upcomingStudents || 0) === 1 ? '' : 's'}`);
-    setT('adm-fin-advance', `₹${Number(ov.totalAdvance || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-advance', `${formatMoney(Number(ov.totalAdvance || 0))}`);
     setT('adm-fin-advance-sub', `${ov.advanceStudents || 0} student${(ov.advanceStudents || 0) === 1 ? '' : 's'} in advance`);
-    setT('adm-fin-due', `₹${Number(ov.outstandingDues || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-due', `${formatMoney(Number(ov.outstandingDues || 0))}`);
     setT('adm-fin-due-sub', `${ov.dueStudents || 0} student${(ov.dueStudents || 0) === 1 ? '' : 's'} due`);
-    setT('adm-fin-paid', `₹${Number(ov.totalRevenue || 0).toLocaleString('en-IN')}`);
+    setT('adm-fin-paid', `${formatMoney(Number(ov.totalRevenue || 0))}`);
     setT('adm-fin-paid-sub', `${ov.paidStudents || 0} fully paid student${(ov.paidStudents || 0) === 1 ? '' : 's'}`);
   } else {
     const students = appState.students || [];
@@ -3425,18 +3426,18 @@ function renderAdminDashboard() {
     setT('adm-kpi-staff-sub', `${users.filter(u => u.status !== 'disabled').length} Active Staff`);
     setT('adm-kpi-attendance-rate', `${attRate}%`);
     setT('adm-kpi-attendance-sub', `${presentToday} Present Today`);
-    setT('adm-kpi-total-revenue', `₹${revTotal.toLocaleString('en-IN')}`);
-    setT('adm-kpi-revenue-sub', `Today ₹${todayRev.toLocaleString('en-IN')} • This month ₹${monthRev.toLocaleString('en-IN')}`);
-    setT('adm-kpi-total-expenses', `₹${(expTotal + salTotal).toLocaleString('en-IN')}`);
-    setT('adm-kpi-outstanding-dues', `₹${outstandingDues.toLocaleString('en-IN')}`);
+    setT('adm-kpi-total-revenue', `${formatMoney(revTotal)}`);
+    setT('adm-kpi-revenue-sub', `Today ${formatMoney(todayRev)} • This month ${formatMoney(monthRev)}`);
+    setT('adm-kpi-total-expenses', `${formatMoney((expTotal + salTotal))}`);
+    setT('adm-kpi-outstanding-dues', `${formatMoney(outstandingDues)}`);
     setT('adm-kpi-dues-sub', `${dueStudents} Due • ${upcomingStudents} Upcoming • ${advanceStudents} Advance`);
-    setT('adm-fin-upcoming', `₹${upcomingExpected.toLocaleString('en-IN')}`);
+    setT('adm-fin-upcoming', `${formatMoney(upcomingExpected)}`);
     setT('adm-fin-upcoming-sub', `${upcomingStudents} upcoming admission${upcomingStudents === 1 ? '' : 's'}`);
-    setT('adm-fin-advance', `₹${totalAdvance.toLocaleString('en-IN')}`);
+    setT('adm-fin-advance', `${formatMoney(totalAdvance)}`);
     setT('adm-fin-advance-sub', `${advanceStudents} student${advanceStudents === 1 ? '' : 's'} in advance`);
-    setT('adm-fin-due', `₹${outstandingDues.toLocaleString('en-IN')}`);
+    setT('adm-fin-due', `${formatMoney(outstandingDues)}`);
     setT('adm-fin-due-sub', `${dueStudents} student${dueStudents === 1 ? '' : 's'} due`);
-    setT('adm-fin-paid', `₹${revTotal.toLocaleString('en-IN')}`);
+    setT('adm-fin-paid', `${formatMoney(revTotal)}`);
     setT('adm-fin-paid-sub', `${paidStudents} fully paid student${paidStudents === 1 ? '' : 's'}`);
   }
 
@@ -3492,7 +3493,7 @@ function renderAdminFinanceHistory() {
       <td class="px-3 py-2 text-slate-600">${escHtml(String(f.category || f.feeType || 'Fee'))}</td>
       <td class="px-3 py-2 text-slate-600">${escHtml(String(f.paymentMethod || '—'))}</td>
       <td class="px-3 py-2 text-slate-500 font-mono text-[10px]">${escHtml(String(f.transactionRef || f.invoiceId || '—'))}</td>
-      <td class="px-3 py-2 text-right font-semibold text-slate-800">₹${amt.toLocaleString('en-IN')}</td>
+      <td class="px-3 py-2 text-right font-semibold text-slate-800">${formatMoney(amt)}</td>
       <td class="px-3 py-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}">${escHtml(st ? st.charAt(0).toUpperCase() + st.slice(1) : 'Paid')}</span></td>
     </tr>`;
   }).join('');
@@ -3526,7 +3527,7 @@ function renderDashboard() {
     const totalRev = ovDash && typeof ovDash.revenueThisMonth === 'number'
       ? ovDash.revenueThisMonth
       : verifiedFinDash.filter(f => String(f.date || '').startsWith(monthKey)).reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-    setT('stat-monthly-revenue', `₹${totalRev.toLocaleString('en-IN')}`);
+    setT('stat-monthly-revenue', `${formatMoney(totalRev)}`);
   } else {
     setT('stat-monthly-revenue', '—');
   }
@@ -3536,7 +3537,7 @@ function renderDashboard() {
     const st = getStudentFeeStatus(s);
     if (st.key === 'due') totalDues += st.dueAmount;
   });
-  setT('stat-total-dues-display', `₹${totalDues.toLocaleString('en-IN')}`);
+  setT('stat-total-dues-display', `${formatMoney(totalDues)}`);
 }
 
 // ==========================================
@@ -3616,7 +3617,7 @@ function getStudentFeeStatus(student) {
 
 function renderFeeStatusBadge(student) {
   const st = getStudentFeeStatus(student);
-  return `<span class="status-badge ${st.badgeClass} text-[10px]" title="Admission date: ${escHtml(st.admissionDate)} • Expected ₹${Number(st.expected).toLocaleString('en-IN')} • Paid ₹${Number(st.paid).toLocaleString('en-IN')}">${escHtml(st.label)}</span>`;
+  return `<span class="status-badge ${st.badgeClass} text-[10px]" title="Admission date: ${escHtml(st.admissionDate)} • Expected ${formatMoney(Number(st.expected))} • Paid ${formatMoney(Number(st.paid))}">${escHtml(st.label)}</span>`;
 }
 
 function getStudentAttendanceStatus(student, dateStr) {
@@ -4314,9 +4315,9 @@ window.openStudentDetailsModal = async function (studentIdStr) {
   const sdFeeBadge = document.getElementById('sd-fee-status-badge');
   if (sdFeeBadge) { sdFeeBadge.textContent = sdFeeSt.label; sdFeeBadge.className = `status-badge ${sdFeeSt.badgeClass} text-[10px]`; }
   const sdNote = document.getElementById('sd-fee-status-note');
-  if (sdNote) sdNote.textContent = sdFeeSt.key === 'upcoming' ? `Upcoming admission (${sdFeeSt.admissionDate}) — no dues yet` : sdFeeSt.key === 'due' ? `Pending dues: ₹${sdFeeSt.dueAmount.toLocaleString('en-IN')}` : sdFeeSt.key === 'advance' ? `Advance balance: ₹${sdFeeSt.advanceAmount.toLocaleString('en-IN')}` : 'All dues cleared';
+  if (sdNote) sdNote.textContent = sdFeeSt.key === 'upcoming' ? `Upcoming admission (${sdFeeSt.admissionDate}) — no dues yet` : sdFeeSt.key === 'due' ? `Pending dues: ${formatMoney(sdFeeSt.dueAmount)}` : sdFeeSt.key === 'advance' ? `Advance balance: ${formatMoney(sdFeeSt.advanceAmount)}` : 'All dues cleared';
   const sdDueEl = document.getElementById('sd-fee-due');
-  if (sdDueEl) sdDueEl.textContent = `₹${Number(sdFeeSt.key === 'due' ? sdFeeSt.dueAmount : 0).toLocaleString('en-IN')}`;
+  if (sdDueEl) sdDueEl.textContent = `${formatMoney(Number(sdFeeSt.key === 'due' ? sdFeeSt.dueAmount : 0))}`;
   document.getElementById('sd-account-status').textContent = isInactive ? 'INACTIVE' : 'ACTIVE';
   document.getElementById('sd-contact-name').textContent = student.contactName || student.parentName || student.name;
   document.getElementById('sd-phone').textContent = student.contactPhone || student.phone || 'N/A';
@@ -4326,10 +4327,10 @@ window.openStudentDetailsModal = async function (studentIdStr) {
   document.getElementById('sd-emerg-phone').textContent = student.emergPhone || 'N/A';
 
   document.getElementById('sd-tab-btn-fees')?.classList.toggle('hidden', !canUserAccessModule('financials', 'view'));
-  document.getElementById('sd-plan-fee').textContent = `₹${Number(student.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`;
+  document.getElementById('sd-plan-fee').textContent = formatMoney(Number(student.monthlyFee || orgMonthlyFee()));
   const sInvoices = (appState.financials || []).filter(f => String(f.studentId) === String(student.studentId));
   const totalPaid = sInvoices.reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
-  document.getElementById('sd-total-paid').textContent = `₹${totalPaid.toLocaleString('en-IN')}`;
+  document.getElementById('sd-total-paid').textContent = formatMoney(totalPaid);
 
   const invBody = document.getElementById('sd-invoices-list');
   if (invBody) {
@@ -4337,9 +4338,9 @@ window.openStudentDetailsModal = async function (studentIdStr) {
       sInvoices.map(inv => `
         <tr>
           <td class="py-2.5 px-4 font-mono font-bold text-red-600">${escHtml(inv.invoiceId || inv.id)}</td>
-          <td class="py-2.5 px-4">${escHtml(inv.date || inv.dueDate || '')}</td>
+          <td class="py-2.5 px-4">${escHtml(formatDate(inv.date || inv.dueDate))}</td>
           <td class="py-2.5 px-4">${escHtml(inv.paymentMethod)}</td>
-          <td class="py-2.5 px-4 font-bold text-emerald-700">₹${Number(inv.finalPaid ?? inv.amount).toLocaleString('en-IN')}</td>
+          <td class="py-2.5 px-4 font-bold text-emerald-700">${escHtml(formatMoney(Number(inv.finalPaid ?? inv.amount ?? 0)))}</td>
           <td class="py-2.5 px-4 text-right"><button onclick="openReceiptModal('${escHtml(inv.id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Receipt</button></td>
         </tr>
       `).join('');
@@ -4348,17 +4349,15 @@ window.openStudentDetailsModal = async function (studentIdStr) {
   const qr = await generateStudentQRCodeBase64(student.studentId);
   const cardMount = document.getElementById('sd-idcard-mount');
   if (cardMount) {
-    cardMount.innerHTML = buildDigitalIdCardHtml({
-      recordId: student.id,
-      cardType: 'student',
-      code: student.studentId,
-      name: student.name,
-      avatar: student.avatar || DEFAULT_AVATAR,
-      badgeHtml: `<span class="belt-badge ${getBeltClass(student.belt)}">${escHtml(student.belt)}</span>`,
-      branchId: student.branchId || oxyfitDefaultBranchId(),
-      institutionId: student.institutionId || appState.activeInstitutionId,
-      qrSrc: qr
-    });
+    const cardItem = canUserAccessModule('idcards', 'view') ? getIdCardEntry(student.id, 'student') : null;
+    cardMount.innerHTML = cardItem ? `
+      <div class="flex flex-col items-center gap-3">
+        <div class="max-w-full overflow-hidden">${buildIdCardFace(cardItem, qr)}</div>
+        <div class="flex flex-wrap justify-center gap-2 text-xs font-semibold">
+          <button type="button" onclick="downloadIDCardPNG('${escHtmlJs(student.id)}','student')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">download</span>Download</button>
+          <button type="button" onclick="openIdCardQuickView('${escHtmlJs(student.id)}','student')" class="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">print</span>Print / Share</button>
+        </div>
+      </div>` : '';
   }
 
   const sAtt = (appState.attendance || []).filter(a => String(a.studentId) === String(student.studentId));
@@ -4496,7 +4495,7 @@ function getInstitutionBranding(institutionId, branchId) {
   };
   const inst = (appState.institutions || []).find(i => i.id === institutionId);
   const br = findBranchRecord(branchId);
-  const coreTitle = cfg.appTitle || 'OxyFit Manager';
+  const coreTitle = cfg.appTitle || 'OxyFit';
   const appIcon = cfg.appIcon || cfg.faviconUrl || cfg.logoUrl || DEFAULT_INSTITUTE_LOGO;
   const idCardLogoIconOnly = b('idCardLogoIconOnly', false);
   const logoUrl = appIcon;
@@ -4528,223 +4527,113 @@ function getBranchLabel(branchId) {
   return br && br.name ? `${br.name} (${br.code || code})` : code;
 }
 
-function buildDigitalIdCardHtml({ recordId, cardType, code, name, avatar, badgeHtml, branchId, institutionId, qrSrc }) {
-  const inst = getInstitutionBranding(institutionId, branchId);
-  const typeLabel = cardType === 'staff' ? 'Authorized Staff ID' : 'Athlete Member ID';
-  const verifyHref = buildVerifyUrl(code);
-  const contactLines = [];
-  if (inst.showContact) {
-    if (inst.branchAddress) contactLines.push(`<div class="truncate">${escHtml(inst.branchAddress)}</div>`);
-    if (inst.contactPhone) contactLines.push(`<div class="truncate">${escHtml(inst.contactPhone)}</div>`);
-    if (inst.contactEmail) contactLines.push(`<div class="truncate">${escHtml(inst.contactEmail)}</div>`);
+function getIdCardEntry(recordId, cardType = 'student') {
+  if (recordId === 'self') return appState.memberIdCardItem || null;
+  if (cardType === 'staff') {
+    const u = (appState.users || []).find(x => String(x.id) === String(recordId) || String(x.staffId || x.username) === String(recordId));
+    if (!u) return null;
+    return {
+      recordId: u.id, cardType: 'staff', code: u.staffId || u.username, name: u.name,
+      avatar: u.avatar || DEFAULT_AVATAR, subtitle: u.designation || roleDisplayLabel(u.role),
+      branchId: u.branchId || oxyfitDefaultBranchId(), institutionId: u.institutionId || appState.activeInstitutionId,
+      since: u.joiningDate || u.createdAt || ''
+    };
   }
-  const qrBlock = inst.showQr ? `
-    <div class="shrink-0 bg-white border border-slate-300 shadow-xs" style="padding:8px;background:#ffffff;border-radius:8px;line-height:0;">
-      <img src="${escHtml(qrSrc)}" alt="Verify QR" style="width:144px;height:144px;aspect-ratio:1/1;object-fit:contain;display:block;border-radius:0 !important;background:#ffffff;image-rendering:pixelated;"/>
-    </div>` : '';
-  return `
-    <div class="oxyfit-idcard-light no-glass p-5 bg-white w-full max-w-md flex flex-col justify-between space-y-4" style="background:#ffffff;">
-      <div class="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          ${inst.showLogo ? `<img src="${escHtml(inst.logo)}" class="w-10 h-10 object-contain rounded-[12px] border border-slate-100 bg-white shrink-0" alt=""/>` : ''}
-          <div class="min-w-0">
-            ${inst.showTitle ? `<div class="text-xs font-bold uppercase text-slate-900 truncate">${escHtml(inst.name)}</div>` : ''}
-            <div class="text-[10px] text-slate-500 font-medium">${escHtml(typeLabel)}</div>
-          </div>
-        </div>
-        <button onclick="downloadIDCardPNG('${escHtml(recordId)}','${escHtml(cardType)}')" class="px-2.5 py-1 text-white text-[11px] font-medium rounded-[12px] shrink-0 hover:opacity-90 transition inline-flex items-center gap-1" style="background:${escHtml(inst.accentColor)};" title="Download ID Card">
-          <span class="material-symbols-outlined text-xs">download</span>
-          <span>Download</span>
-        </button>
-      </div>
-      <div class="flex items-center gap-3">
-        <img src="${escHtml(avatar || DEFAULT_AVATAR)}" class="w-16 h-16 rounded-[12px] object-cover border border-slate-200 bg-slate-50 shrink-0" alt=""/>
-        <div class="min-w-0">
-          <h3 class="font-semibold text-sm text-slate-900 truncate">${escHtml(name)}</h3>
-          <div class="font-mono text-xs font-semibold" style="color:${escHtml(inst.accentColor)};">${escHtml(code)}</div>
-          <div class="mt-1">${badgeHtml}</div>
-        </div>
-      </div>
-      <div class="pt-3 border-t border-dashed border-slate-200 flex items-end justify-between gap-3">
-        <div class="text-[10px] text-slate-500 space-y-0.5 min-w-0 flex-1">
-          ${inst.showBranch ? `<div>Branch: <strong class="text-slate-700">${escHtml(inst.branchName ? `${inst.branchName} (${inst.branchCode})` : inst.branchCode)}</strong></div>` : ''}
-          ${contactLines.length ? `<div class="space-y-0.5">${contactLines.join('')}</div>` : ''}
-          <div class="flex flex-wrap items-center gap-2 pt-0.5">
-            <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline font-medium inline-block">Verify Profile &rarr;</a>
-            <button type="button" onclick="copyVerifyLink('${escHtml(code)}')" class="text-slate-500 hover:text-slate-800 underline font-medium inline-flex items-center gap-0.5" title="Copy verification link"><span class="material-symbols-outlined text-[11px]">content_copy</span><span>Copy Link</span></button>
-          </div>
-          ${inst.showQr ? `<div class="text-[9px] text-slate-400 italic">${escHtml(inst.footerNote)}</div>` : ''}
-        </div>
-        ${qrBlock}
-      </div>
-    </div>
-  `;
+  const st = (appState.students || []).find(x => String(x.id) === String(recordId) || String(x.studentId) === String(recordId));
+  if (!st) return null;
+  return {
+    recordId: st.id, cardType: 'student', code: st.studentId, name: st.name,
+    avatar: st.avatar || DEFAULT_AVATAR, subtitle: st.belt || tTerm('member', 'Member'),
+    branchId: st.branchId || oxyfitDefaultBranchId(), institutionId: st.institutionId || appState.activeInstitutionId,
+    since: st.joinDate || st.admissionDate || ''
+  };
 }
 
-function collectIdCardEntries() {
-  const q = (document.getElementById('idcards-search-input')?.value || '').toLowerCase().trim();
-  const br = document.getElementById('idcards-branch-filter')?.value || 'all';
-  const typeFilter = document.getElementById('idcards-type-filter')?.value || 'all';
-  const entries = [];
-  if (typeFilter === 'all' || typeFilter === 'student') {
-    (appState.students || []).forEach(s => {
-      if (br !== 'all' && oxyfitBranchOrDefault(s.branchId) !== br) return;
-      if (q && !(s.name || '').toLowerCase().includes(q) && !(s.studentId || '').toLowerCase().includes(q)) return;
-      entries.push({
-        recordId: s.id,
-        cardType: 'student',
-        code: s.studentId,
-        name: s.name,
-        avatar: s.avatar || DEFAULT_AVATAR,
-        badgeHtml: `<span class="belt-badge ${getBeltClass(s.belt)}">${escHtml(s.belt)}</span>`,
-        branchId: s.branchId || oxyfitDefaultBranchId(),
-        institutionId: s.institutionId || appState.activeInstitutionId
-      });
-    });
-  }
-  if (typeFilter === 'all' || typeFilter === 'staff') {
-    (appState.users || []).filter(u => !isSuperAdminRole(u.role) && !isTenantAdminRole(u.role) && !isMemberPortalRole(u.role) && u.status !== 'retired').forEach(u => {
-      const code = u.staffId || u.username;
-      if (br !== 'all' && oxyfitBranchOrDefault(u.branchId) !== br && (u.branchId || '') !== 'all') return;
-      if (q && !(u.name || '').toLowerCase().includes(q) && !(code || '').toLowerCase().includes(q)) return;
-      entries.push({
-        recordId: u.id,
-        cardType: 'staff',
-        code,
-        name: u.name,
-        avatar: u.avatar || DEFAULT_AVATAR,
-        badgeHtml: `<span class="px-2 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-medium rounded-[12px] border border-slate-200 uppercase">${escHtml(u.designation || u.role || 'Staff')}</span>`,
-        branchId: u.branchId || oxyfitDefaultBranchId(),
-        institutionId: u.institutionId || appState.activeInstitutionId
-      });
-    });
-  }
-  return entries;
+function roleDisplayLabel(role) {
+  const r = String(role || '').toLowerCase();
+  const map = { admin: 'Administrator', global_manager: 'General Manager', manager: 'General Manager', branch_manager: 'Branch Manager', receptionist: 'Front Desk', instructor: tTerm('instructor', 'Trainer'), viewer: 'Staff', member: tTerm('member', 'Member') };
+  return map[r] || (r ? r.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Staff');
+}
+
+/** Standard CR80 (85.6 × 54 mm) card face. Inline styles so PNG capture matches the preview. */
+function buildIdCardFace(item, qrSrc) {
+  const inst = getInstitutionBranding(item.institutionId, item.branchId);
+  if (item.institutionName && !appState.config?.idCardTitle) inst.name = item.institutionName;
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(inst.accentColor || '')) ? inst.accentColor : '#d90429';
+  const typeLabel = item.cardType === 'staff' ? 'STAFF' : tTerm('member', 'Member').toUpperCase();
+  const branch = inst.branchName || inst.branchCode || '';
+  const since = item.since ? formatDate(String(item.since).slice(0, 10)) : '';
+  const contact = inst.showContact ? [inst.contactPhone, inst.contactEmail].filter(Boolean).join('  •  ') : '';
+  return `
+  <div class="oxy-idcard-face" style="width:340px;height:214px;border-radius:14px;overflow:hidden;background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 10px 30px -12px rgba(15,23,42,.35);font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;box-sizing:border-box;">
+    <div style="height:46px;background:linear-gradient(120deg, ${accent} 0%, #0f172a 130%);display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:8px;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        ${inst.showLogo && inst.logo ? `<div style="width:30px;height:30px;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><img src="${escHtml(inst.logo)}" alt="" style="max-width:24px;max-height:24px;object-fit:contain;" crossorigin="anonymous"/></div>` : ''}
+        ${inst.showTitle ? `<div style="color:#fff;font-weight:800;font-size:12px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(inst.name)}</div>` : ''}
+      </div>
+      <div style="color:#fff;font-size:9px;font-weight:800;letter-spacing:.14em;border:1px solid rgba(255,255,255,.6);border-radius:999px;padding:2px 8px;flex-shrink:0;">${escHtml(typeLabel)}</div>
+    </div>
+    <div style="flex:1;display:flex;gap:10px;padding:10px 12px 6px;min-height:0;">
+      <img src="${escHtml(item.avatar || DEFAULT_AVATAR)}" alt="" style="width:70px;height:86px;border-radius:10px;object-fit:cover;border:2px solid ${accent};background:#f8fafc;flex-shrink:0;" crossorigin="anonymous"/>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
+        <div style="font-size:14px;font-weight:800;color:#0f172a;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${escHtml(item.name || '')}</div>
+        <div style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;font-weight:700;color:${accent};">${escHtml(item.code || '')}</div>
+        <div style="font-size:10px;color:#334155;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(item.subtitle || '')}</div>
+        ${inst.showBranch && branch ? `<div style="font-size:9px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Branch: <b style="color:#334155">${escHtml(branch)}</b></div>` : ''}
+        ${since ? `<div style="font-size:9px;color:#64748b;">Since: <b style="color:#334155">${escHtml(since)}</b></div>` : ''}
+      </div>
+      ${inst.showQr && qrSrc ? `<div style="width:78px;height:78px;padding:4px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;flex-shrink:0;align-self:flex-start;"><img src="${escHtml(qrSrc)}" alt="QR" style="width:68px;height:68px;display:block;image-rendering:pixelated;"/></div>` : ''}
+    </div>
+    <div style="height:22px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:8px;font-size:8.5px;color:#64748b;">
+      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(contact || inst.footerNote || '')}</span>
+      ${inst.showQr ? `<span style="white-space:nowrap;flex-shrink:0;">Scan to verify</span>` : ''}
+    </div>
+  </div>`;
+}
+
+async function renderMemberIdCard(allowed = true) {
+  const section = document.getElementById('mp-idcard-section');
+  const mount = document.getElementById('mp-idcard-mount');
+  const item = appState.memberIdCardItem;
+  if (!section || !mount) return;
+  section.classList.toggle('hidden', !(allowed && item));
+  if (!allowed || !item) return;
+  const qr = await generateStudentQRCodeBase64(item.code);
+  mount.innerHTML = buildIdCardFace(item, qr);
 }
 
 window.openIdCardQuickView = async function (recordId, cardType = 'student') {
   const mount = document.getElementById('idcard-preview-mount');
-  if (!mount) return;
-  const entries = collectIdCardEntries();
-  const item = entries.find(e => String(e.recordId) === String(recordId) && e.cardType === cardType);
-  if (!item) return;
+  const item = getIdCardEntry(recordId, cardType);
+  if (!mount || !item) { showToast('ID card unavailable.'); return; }
   const qr = await generateStudentQRCodeBase64(item.code);
-  mount.innerHTML = buildDigitalIdCardHtml({ ...item, qrSrc: qr });
+  mount.innerHTML = `
+    <div class="flex flex-col items-center gap-4 w-full">
+      <div id="idcard-capture">${buildIdCardFace(item, qr)}</div>
+      <div class="flex flex-wrap justify-center gap-2 text-xs font-semibold w-full">
+        <button type="button" onclick="downloadIDCardPNG('${escHtmlJs(item.recordId)}','${escHtmlJs(item.cardType)}')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">download</span>Download</button>
+        <button type="button" onclick="printDocumentHtml('${escHtmlJs(item.code)} ID Card', document.getElementById('idcard-capture').innerHTML)" class="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">print</span>Print</button>
+        <button type="button" onclick="copyVerifyLink('${escHtmlJs(item.code)}')" class="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">link</span>Copy Verify Link</button>
+      </div>
+    </div>`;
   pushModalStack('idcard-preview-modal');
 };
 
-async function renderIDCards() {
-  const tbody = document.getElementById('idcards-table-body');
-  if (!tbody) return;
-  const entries = collectIdCardEntries();
-
-  if (entries.length === 0) {
-    tbody.innerHTML = renderEmptyStateRow(6, 'badge', 'No Digital ID Cards Found', 'Adjust your filters or register members/staff.');
-    return;
-  }
-
-  tbody.innerHTML = entries.map(item => {
-    const verifyHref = buildVerifyUrl(item.code);
-    return `
-      <tr class="hover:bg-slate-50">
-        <td class="py-3 px-5 font-mono font-semibold text-red-600">${escHtml(item.code)}</td>
-        <td class="py-3 px-5">
-          <div class="flex items-center gap-2.5">
-            <img src="${escHtml(item.avatar)}" class="w-8 h-8 rounded-[12px] object-cover border border-slate-200 bg-white shrink-0" alt="" />
-            <span class="font-semibold text-slate-900">${escHtml(item.name)}</span>
-          </div>
-        </td>
-        <td class="py-3 px-5">
-          <span class="px-1.5 py-0.5 text-[10px] font-mono uppercase rounded-[12px] mr-1 ${item.cardType === 'staff' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-700 border border-slate-200'}">${item.cardType === 'staff' ? 'staff' : 'member'}</span>
-          ${item.badgeHtml}
-        </td>
-        <td class="py-3 px-5 font-mono text-xs">${escHtml(getBranchLabel(item.branchId))}</td>
-        <td class="py-3 px-5">
-          <div class="inline-flex items-center gap-2 whitespace-nowrap">
-            <a href="${escHtml(verifyHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium text-xs">
-              <span class="material-symbols-outlined text-sm shrink-0">verified</span>
-              <span>Verify Link</span>
-            </a>
-            <button type="button" onclick="copyVerifyLink('${escHtml(item.code)}')" class="p-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-[12px] border border-slate-200 inline-flex items-center justify-center no-radius-override" title="Copy Verify Link">
-              <span class="material-symbols-outlined text-sm">content_copy</span>
-            </button>
-          </div>
-        </td>
-        <td class="py-3 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-          ${oxyfitRowActionsHtml([
-            { icon: 'visibility', label: 'Quick View', onclick: `openIdCardQuickView('${escHtml(item.recordId)}','${escHtml(item.cardType)}')` },
-            { icon: 'content_copy', label: 'Copy Verify Link', onclick: `copyVerifyLink('${escHtml(item.code)}')` },
-            { icon: 'download', label: 'Download', onclick: `downloadIDCardPNG('${escHtml(item.recordId)}','${escHtml(item.cardType)}')` }
-          ])}
-        </td>
-      </tr>
-    `;
-  }).join('');
-}
-
 window.downloadIDCardPNG = async function (recordIdStr, cardType = 'student') {
-  let person = null;
-  let code = '';
-  let roleOrBelt = '';
-  let branch = oxyfitDefaultBranchId();
-  let instId = appState.activeInstitutionId;
-  if (cardType === 'staff') {
-    person = (appState.users || []).find(u => String(u.id) === String(recordIdStr) || String(u.staffId || u.username) === String(recordIdStr));
-    if (person) {
-      code = person.staffId || person.username;
-      roleOrBelt = person.designation || (person.role || 'Staff').toUpperCase();
-      branch = person.branchId || oxyfitDefaultBranchId();
-      instId = person.institutionId || instId;
-    }
-  } else {
-    person = (appState.students || []).find(s => String(s.id) === String(recordIdStr) || String(s.studentId) === String(recordIdStr));
-    if (person) {
-      code = person.studentId;
-      roleOrBelt = person.belt;
-      branch = person.branchId || oxyfitDefaultBranchId();
-      instId = person.institutionId || instId;
-    }
-  }
-  if (!person || typeof html2canvas === 'undefined') { showToast('ID Card capture unavailable.'); return; }
-  const inst = getInstitutionBranding(instId, branch);
-  const qr = await generateStudentQRCodeBase64(code);
-  const verifyHref = buildVerifyUrl(code);
-  const accent = /^#[0-9a-fA-F]{6}$/.test(String(inst.accentColor || '')) ? inst.accentColor : '#d90429';
-  const contactBits = [];
-  if (inst.showContact) {
-    if (inst.branchAddress) contactBits.push(escHtml(inst.branchAddress));
-    if (inst.contactPhone) contactBits.push(escHtml(inst.contactPhone));
-    if (inst.contactEmail) contactBits.push(escHtml(inst.contactEmail));
-  }
+  const item = getIdCardEntry(recordIdStr, cardType);
+  if (!item || typeof html2canvas === 'undefined') { showToast('ID card capture unavailable.'); return; }
+  const qr = await generateStudentQRCodeBase64(item.code);
   const mount = document.createElement('div');
-  mount.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:460px;padding:24px;background:#fff;border:2px solid #cbd5e1;border-radius:10px;font-family:sans-serif;box-sizing:border-box;';
-  mount.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;border-bottom:2px solid #e2e8f0;padding-bottom:10px;margin-bottom:14px;">
-      ${inst.showLogo ? `<img src="${escHtml(inst.logo)}" style="width:44px;height:44px;object-fit:contain;border-radius:5px;border:1px solid #e2e8f0;background:#fff;"/>` : ''}
-      <div style="min-width:0;">${inst.showTitle ? `<strong style="font-size:13px;text-transform:uppercase;color:#0f172a;display:block;overflow-wrap:anywhere;">${escHtml(inst.name)}</strong>` : ''}<div style="font-size:11px;color:${accent};">${cardType === 'staff' ? 'Authorized Staff ID' : 'Official Athlete Pass'}${inst.showBranch ? ` • ${escHtml(getBranchLabel(branch))}` : ''}</div></div>
-    </div>
-    <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px;">
-      <img src="${escHtml(person.avatar || DEFAULT_AVATAR)}" style="width:76px;height:76px;object-fit:cover;border-radius:6px;border:2px solid ${accent};"/>
-      <div style="min-width:0;"><div style="font-size:16px;font-weight:700;color:#0f172a;">${escHtml(person.name)}</div><div style="font-family:monospace;color:${accent};font-weight:700;font-size:13px;">${escHtml(code)}</div><div style="font-size:11px;color:#475569;">${escHtml(roleOrBelt)}</div></div>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-top:1px dashed #cbd5e1;padding-top:10px;">
-      <div style="font-size:10px;color:#475569;min-width:0;flex:1;">
-        ${inst.showBranch ? `<div><strong>Branch:</strong> ${escHtml(inst.branchName ? `${inst.branchName} (${inst.branchCode})` : inst.branchCode)}</div>` : ''}
-        ${contactBits.length ? `<div style="overflow-wrap:anywhere;">${contactBits.join(' • ')}</div>` : ''}
-        <div style="margin-top:2px;"><a href="${escHtml(verifyHref)}" style="color:#4f46e5;text-decoration:none;">Verify Profile &rarr;</a></div>
-        ${inst.showQr ? `<div style="font-style:italic;color:#94a3b8;margin-top:2px;">${escHtml(inst.footerNote)}</div>` : ''}
-      </div>
-      ${inst.showQr ? `<div style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;flex-shrink:0;line-height:0;"><img src="${escHtml(qr)}" style="width:144px;height:144px;aspect-ratio:1/1;object-fit:contain;border-radius:0;display:block;background:#fff;"/></div>` : ''}
-    </div>
-  `;
+  mount.style.cssText = 'position:fixed;left:-10000px;top:0;padding:0;background:transparent;';
+  mount.innerHTML = buildIdCardFace(item, qr);
   document.body.appendChild(mount);
   try {
-    const canvas = await html2canvas(mount, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+    const canvas = await html2canvas(mount.firstElementChild, { scale: 4, useCORS: true, backgroundColor: null });
     const a = document.createElement('a');
-    a.download = `${code}_IDCard.png`;
+    a.download = `${item.code}_ID_Card.png`;
     a.href = canvas.toDataURL('image/png');
     a.click();
-    showToast(`Downloaded ${code}_IDCard.png`);
+    showToast(`Downloaded ${item.code}_ID_Card.png`);
   } finally {
     mount.remove();
   }
@@ -4789,11 +4678,11 @@ function renderFinancials() {
   });
 
   const elEarn = document.getElementById('ledger-total-earnings');
-  if (elEarn) elEarn.textContent = `₹${totalEarnings.toLocaleString('en-IN')}`;
+  if (elEarn) elEarn.textContent = `${formatMoney(totalEarnings)}`;
   const elExp = document.getElementById('ledger-total-expenses');
-  if (elExp) elExp.textContent = `₹${totalExpenses.toLocaleString('en-IN')}`;
+  if (elExp) elExp.textContent = `${formatMoney(totalExpenses)}`;
   const elDue = document.getElementById('ledger-total-dues');
-  if (elDue) elDue.textContent = `₹${totalDues.toLocaleString('en-IN')}`;
+  if (elDue) elDue.textContent = `${formatMoney(totalDues)}`;
 
   const tbody = document.getElementById('financials-table-body');
   if (!tbody) return;
@@ -4806,9 +4695,9 @@ function renderFinancials() {
       <td class="py-3.5 px-6 font-mono font-bold text-slate-900">${escHtml(f.invoiceId || f.id)}</td>
       <td class="py-3.5 px-6 font-bold text-slate-900">${escHtml(f.studentName)}</td>
       <td class="py-3.5 px-6 text-xs">${escHtml(f.category || 'Tuition Fee')} • <span class="font-mono font-bold">${escHtml(oxyfitBranchOrDefault(f.branchId))}</span></td>
-      <td class="py-3.5 px-6 text-slate-500">₹${Number(f.origAmount || f.amount || 0).toLocaleString('en-IN')}</td>
-      <td class="py-3.5 px-6 text-red-600 font-bold">- ₹${Number(f.discount || 0).toLocaleString('en-IN')}</td>
-      <td class="py-3.5 px-6 font-extrabold text-emerald-700">₹${Number(f.finalPaid ?? f.amount ?? 0).toLocaleString('en-IN')}</td>
+      <td class="py-3.5 px-6 text-slate-500">${formatMoney(Number(f.origAmount || f.amount || 0))}</td>
+      <td class="py-3.5 px-6 text-red-600 font-bold">- ${formatMoney(Number(f.discount || 0))}</td>
+      <td class="py-3.5 px-6 font-extrabold text-emerald-700">${formatMoney(Number(f.finalPaid ?? f.amount ?? 0))}</td>
       <td class="py-3.5 px-6"><span class="status-badge status-paid">${escHtml(f.status || 'Paid')}</span></td>
       <td class="py-3.5 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([{ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtml(f.id)}')` }])}
@@ -4825,7 +4714,7 @@ function renderFinancialLedger() {
     else debits += parseFloat(e.amount) || 0;
   });
   const netEl = document.getElementById('ledger-net-balance');
-  if (netEl) netEl.textContent = `₹${(credits - debits).toLocaleString('en-IN')}`;
+  if (netEl) netEl.textContent = `${formatMoney((credits - debits))}`;
 
   const tbody = document.getElementById('ledger-entries-table-body');
   if (!tbody) return;
@@ -4842,7 +4731,7 @@ function renderFinancialLedger() {
         <td class="py-3 px-6"><span class="status-badge ${isCredit ? 'status-paid' : 'status-absent'}">${isCredit ? 'CREDIT (+)' : 'DEBIT (-)'}</span></td>
         <td class="py-3 px-6"><strong>${escHtml(e.category)}</strong><div class="text-[11px] text-slate-500">${escHtml(e.description)}</div></td>
         <td class="py-3 px-6">${escHtml(e.partyName || '-')} • <span class="font-mono font-bold">${escHtml(e.branchId)}</span></td>
-        <td class="py-3 px-6 text-right font-mono font-extrabold ${isCredit ? 'text-emerald-700' : 'text-red-600'}">${isCredit ? '+' : '-'} ₹${Number(e.amount || 0).toLocaleString('en-IN')}</td>
+        <td class="py-3 px-6 text-right font-mono font-extrabold ${isCredit ? 'text-emerald-700' : 'text-red-600'}">${isCredit ? '+' : '-'} ${formatMoney(Number(e.amount || 0))}</td>
       </tr>
     `;
   }).join('');
@@ -4887,42 +4776,171 @@ window.exportDataset = async function (dataset, format = 'csv') {
   }
 };
 
+function amountInWords(amount) {
+  const n = Math.round(Number(amount || 0) * 100) / 100;
+  const whole = Math.floor(n);
+  const paise = Math.round((n - whole) * 100);
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = (x) => x < 20 ? ones[x] : `${tens[Math.floor(x / 10)]}${x % 10 ? ' ' + ones[x % 10] : ''}`;
+  const three = (x) => `${x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : ''}${x % 100 ? two(x % 100) : ''}`;
+  const currency = appState.currency || appState.config?.currency || 'INR';
+  let words;
+  if (whole === 0) words = 'Zero';
+  else if (currency === 'INR') {
+    const parts = [];
+    const crore = Math.floor(whole / 10000000), lakh = Math.floor((whole % 10000000) / 100000), thousand = Math.floor((whole % 100000) / 1000), rest = whole % 1000;
+    if (crore) parts.push(`${three(crore)} Crore`);
+    if (lakh) parts.push(`${two(lakh)} Lakh`);
+    if (thousand) parts.push(`${two(thousand)} Thousand`);
+    if (rest) parts.push(three(rest));
+    words = parts.join(' ');
+  } else {
+    const parts = [];
+    const scales = [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand']];
+    let r = whole;
+    scales.forEach(([v, label]) => { if (r >= v) { parts.push(`${three(Math.floor(r / v))} ${label}`); r %= v; } });
+    if (r) parts.push(three(r));
+    words = parts.join(' ');
+  }
+  const unit = currency === 'INR' ? ['Rupees', 'Paise'] : [currency, 'Cents'];
+  return `${unit[0]} ${words}${paise ? ` and ${two(paise)} ${unit[1]}` : ''} Only`;
+}
+
+/** Organisation details used on receipts, ID cards and other documents. */
+function getDocumentOrg(overrides = {}) {
+  const cfg = appState.config || {};
+  const inst = (appState.institutions || []).find(i => i.id === (appState.activeInstitutionId || appState.currentUser?.institutionId)) || {};
+  const tax = cfg.tax || {};
+  const isProductName = (v) => /^\s*oxyfit(\s+manager)?\s*$/i.test(String(v || ''));
+  const header = isProductName(cfg.receiptHeader) ? '' : cfg.receiptHeader;
+  return Object.assign({
+    name: header || inst.name || tax.legalName || cfg.appTitle || 'OxyFit',
+    legalName: tax.legalName || inst.legalName || '',
+    logo: cfg.appIcon || cfg.faviconUrl || inst.logoUrl || cfg.logoUrl || '',
+    address: [inst.address, inst.city, inst.state].filter(Boolean).join(', '),
+    phone: inst.phone || '',
+    email: inst.email || '',
+    footer: cfg.receiptFooter || inst.receiptFooter || '',
+  }, overrides);
+}
+
+function buildReceiptHtml(inv, org = getDocumentOrg()) {
+  const paid = Number(inv.finalPaid ?? inv.amount ?? 0);
+  const orig = Number(inv.origAmount ?? inv.amount ?? paid);
+  const disc = Math.max(0, Number(inv.discount || 0));
+  const taxRate = Number(inv.taxRate || 0);
+  const taxAmt = Number(inv.taxAmount || 0);
+  const hasTax = taxRate > 0 && taxAmt > 0;
+  const taxable = hasTax ? Number(inv.taxableAmount ?? (paid - taxAmt)) : paid;
+  const taxLabel = inv.taxLabel || 'GST';
+  const isGst = /^GST$/i.test(taxLabel);
+  const statusKey = String(inv.status || 'Paid').toLowerCase();
+  const statusLabel = statusKey === 'paid' ? 'PAID' : statusKey.toUpperCase();
+  const row = (label, value, cls = '') => `<tr class="${cls}"><td class="py-1.5 pr-3 text-slate-600">${escHtml(label)}</td><td class="py-1.5 text-right font-mono">${escHtml(value)}</td></tr>`;
+  const taxRows = hasTax
+    ? (isGst
+        ? row(`CGST @ ${taxRate / 2}%`, formatMoney(taxAmt / 2)) + row(`SGST @ ${taxRate / 2}%`, formatMoney(taxAmt - taxAmt / 2))
+        : row(`${taxLabel} @ ${taxRate}%`, formatMoney(taxAmt)))
+    : '';
+  return `
+    <div id="receipt-printable-content" class="oxy-doc bg-white text-slate-800 text-xs">
+      <div class="flex items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
+        <div class="flex items-start gap-3 min-w-0">
+          ${org.logo ? `<img src="${escHtml(org.logo)}" alt="" class="w-12 h-12 object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0" onerror="this.remove()" />` : ''}
+          <div class="min-w-0">
+            <div class="font-extrabold text-base text-slate-900 leading-tight">${escHtml(org.name)}</div>
+            ${org.legalName && org.legalName !== org.name ? `<div class="text-[11px] text-slate-600">${escHtml(org.legalName)}</div>` : ''}
+            ${org.address ? `<div class="text-[10px] text-slate-500">${escHtml(org.address)}</div>` : ''}
+            ${(org.phone || org.email) ? `<div class="text-[10px] text-slate-500">${escHtml([org.phone, org.email].filter(Boolean).join(' • '))}</div>` : ''}
+            ${hasTax && inv.taxId ? `<div class="text-[10px] font-semibold text-slate-700 mt-0.5">${escHtml(isGst ? 'GSTIN' : `${taxLabel} No.`)}: <span class="font-mono">${escHtml(inv.taxId)}</span></div>` : ''}
+          </div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-500">${hasTax ? 'Tax Invoice' : 'Payment Receipt'}</div>
+          <div class="font-mono font-bold text-sm text-slate-900">${escHtml(inv.invoiceId || inv.id)}</div>
+          <div class="text-[10px] text-slate-500">${escHtml(formatDate(inv.date || inv.createdAt || inv.dueDate))}</div>
+          <span class="inline-block mt-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${statusKey === 'paid' ? 'border-emerald-600 text-emerald-700' : 'border-amber-500 text-amber-700'}">${escHtml(statusLabel)}</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-4 py-4 border-b border-slate-200">
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Received from</div>
+          <div class="font-bold text-sm text-slate-900 truncate">${escHtml(inv.studentName || '—')}</div>
+          <div class="font-mono text-[11px] text-slate-500">${escHtml(inv.studentId || '')}</div>
+        </div>
+        <div class="text-right min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Payment</div>
+          <div class="font-semibold text-slate-900">${escHtml(inv.paymentMethod || '—')}</div>
+          ${inv.transactionRef ? `<div class="font-mono text-[10px] text-slate-500 break-all">Ref ${escHtml(inv.transactionRef)}</div>` : ''}
+          ${inv.branchId ? `<div class="text-[10px] text-slate-500">Branch ${escHtml(oxyfitBranchOrDefault(inv.branchId))}</div>` : ''}
+        </div>
+      </div>
+      <table class="w-full mt-3">
+        <thead><tr class="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400"><th class="py-1.5 text-left font-bold">Description</th><th class="py-1.5 text-right font-bold">Amount</th></tr></thead>
+        <tbody>
+          ${row(inv.category || 'Membership Fee', formatMoney(orig))}
+          ${disc > 0 ? row('Discount', `- ${formatMoney(disc)}`) : ''}
+          ${hasTax ? row('Taxable value', formatMoney(taxable), 'border-t border-slate-100') : ''}
+          ${taxRows}
+        </tbody>
+        <tfoot><tr class="border-t-2 border-slate-900"><td class="py-2 font-extrabold text-sm text-slate-900">Total received</td><td class="py-2 text-right font-extrabold text-sm font-mono text-slate-900">${escHtml(formatMoney(paid))}</td></tr></tfoot>
+      </table>
+      <div class="text-[10px] text-slate-500 italic">${escHtml(amountInWords(paid))}${hasTax ? ` • Amount inclusive of ${escHtml(taxLabel)}` : ''}</div>
+      <div class="mt-5 pt-3 border-t border-slate-200 flex items-end justify-between gap-4 text-[10px] text-slate-500">
+        <div class="min-w-0">${org.footer ? `<div class="text-slate-600">${escHtml(org.footer)}</div>` : ''}<div>This is a computer-generated receipt and does not require a signature.</div></div>
+        <div class="text-right shrink-0"><div class="font-semibold text-slate-700">${escHtml(org.name)}</div><div>Authorised</div></div>
+      </div>
+    </div>`;
+}
+
+function printDocumentHtml(title, html) {
+  const w = window.open('', '_blank', 'noopener=no,width=900,height=1000');
+  if (!w) { showToast('Allow pop-ups to print.'); return; }
+  const css = [...document.querySelectorAll('link[rel="stylesheet"], style')].map(n => n.outerHTML).join('');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(title)}</title>${css}<style>body{background:#fff;padding:24px;font-family:inherit}@page{margin:14mm}</style></head><body>${html}</body></html>`);
+  w.document.close();
+  w.onload = () => { w.focus(); w.print(); };
+}
+
+function showReceiptModal(inv, { org, canShare = true } = {}) {
+  const wrapper = document.getElementById('receipt-card-wrapper');
+  if (!wrapper || !inv) return;
+  wrapper.innerHTML = buildReceiptHtml(inv, org || getDocumentOrg());
+  const name = `${inv.invoiceId || inv.id}.pdf`;
+  const pdfBtn = document.getElementById('btn-download-receipt-pdf');
+  if (pdfBtn) pdfBtn.onclick = () => {
+    const el = document.getElementById('receipt-printable-content');
+    if (typeof html2pdf !== 'undefined') html2pdf().set({ margin: 10, filename: name, html2canvas: { scale: 2 }, jsPDF: { format: 'a4' } }).from(el).save();
+    else printDocumentHtml(name, el.outerHTML);
+  };
+  const printBtn = document.getElementById('btn-print-receipt');
+  if (printBtn) printBtn.onclick = () => printDocumentHtml(inv.invoiceId || 'Receipt', document.getElementById('receipt-printable-content').outerHTML);
+  const waBtn = document.getElementById('btn-send-whatsapp');
+  const emBtn = document.getElementById('btn-send-email');
+  [waBtn, emBtn].forEach(b => b && b.classList.toggle('hidden', !canShare));
+  if (waBtn) waBtn.onclick = () => shareReceiptWhatsApp(inv);
+  if (emBtn) emBtn.onclick = () => shareReceiptEmail(inv);
+  pushModalStack('payment-receipt-modal');
+}
+
 window.openReceiptModal = function (invoiceId) {
   const inv = (appState.financials || []).find(f => String(f.id) === String(invoiceId) || String(f.invoiceId) === String(invoiceId));
   if (!inv) return;
-  const wrapper = document.getElementById('receipt-card-wrapper');
-  if (wrapper) {
-    wrapper.innerHTML = `
-      <div id="receipt-printable-content" class="p-6 bg-white rounded-xl border border-slate-200 text-xs space-y-4">
-        <div class="flex items-center justify-between border-b-2 border-red-600 pb-4">
-          <div><h3 class="font-extrabold text-base uppercase">${escHtml(appState.config.receiptHeader || appState.config.appTitle || 'OxyFit')}</h3><p class="text-[11px] text-slate-500">${escHtml(appState.config.appSubtitle || '')}</p></div>
-          <div class="text-right"><span class="status-badge status-paid">PAID RECEIPT</span><div class="font-mono font-bold text-red-600 mt-1">${escHtml(inv.invoiceId || inv.id)}</div><div class="text-[10px] text-slate-400">${escHtml(inv.date || inv.dueDate || '')}</div></div>
-        </div>
-        <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex justify-between">
-          <div><span class="text-[10px] text-slate-400 uppercase font-bold">Billed To</span><div class="font-extrabold text-sm">${escHtml(inv.studentName)}</div><div class="font-mono text-red-600">${escHtml(inv.studentId)}</div></div>
-          <div class="text-right"><span class="text-[10px] text-slate-400 uppercase font-bold">Method & Branch</span><div class="font-bold">${escHtml(inv.paymentMethod)}</div><div class="font-mono">${escHtml(oxyfitBranchOrDefault(inv.branchId))}</div></div>
-        </div>
-        <div class="flex justify-between font-extrabold text-sm border-t border-slate-200 pt-3">
-          <span>Total Amount Received (${escHtml(inv.category || 'Tuition Fee')})</span>
-          <span class="text-emerald-700 font-mono">₹${Number(inv.finalPaid ?? inv.amount ?? 0).toLocaleString('en-IN')}</span>
-        </div>
-      </div>
-    `;
-    document.getElementById('btn-download-receipt-pdf').onclick = () => {
-      if (typeof html2pdf !== 'undefined') html2pdf().from(document.getElementById('receipt-printable-content')).save(`${inv.invoiceId || inv.id}.pdf`);
-    };
-    const waBtn = document.getElementById('btn-send-whatsapp');
-    if (waBtn) waBtn.onclick = () => shareReceiptWhatsApp(inv);
-    const emBtn = document.getElementById('btn-send-email');
-    if (emBtn) emBtn.onclick = () => shareReceiptEmail(inv);
-    pushModalStack('payment-receipt-modal');
-  }
+  showReceiptModal(inv, { canShare: canUserAccessModule('financials', 'edit') || canUserAccessModule('financials', 'create') });
+};
+
+window.openMemberReceipt = function (invoiceId) {
+  const inv = (appState.memberInvoices || []).find(f => String(f.id) === String(invoiceId) || String(f.invoiceId) === String(invoiceId));
+  if (!inv) return;
+  const p = appState.memberProfile || {};
+  showReceiptModal(inv, { canShare: false, org: getDocumentOrg({ name: p.institutionName || getDocumentOrg().name, logo: p.institutionLogo || getDocumentOrg().logo }) });
 };
 
 async function shareReceiptWhatsApp(inv) {
   const st = (appState.students || []).find(s => s.studentId === inv.studentId);
   const phone = (st?.phone || '').replace(/\D/g, '');
-  const msg = `Official Receipt #${inv.invoiceId || inv.id}\nStudent: ${inv.studentName} (${inv.studentId})\nAmount Paid: ₹${inv.finalPaid ?? inv.amount}\nMethod: ${inv.paymentMethod}\nStatus: PAID`;
+  const msg = `${getDocumentOrg().name}\nReceipt #${inv.invoiceId || inv.id}\n${inv.studentName} (${inv.studentId})\nAmount: ${formatMoney(Number(inv.finalPaid ?? inv.amount ?? 0))}\nMethod: ${inv.paymentMethod}\nStatus: ${String(inv.status || 'Paid').toUpperCase()}`;
   const res = await apiFetch('/api/whatsapp/send', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4979,7 +4997,7 @@ function renderExpenses() {
       <td class="py-3 px-6 font-semibold">${escHtml(e.vendor || 'Payee')}</td>
       <td class="py-3 px-6 font-mono text-xs">${escHtml(oxyfitBranchOrDefault(e.branchId))}</td>
       <td class="py-3 px-6 font-mono">${escHtml(e.date || '')}</td>
-      <td class="py-3 px-6 font-mono font-bold text-red-600">₹${Number(e.amount || 0).toLocaleString('en-IN')}</td>
+      <td class="py-3 px-6 font-mono font-bold text-red-600">${formatMoney(Number(e.amount || 0))}</td>
       <td class="py-3 px-6"><span class="status-badge status-${escHtml(e.approvalStatus || 'approved')}">${escHtml(e.approvalStatus || 'approved')}</span></td>
       <td class="py-3 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
@@ -5047,7 +5065,7 @@ window.openAddExpenseModal = async function () {
     confirmText: 'Save Expense',
     fields: [
       { name: 'vendor', label: 'Payee / Vendor Name', value: '', required: true },
-      { name: 'amount', label: 'Amount (₹)', type: 'number', value: '', required: true },
+      { name: 'amount', label: 'Amount', type: 'number', value: '', required: true },
       { name: 'category', label: 'Category', type: 'select', options: ['Utilities', 'Equipment', 'Salaries', 'Marketing', 'Maintenance', 'Misc'], value: 'Utilities' },
       { name: 'branchId', label: 'Branch', type: 'select', options: brOpts.length ? brOpts : [{ value: oxyfitDefaultBranchId(), label: oxyfitDefaultBranchId() }], value: oxyfitDefaultBranchId() },
       { name: 'description', label: 'Description', value: '' }
@@ -5241,11 +5259,11 @@ function renderBranches() {
           </div>
           ${canViewTotalIncome() ? `<div class="px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-[12px] text-center">
             <span class="text-[10px] font-medium text-emerald-700 block">Verified Income</span>
-            <strong class="text-xs font-mono font-semibold text-emerald-800">₹${rev.toLocaleString('en-IN')}</strong>
+            <strong class="text-xs font-mono font-semibold text-emerald-800">${formatMoney(rev)}</strong>
           </div>` : ''}
           <div class="px-3 py-1.5 bg-rose-50 border border-rose-200 rounded-[12px] text-center">
             <span class="text-[10px] font-medium text-rose-700 block">Expenses</span>
-            <strong class="text-xs font-mono font-semibold text-rose-800">₹${exp.toLocaleString('en-IN')}</strong>
+            <strong class="text-xs font-mono font-semibold text-rose-800">${formatMoney(exp)}</strong>
           </div>
         </div>
 
@@ -6230,13 +6248,14 @@ function renderManagerUsers() {
           <span class="font-mono font-semibold text-slate-800">${escHtml(oxyfitBranchOrDefault(u.branchId))}</span>
           ${u.designation ? `<div class="text-[10px] text-slate-500">${escHtml(u.designation)}</div>` : ''}
         </td>
-        <td class="py-3 px-5 font-mono font-semibold text-slate-800">₹${Number(u.monthlySalary || 0).toLocaleString('en-IN')}</td>
+        <td class="py-3 px-5 font-mono font-semibold text-slate-800">${escHtml(formatMoney(Number(u.monthlySalary || 0)))}</td>
         <td class="py-3 px-5"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml(st.toUpperCase())}</span></td>
         <td class="py-3 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
           ${rowLocked && isProtected
             ? `<span class="text-[10px] font-mono text-slate-400 px-1">Reserved</span>`
             : oxyfitRowActionsHtml([
-                { icon: 'badge', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                { icon: 'person', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                ...(!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view') ? [{ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${escHtml(u.id)}','staff')` }] : []),
                 ...((isRoot || (isTenantAdm && !rowLocked)) ? [{ icon: 'lock_reset', label: 'Reset Pass', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
                 ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
                 ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
@@ -6324,7 +6343,8 @@ function renderAdminUsersTable() {
           ${rowLocked
             ? `<span class="text-[10px] font-mono text-slate-400 px-1">${isProtected ? 'Reserved' : 'Admin Locked'}</span>`
             : oxyfitRowActionsHtml([
-                { icon: 'badge', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                { icon: 'person', label: 'Profile', onclick: `openStaffProfileModal('${escHtml(u.id)}')` },
+                ...(!isMemberPortalRole(u.role) && !isSuperAdminRole(u.role) && canUserAccessModule('idcards', 'view') ? [{ icon: 'badge', label: 'ID Card', onclick: `openIdCardQuickView('${escHtml(u.id)}','staff')` }] : []),
                 ...((isRoot && !isProtected) ? [{ icon: 'mail', label: 'Send Reset Link', onclick: `sendUserResetLink('${escHtml(u.id)}')` }] : []),
                 ...((isRoot && !isProtected) ? [{ icon: 'notifications', label: 'Notify', onclick: `openIndividualNotificationModal('user', '${escHtml(u.id)}')` }] : []),
                 ...((isRoot || canChangeRoleOrStatus) ? [{ icon: 'lock_reset', label: 'Reset Login', onclick: `resetUserPasswordPrompt('${escHtml(u.id)}')` }] : []),
@@ -7015,11 +7035,11 @@ window.openStaffProfileModal = function (staffId) {
   document.getElementById('sp-overview-username').textContent = staff.username;
   document.getElementById('sp-overview-email').textContent = staff.email || '';
   document.getElementById('sp-overview-phone').textContent = staff.phone || '';
-  document.getElementById('sp-overview-salary').textContent = `₹${Number(staff.monthlySalary || 0).toLocaleString('en-IN')}`;
+  document.getElementById('sp-overview-salary').textContent = `${formatMoney(Number(staff.monthlySalary || 0))}`;
 
   const hist = (appState.staffSalaries || []).filter(s => s.staffId === staff.staffId);
   document.getElementById('sp-salary-table-body').innerHTML = hist.length === 0 ? `<tr><td colspan="6" class="py-4 text-center text-slate-400">No salary disbursements.</td></tr>` :
-    hist.map(s => `<tr><td class="py-2 px-4 font-mono font-bold">${escHtml(s.invoiceId || s.id)}</td><td class="py-2 px-4">${escHtml(s.month)}</td><td class="py-2 px-4 font-mono font-bold text-emerald-700">₹${Number(s.paidAmount || 0).toLocaleString('en-IN')}</td><td class="py-2 px-4">${escHtml(s.paymentMethod)}</td><td class="py-2 px-4 font-mono">${escHtml(s.paymentDate)}</td><td class="py-2 px-4 text-right"><span class="status-badge status-paid">PAID</span></td></tr>`).join('');
+    hist.map(s => `<tr><td class="py-2 px-4 font-mono font-bold">${escHtml(s.invoiceId || s.id)}</td><td class="py-2 px-4">${escHtml(s.month)}</td><td class="py-2 px-4 font-mono font-bold text-emerald-700">${formatMoney(Number(s.paidAmount || 0))}</td><td class="py-2 px-4">${escHtml(s.paymentMethod)}</td><td class="py-2 px-4 font-mono">${escHtml(s.paymentDate)}</td><td class="py-2 px-4 text-right"><span class="status-badge status-paid">PAID</span></td></tr>`).join('');
 
   const activateSpTab = (target) => {
     document.querySelectorAll('#staff-profile-modal .sp-tab-btn').forEach(b => {
@@ -8917,7 +8937,7 @@ function populateRegistrationPlans() {
   if (!sel) return;
   const cfg = appState.config || {};
   const plans = [['monthlyFee', 'Monthly', 1], ['quarterlyFee', 'Quarterly', 3], ['halfYearlyFee', 'Half-Yearly', 6], ['yearlyFee', 'Yearly', 12]]
-    .map(([key, label, months]) => [label, parseInt(cfg[key], 10) || 0, months])
+    .map(([key, label, months]) => [label, parseFloat(cfg[key]) || 0, months])
     .filter(([, fee]) => fee > 0);
   const idx = Math.max(0, sel.selectedIndex);
   sel.innerHTML = plans.length
@@ -9255,7 +9275,7 @@ function setupFormsAndCalculators() {
   const updatePayCalc = () => {
     const o = Math.max(0, parseFloat(payOrig?.value || 0));
     const d = Math.min(o, Math.max(0, parseFloat(payDisc?.value || 0)));
-    document.getElementById('pay-final-amount').textContent = `₹${(o - d).toLocaleString('en-IN')}`;
+    document.getElementById('pay-final-amount').textContent = `${formatMoney((o - d))}`;
   };
   payOrig?.addEventListener('input', updatePayCalc);
   payDisc?.addEventListener('input', updatePayCalc);
@@ -9566,7 +9586,7 @@ window.selectPaymentStudent = function (id) {
   document.getElementById('pay-student-select').value = s.id;
   document.getElementById('pay-student-search-input').value = `${s.name} (${s.studentId})`;
   document.getElementById('pay-orig-amount').value = s.monthlyFee || orgMonthlyFee();
-  document.getElementById('pay-final-amount').textContent = `₹${Number(s.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`;
+  document.getElementById('pay-final-amount').textContent = `${formatMoney(Number(s.monthlyFee || orgMonthlyFee()))}`;
   document.getElementById('pay-student-suggestions-dropdown')?.classList.add('hidden');
 };
 
@@ -10898,9 +10918,9 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
     const v = Number(o.finalPaid ?? o.orderAmount ?? 0);
     const orig = Number(o.orderAmount ?? v);
     const disc = Number(o.discount ?? 0);
-    const main = `₹${v.toLocaleString('en-IN')}`;
+    const main = `${formatMoney(v)}`;
     return disc > 0
-      ? `<div class="font-bold text-slate-900">${main}</div><div class="text-[10px] text-slate-400">was ₹${orig.toLocaleString('en-IN')} (discount ₹${disc.toLocaleString('en-IN')})</div>`
+      ? `<div class="font-bold text-slate-900">${main}</div><div class="text-[10px] text-slate-400">was ${formatMoney(orig)} (discount ${formatMoney(disc)})</div>`
       : `<div class="font-bold text-slate-900">${main}</div>`;
   };
   tbody.innerHTML = list.map(o => {
@@ -10942,6 +10962,96 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
     </tr>`;
   }).join('');
 }
+
+const PLAN_FEE_KEYS = ['regFee', 'uniformFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee'];
+
+window.loadPlanFees = async function () {
+  try {
+    const res = await apiFetch('/api/tenant/fees');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) { showToast(data.error || 'Could not load plan fees.'); return; }
+    PLAN_FEE_KEYS.forEach(k => {
+      const el = document.getElementById(`fee-${k}`);
+      const v = Number(data.fees?.[k] || 0);
+      if (el) el.value = v > 0 ? String(v) : '';
+    });
+  } catch (_) { showToast('Network error — could not load plan fees.'); }
+};
+
+window.savePlanFees = async function () {
+  const body = {};
+  PLAN_FEE_KEYS.forEach(k => { body[k] = parseFloat(document.getElementById(`fee-${k}`)?.value || '0') || 0; });
+  try {
+    const res = await apiFetch('/api/tenant/fees', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) { showLightbox({ title: 'Not Saved', message: data.error || 'Could not save plan fees.', type: 'error' }); return; }
+    Object.assign(appState.config, data.fees || {});
+    if (typeof populateRegistrationPlans === 'function') populateRegistrationPlans();
+    showToast(data.message || 'Plan fees saved.');
+  } catch (_) { showToast('Network error — plan fees not saved.'); }
+};
+
+window.loadTaxSettings = async function () {
+  const sel = document.getElementById('tax-inst-select');
+  if (!sel) return;
+  try {
+    const res = await apiFetch('/api/admin/tax-settings');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) { showToast(data.error || 'Could not load tax settings.'); return; }
+    appState.taxSettings = data.institutions || [];
+    const cur = sel.value;
+    sel.innerHTML = appState.taxSettings.map(i => `<option value="${escHtml(i.institutionId)}">${escHtml(i.name)}</option>`).join('');
+    if (cur && appState.taxSettings.some(i => i.institutionId === cur)) sel.value = cur;
+    renderTaxSettingsForm();
+  } catch (_) { showToast('Network error — could not load tax settings.'); }
+};
+
+window.renderTaxSettingsForm = function () {
+  const id = document.getElementById('tax-inst-select')?.value;
+  const t = (appState.taxSettings || []).find(i => i.institutionId === id) || {};
+  const set = (el, v) => { const n = document.getElementById(el); if (n) n.value = v ?? ''; };
+  const en = document.getElementById('tax-enabled');
+  if (en) en.checked = !!t.enabled;
+  set('tax-label', t.label || 'GST');
+  set('tax-id', t.taxId || '');
+  set('tax-rate', t.rate ? String(t.rate) : '');
+  set('tax-legal-name', t.legalName || '');
+  updateTaxPreview();
+};
+
+function updateTaxPreview() {
+  const box = document.getElementById('tax-preview');
+  if (!box) return;
+  const on = document.getElementById('tax-enabled')?.checked;
+  const rate = parseFloat(document.getElementById('tax-rate')?.value || '0') || 0;
+  const label = (document.getElementById('tax-label')?.value || 'GST').toUpperCase();
+  if (!on || rate <= 0) { box.textContent = 'Tax is off — receipts are issued as plain payment receipts.'; return; }
+  const gross = 1000;
+  const taxable = Math.round(gross * 100 / (100 + rate) * 100) / 100;
+  const tax = Math.round((gross - taxable) * 100) / 100;
+  const split = label === 'GST' ? ` (CGST ${formatMoney(tax / 2)} + SGST ${formatMoney(tax - tax / 2)})` : '';
+  box.textContent = `Example: a ${formatMoney(gross)} fee prints as taxable value ${formatMoney(taxable)} + ${label} ${rate}% ${formatMoney(tax)}${split}.`;
+}
+['tax-enabled', 'tax-rate', 'tax-label'].forEach(id => document.addEventListener('input', (e) => { if (e.target && e.target.id === id) updateTaxPreview(); }));
+document.addEventListener('change', (e) => { if (e.target && e.target.id === 'tax-enabled') updateTaxPreview(); });
+
+window.saveTaxSettings = async function () {
+  const body = {
+    institutionId: document.getElementById('tax-inst-select')?.value || '',
+    enabled: !!document.getElementById('tax-enabled')?.checked,
+    label: document.getElementById('tax-label')?.value.trim() || 'GST',
+    taxId: document.getElementById('tax-id')?.value.trim() || '',
+    rate: parseFloat(document.getElementById('tax-rate')?.value || '0') || 0,
+    legalName: document.getElementById('tax-legal-name')?.value.trim() || ''
+  };
+  try {
+    const res = await apiFetch('/api/admin/tax-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) { showLightbox({ title: 'Not Saved', message: data.error || 'Could not save tax settings.', type: 'error' }); return; }
+    showToast(data.message || 'Tax settings saved.');
+    await loadTaxSettings();
+  } catch (_) { showToast('Network error — tax settings not saved.'); }
+};
 
 window.loadAdminPartialRequests = async function () {
   const wrap = document.getElementById('admin-partial-requests');
@@ -11325,6 +11435,14 @@ async function loadMemberPortal() {
     const data = await res.json();
     if (!res.ok || !data.success) return;
     const prof = data.profile || {};
+    appState.memberProfile = prof;
+    appState.memberIdCardItem = prof.memberCode ? {
+      recordId: 'self', cardType: 'student', code: prof.memberCode, name: prof.name, avatar: prof.avatar || DEFAULT_AVATAR,
+      subtitle: prof.belt || tTerm('member', 'Member'), branchId: prof.branchId, institutionId: appState.currentUser?.institutionId || appState.activeInstitutionId,
+      since: prof.joinDate || '', institutionName: prof.institutionName || ''
+    } : null;
+    renderMemberIdCard(!data.isPendingApproval && !data.isRejectedApproval);
+    appState.memberInvoices = data.invoices || [];
     const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val || '-'; };
     const code = prof.memberCode || appState.currentUser?.username || '-';
 
@@ -11338,7 +11456,7 @@ async function loadMemberPortal() {
     setText('mp-plan', prof.membershipPlan || (prof.accountStatus || 'ACTIVE').toUpperCase());
     setText('mp-attendance', String(prof.attendanceDays ?? 0));
     setText('mp-join-date', prof.joinDate || '-');
-    setText('mp-fee', `₹${Number(prof.monthlyFee || orgMonthlyFee()).toLocaleString('en-IN')}`);
+    setText('mp-fee', `${formatMoney(Number(prof.monthlyFee || orgMonthlyFee()))}`);
 
     // Server-computed dues / dynamic payable amount
     const dues = data.dues || null;
@@ -11518,7 +11636,7 @@ async function loadMemberPortal() {
       const invs = data.invoices || [];
       invTbody.innerHTML = invs.length === 0
         ? '<tr><td colspan="4" class="py-4 text-center text-slate-400 text-xs">No fee receipts yet.</td></tr>'
-        : invs.map(p => `<tr><td class="py-2 px-3 font-mono text-red-600">${escHtml(p.invoiceId || p.id)}</td><td class="py-2 px-3">${escHtml(p.category || 'Tuition Fee')}</td><td class="py-2 px-3 font-semibold text-emerald-700">₹${Number(p.finalPaid ?? p.amount ?? 0).toLocaleString('en-IN')}</td><td class="py-2 px-3 text-slate-500">${escHtml(p.date || '')}</td></tr>`).join('');
+        : invs.map(p => `<tr class="hover:bg-slate-50 cursor-pointer" onclick="openMemberReceipt('${escHtmlJs(p.id || p.invoiceId)}')" title="View receipt"><td class="py-2 px-3 font-mono text-red-600">${escHtml(p.invoiceId || p.id)}</td><td class="py-2 px-3">${escHtml(p.category || 'Membership Fee')}</td><td class="py-2 px-3 font-semibold text-emerald-700">${escHtml(formatMoney(Number(p.finalPaid ?? p.amount ?? 0)))}</td><td class="py-2 px-3 text-slate-500">${escHtml(formatDate(p.date))}</td></tr>`).join('');
     }
 
     // Member Support Tickets
@@ -11922,7 +12040,7 @@ window.renderUpiQrCode = function () {
         updateMemberAvatarUpiThumb(url, upiUrl);
       })
       .catch(() => {
-        canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Scan with any UPI app to pay ₹${amount || '—'} to <strong>${payeeName}</strong></div>`;
+        canvas.innerHTML = `<div class="text-[11px] font-mono text-slate-600 p-2">Scan with any UPI app to pay ${amount ? formatMoney(amount) : '—'} to <strong>${payeeName}</strong></div>`;
         updateMemberAvatarUpiThumb('', upiUrl);
       });
   } else {
@@ -12200,7 +12318,7 @@ window.openGatewayCheckout = function (data, amount) {
   if (statusEl) statusEl.textContent = 'Initialising secure gateway session…';
   if (titleEl) titleEl.textContent = `${provider.charAt(0).toUpperCase() + provider.slice(1)} Secure Checkout`;
   if (subtitleEl) subtitleEl.textContent = `Fee payment — ${instName}`;
-  if (amountEl) amountEl.textContent = `₹${Number(data.amountDisplay || amount).toLocaleString('en-IN')}`;
+  if (amountEl) amountEl.textContent = `${formatMoney(Number(data.amountDisplay || amount))}`;
   if (orderRef) orderRef.textContent = `Order ${data.orderId}`;
 
   try { pushModalStack('oxyfit-gateway-modal'); } catch (_) {}
@@ -12652,7 +12770,7 @@ function setupSupportAndMemberPortalHandlers() {
       }
       const ok = await showCustomConfirm({
         title: 'Submit UPI Reference',
-        message: `Submit UPI reference #${upiUtr} for ₹${amount.toLocaleString('en-IN')}? The payment remains Pending until the server verifies it with the administration.`,
+        message: `Submit UPI reference #${upiUtr} for ${formatMoney(amount)}? The payment remains Pending until the server verifies it with the administration.`,
         confirmText: 'Submit Reference',
         type: 'info'
       });
@@ -12705,7 +12823,7 @@ function setupSupportAndMemberPortalHandlers() {
     if (!txRef) { showToast(mode === 'netbanking' ? 'Enter the Net Banking UTR / Reference received after your net banking transfer.' : 'Enter the Transaction / UTR Reference received after your bank transfer.'); return; }
     const ok2 = await showCustomConfirm({
       title: mode === 'netbanking' ? 'Confirm Net Banking Payment' : 'Confirm Bank / UPI Payment',
-      message: `Submit ${mode === 'netbanking' ? 'net banking' : 'bank transfer'} of ₹${amount.toLocaleString('en-IN')} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
+      message: `Submit ${mode === 'netbanking' ? 'net banking' : 'bank transfer'} of ${formatMoney(amount)} with Ref #${txRef}${customerUpi ? ` (payer: ${customerUpi})` : ''}?`,
       confirmText: 'Submit Payment',
       type: 'info'
     });
@@ -12895,7 +13013,6 @@ function setupSupportAndMemberPortalHandlers() {
 
   document.getElementById('ops-support-status-filter')?.addEventListener('change', () => loadSupportTickets('ops'));
   document.getElementById('admin-support-status-filter')?.addEventListener('change', () => loadSupportTickets('admin'));
-  document.getElementById('idcards-type-filter')?.addEventListener('change', () => renderIDCards());
 }
 
 // ==========================================
@@ -13363,7 +13480,7 @@ function applyBusinessCategoryUi() {
     schedules: ['[data-tab="schedule"]', '[data-tab="schedules"]'],
     expenses: ['[data-tab="expenses"]'],
     payroll: ['[data-tab="payroll"]'],
-    idcards: ['[data-tab="idcards"]']
+    idcards: ['[data-idcard-action]']
   };
   Object.entries(moduleNavMap).forEach(([mod, sels]) => {
     const on = !modules.length || modules.includes(mod) || isModuleEnabled(mod);

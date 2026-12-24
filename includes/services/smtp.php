@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Real SMTP Socket Client, Templates & Email Dispatch Service
+// OxyFit - Real SMTP Socket Client, Templates & Email Dispatch Service
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';

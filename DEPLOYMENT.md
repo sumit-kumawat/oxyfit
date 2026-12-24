@@ -1,4 +1,4 @@
-# OxyFit Manager — Production Deployment & Operations Guide
+# OxyFit — Production Deployment & Operations Guide
 
 ## 1. System Requirements
 - **PHP**: 8.1+ (tested on PHP 8.6.0)

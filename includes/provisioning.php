@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Secure Account Provisioning & Reserved Core Account Guard
+// OxyFit - Secure Account Provisioning & Reserved Core Account Guard
 // Zero hardcoded plaintext passwords. Uses environment variables, setup wizard input,
 // or one-time cryptographically random bootstrap credentials requiring immediate rotation.
 // Exception: confirmed localhost-only may use oxyfitLocalDevDefaultPassword() with mustChangePassword=1.

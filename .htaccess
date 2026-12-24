@@ -1,4 +1,4 @@
-# OxyFit Manager - Apache cPanel / Hostinger Production Security & Routing
+# OxyFit - Apache cPanel / Hostinger Production Security & Routing
 
 Options -Indexes
 DirectoryIndex index.php

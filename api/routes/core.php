@@ -432,6 +432,11 @@ function handleCoreRoutes($path, $method) {
             $config['terminology'] = resolveInstitutionTerminology($activeInstObj ?: [], is_array($decodedConfig) ? $decodedConfig : []);
             $config['currency'] = oxyfitSafeText(($activeInstObj['currency'] ?? '') ?: ($decodedConfig['currency'] ?? 'INR'), 10) ?: 'INR';
             $config['locale'] = oxyfitSafeText(($activeInstObj['locale'] ?? '') ?: ($decodedConfig['locale'] ?? 'en-IN'), 20) ?: 'en-IN';
+            require_once __DIR__ . '/../../includes/services/tax.php';
+            $config['tax'] = oxyfitLoadTaxSettings($db, (string)($user['institutionId'] ?? 'inst_default'));
+            foreach (oxyfitInstitutionFees((string)($user['institutionId'] ?? 'inst_default')) as $feeKey => $feeVal) {
+                $config[$feeKey] = $feeVal;
+            }
 
             $rbacGlobal = getGlobalRbacMatrix($db);
             $rbacEffective = getGranularRbacMatrix($db, $user['institutionId']);
@@ -785,7 +790,7 @@ function handleCoreRoutes($path, $method) {
                             $s['accountStatus'] ?? 'active',
                             $s['joinDate'] ?? date('Y-m-d'),
                             (int)($s['matHours'] ?? 0),
-                            (float)($s['monthlyFee'] ?? oxyfitDefaultMonthlyFee()),
+                            (float)($s['monthlyFee'] ?? oxyfitDefaultMonthlyFee($instId ?? ($user['institutionId'] ?? null))),
                             $s['status'] ?? 'present',
                             $s['membershipPlan'] ?? 'Monthly'
                         ];
@@ -2626,6 +2631,63 @@ function handleCoreRoutes($path, $method) {
         jsonResponse(['success' => true, 'scope' => $targetScope, 'message' => 'RBAC Permission Policies updated successfully.']);
     }
 
+    // Tax registration per organisation (platform operator only).
+    if ($path === '/admin/tax-settings') {
+        $user = requireAuth();
+        if (!isRootUser($user)) jsonError('403 Forbidden.', 403);
+        require_once __DIR__ . '/../../includes/services/tax.php';
+        if ($method === 'GET') {
+            $rows = $db->query("SELECT id, name FROM institutions ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+            $out = array_map(function ($r) use ($db) {
+                return ['institutionId' => $r['id'], 'name' => $r['name']] + oxyfitLoadTaxSettings($db, $r['id']);
+            }, $rows);
+            jsonResponse(['success' => true, 'institutions' => $out]);
+        }
+        if ($method === 'POST') {
+            $body = getJsonBody();
+            $instId = trim((string)($body['institutionId'] ?? ''));
+            $chk = $db->prepare("SELECT id FROM institutions WHERE id = ?");
+            $chk->execute([$instId]);
+            if ($instId === '' || !$chk->fetchColumn()) jsonError('Organisation not found.', 404);
+            $v = oxyfitValidateTaxInput($body);
+            if (!$v['ok']) jsonError($v['error'], 422);
+            $db->prepare("UPDATE institutions SET taxEnabled = ?, taxLabel = ?, taxId = ?, taxRate = ?, legalName = ?, updatedAt = ? WHERE id = ?")
+                ->execute([$v['enabled'], $v['label'], $v['taxId'] !== '' ? $v['taxId'] : null, $v['rate'], $v['legalName'] !== '' ? $v['legalName'] : null, date('c'), $instId]);
+            logAudit('settings', 'tax_settings_updated', 'institution', $instId,
+                "Tax settings updated ({$v['label']} {$v['rate']}%, " . ($v['enabled'] ? 'enabled' : 'disabled') . ").", [], $user, $instId);
+            jsonResponse(['success' => true, 'tax' => oxyfitLoadTaxSettings($db, $instId), 'message' => 'Tax settings saved.']);
+        }
+        jsonError('Method not allowed.', 405);
+    }
+
+    if ($path === '/tenant/fees') {
+        $user = requireAuth();
+        $instId = (string)($user['institutionId'] ?? 'inst_default');
+        if ($method === 'GET') {
+            jsonResponse(['success' => true, 'fees' => oxyfitInstitutionFees($instId)]);
+        }
+        if ($method === 'POST') {
+            if (!isTenantAdmin($user) && !isRootUser($user) && !hasPermission($user, 'settings', 'configure')) {
+                jsonError('403 Forbidden. Admin role required to update plan fees.', 403);
+            }
+            $body = getJsonBody();
+            $fees = [];
+            foreach (OXYFIT_FEE_KEYS as $k) {
+                $raw = $body[$k] ?? 0;
+                if ($raw === '' || $raw === null) $raw = 0;
+                if (!is_numeric($raw) || (float)$raw < 0 || (float)$raw > 10000000) {
+                    jsonError('Fees must be numbers between 0 and 1,00,00,000.', 422);
+                }
+                $fees[$k] = round((float)$raw, 2);
+            }
+            $db->prepare("UPDATE institutions SET feePlansJson = ?, updatedAt = ? WHERE id = ?")
+                ->execute([json_encode($fees), date('c'), $instId]);
+            logAudit('settings', 'plan_fees_updated', 'institution', $instId, 'Membership plan fees updated.', ['fees' => $fees], $user, $instId);
+            jsonResponse(['success' => true, 'fees' => $fees, 'message' => 'Plan fees saved.']);
+        }
+        jsonError('Method not allowed.', 405);
+    }
+
     // 11. Tenant-Specific Branding & Settings (Tenant Admin + Root)
     if ($path === '/tenant/branding') {
         $user = requireAuth();
@@ -2655,7 +2717,7 @@ function handleCoreRoutes($path, $method) {
 
             $beltExamFlag = isset($body['beltExamEnabled']) ? ((filter_var($body['beltExamEnabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0)) : (int)($inst['beltExamEnabled'] ?? 1);
             $name = oxyfitSafeText($body['name'] ?? $inst['name'], 120);
-            $appTitle = oxyfitSafeText($body['appTitle'] ?? ($inst['appTitle'] ?? 'OxyFit Manager'), 120);
+            $appTitle = oxyfitSafeText($body['appTitle'] ?? ($inst['appTitle'] ?? 'OxyFit'), 120);
             $appSubtitle = oxyfitSafeText($body['appSubtitle'] ?? ($inst['appSubtitle'] ?? $inst['name']), 120);
             $logoRaw = trim((string)($body['logoUrl'] ?? ($inst['logoUrl'] ?? '')));
             $logoUrl = $logoRaw === '' ? '' : sanitizeConfigUrl($logoRaw);

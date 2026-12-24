@@ -101,7 +101,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             }
             $id = generateUuid('std');
 
-            $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? null, oxyfitDefaultMonthlyFee());
+            $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? null, oxyfitDefaultMonthlyFee($instId));
             if ($monthlyFee === false) jsonError('Monthly fee must be a valid non-negative number.');
 
             $admissionDate = oxyfitResolveAdmissionDate($body, true);
@@ -236,7 +236,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $dob = array_key_exists('dob', $body) ? trim((string)$body['dob']) : (string)($existing['dob'] ?? '');
             if ($dob !== '' && !oxyfitIsValidYmdDate($dob)) jsonError('Date of birth must be a valid date (YYYY-MM-DD).');
 
-            $monthlyFee = (float)($existing['monthlyFee'] ?? oxyfitDefaultMonthlyFee());
+            $monthlyFee = (float)($existing['monthlyFee'] ?? oxyfitDefaultMonthlyFee($instId));
             if (array_key_exists('monthlyFee', $body) && $body['monthlyFee'] !== '' && $body['monthlyFee'] !== null) {
                 $parsedFee = oxyfitParseOptionalAmount($body['monthlyFee'], (float)$existing['monthlyFee']);
                 if ($parsedFee === false) jsonError('Monthly fee must be a valid non-negative number.');
@@ -550,10 +550,10 @@ function handleStudentsAttendanceRoutes($path, $method) {
         }
 
         $belt = trim((string)($body['assignedBelt'] ?? $body['belt'] ?? $admission['belt'] ?? ''));
-        if ($belt === '') $belt = 'White Belt';
-        $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? $body['initialFee'] ?? null, oxyfitDefaultMonthlyFee());
+        if ($belt === '') $belt = oxyfitDefaultMemberLevel($db, $instId);
+        $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? $body['initialFee'] ?? null, oxyfitDefaultMonthlyFee($instId));
         if ($monthlyFee === false) jsonError('Monthly fee must be a valid non-negative number.');
-        $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, 1000.0);
+        $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, (float)oxyfitInstitutionFees($instId)['regFee']);
         if ($regFee === false) jsonError('Registration fee must be a valid non-negative number.');
         $totalInitial = $monthlyFee + $regFee;
         $branchId = oxyfitCanonicalBranchCode($db, $instId, $admission['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)));

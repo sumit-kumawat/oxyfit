@@ -1,5 +1,5 @@
 /**
- * OxyFit Manager — static product website behaviour.
+ * OxyFit — static product website behaviour.
  * Pure vanilla JavaScript, no dependencies. Builds DOM with safe DOM APIs
  * (createElement / textContent) — never innerHTML.
  *

@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => '', 'tagline' => 'Gym & Martial Arts Academy Software', 'description' => 'OxyFit Manager is a modern management platform for gyms, martial-arts academies and fitness clubs. Attendance, admissions, finance, ID cards and more.']);
+oxyPublicHeader(['suffix' => '', 'tagline' => 'Gym & Martial Arts Academy Software', 'description' => 'OxyFit is a modern management platform for gyms, martial-arts academies and fitness clubs. Attendance, admissions, finance, ID cards and more.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -17,7 +17,7 @@ oxyPublicHeader(['suffix' => '', 'tagline' => 'Gym & Martial Arts Academy Softwa
               Built for Indian martial-arts academies
             </div>
             <h1 id="hero-heading">Run your academy <span class="accent">smarter,</span> not harder</h1>
-            <p class="lede">OxyFit Manager handles attendance, admissions, fees, ID cards, belt exams and more — so you can focus on training, not paperwork.</p>
+            <p class="lede">OxyFit handles attendance, admissions, fees, ID cards, belt exams and more — so you can focus on training, not paperwork.</p>
             <div class="hero-actions">
               <a href="demo.php" class="btn btn-primary btn-lg">
                 <span class="material-symbols-outlined">play_circle</span> Request a free demo
@@ -37,9 +37,9 @@ oxyPublicHeader(['suffix' => '', 'tagline' => 'Gym & Martial Arts Academy Softwa
             <div class="hero-shot">
               <div class="hero-shot-bar" aria-hidden="true">
                 <span></span><span></span><span></span>
-                <em>OxyFit Manager — Dashboard</em>
+                <em>OxyFit — Dashboard</em>
               </div>
-              <img src="assets/img/preview-dashboard.jpg" alt="OxyFit Manager dashboard screenshot" width="600" height="400" loading="eager">
+              <img src="assets/img/preview-dashboard.jpg" alt="OxyFit dashboard screenshot" width="600" height="400" loading="eager">
             </div>
             <div class="hero-badge-card glass" aria-hidden="true">
               <div class="badge-ico"><span class="material-symbols-outlined">verified</span></div>

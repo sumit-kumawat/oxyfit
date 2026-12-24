@@ -71,7 +71,7 @@ async function startSession(tenantId) {
       version,
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: Browsers.macOS('OxyFit Manager'),
+      browser: Browsers.macOS('OxyFit'),
       printQRInTerminal: false,
       syncFullHistory: false
     });

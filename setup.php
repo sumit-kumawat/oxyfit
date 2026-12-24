@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Production Installation & Setup Wizard (Steps 0 -> 1 -> 2 -> 3)
+// OxyFit - Production Installation & Setup Wizard (Steps 0 -> 1 -> 2 -> 3)
 
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
@@ -687,17 +687,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 applyBusinessCategoryToInstitution($pdo, 'inst_default', $businessCategory);
-                if ($noMembersYet) {
-                    // Fresh install: migrations seeded generic fees; use the chosen category's defaults instead.
-                    $feeUpsert = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
-                        ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
-                        : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
-                    $feeStmt = $pdo->prepare($feeUpsert);
-                    foreach (($catDef['defaultFees'] ?? []) as $feeKey => $feeVal) {
-                        $feeStmt->execute([$feeKey, (string)$feeVal]);
-                    }
-                }
-                $pdo->prepare("UPDATE institutions SET appSubtitle = ? WHERE id = 'inst_default'")->execute([$catDef['subtitle']]);
             } catch (Throwable $catEx) {
                 error_log('[Setup Category] ' . $catEx->getMessage());
             }
@@ -735,7 +724,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? "__DIR__ . '/../oxyfit_manager.sqlite'"
                 : var_export($sqliteFileInput, true);
             $configContent = "<?php\n" .
-                "// OxyFit Manager - Production Database Configuration\n\n" .
+                "// OxyFit - Production Database Configuration\n\n" .
                 "define('DB_DRIVER', getenv('DB_DRIVER') ?: " . var_export($dbDriver, true) . ");\n" .
                 "define('DB_HOST', getenv('DB_HOST') ?: " . var_export($dbHost ?: '127.0.0.1', true) . ");\n" .
                 "define('DB_PORT', getenv('DB_PORT') ?: " . var_export($dbPortValue, true) . ");\n" .
@@ -850,7 +839,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Installation Wizard • OxyFit Manager</title>
+  <title>Installation Wizard • OxyFit</title>
   <link rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -868,7 +857,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       </div>
       <div>
         <h1 class="font-bold text-lg text-slate-900 tracking-tight flex items-center gap-2">
-          <span>OxyFit Manager</span>
+          <span>OxyFit</span>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-[12px] bg-red-50 text-red-600 border border-red-200">First-Run Installer</span>
         </h1>
         <p class="text-xs text-slate-500">Hosting Server Setup, Schema Sync &amp; ROOT Provisioning</p>
@@ -1000,7 +989,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
           <div class="text-center pt-1">
             <a href="index.php" class="inline-flex items-center gap-2 px-7 py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-[12px] shadow transition">
-              <span>Launch OxyFit Manager</span>
+              <span>Launch OxyFit</span>
               <span class="material-symbols-outlined text-sm">arrow_forward</span>
             </a>
           </div>

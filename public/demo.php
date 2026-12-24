@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Request a Demo', 'tagline' => '', 'description' => 'Book a free, personalised demo of OxyFit Manager. See how it handles attendance, admissions, fees and more for your academy.']);
+oxyPublicHeader(['suffix' => 'Request a Demo', 'tagline' => '', 'description' => 'Book a free, personalised demo of OxyFit. See how it handles attendance, admissions, fees and more for your academy.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -57,7 +57,7 @@ oxyPublicHeader(['suffix' => 'Request a Demo', 'tagline' => '', 'description' =>
       <div class="container">
         <div class="section-head fade-up">
           <div class="eyebrow"><span class="material-symbols-outlined">photo_library</span> Product tour</div>
-          <h2 id="gallery-heading">A look inside OxyFit Manager</h2>
+          <h2 id="gallery-heading">A look inside OxyFit</h2>
           <p class="section-sub">Click any screenshot to explore it in full detail.</p>
         </div>
         <div class="gallery-grid" role="list">

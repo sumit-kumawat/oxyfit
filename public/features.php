@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Features & Role Permissions', 'tagline' => '', 'description' => 'Explore every capability OxyFit Manager offers and see which roles can access each feature with the interactive RBAC matrix.']);
+oxyPublicHeader(['suffix' => 'Features & Role Permissions', 'tagline' => '', 'description' => 'Explore every capability OxyFit offers and see which roles can access each feature with the interactive RBAC matrix.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -16,7 +16,7 @@ oxyPublicHeader(['suffix' => 'Features & Role Permissions', 'tagline' => '', 'de
         </nav>
         <div class="eyebrow"><span class="material-symbols-outlined">verified_user</span> Role-based access control</div>
         <h1 id="page-heading">Features &amp; role permissions</h1>
-        <p class="lede">Every capability OxyFit Manager offers, mapped to the six roles it ships with. Search, expand and explore to find exactly what each person can do.</p>
+        <p class="lede">Every capability OxyFit offers, mapped to the six roles it ships with. Search, expand and explore to find exactly what each person can do.</p>
         <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:22px">
           <div class="badge badge-red"><span class="material-symbols-outlined">groups</span> <span data-matrix-total>60+</span> capabilities across <span data-matrix-cats>11</span> categories</div>
           <div class="badge badge-slate">Same features on every plan</div>

@@ -41,8 +41,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_diff($baseModules, ['exams'])),
-            'defaultFees' => ['regFee' => 500, 'monthlyFee' => 2000, 'quarterlyFee' => 5500, 'halfYearlyFee' => 10000, 'yearlyFee' => 18000],
-            'subtitle' => 'Train Strong. Live Better.'
         ],
         'yoga_meditation' => [
             'id' => 'yoga_meditation',
@@ -68,8 +66,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_diff($baseModules, ['exams'])),
-            'defaultFees' => ['regFee' => 300, 'monthlyFee' => 1500, 'quarterlyFee' => 4000, 'halfYearlyFee' => 7500, 'yearlyFee' => 14000],
-            'subtitle' => 'Breathe. Balance. Belong.'
         ],
         'zumba_dance' => [
             'id' => 'zumba_dance',
@@ -95,8 +91,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_diff($baseModules, ['exams'])),
-            'defaultFees' => ['regFee' => 400, 'monthlyFee' => 1800, 'quarterlyFee' => 5000, 'halfYearlyFee' => 9000, 'yearlyFee' => 16000],
-            'subtitle' => 'Move to the Beat.'
         ],
         'martial_arts' => [
             'id' => 'martial_arts',
@@ -122,8 +116,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => true
             ],
             'modules' => array_merge($baseModules, ['exams', 'certificates']),
-            'defaultFees' => ['regFee' => 1000, 'monthlyFee' => 2500, 'quarterlyFee' => 7000, 'halfYearlyFee' => 13000, 'yearlyFee' => 24000],
-            'subtitle' => 'Where Champions Are Made'
         ],
         'cricket_academy' => [
             'id' => 'cricket_academy',
@@ -149,8 +141,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_merge(array_diff($baseModules, ['exams']), ['certificates', 'equipment'])),
-            'defaultFees' => ['regFee' => 1500, 'monthlyFee' => 3000, 'quarterlyFee' => 8500, 'halfYearlyFee' => 16000, 'yearlyFee' => 30000],
-            'subtitle' => 'Play Hard. Play Fair.'
         ],
         'sports_academy' => [
             'id' => 'sports_academy',
@@ -176,8 +166,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_merge(array_diff($baseModules, ['exams']), ['certificates', 'equipment'])),
-            'defaultFees' => ['regFee' => 1200, 'monthlyFee' => 2800, 'quarterlyFee' => 8000, 'halfYearlyFee' => 15000, 'yearlyFee' => 28000],
-            'subtitle' => 'Train. Compete. Excel.'
         ],
         'personal_training' => [
             'id' => 'personal_training',
@@ -203,8 +191,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_diff($baseModules, ['exams', 'batches'])),
-            'defaultFees' => ['regFee' => 0, 'monthlyFee' => 5000, 'quarterlyFee' => 14000, 'halfYearlyFee' => 26000, 'yearlyFee' => 48000],
-            'subtitle' => 'Your Goals. Our Focus.'
         ],
         'swimming_training' => [
             'id' => 'swimming_training',
@@ -230,8 +216,6 @@ function getBusinessCategoryCatalog() {
                 'mat_hours' => false
             ],
             'modules' => array_values(array_merge($baseModules, ['certificates', 'equipment'])),
-            'defaultFees' => ['regFee' => 800, 'monthlyFee' => 2200, 'quarterlyFee' => 6000, 'halfYearlyFee' => 11000, 'yearlyFee' => 20000],
-            'subtitle' => 'Dive In. Level Up.'
         ]
     ];
 
@@ -376,19 +360,16 @@ function applyBusinessCategoryToInstitution(PDO $pdo, $institutionId, $categoryI
     $now = date('c');
     $beltExam = !empty($terminology['exam_enabled']) ? 1 : 0;
 
-    $stmt = $pdo->prepare("UPDATE institutions SET businessCategory = ?, terminologyJson = ?, enabledModulesJson = ?, beltExamEnabled = ?, appSubtitle = COALESCE(NULLIF(appSubtitle, ''), ?), updatedAt = ? WHERE id = ?");
+    $stmt = $pdo->prepare("UPDATE institutions SET businessCategory = ?, terminologyJson = ?, enabledModulesJson = ?, beltExamEnabled = ?, updatedAt = ? WHERE id = ?");
     $stmt->execute([
         $categoryId,
         json_encode($terminology, JSON_UNESCAPED_UNICODE),
         json_encode(array_values($modules), JSON_UNESCAPED_UNICODE),
         $beltExam,
-        $def['subtitle'],
         $now,
         $institutionId
     ]);
 
-    // Sync fee defaults into config if missing
-    $fees = $def['defaultFees'];
     $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
     $upsert = $driver === 'mysql'
         ? "INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
@@ -399,13 +380,6 @@ function applyBusinessCategoryToInstitution(PDO $pdo, $institutionId, $categoryI
     $cfgStmt->execute(['enabledModules', json_encode(array_values($modules), JSON_UNESCAPED_UNICODE)]);
     $cfgStmt->execute(['beltExamEnabled', $beltExam ? 'true' : 'false']);
     $cfgStmt->execute(['belt_exam_active', $beltExam ? '1' : '0']);
-    foreach ($fees as $fk => $fv) {
-        $check = $pdo->prepare("SELECT COUNT(*) FROM config WHERE `key` = ?");
-        $check->execute([$fk]);
-        if ((int)$check->fetchColumn() === 0) {
-            $cfgStmt->execute([$fk, (string)$fv]);
-        }
-    }
 
     return [
         'businessCategory' => $categoryId,

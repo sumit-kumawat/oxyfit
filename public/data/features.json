@@ -1,5 +1,5 @@
 {
-  "site": "OxyFit Manager",
+  "site": "OxyFit",
   "roles": [
     { "key": "admin", "name": "Admin", "short": "Admin", "description": "Tenant administrator with full control of the academy's operations and configuration." },
     { "key": "global_manager", "name": "Global Manager", "short": "Global Manager", "description": "Multi-branch operations manager overseeing students, training, applications, finance and support across branches." },

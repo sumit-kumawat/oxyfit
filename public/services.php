@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Services', 'tagline' => '', 'description' => 'Explore every service OxyFit Manager provides — from student management and QR attendance to belt exams, ID cards and financial reporting.']);
+oxyPublicHeader(['suffix' => 'Services', 'tagline' => '', 'description' => 'Explore every service OxyFit provides — from student management and QR attendance to belt exams, ID cards and financial reporting.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -16,7 +16,7 @@ oxyPublicHeader(['suffix' => 'Services', 'tagline' => '', 'description' => 'Expl
         </nav>
         <div class="eyebrow"><span class="material-symbols-outlined">widgets</span> Platform modules</div>
         <h1 id="page-heading">Every service your academy needs</h1>
-        <p class="lede">OxyFit Manager is a fully integrated platform — not a collection of add-ons. Every module listed below is included on every subscription plan.</p>
+        <p class="lede">OxyFit is a fully integrated platform — not a collection of add-ons. Every module listed below is included on every subscription plan.</p>
       </div>
     </section>
 

@@ -119,7 +119,7 @@ function handleCommsAdminRoutes($path, $method) {
 
         try {
             $html = renderBrandedEmailHtml('SMTP Connection Test', 'System Diagnostics', $user['name'], '<p>Your SMTP configuration is verified and working properly.</p>');
-            sendViaSmtpSocket($profile, $testEmail, $user['name'], 'OxyFit Manager - SMTP Test Verification', $html);
+            sendViaSmtpSocket($profile, $testEmail, $user['name'], 'OxyFit - SMTP Test Verification', $html);
             logAudit('communications', 'smtp_test_success', 'smtp', $profile['host'], "SMTP test succeeded to {$testEmail}.", [], $user);
             jsonResponse(['success' => true, 'message' => "SMTP connection verified! Test email delivered to {$testEmail}."]);
         } catch (Throwable $e) {
@@ -1295,7 +1295,7 @@ function handleCommsAdminRoutes($path, $method) {
         logAudit('system', 'database_backup_downloaded', 'database', 'full_' . $format, "Downloaded full database export ({$format}).", [], $user);
 
         if ($format === 'sql') {
-            $sqlOut = "-- OxyFit Manager Full Platform SQL Export\n-- Exported: " . date('c') . "\n-- Version: " . APP_VERSION . "\n\n";
+            $sqlOut = "-- OxyFit Full Platform SQL Export\n-- Exported: " . date('c') . "\n-- Version: " . APP_VERSION . "\n\n";
             $driver = getDbDriverName();
             foreach ($tables as $t) {
                 try {

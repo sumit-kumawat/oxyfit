@@ -668,7 +668,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         $attendanceCount = 0;
         $dues = null;
         if ($student && !$isApprovalRestricted) {
-            $fStmt = $db->prepare("SELECT id, invoiceId, date, feeType, category, amount, discount, finalPaid, paymentMethod, transactionRef, status, createdAt FROM financials WHERE studentId = ? AND institutionId = ? ORDER BY createdAt DESC LIMIT 50");
+            $fStmt = $db->prepare("SELECT id, invoiceId, date, feeType, category, amount, discount, finalPaid, paymentMethod, transactionRef, status, branchId, studentName, studentId, taxLabel, taxId, taxRate, taxableAmount, taxAmount, createdAt FROM financials WHERE studentId = ? AND institutionId = ? ORDER BY createdAt DESC LIMIT 50");
             $fStmt->execute([$student['studentId'], $instId]);
             $invoices = $fStmt->fetchAll();
 
@@ -725,7 +725,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                 'institutionLogo' => $instInfo['logoUrl'] ?? 'assets/oxyfit-logo.png',
                 'belt' => $student['belt'] ?? 'Member',
                 'membershipPlan' => $student['membershipPlan'] ?? 'Standard',
-                'monthlyFee' => (float)($student['monthlyFee'] ?? oxyfitDefaultMonthlyFee()),
+                'monthlyFee' => (float)($student['monthlyFee'] ?? oxyfitDefaultMonthlyFee($instId)),
                 'accountStatus' => $student['accountStatus'] ?? ($user['status'] ?? 'active'),
                 'joinDate' => $student['joinDate'] ?? ($user['joiningDate'] ?? ''),
                 'attendanceDays' => $attendanceCount,

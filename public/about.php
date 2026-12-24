@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'About', 'tagline' => '', 'description' => 'Learn about OxyFit Manager — why we built it, what drives us, and our commitment to India\'s martial-arts and fitness academies.']);
+oxyPublicHeader(['suffix' => 'About', 'tagline' => '', 'description' => 'Learn about OxyFit — why we built it, what drives us, and our commitment to India\'s martial-arts and fitness academies.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -16,7 +16,7 @@ oxyPublicHeader(['suffix' => 'About', 'tagline' => '', 'description' => 'Learn a
         </nav>
         <div class="eyebrow"><span class="material-symbols-outlined">groups</span> Our story</div>
         <h1 id="page-heading">Built by practitioners, for academies</h1>
-        <p class="lede">OxyFit Manager exists because running a martial-arts academy deserves purpose-built software — not a patched-together mix of spreadsheets, WhatsApp groups and generic billing tools.</p>
+        <p class="lede">OxyFit exists because running a martial-arts academy deserves purpose-built software — not a patched-together mix of spreadsheets, WhatsApp groups and generic billing tools.</p>
       </div>
     </section>
 
@@ -38,8 +38,8 @@ oxyPublicHeader(['suffix' => 'About', 'tagline' => '', 'description' => 'Learn a
           </div>
           <div class="fade-up">
             <div class="shot">
-              <img src="assets/img/preview-dashboard.jpg" alt="OxyFit Manager dashboard overview" loading="lazy">
-              <div class="shot-caption">OxyFit Manager — the role-based dashboard every staff member sees when they sign in.</div>
+              <img src="assets/img/preview-dashboard.jpg" alt="OxyFit dashboard overview" loading="lazy">
+              <div class="shot-caption">OxyFit — the role-based dashboard every staff member sees when they sign in.</div>
             </div>
           </div>
         </div>
@@ -127,7 +127,7 @@ oxyPublicHeader(['suffix' => 'About', 'tagline' => '', 'description' => 'Learn a
           <div class="timeline-item" style="padding-bottom:0">
             <div class="timeline-dot"><span class="material-symbols-outlined">rocket_launch</span></div>
             <div class="timeline-body">
-              <h4>OxyFit Manager — today</h4>
+              <h4>OxyFit — today</h4>
               <p>A complete, role-aware platform for Indian martial-arts and fitness academies: attendance, admissions, belt exams, ID cards, finance, communications and support — all in one subscription.</p>
             </div>
           </div>

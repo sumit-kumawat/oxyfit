@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Local PHP Server & Universal API Routing Handler
+// OxyFit - Local PHP Server & Universal API Routing Handler
 
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 

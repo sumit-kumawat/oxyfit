@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Application Helper Functions, Audit Logging & Utilities
+// OxyFit - Application Helper Functions, Audit Logging & Utilities
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/business_categories.php';
@@ -1276,21 +1276,40 @@ function oxyfitResolveAdmissionDate($input, $defaultToday = true) {
  * @return array{key:string,label:string,dueAmount:float,advanceAmount:float,expected:float,paid:float,admissionDate:string,isUpcoming:bool}
  */
 /** Organisation's configured monthly fee (config `monthlyFee`), used when a member has none recorded. */
-function oxyfitDefaultMonthlyFee(): float {
-    static $fee = null;
-    if ($fee !== null) return $fee;
-    $fee = 0.0;
+const OXYFIT_FEE_KEYS = ['regFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee', 'uniformFee'];
+
+/** Organisation plan fees: per-institution values override the platform defaults (all 0 on a fresh install). */
+function oxyfitInstitutionFees(?string $instId = null): array {
+    static $cache = [];
+    $key = $instId ?? '_platform';
+    if (isset($cache[$key])) return $cache[$key];
+    $fees = array_fill_keys(OXYFIT_FEE_KEYS, 0.0);
     try {
         $db = function_exists('getDB') ? getDB() : null;
         if ($db) {
-            $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = 'monthlyFee' LIMIT 1");
-            $stmt->execute();
-            $fee = max(0.0, (float)($stmt->fetchColumn() ?: 0));
+            $in = implode(',', array_fill(0, count(OXYFIT_FEE_KEYS), '?'));
+            $stmt = $db->prepare("SELECT `key`, `value` FROM config WHERE `key` IN ({$in})");
+            $stmt->execute(OXYFIT_FEE_KEYS);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $fees[$r['key']] = max(0.0, (float)$r['value']);
+            if ($instId !== null && $instId !== '') {
+                $iStmt = $db->prepare("SELECT feePlansJson FROM institutions WHERE id = ? LIMIT 1");
+                $iStmt->execute([$instId]);
+                $json = json_decode((string)($iStmt->fetchColumn() ?: ''), true);
+                if (is_array($json)) {
+                    foreach (OXYFIT_FEE_KEYS as $k) {
+                        if (isset($json[$k]) && is_numeric($json[$k])) $fees[$k] = max(0.0, (float)$json[$k]);
+                    }
+                }
+            }
         }
     } catch (Throwable $e) {
-        $fee = 0.0;
+        // Fees stay at 0 when the database is unavailable.
     }
-    return $fee;
+    return $cache[$key] = $fees;
+}
+
+function oxyfitDefaultMonthlyFee(?string $instId = null): float {
+    return (float)oxyfitInstitutionFees($instId)['monthlyFee'];
 }
 
 function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = null) {
@@ -1299,7 +1318,7 @@ function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = nul
     $adm = oxyfitIsValidYmdDate($admRaw) ? trim((string)$admRaw) : $today;
 
     $rawFee = $student['monthlyFee'] ?? null;
-    $expected = ($rawFee === null || $rawFee === '') ? oxyfitDefaultMonthlyFee() : max(0.0, (float)$rawFee);
+    $expected = ($rawFee === null || $rawFee === '') ? oxyfitDefaultMonthlyFee($student['institutionId'] ?? null) : max(0.0, (float)$rawFee);
     $paid = round((float)$paid, 2);
 
     if ($adm > $today) {
@@ -1421,16 +1440,15 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $siteUrl = function_exists('oxyfit_site_url') ? oxyfit_site_url() : '';
     $version = defined('APP_VERSION') ? (string)APP_VERSION : '1.0.0';
 
-    $title = oxyfitSafeText($pick('appTitle', 'appTitle', 'OxyFit Manager'), 120);
-    if ($title === '') $title = 'OxyFit Manager';
-    $subtitle = oxyfitSafeText($pick('appSubtitle', 'appSubtitle', 'Where Champions Are Made'), 120);
-    if ($subtitle === '') $subtitle = 'Where Champions Are Made';
+    $title = oxyfitSafeText($pick('appTitle', 'appTitle', 'OxyFit'), 120);
+    if ($title === '') $title = 'OxyFit';
+    $subtitle = oxyfitSafeText($pick('appSubtitle', 'appSubtitle', ''), 120);
 
     $logo = sanitizeConfigUrl($pick('logoUrl', 'logoUrl', 'assets/oxyfit-logo.png'));
     if ($logo === '') $logo = 'assets/oxyfit-logo.png';
     $favicon = sanitizeConfigUrl($pick('faviconUrl', 'faviconUrl', $logo));
     if ($favicon === '') $favicon = 'assets/oxyfit-icon.png';
-    $appIcon = sanitizeConfigUrl($pick('appIcon', 'appIcon', $favicon));
+    $appIcon = sanitizeConfigUrl($pick('appIcon', 'appIcon', sanitizeConfigUrl($pick('faviconUrl', 'faviconUrl', ''))));
     if ($appIcon === '') $appIcon = 'assets/oxyfit-icon.png';
 
     $primaryColor = trim((string)$pick('primaryColor', 'primaryColor', '#d90429'));
@@ -1478,24 +1496,24 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
 
     $sidebarShowLogo = $bool('sidebarShowLogo', true);
     $sidebarShowTitle = $bool('sidebarShowTitle', true);
-    $sidebarShowSubtitle = $bool('sidebarShowSubtitle', true);
+    $sidebarShowSubtitle = $bool('sidebarShowSubtitle', false);
     $sidebarLogoUrl = $overrideUrl('sidebarLogoUrl') ?: $logo;
     $sidebarTitle = $overrideText('sidebarTitle', 120) ?: $title;
     $sidebarSubtitle = $overrideText('sidebarSubtitle', 120) ?: $footerText;
 
-    $sidebarLogoIconOnly = $bool('sidebarLogoIconOnly', false);
+    $sidebarLogoIconOnly = $bool('sidebarLogoIconOnly', true);
     $loginShowLogo = $bool('loginShowLogo', true);
     $loginShowTitle = $bool('loginShowTitle', true);
     $loginShowSubtitle = $bool('loginShowSubtitle', true);
     $loginShowVersion = $bool('loginShowVersion', true);
-    $loginLogoIconOnly = $bool('loginLogoIconOnly', false);
+    $loginLogoIconOnly = $bool('loginLogoIconOnly', true);
     $loginLogoUrl = $overrideUrl('loginLogoUrl') ?: ($loginLogoIconOnly ? $appIcon : $logo);
     $loginTitle = $overrideText('loginTitle', 120) ?: $title;
     $loginSubtitle = $overrideText('loginSubtitle', 120) ?: $subtitle;
 
     $mobileShowLogo = $bool('mobileShowLogo', true);
     $mobileShowTitle = $bool('mobileShowTitle', true);
-    $mobileLogoIconOnly = $bool('mobileLogoIconOnly', false);
+    $mobileLogoIconOnly = $bool('mobileLogoIconOnly', true);
     $mobileLogoUrl = $overrideUrl('mobileLogoUrl') ?: ($mobileLogoIconOnly ? $appIcon : $logo);
     $mobileTitle = $overrideText('mobileTitle', 120) ?: $title;
 

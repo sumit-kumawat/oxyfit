@@ -323,10 +323,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">folder_copy</span>
               <span class="truncate">Applications Console</span>
             </a>
-            <a href="#" data-tab="idcards" id="nav-idcards-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
-              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">badge</span>
-              <span class="truncate">ID Cards</span>
-            </a>
             <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Operations &amp; Classes</div>
             <a href="#" data-tab="attendance" id="nav-attendance-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">event_available</span>
@@ -455,9 +451,17 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="truncate">Workflow Automation</span>
             </a>
             <div class="sidebar-section-label text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 py-1 mt-2">Finance &amp; Payments</div>
+            <a href="#" data-tab="admin-settings" data-admin-sec="plans" id="nav-admin-plans-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">sell</span>
+              <span class="truncate">Plans &amp; Fees</span>
+            </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="payments" id="nav-admin-payments-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">credit_card</span>
               <span class="truncate">Payment Gateway</span>
+            </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="tax" id="nav-admin-tax-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">gavel</span>
+              <span class="truncate">Tax &amp; Legal</span>
             </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="bank" id="nav-admin-bank-link" class="sidebar-nav-item flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">account_balance</span>
@@ -655,7 +659,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
-            <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
+            <h3 id="adm-kpi-total-revenue" class="text-2xl font-bold text-emerald-700">—</h3>
             <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Lifetime verified income</p>
           </div>
 
@@ -664,7 +668,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Expenses</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
             </div>
-            <h3 id="adm-kpi-total-expenses" class="text-2xl font-bold text-red-600">₹0</h3>
+            <h3 id="adm-kpi-total-expenses" class="text-2xl font-bold text-red-600">—</h3>
             <p id="adm-kpi-expenses-sub" class="text-[11px] text-slate-500">Ops &amp; Payroll</p>
           </div>
 
@@ -673,7 +677,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Dues</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
             </div>
-            <h3 id="adm-kpi-outstanding-dues" class="text-2xl font-bold text-amber-600">₹0</h3>
+            <h3 id="adm-kpi-outstanding-dues" class="text-2xl font-bold text-amber-600">—</h3>
             <p id="adm-kpi-dues-sub" class="text-[11px] text-slate-500">Unpaid Balances</p>
           </div>
 
@@ -767,7 +771,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Verified Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
             </div>
-            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">₹0</h3>
+            <h3 id="stat-monthly-revenue" class="text-2xl font-bold text-emerald-700">—</h3>
             <p class="text-[11px] text-slate-500">Verified received payments</p>
           </div>
 
@@ -776,7 +780,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Pending Dues</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
             </div>
-            <h3 id="stat-total-dues-display" class="text-2xl font-bold text-red-600">₹0</h3>
+            <h3 id="stat-total-dues-display" class="text-2xl font-bold text-red-600">—</h3>
             <p class="text-[11px] text-slate-500">Outstanding Balances</p>
           </div>
 
@@ -1134,46 +1138,6 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       </div>
 
       <!-- ========================================== -->
-      <!-- MODULE 6: ID CARDS (TABULAR FORMAT)        -->
-      <!-- ========================================== -->
-      <div id="view-idcards" class="tab-content hidden space-y-5">
-        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div class="relative flex-1 max-w-xs w-full">
-            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">search</span>
-            <input type="text" id="idcards-search-input" onkeyup="renderIDCards()" placeholder="Search Name or ID..." class="input-with-icon w-full text-xs border border-slate-300 rounded-xl bg-white" />
-          </div>
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <select id="idcards-type-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 text-xs font-medium rounded-xl w-full sm:w-auto sm:min-w-[150px]">
-              <option value="all">All (Members &amp; Staff)</option>
-              <option value="student">Members Only</option>
-              <option value="staff">Staff Only</option>
-            </select>
-            <select id="idcards-branch-filter" onchange="renderIDCards()" class="bg-white border border-slate-300 font-medium text-xs text-slate-700 rounded-xl w-full sm:w-auto sm:min-w-[150px]">
-              <option value="all">All Branches</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div class="overflow-x-auto table-scroll-container">
-            <table class="w-full text-left text-xs text-slate-700">
-              <thead class="bg-slate-50 text-slate-600 uppercase font-semibold text-[11px] border-b border-slate-200">
-                <tr>
-                  <th class="py-3.5 px-5">ID Code</th>
-                  <th class="py-3.5 px-5">Member / Staff</th>
-                  <th class="py-3.5 px-5">Type &amp; Rank / Role</th>
-                  <th class="py-3.5 px-5">Branch</th>
-                  <th class="py-3.5 px-5">Verify Link</th>
-                  <th class="py-3.5 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="idcards-table-body" class="divide-y divide-slate-100 font-medium"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- ========================================== -->
       <!-- MODULE 7: FINANCE, LEDGER & EXPENSES HUB   -->
       <!-- ========================================== -->
       <div id="view-financials" class="tab-content hidden space-y-5">
@@ -1183,7 +1147,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined text-emerald-600 text-lg shrink-0">account_balance_wallet</span>
               <div>
                 <span class="text-[10px] font-semibold text-emerald-700 uppercase block leading-tight">Total Earnings</span>
-                <strong id="ledger-total-earnings" class="text-xs font-semibold text-emerald-950 leading-tight">₹0</strong>
+                <strong id="ledger-total-earnings" class="text-xs font-semibold text-emerald-950 leading-tight">—</strong>
               </div>
             </div>
 
@@ -1191,7 +1155,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined text-rose-600 text-lg shrink-0">shopping_bag</span>
               <div>
                 <span class="text-[10px] font-semibold text-rose-700 uppercase block leading-tight">Total Expenses</span>
-                <strong id="ledger-total-expenses" class="text-xs font-semibold text-rose-950 leading-tight">₹0</strong>
+                <strong id="ledger-total-expenses" class="text-xs font-semibold text-rose-950 leading-tight">—</strong>
               </div>
             </div>
 
@@ -1199,7 +1163,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined text-amber-600 text-lg shrink-0">pending_actions</span>
               <div>
                 <span class="text-[10px] font-semibold text-amber-700 uppercase block leading-tight">Total Dues</span>
-                <strong id="ledger-total-dues" class="text-xs font-semibold text-amber-950 leading-tight">₹0</strong>
+                <strong id="ledger-total-dues" class="text-xs font-semibold text-amber-950 leading-tight">—</strong>
               </div>
             </div>
 
@@ -1207,7 +1171,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined text-blue-600 text-lg shrink-0">balance</span>
               <div>
                 <span class="text-[10px] font-semibold text-blue-700 uppercase block leading-tight">Net Ledger Balance</span>
-                <strong id="ledger-net-balance" class="text-xs font-semibold text-blue-950 leading-tight">₹0</strong>
+                <strong id="ledger-net-balance" class="text-xs font-semibold text-blue-950 leading-tight">—</strong>
               </div>
             </div>
           </div>
@@ -1706,7 +1670,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <div><span class="text-slate-400 block">Plan</span><strong id="mp-plan" class="font-medium text-slate-800">-</strong></div>
                 <div><span class="text-slate-400 block">Attendance Days</span><strong id="mp-attendance" class="font-medium text-emerald-700">0</strong></div>
                 <div><span class="text-slate-400 block">Join Date</span><strong id="mp-join-date" class="font-medium text-slate-800">-</strong></div>
-                <div><span class="text-slate-400 block">Monthly Fee</span><strong id="mp-fee" class="font-medium text-slate-900">₹0</strong></div>
+                <div><span class="text-slate-400 block">Monthly Fee</span><strong id="mp-fee" class="font-medium text-slate-900">—</strong></div>
               </div>
               <div class="flex flex-wrap items-center gap-2.5 pt-1">
                 <button type="button" onclick="switchMemberSection('fees')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5">
@@ -1751,6 +1715,16 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </div>
           </div>
+          <div id="mp-idcard-section" class="hidden bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
+              <h3 class="text-base font-semibold text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">badge</span><span>My ID Card</span></h3>
+              <div class="flex gap-2 text-xs font-semibold">
+                <button type="button" onclick="downloadIDCardPNG('self','student')" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">download</span>Download</button>
+                <button type="button" onclick="printDocumentHtml('ID Card', document.getElementById('mp-idcard-mount').innerHTML)" class="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">print</span>Print</button>
+              </div>
+            </div>
+            <div id="mp-idcard-mount" class="flex justify-center overflow-hidden"></div>
+          </div>
         </div>
 
         <!-- Member Section 2: Fees & Payment -->
@@ -1771,9 +1745,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <span id="mp-dues-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">—</span>
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Pending Dues</div><div id="mp-dues-due" class="font-bold text-slate-900">₹0</div></div>
-                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Paid</div><div id="mp-dues-paid" class="font-bold text-emerald-700">₹0</div></div>
-                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div id="mp-dues-payable-label" class="text-[10px] text-slate-500">Payable Now</div><div id="mp-dues-payable" class="font-bold text-indigo-700">₹0</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Pending Dues</div><div id="mp-dues-due" class="font-bold text-slate-900">—</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div class="text-[10px] text-slate-500">Paid</div><div id="mp-dues-paid" class="font-bold text-emerald-700">—</div></div>
+                    <div class="rounded-lg bg-white border border-slate-100 py-1.5"><div id="mp-dues-payable-label" class="text-[10px] text-slate-500">Payable Now</div><div id="mp-dues-payable" class="font-bold text-indigo-700">—</div></div>
                   </div>
                 </div>
                 <div>
@@ -1830,7 +1804,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     </div>
                     <div class="flex items-center justify-between gap-2">
                       <span class="text-slate-500">Amount</span>
-                      <span id="mp-upi-amount-label" class="font-bold text-emerald-700">₹0</span>
+                      <span id="mp-upi-amount-label" class="font-bold text-emerald-700">—</span>
                     </div>
                   </div>
                   <p id="mp-upi-guidance" class="text-center text-[11px] text-slate-500">Scan this QR with any UPI app, or tap <strong>Pay Now</strong> on your phone to open your installed UPI app.</p>
@@ -2971,6 +2945,46 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
 
           <!-- Area 6.2: Tenant Bank & UPI Payment Details -->
+          <div id="admin-sec-plans" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3">
+              <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-indigo-600">sell</span><span>Plans &amp; Fees</span></h3>
+              <p class="text-xs text-slate-500">Standard membership charges for new registrations. Individual members can still be given a custom monthly fee.</p>
+            </div>
+            <form id="plan-fees-form" class="space-y-4 text-xs" onsubmit="event.preventDefault(); savePlanFees();">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div><label for="fee-regFee" class="text-slate-700 block mb-1 font-semibold">Registration Fee</label><input type="number" id="fee-regFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+                <div><label for="fee-uniformFee" class="text-slate-700 block mb-1 font-semibold">Joining Kit Fee</label><input type="number" id="fee-uniformFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+                <div><label for="fee-monthlyFee" class="text-slate-700 block mb-1 font-semibold">Monthly Plan</label><input type="number" id="fee-monthlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+                <div><label for="fee-quarterlyFee" class="text-slate-700 block mb-1 font-semibold">Quarterly Plan (3 months)</label><input type="number" id="fee-quarterlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+                <div><label for="fee-halfYearlyFee" class="text-slate-700 block mb-1 font-semibold">Half-Yearly Plan (6 months)</label><input type="number" id="fee-halfYearlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+                <div><label for="fee-yearlyFee" class="text-slate-700 block mb-1 font-semibold">Yearly Plan (12 months)</label><input type="number" id="fee-yearlyFee" min="0" step="0.01" placeholder="0.00" class="w-full" /></div>
+              </div>
+              <p class="text-[11px] text-slate-500">A plan set to 0 is hidden from the registration form.</p>
+              <div class="flex justify-end"><button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Plan Fees</button></div>
+            </form>
+          </div>
+
+          <div id="admin-sec-tax" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-slate-700">gavel</span><span>Tax &amp; Legal</span></h3>
+                <p class="text-xs text-slate-500">Tax registration printed on receipts. Fees are treated as tax-inclusive; each receipt keeps the rate that applied when it was issued.</p>
+              </div>
+              <select id="tax-inst-select" onchange="renderTaxSettingsForm()" class="bg-white border border-slate-300 text-xs font-medium w-full sm:w-60"></select>
+            </div>
+            <form id="tax-settings-form" class="space-y-4 text-xs" onsubmit="event.preventDefault(); saveTaxSettings();">
+              <label class="flex items-center gap-2 p-3 rounded-xl border border-slate-200 cursor-pointer"><input type="checkbox" id="tax-enabled" class="oxy-check" /><span class="font-semibold text-slate-800">Charge tax on fee receipts</span></label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div><label class="text-slate-700 block mb-1 font-semibold">Tax Name</label><input type="text" id="tax-label" maxlength="20" placeholder="GST" class="w-full uppercase" /></div>
+                <div class="lg:col-span-2"><label class="text-slate-700 block mb-1 font-semibold">Registration Number</label><input type="text" id="tax-id" maxlength="30" placeholder="e.g. 27ABCDE1234F1Z5" class="w-full font-mono uppercase" autocomplete="off" /></div>
+                <div><label class="text-slate-700 block mb-1 font-semibold">Rate (%)</label><input type="number" id="tax-rate" min="0" max="50" step="0.01" placeholder="18" class="w-full" /></div>
+              </div>
+              <div><label class="text-slate-700 block mb-1 font-semibold">Registered Legal Name</label><input type="text" id="tax-legal-name" maxlength="150" placeholder="As shown on the tax certificate" class="w-full" /></div>
+              <div id="tax-preview" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600"></div>
+              <div class="flex justify-end"><button type="submit" class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Tax Settings</button></div>
+            </form>
+          </div>
+
           <div id="admin-sec-bank" class="admin-tab-area hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div class="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
@@ -4161,9 +4175,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
         <div id="sd-tab-fees" class="sd-tab-content hidden space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Plan Fee</span><div class="text-xl font-extrabold text-slate-900 mt-1" id="sd-plan-fee">₹0</div></div>
-            <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200"><span class="text-[10px] font-bold text-emerald-700 uppercase">Total Paid</span><div class="text-xl font-extrabold text-emerald-800 mt-1" id="sd-total-paid">₹0</div></div>
-            <div class="p-4 bg-rose-50 rounded-xl border border-rose-200"><span class="text-[10px] font-bold text-rose-700 uppercase">Pending Due</span><div class="text-xl font-extrabold text-rose-800 mt-1" id="sd-fee-due">₹0</div></div>
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Plan Fee</span><div class="text-xl font-extrabold text-slate-900 mt-1" id="sd-plan-fee">—</div></div>
+            <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200"><span class="text-[10px] font-bold text-emerald-700 uppercase">Total Paid</span><div class="text-xl font-extrabold text-emerald-800 mt-1" id="sd-total-paid">—</div></div>
+            <div class="p-4 bg-rose-50 rounded-xl border border-rose-200"><span class="text-[10px] font-bold text-rose-700 uppercase">Pending Due</span><div class="text-xl font-extrabold text-rose-800 mt-1" id="sd-fee-due">—</div></div>
             <div class="p-4 bg-blue-50 rounded-xl border border-blue-200"><span class="text-[10px] font-bold text-blue-700 uppercase">Fee Status</span><div class="text-sm font-extrabold text-blue-800 mt-1" id="sd-fee-status-note">—</div></div>
           </div>
           <div class="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto table-scroll-container">
@@ -4221,7 +4235,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div><label class="font-semibold text-slate-700 block mb-1">City</label><input type="text" id="edit-student-city" class="w-full" /></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="font-semibold text-slate-700 block mb-1">State</label><input type="text" id="edit-student-state" class="w-full" /></div><div><label class="font-semibold text-slate-700 block mb-1">Pincode</label><input type="text" id="edit-student-pincode" class="w-full font-mono" /></div></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Membership Plan</label><select id="edit-student-plan" class="w-full"><option value="Monthly Plan">Monthly Plan</option><option value="Quarterly Plan (3 Months)">Quarterly Plan (3 Months)</option><option value="Half-Yearly Plan (6 Months)">Half-Yearly Plan (6 Months)</option><option value="Annual Plan (12 Months)">Annual Plan (12 Months)</option></select></div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Monthly Fee (₹)</label><input type="number" id="edit-student-monthly-fee" class="w-full font-mono font-bold" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Monthly Fee</label><input type="number" id="edit-student-monthly-fee" class="w-full font-mono font-bold" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Account Status</label><select id="edit-student-status" class="w-full font-bold"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Branch *</label><select id="edit-student-branch" required class="w-full font-bold"><option value="">Select branch</option></select></div>
           <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Photo URL</label><input type="url" id="edit-student-avatar" class="w-full" /></div>
@@ -4291,7 +4305,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span id="gw-modal-amount" class="text-sm font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">₹0</span>
+          <span id="gw-modal-amount" class="text-sm font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">—</span>
           <button type="button" id="gw-modal-close" onclick="closeGatewayCheckout()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500" title="Cancel payment"><span class="material-symbols-outlined">close</span></button>
         </div>
       </div>
@@ -4420,7 +4434,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <h4 class="font-semibold text-slate-900 uppercase text-[11px]">Membership Plan & Fee Calculator</h4>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div><label class="font-semibold text-slate-700 block mb-1">Membership</label><select id="new-student-plan" class="w-full font-bold"><option value="0" data-plan="Monthly" data-months="1">No plans configured</option></select></div>
-            <div><label class="font-semibold text-slate-700 block mb-1">Discount (₹)</label><input type="number" id="new-student-discount" value="0" min="0" class="w-full font-bold" /></div>
+            <div><label class="font-semibold text-slate-700 block mb-1">Discount</label><input type="number" id="new-student-discount" value="0" min="0" class="w-full font-bold" /></div>
           </div>
           <div id="new-student-kit-row" class="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-200">
             <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-800 text-xs">
@@ -4483,13 +4497,13 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <option value="Net Banking">Net Banking</option>
             </select>
           </div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Original Fee (₹)</label><input type="number" id="pay-orig-amount" value="2500" class="w-full font-bold" /></div>
-          <div><label class="font-semibold text-slate-700 block mb-1">Discount (₹)</label><input type="number" id="pay-discount-amount" value="0" min="0" class="w-full font-bold" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Original Fee</label><input type="number" id="pay-orig-amount" min="0" step="0.01" placeholder="0.00" class="w-full font-bold" /></div>
+          <div><label class="font-semibold text-slate-700 block mb-1">Discount</label><input type="number" id="pay-discount-amount" value="0" min="0" class="w-full font-bold" /></div>
         </div>
         <div><label class="font-semibold text-slate-700 block mb-1">Transaction Reference (Optional)</label><input type="text" id="pay-txn-ref" placeholder="UTR / Cheque / Receipt Ref" class="w-full font-mono" /></div>
         <div class="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center">
           <span class="font-bold text-emerald-900">Final Payment Amount:</span>
-          <span id="pay-final-amount" class="text-lg font-extrabold text-emerald-700">₹2,500</span>
+          <span id="pay-final-amount" class="text-lg font-extrabold text-emerald-700">—</span>
         </div>
         <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
           <button type="button" onclick="document.getElementById('record-payment-modal').classList.add('hidden')" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>
@@ -4503,12 +4517,13 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
     <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[95vh] overflow-y-auto modal-box">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Official Payment Receipt</span></h3>
+        <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-emerald-600">receipt_long</span><span>Receipt</span></h3>
         <button id="close-receipt-modal" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500"><span class="material-symbols-outlined">close</span></button>
       </div>
       <div id="receipt-card-wrapper"></div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs font-medium">
+      <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100 text-xs font-medium [&>button]:flex-1 [&>button]:min-w-[120px]">
         <button id="btn-download-receipt-pdf" class="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">download</span><span>Download PDF</span></button>
+        <button id="btn-print-receipt" class="py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">print</span><span>Print</span></button>
         <button id="btn-send-whatsapp" class="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">chat</span><span>WhatsApp</span></button>
         <button id="btn-send-email" class="py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-sm">mail</span><span>Email</span></button>
       </div>
@@ -4663,7 +4678,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         <div><label class="font-semibold text-slate-700 block mb-1">Staff Member</label><input type="text" id="staff-invoice-name" readonly class="w-full bg-slate-100 font-bold" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Staff ID</label><input type="text" id="staff-invoice-id" readonly class="w-full bg-slate-100 font-mono font-bold text-blue-600" /></div>
         <div><label class="font-semibold text-slate-700 block mb-1">Payroll Month *</label><input type="text" id="staff-invoice-month" required class="w-full" /></div>
-        <div><label class="font-semibold text-slate-700 block mb-1">Salary Amount (₹) *</label><input type="number" id="staff-invoice-amount" required class="w-full font-mono font-bold" /></div>
+        <div><label class="font-semibold text-slate-700 block mb-1">Salary Amount *</label><input type="number" id="staff-invoice-amount" required class="w-full font-mono font-bold" /></div>
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button type="button" onclick="closeStaffInvoiceModal()" class="px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl">Cancel</button>
           <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow">Generate & Post Ledger</button>
@@ -4705,7 +4720,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div><label class="font-semibold text-slate-700 block mb-1">Department</label><input type="text" id="new-staff-department" class="w-full" /></div>
           <div><label class="font-semibold text-slate-700 block mb-1" data-term="branch">Branch</label><select id="new-staff-branch" class="w-full"></select></div>
           <div><label class="font-semibold text-slate-700 block mb-1">Joining Date</label><input type="date" id="new-staff-joining" class="w-full" /></div>
-          <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Monthly Salary (₹)</label><input type="number" id="new-staff-salary" value="25000" class="w-full font-bold" /></div>
+          <div class="sm:col-span-2"><label class="font-semibold text-slate-700 block mb-1">Monthly Salary</label><input type="number" id="new-staff-salary" min="0" step="0.01" placeholder="0.00" class="w-full font-bold" /></div>
         </div>
         <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3">
           <button type="button" onclick="closeAddStaffModal()" class="px-5 py-2.5 bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Cancel</button>

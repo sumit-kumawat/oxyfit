@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Resilient PDO Database Access Layer (MySQL + SQLite)
+// OxyFit - Resilient PDO Database Access Layer (MySQL + SQLite)
 
 if (file_exists(__DIR__ . '/../config/database.php')) {
     require_once __DIR__ . '/../config/database.php';

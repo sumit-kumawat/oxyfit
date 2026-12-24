@@ -1,7 +1,7 @@
-# OxyFit Manager System Architecture
+# OxyFit System Architecture
 
 ## Overview
-OxyFit Manager is an enterprise-grade ERP and Martial Arts Academy Management Portal designed for Karate Academy India. Built with a high-performance PHP backend API router, a resilient MySQL data access layer, and an event-driven vanilla JS single-page web app.
+OxyFit is an enterprise-grade ERP and Martial Arts Academy Management Portal designed for Karate Academy India. Built with a high-performance PHP backend API router, a resilient MySQL data access layer, and an event-driven vanilla JS single-page web app.
 
 ## Core System Architecture
 

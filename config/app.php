@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Application Configuration
+// OxyFit - Application Configuration
 
 // Production-safe defaults (entry pages inherit this when they require app.php).
 if (function_exists('ini_set')) {

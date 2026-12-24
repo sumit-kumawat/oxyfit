@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' => 'OxyFit Manager\'s privacy policy — how we collect, use and protect personal data.']);
+oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' => 'OxyFit\'s privacy policy — how we collect, use and protect personal data.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -27,12 +27,12 @@ oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' =>
           <span class="legal-date">Last updated: December 2026</span>
 
           <h2>1. Introduction</h2>
-          <p>OxyFit ("we", "us" or "our") operates the OxyFit Manager platform and the associated marketing website at oxyfit.app. This Privacy Policy explains what personal information we collect, how we use it, with whom we share it, and the choices you have with respect to your information.</p>
+          <p>OxyFit ("we", "us" or "our") operates the OxyFit platform and the associated marketing website at oxyfit.app. This Privacy Policy explains what personal information we collect, how we use it, with whom we share it, and the choices you have with respect to your information.</p>
           <p>By using the OxyFit platform or this website, you agree to the collection and use of information as described in this policy. If you do not agree, please do not use the platform or website.</p>
 
           <h2>2. Information we collect</h2>
           <h3>2.1 Information provided by academy administrators</h3>
-          <p>When an academy subscribes to OxyFit Manager, the administrator provides information to set up and configure the platform, including:</p>
+          <p>When an academy subscribes to OxyFit, the administrator provides information to set up and configure the platform, including:</p>
           <ul>
             <li>Academy name, branch names and contact details</li>
             <li>Staff names, email addresses, phone numbers and assigned roles</li>
@@ -60,7 +60,7 @@ oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' =>
           <h2>3. How we use your information</h2>
           <p>We use the information we collect for the following purposes:</p>
           <ul>
-            <li><strong>To provide the platform:</strong> Operating the OxyFit Manager application, enabling academy administration, attendance tracking, admissions, ID cards and financial management.</li>
+            <li><strong>To provide the platform:</strong> Operating the OxyFit application, enabling academy administration, attendance tracking, admissions, ID cards and financial management.</li>
             <li><strong>To respond to enquiries:</strong> Responding to contact form submissions, demo requests and support tickets.</li>
             <li><strong>To send important communications:</strong> Service notifications, renewal reminders and system-related messages necessary for the operation of the platform.</li>
             <li><strong>To improve the platform:</strong> Analysing usage patterns to fix bugs and improve usability. We use aggregate, non-personally-identifiable data for this purpose.</li>
@@ -102,7 +102,7 @@ oxyPublicHeader(['suffix' => 'Privacy Policy', 'tagline' => '', 'description' =>
           <p>This website uses session cookies and a CSRF protection cookie strictly necessary for the secure operation of the contact and enquiry forms. We do not use third-party advertising or tracking cookies. Standard server logs are retained for a limited period for security and debugging purposes.</p>
 
           <h2>9. Children's privacy</h2>
-          <p>OxyFit Manager is a business-to-business platform used by academy administrators and staff. Student records stored in the platform by an academy may include records of minors; in those cases, the data controller is the academy (the OxyFit subscriber) and OxyFit acts as a data processor. Academy administrators are responsible for obtaining any necessary consents from guardians where required by applicable law.</p>
+          <p>OxyFit is a business-to-business platform used by academy administrators and staff. Student records stored in the platform by an academy may include records of minors; in those cases, the data controller is the academy (the OxyFit subscriber) and OxyFit acts as a data processor. Academy administrators are responsible for obtaining any necessary consents from guardians where required by applicable law.</p>
 
           <h2>10. Changes to this policy</h2>
           <p>We may update this Privacy Policy from time to time. Changes will be posted on this page with an updated revision date. We encourage you to review this policy periodically. Continued use of the platform after a change is published constitutes acceptance of the revised policy.</p>

@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Comprehensive Automated Integration & Security Test Suite
+// OxyFit - Comprehensive Automated Integration & Security Test Suite
 // Tests Authentication, RBAC, Multi-Branch Isolation, Financial Ledger, Attendance, Applications, Exports & Health.
 
 error_reporting(E_ALL);
@@ -108,7 +108,7 @@ function assertTrue($cond, $name, $detail = '') {
     }
 }
 
-echo "=== Running OxyFit Manager Automated Test Suite ===\n";
+echo "=== Running OxyFit Automated Test Suite ===\n";
 
 // 1. Public Routes & HTML Portals
 $expectedAppVersion = trim((string)@file_get_contents($rootDir . '/version.txt')) ?: '0.0.0';
@@ -1862,9 +1862,26 @@ assertTrue(
     $feeUnitPastDue['key'] === 'due' && $feeUnitPastDue['dueAmount'] == 2000 &&
     $feeUnitPaid['key'] === 'paid' && $feeUnitPaid['dueAmount'] == 0 && $feeUnitPaid['advanceAmount'] == 0 &&
     $feeUnitAdvance['key'] === 'advance' && $feeUnitAdvance['advanceAmount'] == 600 &&
-    $feeUnitFallback['key'] === 'due' && $feeUnitFallback['expected'] == 2500 && $feeUnitFallback['dueAmount'] == 2500,
+    $feeUnitFallback['expected'] == 0 && $feeUnitFallback['dueAmount'] == 0,
     'Fee status helper derives upcoming/paid/due/advance from admission date and payments'
 );
+
+// Plan fees are per organisation, blank on a fresh install, and only admins can change them.
+$rFeesGet = httpReq('GET', '/api/tenant/fees', null, $adminToken);
+$rFeesMgr = httpReq('POST', '/api/tenant/fees', ['monthlyFee' => 999], $sec4StaffToken);
+$rFeesMember = httpReq('POST', '/api/tenant/fees', ['monthlyFee' => 999], $memToken);
+$rFeesBad = httpReq('POST', '/api/tenant/fees', ['monthlyFee' => -5], $adminToken);
+$rFeesSave = httpReq('POST', '/api/tenant/fees', ['regFee' => 500, 'monthlyFee' => 1800, 'quarterlyFee' => 5000, 'halfYearlyFee' => 0, 'yearlyFee' => 18000, 'uniformFee' => 0], $adminToken);
+$rFeesDb = httpReq('GET', '/api/db', null, $adminToken);
+assertTrue(
+    ($rFeesGet['code'] ?? 0) === 200 && isset($rFeesGet['json']['fees']['monthlyFee']) &&
+    ($rFeesMgr['code'] ?? 0) === 403 && ($rFeesMember['code'] ?? 0) === 403 &&
+    ($rFeesBad['code'] ?? 0) === 422 &&
+    ($rFeesSave['code'] ?? 0) === 200 && (float)($rFeesSave['json']['fees']['monthlyFee'] ?? 0) === 1800.0 &&
+    (float)($rFeesDb['json']['config']['monthlyFee'] ?? 0) === 1800.0 && (float)($rFeesDb['json']['config']['yearlyFee'] ?? 0) === 18000.0,
+    'Organisation plan fees: admin-only save, validated, applied to the app config'
+);
+httpReq('POST', '/api/tenant/fees', ['regFee' => 0, 'monthlyFee' => 0, 'quarterlyFee' => 0, 'halfYearlyFee' => 0, 'yearlyFee' => 0, 'uniformFee' => 0], $adminToken);
 
 // B. Manual admission date: default today, validation, create + update persistence
 $uSuffix = substr(uniqid('', true), -6);
@@ -1968,6 +1985,7 @@ assertTrue(
     'Full payment moves past-admission student from Due to Paid'
 );
 
+
 $rPayExtra = httpReq('POST', '/api/financials', [
     'studentId' => $pastStdId, 'studentName' => 'Past Dues ' . $uSuffix, 'branchId' => 'HQ',
     'origAmount' => 400, 'finalPaid' => 400, 'transactionRef' => 'ADMDATE-ADV-' . $uSuffix
@@ -1985,6 +2003,30 @@ assertTrue(
     ($advStdRow['feeAdvanceAmount'] ?? -1) == 400 &&
     ($advStdRow['feeDueAmount'] ?? -1) == 0,
     'Overpayment moves past-admission student from Paid to Advance'
+);
+
+// Tax registration: platform-operator only, validated, snapshotted on each new receipt.
+$rTaxAdmin = httpReq('GET', '/api/admin/tax-settings', null, $adminToken);
+$rTaxAdminSave = httpReq('POST', '/api/admin/tax-settings', ['institutionId' => 'inst_default', 'enabled' => true, 'label' => 'GST', 'taxId' => '27ABCDE1234F1Z5', 'rate' => 18], $adminToken);
+$rTaxBad = httpReq('POST', '/api/admin/tax-settings', ['institutionId' => 'inst_default', 'enabled' => true, 'label' => 'GST', 'taxId' => 'NOT-A-GSTIN', 'rate' => 18], $rootToken);
+$rTaxSave = httpReq('POST', '/api/admin/tax-settings', ['institutionId' => 'inst_default', 'enabled' => true, 'label' => 'GST', 'taxId' => '27ABCDE1234F1Z5', 'rate' => 18, 'legalName' => 'Test Fitness Pvt Ltd'], $rootToken);
+$rTaxPay = httpReq('POST', '/api/financials', [
+    'studentId' => $pastStdId, 'studentName' => 'Past Dues ' . $uSuffix, 'branchId' => 'HQ',
+    'origAmount' => 1180, 'finalPaid' => 1180, 'transactionRef' => 'TAX-RCPT-' . $uSuffix
+], $adminToken);
+$rTaxDb = httpReq('GET', '/api/db', null, $adminToken);
+$taxRow = null;
+foreach (($rTaxDb['json']['financials'] ?? []) as $fRow) {
+    if (($fRow['transactionRef'] ?? '') === 'TAX-RCPT-' . $uSuffix) { $taxRow = $fRow; break; }
+}
+httpReq('POST', '/api/admin/tax-settings', ['institutionId' => 'inst_default', 'enabled' => false, 'label' => 'GST', 'taxId' => '27ABCDE1234F1Z5', 'rate' => 18], $rootToken);
+assertTrue(
+    $rTaxAdmin['code'] === 403 && $rTaxAdminSave['code'] === 403 && $rTaxBad['code'] === 422 && $rTaxSave['code'] === 200 &&
+    ($rTaxDb['json']['config']['tax']['taxId'] ?? '') === '27ABCDE1234F1Z5' &&
+    $rTaxPay['code'] === 200 && $taxRow !== null &&
+    abs((float)($taxRow['taxAmount'] ?? 0) - 180) < 0.01 && abs((float)($taxRow['taxableAmount'] ?? 0) - 1000) < 0.01 &&
+    (float)($taxRow['taxRate'] ?? 0) == 18.0,
+    'Tax settings are platform-operator only, GSTIN is validated, and receipts snapshot 18% inclusive GST'
 );
 
 // D. Public admission date validation/default + approval carry-over

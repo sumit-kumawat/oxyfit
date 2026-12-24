@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Centralised Multi-Channel Notification & Template Engine
+// OxyFit - Centralised Multi-Channel Notification & Template Engine
 
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../functions.php';

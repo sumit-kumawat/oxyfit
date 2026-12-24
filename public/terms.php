@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['suffix' => 'Terms of Service', 'tagline' => '', 'description' => 'OxyFit Manager\'s terms of service — the agreement governing use of the platform and its subscription plans.']);
+oxyPublicHeader(['suffix' => 'Terms of Service', 'tagline' => '', 'description' => 'OxyFit\'s terms of service — the agreement governing use of the platform and its subscription plans.']);
 ?>
 
   <!-- ===== MAIN ===== -->
@@ -16,7 +16,7 @@ oxyPublicHeader(['suffix' => 'Terms of Service', 'tagline' => '', 'description' 
         </nav>
         <div class="eyebrow"><span class="material-symbols-outlined">gavel</span> Legal</div>
         <h1 id="page-heading">Terms of Service</h1>
-        <p class="lede">The agreement that governs your use of the OxyFit Manager platform and its subscription plans.</p>
+        <p class="lede">The agreement that governs your use of the OxyFit platform and its subscription plans.</p>
       </div>
     </section>
 
@@ -27,12 +27,12 @@ oxyPublicHeader(['suffix' => 'Terms of Service', 'tagline' => '', 'description' 
           <span class="legal-date">Last updated: December 2026</span>
 
           <h2>1. Agreement to terms</h2>
-          <p>These Terms of Service ("Terms") govern your access to and use of the OxyFit Manager platform, website and related services (collectively, the "Service") provided by OxyFit ("we", "us" or "our"). By accessing or using the Service, you agree to be bound by these Terms. If you do not agree, do not use the Service.</p>
+          <p>These Terms of Service ("Terms") govern your access to and use of the OxyFit platform, website and related services (collectively, the "Service") provided by OxyFit ("we", "us" or "our"). By accessing or using the Service, you agree to be bound by these Terms. If you do not agree, do not use the Service.</p>
           <p>These Terms apply to all users of the Service, including academy administrators, staff members and students or candidates accessing the member portal or public portals.</p>
 
           <h2>2. Subscriptions</h2>
           <h3>2.1 Subscription plans</h3>
-          <p>OxyFit Manager is available on a subscription basis. The available plans (Monthly, Quarterly, Half-Yearly and Yearly) are described on the <a href="pricing.php">Pricing page</a>. All plans provide access to the same application features; the only difference between plans is the subscription duration and the price for that duration.</p>
+          <p>OxyFit is available on a subscription basis. The available plans (Monthly, Quarterly, Half-Yearly and Yearly) are described on the <a href="pricing.php">Pricing page</a>. All plans provide access to the same application features; the only difference between plans is the subscription duration and the price for that duration.</p>
 
           <h3>2.2 Billing and payment</h3>
           <p>Subscriptions are billed in Indian Rupees (INR). Prices shown on the pricing page are exclusive of applicable GST, which is added at invoicing. Payment is accepted via UPI, net banking, bank transfer or other methods agreed at onboarding.</p>
@@ -64,7 +64,7 @@ oxyPublicHeader(['suffix' => 'Terms of Service', 'tagline' => '', 'description' 
           </ul>
 
           <h2>5. Intellectual property</h2>
-          <p>The OxyFit Manager platform, including its software, design, text, graphics and logos, is owned by OxyFit and protected by applicable intellectual property laws. These Terms do not grant you any ownership rights in the platform. You retain ownership of all data you upload or create within the platform.</p>
+          <p>The OxyFit platform, including its software, design, text, graphics and logos, is owned by OxyFit and protected by applicable intellectual property laws. These Terms do not grant you any ownership rights in the platform. You retain ownership of all data you upload or create within the platform.</p>
 
           <h2>6. Data and privacy</h2>
           <p>Your use of the Service is also subject to our <a href="privacy.php">Privacy Policy</a>, which is incorporated into these Terms by reference. As a subscriber, you act as the data controller for your academy's data; OxyFit acts as a data processor. We process personal data only as directed by you and as described in the Privacy Policy.</p>

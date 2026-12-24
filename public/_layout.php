@@ -38,7 +38,7 @@ function oxyPublicAssetUrl(string $url, string $fallback): string {
 function oxyPublicHeader(array $page): void {
     $b = oxyPublicBranding();
     $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
-    $title = trim((string)($b['appTitle'] ?? '')) ?: 'OxyFit Manager';
+    $title = trim((string)($b['appTitle'] ?? '')) ?: 'OxyFit';
     $pageTitle = $title . (!empty($page['suffix']) ? ' — ' . $page['suffix'] : (!empty($page['tagline']) ? ' — ' . $page['tagline'] : ''));
     $logo = oxyPublicAssetUrl((string)($b['logoUrl'] ?? ''), 'assets/img/oxyfit-logo.png');
     $favicon = oxyPublicAssetUrl((string)($b['faviconUrl'] ?? ($b['appIcon'] ?? '')), 'assets/img/oxyfit-icon.png');
@@ -173,7 +173,7 @@ function oxyPublicFooter(): void {
       <div class="footer-grid">
         <div class="footer-brand">
           <img src="<?= $pbLogoAttr ?>" alt="<?= $pbTitleAttr ?>" data-pb-logo width="120" height="38">
-          <p data-pb-footer-text>OxyFit Manager is a modern gym &amp; martial-arts academy management platform built for India.</p>
+          <p data-pb-footer-text>OxyFit is a modern gym &amp; martial-arts academy management platform built for India.</p>
           <p class="footer-tagline">Built for academies. Designed for growth.</p>
         </div>
         <div class="footer-col">

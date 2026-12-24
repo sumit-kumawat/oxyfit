@@ -1,4 +1,4 @@
-# OxyFit Manager — Experimental WhatsApp Web QR Bridge
+# OxyFit — Experimental WhatsApp Web QR Bridge
 
 This lightweight Node.js service connects directly to WhatsApp Web Multi-Device via `@whiskeysockets/baileys`, enabling real mobile QR code scanning (`WhatsApp -> Linked Devices -> Link a Device`), live linked account/phone display, and outbound message delivery per tenant.
 

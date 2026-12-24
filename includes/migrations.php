@@ -1,5 +1,5 @@
 <?php
-// OxyFit Manager - Non-Destructive Schema Migrator & Data Seeder (MySQL & SQLite)
+// OxyFit - Non-Destructive Schema Migrator & Data Seeder (MySQL & SQLite)
 
 require_once __DIR__ . '/provisioning.php';
 
@@ -285,6 +285,17 @@ function runDatabaseMigrations(PDO $pdo) {
         ['training_schedules', 'coachUserId', 'VARCHAR(50) NULL'],
         ['training_schedules', 'capacity', 'INT DEFAULT 0'],
         ['payment_orders', 'memberConfirmedAt', 'VARCHAR(100) NULL'],
+        ['institutions', 'feePlansJson', 'TEXT NULL'],
+        ['institutions', 'taxEnabled', 'TINYINT(1) DEFAULT 0'],
+        ['institutions', 'taxLabel', 'VARCHAR(30) NULL'],
+        ['institutions', 'taxId', 'VARCHAR(40) NULL'],
+        ['institutions', 'taxRate', 'DECIMAL(6,2) DEFAULT 0'],
+        ['institutions', 'legalName', 'VARCHAR(150) NULL'],
+        ['financials', 'taxLabel', 'VARCHAR(30) NULL'],
+        ['financials', 'taxId', 'VARCHAR(40) NULL'],
+        ['financials', 'taxRate', 'DECIMAL(6,2) DEFAULT 0'],
+        ['financials', 'taxableAmount', 'DECIMAL(12,2) NULL'],
+        ['financials', 'taxAmount', 'DECIMAL(12,2) DEFAULT 0'],
         ['payment_orders', 'partialApprovalId', 'VARCHAR(50) NULL']
     ];
 
@@ -818,22 +829,22 @@ function seedDefaultSystemData(PDO $pdo) {
     ];
 
     $defaultConfigs = [
-        'appTitle' => 'OxyFit Manager',
-        'appSubtitle' => 'Where Champions Are Made',
+        'appTitle' => 'OxyFit',
+        'appSubtitle' => '',
         'system_name' => 'OxyFit',
         'logoUrl' => 'assets/oxyfit-logo.png',
         'faviconUrl' => 'assets/oxyfit-icon.png',
         'id_format_config' => json_encode(getDefaultEcosystemIdConfig()),
-        'regFee' => '1000',
-        'monthlyFee' => '2500',
-        'monthly_fee' => '2500',
-        'quarterlyFee' => '7000',
-        'halfYearlyFee' => '13000',
-        'uniformFee' => '2500',
-        'receiptHeader' => 'OxyFit Manager',
-        'receiptFooter' => 'Thank you for training with OxyFit! For queries contact +917040925257.',
-        'contactPhone' => '+917040925257',
-        'contactEmail' => 'info@oxyfit.app',
+        'regFee' => '0',
+        'monthlyFee' => '0',
+        'monthly_fee' => '0',
+        'quarterlyFee' => '0',
+        'halfYearlyFee' => '0',
+        'uniformFee' => '0',
+        'receiptHeader' => '',
+        'receiptFooter' => '',
+        'contactPhone' => '',
+        'contactEmail' => '',
         'captcha_enabled' => '1',
         'paymentMethodBankTransferEnabled' => '1',
         'paymentMethodUpiEnabled' => '1',

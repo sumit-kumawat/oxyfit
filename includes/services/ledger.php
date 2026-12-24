@@ -168,6 +168,14 @@ function recordFeePaymentTransaction(array $opts, ?array $actor = null) {
             throw new Exception("Duplicate or invalid financial transaction for invoice/reference '{$invoiceId}'.");
         }
 
+        require_once __DIR__ . '/tax.php';
+        $taxCfg = oxyfitLoadTaxSettings($db, $institutionId);
+        if ($taxCfg['enabled']) {
+            $split = oxyfitTaxBreakdown($finalPaid, $taxCfg);
+            $db->prepare("UPDATE financials SET taxLabel = ?, taxId = ?, taxRate = ?, taxableAmount = ?, taxAmount = ? WHERE id = ?")
+                ->execute([$taxCfg['label'], $taxCfg['taxId'], $taxCfg['rate'], $split['taxable'], $split['tax'], $finId]);
+        }
+
         // Post immutable credit ledger entry if paid > 0 and status is Paid
         if ($finalPaid > 0 && strtolower($status) === 'paid') {
             postLedgerEntry($db, [
