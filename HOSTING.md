@@ -2,9 +2,23 @@
 
 ## What you're installing
 This folder is the complete, production-ready OxyFit app. Create a release archive from the project folder
-(excluding `config/*.php`, `config/installed.lock`, `uploads/`, `backups/`, `*.sqlite*` and test/temp files) so
-the deployment ships **without** a database and without an install lock, and the **Installation Wizard runs
-exactly once** on first access.
+(excluding local config secrets, `config/installed.lock`, runtime uploads/backups, `*.sqlite*` and test/temp
+files) so the deployment ships **without** a database and without an install lock, and the **Installation
+Wizard runs exactly once** on first access.
+
+## Release archives (same version for every package)
+
+Run `./scripts/package-release.sh` from the project folder to build three deployment archives named with the
+version in `version.txt`:
+
+- `oxyfit-core-<version>.zip` — project core app for the application host (no `public/`, no local database,
+  secrets, install lock, test files or runtime uploads/backups content).
+- `oxyfit-public-<version>.zip` — contents of `public/` for the product website host (includes `public/docs/`
+  so `https://oxyfit.conzex.com/docs` works; extract at that site's document root).
+- `oxyfit-docs-<version>.zip` — contents of `public/docs/` for standalone documentation hosting such as
+  `https://docs.conzex.com/oxyfit` (extract into that folder).
+
+All three archives share the exact `version.txt` number. Keep `.htaccess` hidden files when uploading.
 
 ## How the "wizard only the first time" works
 - On first hit of `/`, `index.php` detects that `config/installed.lock` and `config/database.php`
@@ -103,12 +117,12 @@ To re-run the wizard intentionally: delete `config/installed.lock` and `config/d
 
 The website lives in `public/` and needs its own `public/.htaccess` (a hidden file).
 
-- **Inside the app** (`https://your-app/public/`): extract the full release ZIP over the app
-  folder so `public/` and `public/.htaccess` are both present. Check that
+- **Inside the app** (`https://your-app/public/`): upload the matching `public/` folder alongside
+  the core archive so `public/` and `public/.htaccess` are both present. Check that
   `https://your-app/api/public/version` reports the new version.
-- **On its own domain** (for example `oxyfit.conzex.com`): upload the contents of
-  `public/` (including the hidden `public/.htaccess`, `data/`, `assets/` and `docs/`) into
-  that domain's root folder, replacing the old files. Old `/public/...` links on that
+- **On its own domain** (for example `oxyfit.conzex.com`): upload `oxyfit-public-<version>.zip`
+  and extract it in that domain's root folder, replacing the old files. Check that the hidden
+  `.htaccess`, `data/`, `assets/` and `docs/` are present. Old `/public/...` links on that
   domain redirect to the same page at the root.
 - Many file managers and FTP apps hide files that start with a dot. Turn on
   "show hidden files" and confirm `.htaccess` exists after uploading.
