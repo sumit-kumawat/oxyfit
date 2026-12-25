@@ -1,11 +1,10 @@
 {
-  "version": "1.5.9",
-  "title": "Website pages fixed on every hosting setup",
-  "releasedAt": "2026-12-25T11:45:00Z",
+  "version": "1.5.10",
+  "title": "Website address fixes",
+  "releasedAt": "2026-12-25T16:45:00Z",
   "updates": [
-    "Website pages such as Pricing and Features now open correctly whether the website runs inside OxyFit or on its own domain",
-    "Missing pages show a clear 'Page not found' page instead of a server error",
-    "The website's contact and demo forms work when the website is hosted on its own domain",
-    "Internal website files can no longer be opened directly"
+    "When the website is hosted on its own domain, old /public/... links open the same page instead of an error",
+    "Website pages open at clean addresses whether the website runs inside OxyFit or on its own domain",
+    "Missing pages show a clear 'Page not found' page"
   ]
 }

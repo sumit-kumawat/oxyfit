@@ -131,13 +131,9 @@ function handleStudentsAttendanceRoutes($path, $method) {
             if ($discount === false) jsonError('Discount must be a valid non-negative number.');
 
             $documentsRaw = $body['documentsJson'] ?? ($body['documents'] ?? null);
-            if (is_array($documentsRaw)) {
-                $documentsJson = json_encode($documentsRaw, JSON_UNESCAPED_UNICODE) ?: '[]';
-            } elseif (is_string($documentsRaw) && trim($documentsRaw) !== '') {
-                $documentsJson = trim($documentsRaw);
-            } else {
-                $documentsJson = '[]';
-            }
+            $docNorm = oxyfitNormalizeDocumentList($documentsRaw, 10);
+            if (empty($docNorm['ok'])) jsonError($docNorm['error'] ?? 'Invalid document upload.');
+            $documentsJson = $docNorm['json'] ?? '[]';
 
             $defaultAvatar = 'assets/user.jpg';
             $avatarVal = trim((string)($body['avatar'] ?? '')) ?: $defaultAvatar;
@@ -277,13 +273,9 @@ function handleStudentsAttendanceRoutes($path, $method) {
             $documentsJson = (string)($existing['documentsJson'] ?? '[]');
             if (array_key_exists('documentsJson', $body) || array_key_exists('documents', $body)) {
                 $documentsRaw = $body['documentsJson'] ?? ($body['documents'] ?? null);
-                if (is_array($documentsRaw)) {
-                    $documentsJson = json_encode($documentsRaw, JSON_UNESCAPED_UNICODE) ?: '[]';
-                } elseif (is_string($documentsRaw) && trim($documentsRaw) !== '') {
-                    $documentsJson = trim($documentsRaw);
-                } else {
-                    $documentsJson = '[]';
-                }
+                $docNorm = oxyfitNormalizeDocumentList($documentsRaw, 10);
+                if (empty($docNorm['ok'])) jsonError($docNorm['error'] ?? 'Invalid document upload.');
+                $documentsJson = $docNorm['json'] ?? '[]';
             }
 
             $db->prepare("UPDATE students SET name = ?, firstName = ?, middleName = ?, lastName = ?, gender = ?, dob = ?, belt = ?, phone = ?, email = ?, emergName = ?, emergPhone = ?, emergRelation = ?, address = ?, city = ?, state = ?, pincode = ?, govIdType = ?, govIdNumber = ?, documentsJson = ?, monthlyFee = ?, accountStatus = ?, branchId = ?, avatar = ?, notes = ?, medicalNotes = ?, membershipPlan = ?, joinDate = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
@@ -427,18 +419,13 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $belt = trim((string)($student['belt'] ?? '')) ?: 'White Belt';
         $branchId = (string)($student['branchId'] ?: ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)));
 
-        $recipientRaw = trim((string)($body['targetEmail'] ?? $body['email'] ?? ''));
-        if ($recipientRaw !== '') {
-            $emailChk = validateEmailValue($recipientRaw, false);
-            if (!$emailChk['valid']) jsonError($emailChk['error']);
-            $email = $emailChk['email'];
-        } else {
-            $emailChk = validateEmailValue($student['email'] ?? '', false);
-            if (!$emailChk['valid'] || $emailChk['email'] === '') {
-                jsonError('A valid recipient email address is required.');
-            }
-            $email = $emailChk['email'];
+        // Restrict delivery to the student's stored email; never allow an arbitrary
+        // targetEmail override to turn this into an open email relay.
+        $emailChk = validateEmailValue($student['email'] ?? '', false);
+        if (!$emailChk['valid'] || $emailChk['email'] === '') {
+            jsonError('This student does not have a valid email address on file.');
         }
+        $email = $emailChk['email'];
 
         $brand = getSiteBrandingConfig($db, $instId, false);
         $brandTitle = trim((string)($brand['idCardTitle'] ?? '')) ?: trim((string)($brand['appTitle'] ?? '')) ?: 'OxyFit';
@@ -549,8 +536,23 @@ function handleStudentsAttendanceRoutes($path, $method) {
             jsonError('This admission application is no longer pending.', 409);
         }
 
-        $belt = trim((string)($body['assignedBelt'] ?? $body['belt'] ?? $admission['belt'] ?? ''));
-        if ($belt === '') $belt = oxyfitDefaultMemberLevel($db, $instId);
+        $beltRaw = trim((string)($body['assignedBelt'] ?? $body['belt'] ?? $admission['belt'] ?? ''));
+        if ($beltRaw === '') $beltRaw = oxyfitDefaultMemberLevel($db, $instId);
+        $belt = oxyfitCanonicalMemberLevel($db, $instId, $beltRaw);
+        if ($belt === null) {
+            jsonError('Assigned level is not valid for this institution.', 422);
+        }
+        // Re-sanitize uploaded documents and avatar before storing (legacy pending rows
+        // may predate upload validation).
+        $admissionDocsRaw = json_decode((string)($admission['documentsJson'] ?? '[]'), true);
+        $admissionDocNorm = oxyfitNormalizeDocumentList(is_array($admissionDocsRaw) ? $admissionDocsRaw : [], 5);
+        $admissionDocsJson = !empty($admissionDocNorm['ok']) ? (string)($admissionDocNorm['json'] ?? '[]') : '[]';
+        $admissionAvatarRaw = trim((string)($admission['avatar'] ?? ''));
+        if ($admissionAvatarRaw === 'assets/user.jpg' || $admissionAvatarRaw === 'assets/avatar-placeholder.png') {
+            $admissionAvatarRaw = '';
+        }
+        $admissionAvatarChk = validateUploadedFileData($admissionAvatarRaw, 5242880, ['image/jpeg', 'image/png', 'image/webp']);
+        $admissionAvatar = !empty($admissionAvatarChk['valid']) ? (string)($admissionAvatarChk['data'] ?? '') : '';
         $monthlyFee = oxyfitParseOptionalAmount($body['monthlyFee'] ?? $body['initialFee'] ?? null, oxyfitDefaultMonthlyFee($instId));
         if ($monthlyFee === false) jsonError('Monthly fee must be a valid non-negative number.');
         $regFee = oxyfitParseOptionalAmount($body['regFee'] ?? null, (float)oxyfitInstitutionFees($instId)['regFee']);
@@ -564,7 +566,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
         if ($admissionDate === null) $admissionDate = date('Y-m-d');
 
         try {
-            $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $admissionDate, $instId, $user) {
+            $result = dbRunInTransaction(function (PDO $tx) use ($admission, $belt, $monthlyFee, $totalInitial, $branchId, $admissionDate, $instId, $user, $admissionDocsJson, $admissionAvatar) {
                 $now = date('c');
                 $studentId = generateStudentId($instId, $branchId);
                 $newId = generateUuid('std');
@@ -585,7 +587,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
                        $admission['emergName'] ?? '', $admission['emergPhone'] ?? '', $admission['emergRelation'] ?? 'Parent / Guardian',
                        $admission['address'] ?? '', $admission['city'] ?? 'Jaipur', $admission['state'] ?? 'Rajasthan',
                        $admission['pincode'] ?? '', $admission['govIdType'] ?? 'Aadhaar Card', $admission['govIdNumber'] ?? '',
-                       $admission['avatar'] ?? '', $admission['documentsJson'] ?? '[]',
+                       $admissionAvatar, $admissionDocsJson,
                        $monthlyFee, $branchId, $admissionDate,
                        $admission['medicalNotes'] ?? '', $admission['membershipPlan'] ?? 'Monthly',
                        $admission['applicationId'], $now, $now
@@ -680,7 +682,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             jsonError('This admission application is no longer pending.', 409);
         }
 
-        $reason = trim((string)($body['rejectionReason'] ?? '')) ?: 'Details did not meet requirements.';
+        $reason = oxyfitSafeText($body['rejectionReason'] ?? '', 300) ?: 'Details did not meet requirements.';
         try {
             dbRunInTransaction(function (PDO $tx) use ($admission, $reason, $user, $instId) {
                 $upd = $tx->prepare("UPDATE pending_admissions SET status = 'rejected', rejectedAt = ?, rejectedBy = ?, rejectionReason = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
@@ -743,30 +745,45 @@ function handleStudentsAttendanceRoutes($path, $method) {
             jsonError('This belt exam application is no longer pending.', 409);
         }
 
-        $targetBelt = trim((string)($body['targetBelt'] ?? $exam['targetBelt'] ?? ''));
-        if ($targetBelt === '') jsonError('Target belt is required.');
+        $targetRaw = trim((string)($body['targetBelt'] ?? $exam['targetBelt'] ?? ''));
+        if ($targetRaw === '') jsonError('Target belt is required.');
+        $targetBelt = oxyfitCanonicalMemberLevel($db, $instId, $targetRaw);
+        if ($targetBelt === null) {
+            jsonError('Target level is not valid for this institution.', 422);
+        }
+        $allowedLevels = oxyfitInstitutionLevelOptions($db, $instId);
         $now = date('c');
 
         try {
-            dbRunInTransaction(function (PDO $tx) use ($exam, $targetBelt, $now, $user, $instId) {
+            dbRunInTransaction(function (PDO $tx) use ($exam, $targetBelt, $now, $user, $instId, $allowedLevels) {
+                // Fetch student first: promotion requires an existing record and must
+                // advance to a higher configured level (never demote or no-op).
+                $stuStmt = $tx->prepare("SELECT id, belt FROM students WHERE studentId = ? AND institutionId = ? LIMIT 1");
+                $stuStmt->execute([$exam['studentId'], $instId]);
+                $stuRow = $stuStmt->fetch();
+                if (!$stuRow) {
+                    throw new RuntimeException('Student record not found for this exam application.', 404);
+                }
+                $currentRaw = trim((string)($stuRow['belt'] ?? ''));
+                if ($currentRaw !== '') {
+                    $currentCanon = oxyfitCanonicalMemberLevel($tx, $instId, $currentRaw);
+                    $curIdx = $currentCanon !== null ? array_search($currentCanon, $allowedLevels, true) : false;
+                    $tgtIdx = array_search($targetBelt, $allowedLevels, true);
+                    if ($curIdx !== false && $tgtIdx !== false && $tgtIdx <= $curIdx) {
+                        throw new RuntimeException('Target level must be higher than the student\'s current level.', 422);
+                    }
+                }
                 $upd = $tx->prepare("UPDATE belt_exams SET status = 'approved', targetBelt = ?, approvedBy = ?, approvedAt = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
                 $upd->execute([$targetBelt, $user['username'] ?? $user['name'] ?? '', $now, $exam['id'], $instId]);
                 if ($upd->rowCount() < 1) {
                     throw new RuntimeException('This belt exam application is no longer pending.', 409);
                 }
-                // Existence check first: a same-values UPDATE reports 0 affected rows on MySQL
-                // even when the student exists, so rowCount() must not gate the update.
-                $stuExists = $tx->prepare("SELECT id FROM students WHERE studentId = ? AND institutionId = ? LIMIT 1");
-                $stuExists->execute([$exam['studentId'], $instId]);
-                if (!$stuExists->fetchColumn()) {
-                    throw new RuntimeException('Student record not found for this exam application.', 404);
-                }
-                $tx->prepare("UPDATE students SET belt = ?, updatedAt = ? WHERE studentId = ? AND institutionId = ?")
-                    ->execute([$targetBelt, $now, $exam['studentId'], $instId]);
+                $tx->prepare("UPDATE students SET belt = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                    ->execute([$targetBelt, $now, $stuRow['id'], $instId]);
             });
         } catch (Throwable $e) {
             $code = (int)$e->getCode();
-            if ($code === 409 || $code === 404) jsonError($e->getMessage(), $code);
+            if ($code === 409 || $code === 404 || $code === 422) jsonError($e->getMessage(), $code);
             error_log('Belt exam approval failed: ' . $e->getMessage());
             jsonError('Could not approve this belt exam application. Please try again.', 500);
         }
@@ -812,7 +829,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
             jsonError('This belt exam application is no longer pending.', 409);
         }
 
-        $reason = trim((string)($body['reason'] ?? '')) ?: 'Not approved';
+        $reason = oxyfitSafeText($body['reason'] ?? '', 300) ?: 'Not approved';
         try {
             dbRunInTransaction(function (PDO $tx) use ($exam, $reason, $user, $instId) {
                 $upd = $tx->prepare("UPDATE belt_exams SET status = 'rejected', rejectedBy = ?, rejectedAt = ?, rejectionReason = ? WHERE id = ? AND institutionId = ? AND status = 'pending'");
@@ -1075,11 +1092,19 @@ function handleStudentsAttendanceRoutes($path, $method) {
                 }
             }
 
+            if (!$existing && $isCorrection) {
+                jsonError('Attendance record not found to correct for this student and date.', 404);
+            }
+
             if ($existing) {
-                $correctionReason = trim((string)($body['correctionReason'] ?? '')) ?: 'Manual correction';
+                $correctionReason = oxyfitSafeText($body['correctionReason'] ?? '', 200) ?: 'Manual correction';
                 $notes = trim((string)($body['notes'] ?? $existing['notes'] ?? ''));
+                $oldPresent = (($existing['status'] ?? '') === 'present') ? 1 : 0;
+                $newPresent = ($status === 'present') ? 1 : 0;
+                $matDelta = $newPresent - $oldPresent;
+                $isToday = ($date === date('Y-m-d'));
                 try {
-                    dbRunInTransaction(function (PDO $tx) use ($existing, $status, $user, $correctionReason, $notes, $now, $instId) {
+                    dbRunInTransaction(function (PDO $tx) use ($existing, $status, $user, $correctionReason, $notes, $now, $instId, $student, $matDelta, $isToday) {
                         $upd = $tx->prepare("UPDATE attendance SET status = ?, correctedBy = ?, correctionReason = ?, notes = ?, updatedAt = ? WHERE id = ? AND institutionId = ?");
                         $upd->execute([$status, $user['username'], $correctionReason, $notes, $now, $existing['id'], $instId]);
                         if ($upd->rowCount() < 1) {
@@ -1089,6 +1114,13 @@ function handleStudentsAttendanceRoutes($path, $method) {
                             if (!$chkRow->fetchColumn()) {
                                 throw new RuntimeException('Attendance record could not be updated.', 409);
                             }
+                        }
+                        // Keep today's status and matHours counter consistent with the corrected value.
+                        if ($isToday) {
+                            $driver = $tx->getAttribute(PDO::ATTR_DRIVER_NAME);
+                            $clamp = $driver === 'mysql' ? 'GREATEST(matHours + ?, 0)' : 'MAX(matHours + ?, 0)';
+                            $tx->prepare("UPDATE students SET status = ?, matHours = {$clamp}, updatedAt = ? WHERE id = ? AND institutionId = ?")
+                               ->execute([$status, $matDelta, $now, $student['id'], $instId]);
                         }
                     });
                 } catch (Throwable $e) {
@@ -1236,38 +1268,23 @@ function handleStudentsAttendanceRoutes($path, $method) {
         $fallbackBranch = $activeBranch === 'all' ? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId)) : $activeBranch;
 
         $studentKey = trim((string)($body['studentId'] ?? ''));
+        if ($studentKey === '') jsonError('Student ID is required.');
         $name = '';
         $branchId = $fallbackBranch;
         $email = '';
 
-        if ($studentKey !== '') {
-            $sStmt = $db->prepare("SELECT * FROM students WHERE (LOWER(studentId) = LOWER(?) OR id = ?) AND institutionId = ? LIMIT 1");
-            $sStmt->execute([$studentKey, $studentKey, $instId]);
-            $student = $sStmt->fetch();
-            if (!$student) jsonError('Student not found.', 404);
-            $branchId = $student['branchId'] ?? $fallbackBranch;
-            assertBranchAccess($user, $branchId, $instId);
-            $name = trim((string)($student['name'] ?? '')) ?: 'Athlete';
+        $sStmt = $db->prepare("SELECT * FROM students WHERE (LOWER(studentId) = LOWER(?) OR id = ?) AND institutionId = ? LIMIT 1");
+        $sStmt->execute([$studentKey, $studentKey, $instId]);
+        $student = $sStmt->fetch();
+        if (!$student) jsonError('Student not found.', 404);
+        $branchId = $student['branchId'] ?? $fallbackBranch;
+        assertBranchAccess($user, $branchId, $instId);
+        $name = trim((string)($student['name'] ?? '')) ?: 'Athlete';
 
-            $recipientRaw = trim((string)($body['studentEmail'] ?? $body['email'] ?? $body['targetEmail'] ?? ''));
-            if ($recipientRaw !== '') {
-                $emailChk = validateEmailValue($recipientRaw, false);
-                if (!$emailChk['valid']) jsonError($emailChk['error']);
-                $email = $emailChk['email'];
-            } else {
-                $emailChk = validateEmailValue($student['email'] ?? '', false);
-                $email = $emailChk['valid'] ? $emailChk['email'] : '';
-            }
-        } else {
-            $recipientRaw = trim((string)($body['studentEmail'] ?? $body['email'] ?? $body['targetEmail'] ?? ''));
-            if ($recipientRaw === '') jsonError('A valid recipient email address is required.');
-            $emailChk = validateEmailValue($recipientRaw, false);
-            if (!$emailChk['valid'] || $emailChk['email'] === '') jsonError('A valid recipient email address is required.');
-            $email = $emailChk['email'];
-            $name = trim((string)($body['studentName'] ?? '')) ?: 'Athlete';
-        }
-
-        if ($email === '') jsonError('A valid recipient email address is required.');
+        // Recipient must be the student's stored email (no arbitrary override relay).
+        $emailChk = validateEmailValue($student['email'] ?? '', false);
+        $email = $emailChk['valid'] ? $emailChk['email'] : '';
+        if ($email === '') jsonError('This student does not have a valid email address on file.');
 
         $status = strtoupper(trim((string)($body['status'] ?? 'PRESENT')));
         if (!in_array($status, ['PRESENT', 'ABSENT', 'EXCUSED'], true)) $status = 'PRESENT';

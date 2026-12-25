@@ -84,6 +84,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 </head>
 
 <body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
+  <a href="#app-main-scroll" class="oxy-skip-link">Skip to main content</a>
 
   <!-- ========================================== -->
   <!-- VIEW 0: LOGIN VIEW (AUTHENTICATION)        -->
@@ -91,7 +92,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <div id="view-login" class="<?= $serverAuthUser ? 'hidden ' : '' ?>fixed inset-0 z-50 flex flex-col items-center justify-center p-4<?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? ' has-login-bg' : '' ?>" style="<?= $serverAuthUser ? 'display:none;' : '' ?><?= ($brand['loginBackgroundUrl'] ?? '') !== '' ? '--login-bg-image:url(' . htmlspecialchars($brand['loginBackgroundUrl'], ENT_QUOTES, 'UTF-8') . ');' : '' ?>">
     <div class="bg-white/95 backdrop-blur-md w-full max-w-md rounded-xl shadow-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
       <div class="flex flex-col items-center text-center space-y-2">
-        <div id="login-logo-box" class="logo-display-full items-center justify-center mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" title="Refresh Page" onclick="location.reload()">
+        <div id="login-logo-box" class="logo-display-full items-center justify-center mb-1 cursor-pointer<?= $brand['loginShowLogo'] ? ' flex' : ' hidden' ?>" role="button" tabindex="0" aria-label="Refresh page" title="Refresh Page" onclick="location.reload()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();location.reload();}">
           <img id="login-logo" src="<?= $esc($brand['loginLogoUrl']) ?>" alt="<?= $esc($brand['loginTitle']) ?>" class="max-w-full max-h-full object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-icon.png';" />
         </div>
         <h1 id="login-title-wrap" class="font-extrabold text-2xl text-slate-900 tracking-tight flex items-center justify-center gap-2<?= $brand['loginShowTitle'] ? '' : ' hidden' ?>">
@@ -283,7 +284,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <div class="flex flex-col h-full overflow-hidden">
         <!-- Logo Header -->
         <div class="h-14 border-b border-slate-200 px-3 flex items-center justify-between shrink-0 gap-2">
-          <div class="flex items-center gap-2 cursor-pointer group min-w-0 flex-1" id="sidebar-logo-container" title="Click to refresh portal data">
+          <div class="flex items-center gap-2 cursor-pointer group min-w-0 flex-1" id="sidebar-logo-container" role="button" tabindex="0" aria-label="Refresh portal data" title="Click to refresh portal data" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">
             <div id="sidebar-logo-box" class="sidebar-logo-slot shrink-0<?= $brand['sidebarShowLogo'] ? ' flex' : ' hidden' ?><?= !empty($brand['sidebarLogoIconOnly']) ? ' logo-display-icon' : ' logo-display-full' ?>">
               <img id="nav-logo" src="<?= $esc($brand['sidebarLogoUrl']) ?>" alt="<?= $esc($brand['sidebarTitle']) ?>" class="object-contain" onerror="this.onerror=null; this.src='assets/oxyfit-logo.png';" />
             </div>
@@ -627,7 +628,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <!-- ========================================== -->
       <div id="view-admin-dashboard" class="tab-content hidden space-y-5">
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
-          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card" role="button" tabindex="0" onclick="switchAdminSection('branches')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchAdminSection('branches');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Branches</span>
               <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">apartment</span></span>
@@ -690,7 +691,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-attendance-sub" class="text-[11px] text-slate-500">0 Present Today</p>
           </div>
 
-          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card" role="button" tabindex="0" onclick="switchAdminSection('support')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchAdminSection('support');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Support Tickets</span>
               <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
@@ -757,7 +758,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Enrolled This Month</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" onclick="openPendingAdmissionsModal()">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" role="button" tabindex="0" onclick="openPendingAdmissionsModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPendingAdmissionsModal();}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
@@ -802,7 +803,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">CRM pipeline leads</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" onclick="switchTab('support')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" role="button" tabindex="0" onclick="openSupportSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSupportSection();}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Support</span>
               <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
@@ -2477,7 +2478,41 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
               <div id="rbac-role-selector-tabs" class="flex flex-wrap gap-1.5"></div>
               <div id="rbac-effective-preview" class="text-[11px] text-slate-500"></div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="rbacSelectAllForActiveRole(true)" class="px-3 py-2 bg-white border border-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 transition">Enable all permitted</button>
+                <button type="button" onclick="rbacSelectAllForActiveRole(false)" class="px-3 py-2 bg-white border border-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 transition">Clear role</button>
+                <div class="flex items-center gap-1.5">
+                  <label for="rbac-copy-from-role" class="text-[11px] font-semibold text-slate-600">Copy from</label>
+                  <select id="rbac-copy-from-role" class="bg-white border border-slate-300 text-xs font-medium rounded-xl"></select>
+                  <button type="button" onclick="rbacCopyPermissionsFromRole()" class="px-3 py-2 bg-white border border-slate-300 text-xs font-semibold rounded-xl hover:bg-slate-100 transition">Copy</button>
+                </div>
+                <button type="button" id="rbac-archive-custom-btn" onclick="archiveCustomRbacRole(window.__oxyfitActiveRbacRole || '')" class="hidden px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl hover:bg-red-100 transition">Archive custom role</button>
+              </div>
               <div id="rbac-full-permissions-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+              <div class="border-t border-slate-200 pt-3 space-y-2">
+                <div>
+                  <h5 class="font-bold text-xs text-slate-900">Custom role</h5>
+                  <p class="text-[11px] text-slate-500">Create a custom role starting from an existing staff role, then fine-tune its permissions above.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto] gap-2 items-end">
+                  <div>
+                    <label for="rbac-custom-label" class="text-[11px] font-semibold text-slate-600 block mb-1">Role name</label>
+                    <input id="rbac-custom-label" type="text" maxlength="60" placeholder="e.g. Front Desk Lead" class="w-full bg-white border border-slate-300 text-xs" />
+                  </div>
+                  <div>
+                    <label for="rbac-custom-base" class="text-[11px] font-semibold text-slate-600 block mb-1">Starts from</label>
+                    <select id="rbac-custom-base" class="w-full bg-white border border-slate-300 text-xs font-medium">
+                      <option value="viewer">Viewer</option>
+                      <option value="receptionist">Receptionist</option>
+                      <option value="instructor">Instructor</option>
+                      <option value="branch_manager">Branch Manager</option>
+                      <option value="global_manager">Global Manager</option>
+                      <option value="member">Member Portal</option>
+                    </select>
+                  </div>
+                  <button type="button" onclick="createCustomRbacRole()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition">Create custom role</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -3450,8 +3485,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <option value="all">All Organisations</option>
                 </select>
               </div>
-              <div class="lg:col-span-2 flex items-center gap-2">
-                <input type="number" id="syslog-retention-days" min="7" max="3650" value="90" class="w-24 font-mono" title="Retention Days" />
+              <div id="syslog-retention-controls" class="lg:col-span-2 flex items-center gap-2 hidden">
+                <input type="number" id="syslog-retention-days" min="7" max="3650" value="90" class="w-24 font-mono" aria-label="Retention days" title="Retention Days" />
                 <button type="button" onclick="saveLogRetentionPolicy(false)" class="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-lg text-xs shrink-0">Save Retention (Days)</button>
                 <button type="button" onclick="saveLogRetentionPolicy(true)" class="px-3 py-2 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-xs shrink-0">Prune Expired</button>
               </div>
@@ -3709,7 +3744,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <!-- ========================================== -->
 
   <!-- MODAL: GLOBAL NOTIFICATION CENTER (HEADER BELL) -->
-  <div id="global-notifications-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="global-notifications-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-4 sm:p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -3816,7 +3851,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: INDIVIDUAL STUDENT / USER NOTIFICATION LIGHTBOX -->
-  <div id="individual-notification-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="individual-notification-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -3880,7 +3915,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: TEMPLATE EDITOR LIGHTBOX -->
-  <div id="template-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="template-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -3943,7 +3978,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: CREATE USER LIGHTBOX -->
-  <div id="create-user-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="create-user-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -3981,7 +4016,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: WORKFLOW AUTOMATION LIGHTBOX -->
-  <div id="workflow-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="workflow-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4045,7 +4080,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: DYNAMIC APPLICATION LINK LIGHTBOX -->
-  <div id="custom-form-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="custom-form-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4084,7 +4119,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: SYSTEM ACTIVITY LOGS -->
-  <div id="activity-logs-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="activity-logs-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] h-[580px] modal-box">
       <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4119,7 +4154,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: STUDENT DETAILS LIGHTBOX -->
-  <div id="student-details-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="student-details-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[700px] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-4">
@@ -4231,7 +4266,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: EDIT STUDENT PROFILE -->
-  <div id="edit-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="edit-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3">
@@ -4270,7 +4305,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: RESET PASSWORD -->
-  <div id="reset-password-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="reset-password-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4294,7 +4329,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 <?php endif; // $serverAuthUser (authenticated shell + internal modals) ?>
 
   <!-- MODAL: ENTERPRISE LIGHTBOX FEEDBACK SYSTEM (available on login screen for alerts/confirmations) -->
-  <div id="oxyfit-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="oxyfit-lightbox-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div data-lb-panel class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box relative">
       <div class="oxy-modal-head p-5 bg-slate-50 flex items-center justify-between gap-3 border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -4322,7 +4357,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
   <?php if ($serverAuthUser): ?>
   <!-- MODAL: PAYMENT GATEWAY CHECKOUT LIGHTBOX -->
-  <div id="oxyfit-gateway-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 modal-backdrop-container">
+  <div id="oxyfit-gateway-modal" class="hidden fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 modal-backdrop-container" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl max-h-[94vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-3 min-w-0">
@@ -4360,7 +4395,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: USER PROFILE -->
-  <div id="user-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="user-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4394,7 +4429,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: ADD STUDENT -->
-  <div id="add-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="add-student-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3.5">
@@ -4490,7 +4525,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: RECORD PAYMENT -->
-  <div id="record-payment-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="record-payment-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3.5">
@@ -4543,7 +4578,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: PAYMENT RECEIPT -->
-  <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="payment-receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4563,7 +4598,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: PENDING ADMISSIONS REVIEW -->
-  <div id="pending-admissions-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="pending-admissions-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-5xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[740px] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3">
@@ -4592,7 +4627,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: DOCUMENT PREVIEW -->
-  <div id="doc-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="doc-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[700px] max-h-[92vh] modal-box">
       <div class="p-4 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2"><span class="material-symbols-outlined text-red-600">description</span><span class="font-extrabold text-sm text-slate-900" id="doc-preview-title">Document Preview</span></div>
@@ -4606,7 +4641,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: CSV IMPORT REVIEW -->
-  <div id="csv-import-review-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="csv-import-review-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-5xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[720px] max-h-[92vh] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3">
@@ -4638,7 +4673,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: SEND EMAIL -->
-  <div id="send-email-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="send-email-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3.5">
@@ -4665,7 +4700,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: EMAIL PREVIEW -->
-  <div id="email-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="email-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div><h3 class="font-extrabold text-base text-slate-900">Email Preview</h3><p class="text-[11px] text-slate-500 font-mono" id="email-preview-subject-header"></p></div>
@@ -4680,7 +4715,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: HOLIDAY NOTICE -->
-  <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="holiday-notice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4702,7 +4737,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: STAFF SALARY INVOICE -->
-  <div id="staff-invoice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="staff-invoice-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4726,7 +4761,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: ADD STAFF ACCOUNT -->
-  <div id="add-staff-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="add-staff-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-3.5">
@@ -4769,7 +4804,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: STAFF MEMBER PROFILE -->
-  <div id="staff-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="staff-profile-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[720px] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-4">
@@ -4862,7 +4897,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: RAISE SUPPORT TICKET (SEARCHABLE CANDIDATE / STAFF PICKER REQUIRED) -->
-  <div id="support-ticket-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="support-ticket-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4919,7 +4954,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: QUICK BUG REPORT (2-STEP WIZARD) -->
-  <div id="bug-report-wizard" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="bug-report-wizard" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-red-50/60 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -4996,7 +5031,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: BUG TICKET SCREENSHOT VIEWER -->
-  <div id="ticket-screenshot-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="ticket-screenshot-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-3xl rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
       <div class="p-4 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -5015,7 +5050,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: TRAINING SCHEDULE EDITOR (ADMIN / MANAGER / BRANCH MANAGER / ROOT) -->
-  <div id="schedule-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="schedule-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-lg rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] modal-box">
       <div class="p-5 bg-slate-50 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div class="flex items-center gap-2.5">
@@ -5081,7 +5116,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   </div>
 
   <!-- MODAL: DIGITAL ID CARD QUICK VIEW -->
-  <div id="idcard-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true">
+  <div id="idcard-preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col modal-box">
       <div class="p-4 bg-slate-50 flex items-center justify-between border-b border-slate-200">
         <div class="flex items-center gap-2">

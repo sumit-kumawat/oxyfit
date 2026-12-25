@@ -175,14 +175,41 @@ function handleCoreRoutes($path, $method) {
         if ($method === 'GET') {
             $requestedBranch = trim($_GET['branch'] ?? ($user['activeBranchId'] ?? 'all'));
             $isSuper = isSuperAdminRole($user['role']);
+            $isMemberPortal = isMemberPortalRole($user['role'] ?? '');
+            $isTenantFull = $isSuper || isTenantAdmin($user['role'] ?? '');
+            $memberRoleKey = normalizeRoleKey($user['role'] ?? 'viewer');
 
-            // Institutions list
+            // Module-level payload gates. Every collection is filtered by the same
+            // granular RBAC/server checks used by the dedicated API routes.
+            $canViewStudents = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'students', 'view') || hasPermission($user, 'members', 'view'));
+            $canViewAttendance = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'attendance', 'view'));
+            $canViewApplications = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'applications', 'view'));
+            $canViewExams = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'exams', 'view') || hasPermission($user, 'belt_exams', 'view') || hasPermission($user, 'applications', 'view'));
+            $canViewSchedules = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'schedules', 'view'));
+            $canViewUsersFull = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'users', 'view'));
+            $canViewAuditActivity = !$isMemberPortal && ($isTenantFull || in_array($memberRoleKey, ['global_manager', 'branch_manager'], true) || hasPermission($user, 'audit_logs', 'view'));
+            $canViewComms = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'communications', 'view'));
+            $canViewWorkflows = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'workflows', 'view'));
+            $canViewRbac = !$isMemberPortal && ($isTenantFull || hasPermission($user, 'rbac', 'view') || hasPermission($user, 'rbac', 'manage') || hasPermission($user, 'rbac', 'configure'));
+
+            $canViewFullSettings = $isSuper
+                || isTenantAdmin($user['role'] ?? '')
+                || hasPermission($user, 'settings', 'view')
+                || hasPermission($user, 'settings', 'configure');
+
+            // Institutions list (bank/UPI/tax configuration is only exposed to settings managers)
             if ($isSuper) {
                 $institutions = $db->query("SELECT * FROM institutions ORDER BY name ASC")->fetchAll();
             } else {
                 $iStmt = $db->prepare("SELECT * FROM institutions WHERE id = ?");
                 $iStmt->execute([$user['institutionId']]);
                 $institutions = $iStmt->fetchAll();
+            }
+            if (!$canViewFullSettings) {
+                $safeInstKeys = ['id', 'name', 'code', 'logoUrl', 'faviconUrl', 'appIcon', 'primaryColor', 'appTitle', 'appSubtitle', 'receiptHeader', 'receiptFooter', 'whatsappSignature', 'businessCategory', 'terminologyJson', 'enabledModulesJson', 'currency', 'timezone', 'locale', 'loginBackgroundUrl', 'beltExamEnabled', 'letterhead', 'status'];
+                $institutions = array_map(function ($instRow) use ($safeInstKeys) {
+                    return array_intersect_key($instRow, array_flip($safeInstKeys));
+                }, $institutions);
             }
 
             // Branches list scoped by user permissions (Top is always Default)
@@ -191,6 +218,12 @@ function handleCoreRoutes($path, $method) {
             $bStmt = $db->prepare("SELECT * FROM branches WHERE {$bWhere} ORDER BY isDefault DESC, COALESCE(sortOrder, 999) ASC, CASE WHEN UPPER(code) = 'HQ' THEN 0 ELSE 1 END ASC, name ASC");
             $bStmt->execute($bParams);
             $branches = $bStmt->fetchAll();
+            if (!$canViewFullSettings) {
+                $safeBranchKeys = ['id', 'institutionId', 'name', 'code', 'city', 'state', 'address', 'phone', 'email', 'logoUrl', 'accentColor', 'isDefault', 'sortOrder', 'managerUserId', 'status', 'createdAt', 'updatedAt'];
+                $branches = array_map(function ($brRow) use ($safeBranchKeys) {
+                    return array_intersect_key($brRow, array_flip($safeBranchKeys));
+                }, $branches);
+            }
 
             // Users list (STRICTLY WITHOUT PASSWORD HASHES, ADMIN STUCK AT TOP, ROOT HIDDEN FROM NON-ROOT USERS)
             $uParams = [];
@@ -203,80 +236,105 @@ function handleCoreRoutes($path, $method) {
             $uOrderSql = $isSuper
                 ? "CASE WHEN LOWER(username) = 'root' THEN 0 WHEN LOWER(username) = 'admin' THEN 1 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 2 ELSE 3 END ASC, createdAt DESC"
                 : "CASE WHEN LOWER(username) = 'admin' THEN 0 WHEN LOWER(role) IN ('admin','tenant_admin') THEN 1 ELSE 2 END ASC, createdAt DESC";
-            $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, approvalStatus, approvedBy, approvedAt, rejectedBy, rejectedAt, rejectionReason, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
-            $uStmt->execute($uParams);
-            $users = array_map(function ($u) {
-                $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
-                $u['userPermissions'] = is_string($u['userPermissionsJson'] ?? null) ? (json_decode($u['userPermissionsJson'], true) ?: []) : [];
-                unset($u['userPermissionsJson']);
-                $u['branchIds'] = is_string($u['branchIdsJson'] ?? null) ? (json_decode($u['branchIdsJson'], true) ?: [$u['branchId']]) : [$u['branchId']];
-                $normRole = normalizeRoleKey($u['role'] ?? '');
-                $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
-                $u['roleLabel'] = roleDisplayLabel($u['role']);
-                $u['approvalStatus'] = strtolower(trim((string)($u['approvalStatus'] ?? 'approved'))) ?: 'approved';
-                $u['isMember'] = $u['role'] === 'member';
-                $u['isPendingApproval'] = $u['role'] === 'member' && $u['approvalStatus'] === 'pending';
-                return $u;
-            }, $uStmt->fetchAll());
+            $users = [];
+            if ($canViewUsersFull) {
+                $uStmt = $db->prepare("SELECT id, institutionId, username, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, avatar, status, retiredAt, retiredBy, linkedStudentId, approvalStatus, approvedBy, approvedAt, rejectedBy, rejectedAt, rejectionReason, createdAt, updatedAt, lastLoginAt, permissions, userPermissionsJson, isSystemReserved, mustChangePassword, monthlySalary, staffId FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
+                $uStmt->execute($uParams);
+                $users = array_map(function ($u) {
+                    $u['permissions'] = is_string($u['permissions'] ?? null) ? (json_decode($u['permissions'], true) ?: []) : [];
+                    $u['userPermissions'] = is_string($u['userPermissionsJson'] ?? null) ? (json_decode($u['userPermissionsJson'], true) ?: []) : [];
+                    unset($u['userPermissionsJson']);
+                    $u['branchIds'] = is_string($u['branchIdsJson'] ?? null) ? (json_decode($u['branchIdsJson'], true) ?: [$u['branchId']]) : [$u['branchId']];
+                    $normRole = normalizeRoleKey($u['role'] ?? '');
+                    $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
+                    $u['roleLabel'] = roleDisplayLabel($u['role']);
+                    $u['approvalStatus'] = strtolower(trim((string)($u['approvalStatus'] ?? 'approved'))) ?: 'approved';
+                    $u['isMember'] = $u['role'] === 'member';
+                    $u['isPendingApproval'] = $u['role'] === 'member' && $u['approvalStatus'] === 'pending';
+                    return $u;
+                }, $uStmt->fetchAll());
+            } elseif (!$isMemberPortal) {
+                // Minimal staff directory for operational roles (attendance, branch counts,
+                // assignments, ID cards) without emails, phones, salaries or permission payloads.
+                $uStmt = $db->prepare("SELECT id, institutionId, username, name, role, branchId, branchIdsJson, designation, joiningDate, avatar, status, createdAt FROM users WHERE {$uWhere} ORDER BY {$uOrderSql}");
+                $uStmt->execute($uParams);
+                $users = array_map(function ($u) {
+                    unset($u['branchIdsJson']);
+                    $normRole = normalizeRoleKey($u['role'] ?? '');
+                    $u['role'] = isValidRoleKey($normRole) ? $normRole : 'viewer';
+                    $u['roleLabel'] = roleDisplayLabel($u['role']);
+                    $u['isMember'] = $u['role'] === 'member';
+                    $u['permissions'] = [];
+                    $u['userPermissions'] = [];
+                    return $u;
+                }, $uStmt->fetchAll());
+            }
 
             // Students list (Root sees global directory across institutions; Tenant users strictly scoped)
-            $sParams = [];
-            if ($isSuper) {
-                $sWhere = ($requestedBranch !== '' && $requestedBranch !== 'all') ? "branchId = ?" : "1=1";
-                if ($requestedBranch !== '' && $requestedBranch !== 'all') $sParams[] = $requestedBranch;
-            } else {
-                $sWhere = buildScopeWhere($user, '', $sParams, $requestedBranch);
-            }
-            $sStmt = $db->prepare("SELECT * FROM students WHERE {$sWhere} ORDER BY createdAt DESC");
-            $sStmt->execute($sParams);
-            // Aggregate paid fees per student so each student carries an
-            // admission-date driven finance status (upcoming / paid / due / advance).
             $feePaidByStudent = [];
-            try {
-                $fpParams = [];
-                $fpWhere = buildScopeWhere($user, '', $fpParams, $requestedBranch);
-                // Only verified (status = paid) receipts count as received income.
-                $fpStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$fpWhere} AND LOWER(COALESCE(status, '')) = 'paid'");
-                $fpStmt->execute($fpParams);
-                foreach ($fpStmt->fetchAll() as $fpRow) {
-                    $sidKey = (string)($fpRow['studentId'] ?? '');
-                    if ($sidKey === '') continue;
-                    $feePaidByStudent[$sidKey] = ($feePaidByStudent[$sidKey] ?? 0.0) + (float)($fpRow['paid'] ?? 0);
+            $students = [];
+            if ($canViewStudents) {
+                $sParams = [];
+                if ($isSuper) {
+                    $sWhere = ($requestedBranch !== '' && $requestedBranch !== 'all') ? "branchId = ?" : "1=1";
+                    if ($requestedBranch !== '' && $requestedBranch !== 'all') $sParams[] = $requestedBranch;
+                } else {
+                    $sWhere = buildScopeWhere($user, '', $sParams, $requestedBranch);
                 }
-            } catch (Throwable $e) {}
+                $sStmt = $db->prepare("SELECT * FROM students WHERE {$sWhere} ORDER BY createdAt DESC");
+                $sStmt->execute($sParams);
+                // Aggregate paid fees per student so each student carries an
+                // admission-date driven finance status (upcoming / paid / due / advance).
+                try {
+                    $fpParams = [];
+                    $fpWhere = buildScopeWhere($user, '', $fpParams, $requestedBranch);
+                    // Only verified (status = paid) receipts count as received income.
+                    $fpStmt = $db->prepare("SELECT studentId, COALESCE(finalPaid, amount) AS paid FROM financials WHERE {$fpWhere} AND LOWER(COALESCE(status, '')) = 'paid'");
+                    $fpStmt->execute($fpParams);
+                    foreach ($fpStmt->fetchAll() as $fpRow) {
+                        $sidKey = (string)($fpRow['studentId'] ?? '');
+                        if ($sidKey === '') continue;
+                        $feePaidByStudent[$sidKey] = ($feePaidByStudent[$sidKey] ?? 0.0) + (float)($fpRow['paid'] ?? 0);
+                    }
+                } catch (Throwable $e) {}
 
-            $students = array_map(function ($s) use ($feePaidByStudent) {
-                $s['contactPhone'] = $s['phone'];
-                $s['contactEmail'] = $s['email'];
-                $s['emergencyContactPerson'] = $s['emergName'];
-                $s['emergencyContactPhone'] = $s['emergPhone'];
-                $feeInfo = oxyfitComputeStudentFeeStatus($s, $feePaidByStudent[(string)($s['studentId'] ?? '')] ?? 0.0, date('Y-m-d'));
-                $s['feeStatusKey'] = $feeInfo['key'];
-                $s['feeStatusLabel'] = $feeInfo['label'];
-                $s['feeDueAmount'] = $feeInfo['dueAmount'];
-                $s['feeAdvanceAmount'] = $feeInfo['advanceAmount'];
-                $s['feeExpectedAmount'] = $feeInfo['expected'];
-                $s['feePaidAmount'] = $feeInfo['paid'];
-                $s['isUpcomingAdmission'] = $feeInfo['isUpcoming'];
-                return $s;
-            }, $sStmt->fetchAll());
+                $students = array_map(function ($s) use ($feePaidByStudent) {
+                    $s['contactPhone'] = $s['phone'];
+                    $s['contactEmail'] = $s['email'];
+                    $s['emergencyContactPerson'] = $s['emergName'];
+                    $s['emergencyContactPhone'] = $s['emergPhone'];
+                    $feeInfo = oxyfitComputeStudentFeeStatus($s, $feePaidByStudent[(string)($s['studentId'] ?? '')] ?? 0.0, date('Y-m-d'));
+                    $s['feeStatusKey'] = $feeInfo['key'];
+                    $s['feeStatusLabel'] = $feeInfo['label'];
+                    $s['feeDueAmount'] = $feeInfo['dueAmount'];
+                    $s['feeAdvanceAmount'] = $feeInfo['advanceAmount'];
+                    $s['feeExpectedAmount'] = $feeInfo['expected'];
+                    $s['feePaidAmount'] = $feeInfo['paid'];
+                    $s['isUpcomingAdmission'] = $feeInfo['isUpcoming'];
+                    return $s;
+                }, $sStmt->fetchAll());
+            }
 
             // Attendance
-            $aParams = [];
-            $aWhere = buildScopeWhere($user, '', $aParams, $requestedBranch);
-            $aStmt = $db->prepare("SELECT * FROM attendance WHERE {$aWhere} ORDER BY date DESC, createdAt DESC LIMIT 2000");
-            $aStmt->execute($aParams);
-            $attendance = array_map(function ($a) {
-                $a['timestamp'] = $a['time'] ?? '';
-                return $a;
-            }, $aStmt->fetchAll());
+            $attendance = [];
+            $staffAttendance = [];
+            if ($canViewAttendance) {
+                $aParams = [];
+                $aWhere = buildScopeWhere($user, '', $aParams, $requestedBranch);
+                $aStmt = $db->prepare("SELECT * FROM attendance WHERE {$aWhere} ORDER BY date DESC, createdAt DESC LIMIT 2000");
+                $aStmt->execute($aParams);
+                $attendance = array_map(function ($a) {
+                    $a['timestamp'] = $a['time'] ?? '';
+                    return $a;
+                }, $aStmt->fetchAll());
 
-            // Staff Attendance
-            $saParams = [];
-            $saWhere = buildScopeWhere($user, '', $saParams, $requestedBranch);
-            $saStmt = $db->prepare("SELECT * FROM staff_attendance WHERE {$saWhere} ORDER BY date DESC LIMIT 1000");
-            $saStmt->execute($saParams);
-            $staffAttendance = $saStmt->fetchAll();
+                // Staff Attendance
+                $saParams = [];
+                $saWhere = buildScopeWhere($user, '', $saParams, $requestedBranch);
+                $saStmt = $db->prepare("SELECT * FROM staff_attendance WHERE {$saWhere} ORDER BY date DESC LIMIT 1000");
+                $saStmt->execute($saParams);
+                $staffAttendance = $saStmt->fetchAll();
+            }
 
             // Financials & Expenses & Salaries & Ledger (hidden if no permission)
             $financials = [];
@@ -322,52 +380,66 @@ function handleCoreRoutes($path, $method) {
             }
 
             // Admissions & Belt Exams & Custom Forms
-            $paParams = [];
-            $paWhere = buildScopeWhere($user, '', $paParams, $requestedBranch);
-            $paStmt = $db->prepare("SELECT * FROM pending_admissions WHERE {$paWhere} ORDER BY createdAt DESC LIMIT 500");
-            $paStmt->execute($paParams);
-            $pendingAdmissions = array_map(function ($a) {
-                $a['documents'] = json_decode($a['documentsJson'] ?? '[]', true) ?: [];
-                $a['submittedAt'] = $a['submittedAt'] ?: ($a['createdAt'] ?? '');
-                return $a;
-            }, $paStmt->fetchAll());
+            $pendingAdmissions = [];
+            if ($canViewApplications) {
+                $paParams = [];
+                $paWhere = buildScopeWhere($user, '', $paParams, $requestedBranch);
+                $paStmt = $db->prepare("SELECT * FROM pending_admissions WHERE {$paWhere} ORDER BY createdAt DESC LIMIT 500");
+                $paStmt->execute($paParams);
+                $pendingAdmissions = array_map(function ($a) {
+                    $a['documents'] = json_decode($a['documentsJson'] ?? '[]', true) ?: [];
+                    $a['submittedAt'] = $a['submittedAt'] ?: ($a['createdAt'] ?? '');
+                    return $a;
+                }, $paStmt->fetchAll());
+            }
 
-            $beParams = [];
-            $beWhere = buildScopeWhere($user, '', $beParams, $requestedBranch, 'dojoBranch');
-            $beStmt = $db->prepare("SELECT * FROM belt_exams WHERE {$beWhere} ORDER BY createdAt DESC LIMIT 500");
-            $beStmt->execute($beParams);
-            $beltExams = $beStmt->fetchAll();
+            $beltExams = [];
+            if ($canViewExams) {
+                $beParams = [];
+                $beWhere = buildScopeWhere($user, '', $beParams, $requestedBranch, 'dojoBranch');
+                $beStmt = $db->prepare("SELECT * FROM belt_exams WHERE {$beWhere} ORDER BY createdAt DESC LIMIT 500");
+                $beStmt->execute($beParams);
+                $beltExams = $beStmt->fetchAll();
+            }
 
-            $afParams = [];
-            $afWhere = buildScopeWhere($user, '', $afParams, $requestedBranch);
-            $afStmt = $db->prepare("SELECT * FROM application_forms WHERE {$afWhere} ORDER BY createdAt DESC");
-            $afStmt->execute($afParams);
-            $applicationForms = $afStmt->fetchAll();
+            $applicationForms = [];
+            $customApplications = [];
+            if ($canViewApplications || $canViewExams) {
+                $afParams = [];
+                $afWhere = buildScopeWhere($user, '', $afParams, $requestedBranch);
+                $afStmt = $db->prepare("SELECT * FROM application_forms WHERE {$afWhere} ORDER BY createdAt DESC");
+                $afStmt->execute($afParams);
+                $applicationForms = $afStmt->fetchAll();
 
-            $caParams = [];
-            $caWhere = buildScopeWhere($user, '', $caParams, $requestedBranch);
-            $caStmt = $db->prepare("SELECT * FROM custom_applications WHERE {$caWhere} ORDER BY createdAt DESC LIMIT 500");
-            $caStmt->execute($caParams);
-            $customApplications = $caStmt->fetchAll();
+                $caParams = [];
+                $caWhere = buildScopeWhere($user, '', $caParams, $requestedBranch);
+                $caStmt = $db->prepare("SELECT * FROM custom_applications WHERE {$caWhere} ORDER BY createdAt DESC LIMIT 500");
+                $caStmt->execute($caParams);
+                $customApplications = $caStmt->fetchAll();
+            }
 
             // Activity logs & Email logs & WhatsApp logs & Audit logs (Root logs isolated from tenants)
-            $alParams = [];
-            $alWhere = buildScopeWhere($user, '', $alParams, $requestedBranch) . visibleActivityWhere($user);
-            $alStmt = $db->prepare("SELECT * FROM activity_logs WHERE {$alWhere} ORDER BY id DESC LIMIT 200");
-            $alStmt->execute($alParams);
-            $activityLogs = array_map(function ($l) {
-                $l['isRead'] = (bool)$l['isRead'];
-                return $l;
-            }, $alStmt->fetchAll());
+            $activityLogs = [];
+            if ($canViewAuditActivity) {
+                $alParams = [];
+                $alWhere = buildScopeWhere($user, '', $alParams, $requestedBranch) . visibleActivityWhere($user);
+                $alStmt = $db->prepare("SELECT * FROM activity_logs WHERE {$alWhere} ORDER BY id DESC LIMIT 200");
+                $alStmt->execute($alParams);
+                $activityLogs = array_map(function ($l) {
+                    $l['isRead'] = (bool)$l['isRead'];
+                    return $l;
+                }, $alStmt->fetchAll());
+            }
 
-            $elParams = [];
-            $elWhere = buildScopeWhere($user, '', $elParams, $requestedBranch);
-            $elStmt = $db->prepare("SELECT id, institutionId, branchId, category, targetEmail, targetName, targetEmail AS recipientEmail, targetName AS recipientName, subject, subtitle, status, error, timestamp, retryCount FROM email_logs WHERE {$elWhere} ORDER BY timestamp DESC LIMIT 200");
-            $elStmt->execute($elParams);
-            $emailLogs = $elStmt->fetchAll();
-
+            $emailLogs = [];
             $waLogs = [];
-            if (hasPermission($user, 'communications', 'view')) {
+            if ($canViewComms) {
+                $elParams = [];
+                $elWhere = buildScopeWhere($user, '', $elParams, $requestedBranch);
+                $elStmt = $db->prepare("SELECT id, institutionId, branchId, category, targetEmail, targetName, targetEmail AS recipientEmail, targetName AS recipientName, subject, subtitle, status, error, timestamp, retryCount FROM email_logs WHERE {$elWhere} ORDER BY timestamp DESC LIMIT 200");
+                $elStmt->execute($elParams);
+                $emailLogs = $elStmt->fetchAll();
+
                 $wlParams = [];
                 $wlWhere = buildScopeWhere($user, '', $wlParams, $requestedBranch);
                 $wlStmt = $db->prepare("SELECT * FROM whatsapp_logs WHERE {$wlWhere} ORDER BY createdAt DESC LIMIT 200");
@@ -386,23 +458,29 @@ function handleCoreRoutes($path, $method) {
                 $decoded = json_decode($r['value'], true);
                 $decodedConfig[$r['key']] = $decoded !== null ? $decoded : $r['value'];
             }
-            if ($canViewFullConfig) {
-                $config = $decodedConfig;
-                if (isset($config['smtp']) && is_array($config['smtp'])) {
-                    $config['smtp']['password'] = !empty($config['smtp']['password']) ? '••••••••' : '';
-                    if (isset($config['smtp']['passwordEnc'])) {
-                        $config['smtp']['passwordEnc'] = !empty($config['smtp']['passwordEnc']) ? '••••••••' : '';
+            $redactConfigForClient = function ($value, $key = '') use (&$redactConfigForClient) {
+                if (is_array($value)) {
+                    $out = [];
+                    foreach ($value as $k => $v) {
+                        if (is_string($k) && strpos($k, 'local_dev_') === 0) continue;
+                        $out[$k] = $redactConfigForClient($v, (string)$k);
                     }
+                    return $out;
                 }
-                if (isset($config['googleClientSecret'])) {
-                    $config['googleClientSecret'] = ((string)$config['googleClientSecret'] !== '') ? '••••••••' : '';
+                $nonSecretKeys = ['password_policy_json'];
+                if ($key !== '' && !in_array($key, $nonSecretKeys, true)
+                    && preg_match('/secret|passw|token|api[_-]?key|private[_-]?key|hmac|credential/i', $key)) {
+                    return is_scalar($value) ? maskSecretValue((string)$value) : maskSecretValue('');
                 }
-                unset($config['cron_secret']);
+                return $value;
+            };
+            if ($canViewFullConfig) {
+                $config = $redactConfigForClient($decodedConfig);
             } else {
-                // Non-privileged users only receive the public UI/branding flags they actually render.
-                $publicConfigKeys = ['appTitle', 'appSubtitle', 'logoUrl', 'receiptHeader', 'receiptFooter', 'beltExamEnabled', 'beltExamExpiry', 'beltExamLimit', 'belt_exam_active', 'newAdmissionEnabled', 'new_admission_active', 'regFee', 'uniformFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee'];
-                $config = [];
-                foreach ($publicConfigKeys as $publicKey) {
+                // Non-privileged users only receive the public UI/branding payload they render.
+                $config = getSiteBrandingConfig($db, (string)($user['institutionId'] ?: 'inst_default'), false);
+                $publicExtraKeys = ['beltExamEnabled', 'beltExamExpiry', 'beltExamLimit', 'belt_exam_active', 'newAdmissionEnabled', 'new_admission_active', 'regFee', 'uniformFee', 'monthlyFee', 'quarterlyFee', 'halfYearlyFee', 'yearlyFee', 'enabledModules'];
+                foreach ($publicExtraKeys as $publicKey) {
                     if (array_key_exists($publicKey, $decodedConfig)) {
                         $config[$publicKey] = $decodedConfig[$publicKey];
                     }
@@ -438,31 +516,43 @@ function handleCoreRoutes($path, $method) {
                 $config[$feeKey] = $feeVal;
             }
 
-            $rbacGlobal = getGlobalRbacMatrix($db);
-            $rbacEffective = getGranularRbacMatrix($db, $user['institutionId']);
+            $rbacGlobal = $canViewRbac ? getGlobalRbacMatrix($db) : new stdClass();
+            $rbacEffective = $canViewRbac ? getGranularRbacMatrix($db, $user['institutionId']) : new stdClass();
 
-            $mtStmt = $db->prepare("SELECT * FROM message_templates WHERE institutionId = ? ORDER BY name ASC");
-            $mtStmt->execute([$user['institutionId']]);
-            $messageTemplates = $mtStmt->fetchAll();
-            if (empty($messageTemplates) && $user['institutionId'] !== 'inst_default') {
-                $messageTemplates = $db->query("SELECT * FROM message_templates WHERE institutionId = 'inst_default' ORDER BY name ASC")->fetchAll();
+            $messageTemplates = [];
+            if ($canViewComms) {
+                $mtStmt = $db->prepare("SELECT * FROM message_templates WHERE institutionId = ? ORDER BY name ASC");
+                $mtStmt->execute([$user['institutionId']]);
+                $messageTemplates = $mtStmt->fetchAll();
+                if (empty($messageTemplates) && $user['institutionId'] !== 'inst_default') {
+                    $messageTemplates = $db->query("SELECT * FROM message_templates WHERE institutionId = 'inst_default' ORDER BY name ASC")->fetchAll();
+                }
             }
 
-            $ntParams = [];
-            $ntWhere = buildScopeWhere($user, '', $ntParams, $requestedBranch);
-            $ntStmt = $db->prepare("SELECT * FROM notifications WHERE {$ntWhere} ORDER BY createdAt DESC LIMIT 200");
-            $ntStmt->execute($ntParams);
-            $notifications = $ntStmt->fetchAll();
+            $notifications = [];
+            if ($canViewComms) {
+                $ntParams = [];
+                $ntWhere = buildScopeWhere($user, '', $ntParams, $requestedBranch);
+                $ntStmt = $db->prepare("SELECT * FROM notifications WHERE {$ntWhere} ORDER BY createdAt DESC LIMIT 200");
+                $ntStmt->execute($ntParams);
+                $notifications = $ntStmt->fetchAll();
+            }
 
-            $wfStmt = $db->prepare("SELECT * FROM automation_workflows WHERE institutionId = ? ORDER BY createdAt DESC");
-            $wfStmt->execute([$user['institutionId']]);
-            $automationWorkflows = $wfStmt->fetchAll();
+            $automationWorkflows = [];
+            $workflowLogs = [];
+            if ($canViewWorkflows) {
+                $wfStmt = $db->prepare("SELECT * FROM automation_workflows WHERE institutionId = ? ORDER BY createdAt DESC");
+                $wfStmt->execute([$user['institutionId']]);
+                $automationWorkflows = $wfStmt->fetchAll();
 
-            $wfelStmt = $db->prepare("SELECT * FROM workflow_execution_logs WHERE institutionId = ? ORDER BY executedAt DESC LIMIT 200");
-            $wfelStmt->execute([$user['institutionId']]);
-            $workflowLogs = $wfelStmt->fetchAll();
+                $wfelStmt = $db->prepare("SELECT * FROM workflow_execution_logs WHERE institutionId = ? ORDER BY executedAt DESC LIMIT 200");
+                $wfelStmt->execute([$user['institutionId']]);
+                $workflowLogs = $wfelStmt->fetchAll();
+            }
 
-            $versionHistory = $db->query("SELECT * FROM version_history ORDER BY releasedAt DESC LIMIT 30")->fetchAll();
+            $versionHistory = $isTenantFull
+                ? $db->query("SELECT * FROM version_history ORDER BY releasedAt DESC LIMIT 30")->fetchAll()
+                : [];
 
             // Support tickets scoped by role
             $supportTickets = [];
@@ -503,29 +593,46 @@ function handleCoreRoutes($path, $method) {
             if ($isSuper) {
                 $totalInstCount = (int)$db->query("SELECT COUNT(*) FROM institutions")->fetchColumn();
                 $totalBranchCount = (int)$db->query("SELECT COUNT(*) FROM branches")->fetchColumn();
-                $ovStudents = $db->query("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students")->fetchAll();
-                $ovUsers = $db->query("SELECT status FROM users WHERE LOWER(username) != 'root'")->fetchAll();
+                $ovStudents = $canViewStudents ? $db->query("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students")->fetchAll() : [];
+                $ovUsers = array_values(array_filter(
+                    $db->query("SELECT status, role FROM users WHERE LOWER(username) != 'root'")->fetchAll(),
+                    function ($uRow) { return !isMemberPortalRole($uRow['role'] ?? ''); }
+                ));
                 $ovFin = $canViewFinancials ? $db->query("SELECT studentId, date AS txnDate, paymentMethod, transactionRef, category, COALESCE(finalPaid, amount) AS paid FROM financials WHERE LOWER(COALESCE(status, '')) = 'paid'")->fetchAll() : [];
                 $ovExp = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(amount), 0) FROM expenses")->fetchColumn() : 0.0;
                 $ovSal = $canViewExpenses ? (float)$db->query("SELECT COALESCE(SUM(paidAmount), 0) FROM staff_salaries")->fetchColumn() : 0.0;
-                $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE date = ? AND status = 'present'");
-                $pStmt->execute([$todayDate]);
-                $ovPresent = (int)$pStmt->fetchColumn();
+                $ovPresent = 0;
+                if ($canViewAttendance) {
+                    $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE date = ? AND status = 'present'");
+                    $pStmt->execute([$todayDate]);
+                    $ovPresent = (int)$pStmt->fetchColumn();
+                }
             } else {
                 $totalInstCount = 1;
                 $totalBranchCount = count($branches);
 
-                $ovSParams = [];
-                $ovSWhere = buildScopeWhere($user, '', $ovSParams, $requestedBranch);
-                $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students WHERE {$ovSWhere}");
-                $sOvStmt->execute($ovSParams);
-                $ovStudents = $sOvStmt->fetchAll();
+                if ($canViewStudents) {
+                    $ovSParams = [];
+                    $ovSWhere = buildScopeWhere($user, '', $ovSParams, $requestedBranch);
+                    $sOvStmt = $db->prepare("SELECT studentId, accountStatus, monthlyFee, joinDate FROM students WHERE {$ovSWhere}");
+                    $sOvStmt->execute($ovSParams);
+                    $ovStudents = $sOvStmt->fetchAll();
+                } else {
+                    $ovStudents = [];
+                }
 
-                $ovUParams = [];
-                $ovUWhere = buildScopeWhere($user, '', $ovUParams, $requestedBranch) . nonRootUsersWhere($user);
-                $uOvStmt = $db->prepare("SELECT status FROM users WHERE {$ovUWhere}");
-                $uOvStmt->execute($ovUParams);
-                $ovUsers = $uOvStmt->fetchAll();
+                if ($canViewUsersFull || !$isMemberPortal) {
+                    $ovUParams = [];
+                    $ovUWhere = buildScopeWhere($user, '', $ovUParams, $requestedBranch) . nonRootUsersWhere($user);
+                    $uOvStmt = $db->prepare("SELECT status, role FROM users WHERE {$ovUWhere}");
+                    $uOvStmt->execute($ovUParams);
+                    $ovUsers = array_values(array_filter(
+                        $uOvStmt->fetchAll(),
+                        function ($uRow) { return !isMemberPortalRole($uRow['role'] ?? ''); }
+                    ));
+                } else {
+                    $ovUsers = [];
+                }
 
                 $ovFin = [];
                 if ($canViewFinancials) {
@@ -552,11 +659,14 @@ function handleCoreRoutes($path, $method) {
                     $ovSal = (float)$saOvStmt->fetchColumn();
                 }
 
-                $ovPParams = [];
-                $ovPWhere = buildScopeWhere($user, '', $ovPParams, $requestedBranch);
-                $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE {$ovPWhere} AND date = ? AND status = 'present'");
-                $pStmt->execute(array_merge($ovPParams, [$todayDate]));
-                $ovPresent = (int)$pStmt->fetchColumn();
+                $ovPresent = 0;
+                if ($canViewAttendance) {
+                    $ovPParams = [];
+                    $ovPWhere = buildScopeWhere($user, '', $ovPParams, $requestedBranch);
+                    $pStmt = $db->prepare("SELECT COUNT(DISTINCT studentId) FROM attendance WHERE {$ovPWhere} AND date = ? AND status = 'present'");
+                    $pStmt->execute(array_merge($ovPParams, [$todayDate]));
+                    $ovPresent = (int)$pStmt->fetchColumn();
+                }
             }
 
             $paidByStudent = [];
@@ -656,24 +766,30 @@ function handleCoreRoutes($path, $method) {
                 }
                 $globalOverview['incomeRestricted'] = true;
             }
+            if ($isMemberPortal) {
+                // Member accounts bootstrap their own portal through /api/member/overview.
+                $globalOverview = null;
+            }
 
             $schedules = [];
-            try {
-                if ($isSuper) {
-                    $schedules = $db->query("SELECT * FROM training_schedules ORDER BY sortOrder ASC, startTime ASC, id ASC")->fetchAll();
-                } else {
-                    $scParams = [$user['institutionId'] ?? 'inst_default'];
-                    $scSql = "SELECT * FROM training_schedules WHERE institutionId = ?";
-                    if ($requestedBranch && $requestedBranch !== 'all') {
-                        $scSql .= " AND (branchId = 'all' OR branchId = ?)";
-                        $scParams[] = $requestedBranch;
+            if ($canViewSchedules) {
+                try {
+                    if ($isSuper) {
+                        $schedules = $db->query("SELECT * FROM training_schedules ORDER BY sortOrder ASC, startTime ASC, id ASC")->fetchAll();
+                    } else {
+                        $scParams = [$user['institutionId'] ?? 'inst_default'];
+                        $scSql = "SELECT * FROM training_schedules WHERE institutionId = ?";
+                        if ($requestedBranch && $requestedBranch !== 'all') {
+                            $scSql .= " AND (branchId = 'all' OR branchId = ?)";
+                            $scParams[] = $requestedBranch;
+                        }
+                        $scSql .= " ORDER BY sortOrder ASC, startTime ASC, id ASC";
+                        $scStmt = $db->prepare($scSql);
+                        $scStmt->execute($scParams);
+                        $schedules = $scStmt->fetchAll();
                     }
-                    $scSql .= " ORDER BY sortOrder ASC, startTime ASC, id ASC";
-                    $scStmt = $db->prepare($scSql);
-                    $scStmt->execute($scParams);
-                    $schedules = $scStmt->fetchAll();
-                }
-            } catch (Throwable $e) {}
+                } catch (Throwable $e) {}
+            }
 
             jsonResponse([
                 'success' => true,
@@ -897,7 +1013,7 @@ function handleCoreRoutes($path, $method) {
                 //    /financials so invoice numbers, amounts and verification stay server-controlled.
 
                 // 5. Sync Belt Exams statuses
-                if (!empty($body['beltExams']) && is_array($body['beltExams']) && hasPermission($user, 'exams', 'edit')) {
+                if (!empty($body['beltExams']) && is_array($body['beltExams']) && hasPermission($user, 'exams', 'approve')) {
                     $exLookup = $tx->prepare("SELECT id, institutionId, dojoBranch, status FROM belt_exams WHERE institutionId = ? AND (id = ? OR examAppId = ?) LIMIT 1");
                     $uEx = $tx->prepare("UPDATE belt_exams SET targetBelt = ?, status = ? WHERE id = ? AND institutionId = ?");
                     $allowedExamStatus = ['pending', 'submitted', 'approved', 'rejected', 'cancelled', 'completed'];
@@ -917,8 +1033,11 @@ function handleCoreRoutes($path, $method) {
                         }
                         $newStatus = strtolower(trim((string)($be['status'] ?? $row['status'] ?? 'pending')));
                         if (!in_array($newStatus, $allowedExamStatus, true)) $newStatus = (string)($row['status'] ?? 'pending');
-                        $newBelt = trim((string)($be['targetBelt'] ?? 'Yellow Belt'));
-                        if ($newBelt === '') $newBelt = 'Yellow Belt';
+                        $newBeltRaw = trim((string)($be['targetBelt'] ?? ($row['targetBelt'] ?? 'Yellow Belt')));
+                        $newBelt = oxyfitCanonicalMemberLevel($tx, $instId, $newBeltRaw);
+                        if ($newBelt === null) {
+                            throw new RuntimeException('Invalid target level on exam sync.', 422);
+                        }
                         $uEx->execute([$newBelt, $newStatus, $row['id'], $instId]);
                     }
                 }
@@ -1185,6 +1304,13 @@ function handleCoreRoutes($path, $method) {
             $managerUserId = array_key_exists('managerUserId', $body)
                 ? (trim((string)($body['managerUserId'] ?? '')) ?: null)
                 : ($existingRow['managerUserId'] ?? null);
+            if ($managerUserId !== null) {
+                $mgrChk = $db->prepare("SELECT id FROM users WHERE id = ? AND institutionId = ? AND LOWER(COALESCE(role,'')) NOT IN ('root','member') LIMIT 1");
+                $mgrChk->execute([$managerUserId, $instId]);
+                if (!$mgrChk->fetchColumn()) {
+                    jsonError('Branch manager must be an existing staff account in this institution.', 422);
+                }
+            }
             $fields = [
                 'institutionId' => $instId,
                 'name' => $name,
@@ -1342,7 +1468,7 @@ function handleCoreRoutes($path, $method) {
         logAudit('branches', 'branches_reordered', 'branch', $defaultId, "Reordered branches via drag-and-drop; default branch set to {$defName}.", ['orderedIds' => $finalOrder], $user, $instId, $defaultId);
 
         $orderSql = "isDefault DESC, COALESCE(sortOrder, 999) ASC, name ASC";
-        $allBranches = $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$orderSql}")->fetchAll();
+        $allBranches = $isRoot ? $db->query("SELECT * FROM branches ORDER BY institutionId ASC, {$orderSql}")->fetchAll() : [];
         $bStmt = $db->prepare("SELECT * FROM branches WHERE institutionId = ? ORDER BY {$orderSql}");
         $bStmt->execute([$user['institutionId'] ?? 'inst_default']);
         jsonResponse([
@@ -1500,6 +1626,18 @@ function handleCoreRoutes($path, $method) {
         if (!isAssignableRoleKey($role)) {
             jsonError("Invalid role '{$rawRole}'. Allowed roles: admin, global_manager, branch_manager, receptionist, instructor, viewer, member.", 400);
         }
+        if (!isRootUser($user)) {
+            $actorRoleKey = normalizeRoleKey($user['role'] ?? '');
+            if (in_array($role, ['root', 'admin'], true)) {
+                jsonError('403 Forbidden. This role cannot be assigned.', 403);
+            }
+            if ($role === 'global_manager' && !isTenantAdmin($actorRoleKey)) {
+                jsonError('403 Forbidden. Only an Administrator can create Global Manager accounts.', 403);
+            }
+            if (!in_array($actorRoleKey, ['admin', 'global_manager', 'branch_manager'], true) && $role === 'branch_manager') {
+                jsonError('403 Forbidden. Only management roles can create Branch Manager accounts.', 403);
+            }
+        }
         $emailCheck = validateEmailValue($body['email'] ?? '', false);
         if (!$emailCheck['valid']) {
             jsonError($emailCheck['error']);
@@ -1593,9 +1731,12 @@ function handleCoreRoutes($path, $method) {
             }
             $cleanUp = oxyfit_sanitize_permission_map($rawUp);
             if (!$isRootActor) {
+                $cleanUp = oxyfitFilterPermissionMapForCaller($cleanUp, $user);
                 $globalMatrix = getGlobalRbacMatrix($db);
                 if (!empty($globalMatrix)) {
                     $cleanUp = clampTenantRolePermissions($cleanUp, $globalMatrix[$role] ?? []);
+                } else {
+                    $cleanUp = [];
                 }
             }
             if (!empty($cleanUp)) $userPermsJson = json_encode($cleanUp);
@@ -1699,6 +1840,15 @@ function handleCoreRoutes($path, $method) {
         }
         if ($newRole === 'root' && !isRootUser($target)) {
             jsonError('This role cannot be assigned.', 403);
+        }
+        if (!isRootUser($user) && $newRole !== $currentTargetRole) {
+            $actorRoleKeyForRoleChange = normalizeRoleKey($user['role'] ?? '');
+            if ($newRole === 'admin' && !isRootUser($user)) {
+                jsonError('403 Forbidden. You do not have permission to assign the Admin role.', 403);
+            }
+            if ($newRole === 'global_manager' && !isTenantAdmin($actorRoleKeyForRoleChange)) {
+                jsonError('403 Forbidden. Only an Administrator can assign the Global Manager role.', 403);
+            }
         }
         if ($newRole === 'admin' && !isRootUser($user) && $newRole !== $currentTargetRole) {
             jsonError('403 Forbidden. You do not have permission to assign the Admin role.', 403);
@@ -1818,13 +1968,10 @@ function handleCoreRoutes($path, $method) {
             if (is_array($rawUp)) {
                 $cleanUp = oxyfit_sanitize_permission_map($rawUp);
                 if (!$isRootActor) {
+                    $cleanUp = oxyfitFilterPermissionMapForCaller($cleanUp, $user);
                     $globalMatrix = getGlobalRbacMatrix($db);
                     if (!empty($globalMatrix)) {
                         $cleanUp = clampTenantRolePermissions($cleanUp, $globalMatrix[$newRole] ?? []);
-                        if (!isTenantAdmin($actorRoleKey)) {
-                            $callerCeiling = $globalMatrix[$actorRoleKey] ?? [];
-                            $cleanUp = clampTenantRolePermissions($cleanUp, $callerCeiling);
-                        }
                     } else {
                         $cleanUp = [];
                     }
@@ -2476,8 +2623,11 @@ function handleCoreRoutes($path, $method) {
                 jsonError('403 Forbidden. Cross-tenant permission modification denied.', 403);
             }
             $tRoleKey = normalizeRoleKey($target['role']);
-            if (!$isRoot && !$isAdm && in_array($tRoleKey, ['admin', 'global_manager'], true)) {
+            if (!$isRoot && in_array($tRoleKey, ['admin', 'global_manager'], true)) {
                 jsonError('403 Forbidden. Managers cannot modify Administrator permissions.', 403);
+            }
+            if (!$isRoot && (string)$target['id'] === (string)($user['id'] ?? '')) {
+                jsonError('403 Forbidden. You cannot modify your own permissions.', 403);
             }
             assertBranchAccess($user, $target['branchId'], $target['institutionId']);
 
@@ -2518,7 +2668,7 @@ function handleCoreRoutes($path, $method) {
         if (!$isRoot && $roleKey === 'admin') {
             jsonError('403 Forbidden. Administrator role permissions are locked.', 403);
         }
-        if (!$isRoot && !$isAdm && in_array($roleKey, ['admin', 'global_manager'], true)) {
+        if (!$isRoot && in_array($roleKey, ['admin', 'global_manager'], true)) {
             jsonError('403 Forbidden. Managers can only adjust subordinate staff roles.', 403);
         }
 
@@ -2526,13 +2676,8 @@ function handleCoreRoutes($path, $method) {
         if (!$isRoot && $targetScope === 'global') $targetScope = $instId;
 
         $globalCeiling = getGlobalRbacMatrix($db);
-        if ($enabled && !$isRoot) {
-            $callerRoleKey = normalizeRoleKey($user['role']);
-            $callerCeiling = $globalCeiling[$callerRoleKey] ?? [];
-            $allowedActions = $callerCeiling[$mod] ?? [];
-            if (!in_array('*', $allowedActions, true) && !in_array($act, $allowedActions, true) && !hasPermission($user, $mod, $act)) {
-                jsonError("403 Forbidden. Permission '{$mod}:{$act}' is not enabled for your organisation.", 403);
-            }
+        if ($enabled && !$isRoot && !hasPermission($user, $mod, $act)) {
+            jsonError("403 Forbidden. Cannot grant permission '{$mod}:{$act}' exceeding your own authority.", 403);
         }
 
         $effMatrix = ($targetScope === 'global') ? $globalCeiling : getGranularRbacMatrix($db, $targetScope);
@@ -2575,14 +2720,27 @@ function handleCoreRoutes($path, $method) {
         if (isRootUser($target)) {
             jsonError('403 Forbidden. This account does not use role assignments.', 403);
         }
-
-        if (!isSuperAdminRole($user['role']) && is_array($perms)) {
-            $global = getGlobalRbacMatrix($db);
-            $targetRoleKey = normalizeRoleKey($target['role']);
-            $ceiling = $global['admin'] ?? ($global[$targetRoleKey] ?? []);
-            if (!empty($ceiling)) {
-                $perms = clampTenantRolePermissions($perms, $ceiling);
+        if (!isSuperAdminRole($user['role'])) {
+            if ($target['institutionId'] !== $user['institutionId']) {
+                jsonError('403 Forbidden. Cross-tenant permission modification denied.', 403);
             }
+            if ((string)$target['id'] === (string)($user['id'] ?? '')) {
+                jsonError('403 Forbidden. You cannot modify your own permissions.', 403);
+            }
+            $targetRoleKey = normalizeRoleKey($target['role']);
+            if (in_array($targetRoleKey, ['admin', 'global_manager'], true)) {
+                jsonError('403 Forbidden. Manager accounts cannot be modified here.', 403);
+            }
+        }
+
+        if (is_array($perms)) {
+            if (!isSuperAdminRole($user['role'])) {
+                $perms = oxyfitFilterPermissionMapForCaller($perms, $user);
+            } else {
+                $perms = oxyfit_sanitize_permission_map($perms);
+            }
+        } else {
+            $perms = null;
         }
 
         $jsonVal = (is_array($perms) && !empty($perms)) ? json_encode($perms) : null;
@@ -2606,21 +2764,27 @@ function handleCoreRoutes($path, $method) {
             $globalCeiling = getGlobalRbacMatrix($db);
             $rStmt = $db->prepare("{$replacePrefix} rbac_policies (id, institutionId, role, permissionsJson, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?)");
             $now = date('c');
+            $savedMatrix = [];
             foreach ($body['granularMatrix'] as $roleName => $rolePerms) {
-                $roleKey = normalizeRoleKey($roleName);
+                $roleKey = normalizeRoleKey((string)$roleName);
                 if ($roleKey === 'root' || !isValidRoleKey($roleKey)) continue;
-                if (!$isRoot && $roleKey === 'admin') continue;
+                if (!$isRoot && in_array($roleKey, ['admin', 'global_manager'], true)) continue;
                 if (!is_array($rolePerms)) continue;
 
-                $finalPerms = (!$isRoot && isset($globalCeiling[$roleKey]))
-                    ? clampTenantRolePermissions($rolePerms, $globalCeiling[$roleKey])
-                    : $rolePerms;
-
+                if (!$isRoot) {
+                    $finalPerms = oxyfitFilterPermissionMapForCaller($rolePerms, $user);
+                    if (isset($globalCeiling[$roleKey])) {
+                        $finalPerms = clampTenantRolePermissions($finalPerms, $globalCeiling[$roleKey]);
+                    }
+                } else {
+                    $finalPerms = oxyfit_sanitize_permission_map($rolePerms);
+                }
+                $savedMatrix[$roleKey] = $finalPerms;
                 $rStmt->execute(["rbac_{$targetScope}_{$roleKey}", $targetScope, $roleKey, json_encode($finalPerms), $user['username'], $now]);
             }
             if ($targetScope === 'global' && $isRoot) {
                 $db->prepare("{$replacePrefix} config (`key`, `value`) VALUES ('rbac_granular_matrix', ?)")
-                   ->execute([json_encode($body['granularMatrix'])]);
+                   ->execute([json_encode($savedMatrix)]);
             }
         }
         if (!empty($body['policies']) && is_array($body['policies']) && $isRoot) {
@@ -2981,26 +3145,6 @@ function handleCoreRoutes($path, $method) {
         if ($method === 'GET') {
             $user = requireAuth();
             $latestUpdate = getLatestReleaseUpdateInfo($db);
-            // Releases deployed as files (ZIP / git pull) never pass through POST, so record the running build once.
-            try {
-                $hasCurrent = $db->prepare("SELECT 1 FROM version_history WHERE version = ? LIMIT 1");
-                $hasCurrent->execute([APP_VERSION]);
-                if (!$hasCurrent->fetchColumn()) {
-                    $notesMeta = json_decode((string)@file_get_contents(__DIR__ . '/../../config/release_notes.json'), true);
-                    $notesMatch = is_array($notesMeta) && (string)($notesMeta['version'] ?? '') === APP_VERSION;
-                    $insertVerb = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
-                    $db->prepare("{$insertVerb} INTO version_history (id, version, title, notes, releasedBy, releasedAt) VALUES (?, ?, ?, ?, ?, ?)")->execute([
-                        'ver_' . str_replace('.', '_', APP_VERSION),
-                        APP_VERSION,
-                        $notesMatch ? (string)($notesMeta['title'] ?? '') : 'Deployed release',
-                        $notesMatch ? implode("\n", array_map('strval', (array)($notesMeta['updates'] ?? []))) : '',
-                        'system',
-                        $notesMatch && !empty($notesMeta['releasedAt']) ? date('c', strtotime((string)$notesMeta['releasedAt'])) : date('c'),
-                    ]);
-                }
-            } catch (Throwable $e) {
-                error_log('[versions] could not record running build: ' . $e->getMessage());
-            }
             $history = $db->query("SELECT * FROM version_history ORDER BY releasedAt DESC LIMIT 50")->fetchAll();
             jsonResponse([
                 'success' => true,
@@ -3103,7 +3247,11 @@ function handleCoreRoutes($path, $method) {
             $body = getJsonBody();
             $instId = (isRootUser($user) && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');
             $branchId = trim((string)($body['branchId'] ?? 'all')) ?: 'all';
-            if ($branchId !== 'all') {
+            if ($branchId === 'all') {
+                if (!isRootUser($user) && !isTenantAdmin($role) && $role !== 'global_manager') {
+                    jsonError('403 Forbidden. Only admin/global managers can manage organisation-wide schedules.', 403);
+                }
+            } else {
                 assertBranchAccess($user, $branchId, $instId);
             }
             $dayOfWeek = trim((string)($body['dayOfWeek'] ?? ''));
@@ -3115,19 +3263,35 @@ function handleCoreRoutes($path, $method) {
             }
             $dayOrder = ['monday' => 1, 'tuesday' => 2, 'wednesday' => 3, 'thursday' => 4, 'friday' => 5, 'saturday' => 6, 'sunday' => 7];
             $sortOrder = (int)($body['sortOrder'] ?? ($dayOrder[strtolower($dayOfWeek)] ?? 10));
-            $id = trim((string)($body['id'] ?? '')) ?: generateUuid('sch');
+            $reqId = trim((string)($body['id'] ?? ''));
+            $existingSch = null;
+            if ($reqId !== '') {
+                $chkSch = $db->prepare("SELECT * FROM training_schedules WHERE id = ? LIMIT 1");
+                $chkSch->execute([$reqId]);
+                $existingSch = $chkSch->fetch() ?: null;
+                if ($existingSch && $existingSch['institutionId'] !== $instId && !isRootUser($user)) {
+                    jsonError('403 Forbidden. Cross-tenant schedule modification denied.', 403);
+                }
+                if ($existingSch && !empty($existingSch['branchId']) && $existingSch['branchId'] !== 'all') {
+                    assertBranchAccess($user, $existingSch['branchId'], $existingSch['institutionId']);
+                }
+            }
+            $id = $existingSch ? (string)$existingSch['id'] : generateUuid('sch');
             $now = date('c');
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO training_schedules (id, institutionId, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName, isActive, sortOrder, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                : "INSERT OR REPLACE INTO training_schedules (id, institutionId, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName, isActive, sortOrder, updatedBy, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-            $db->prepare($sql)->execute([
-                $id, $instId, $branchId, $dayOfWeek, $startTime, $endTime,
+            $params = [
+                $instId, $branchId, $dayOfWeek, $startTime, $endTime,
                 $sessionTitle, trim((string)($body['programFocus'] ?? '')),
                 trim((string)($body['instructorName'] ?? '')),
                 isset($body['isActive']) ? (!empty($body['isActive']) ? 1 : 0) : 1,
                 $sortOrder, $user['username'], $now
-            ]);
+            ];
+            if ($existingSch) {
+                $db->prepare("UPDATE training_schedules SET institutionId = ?, branchId = ?, dayOfWeek = ?, startTime = ?, endTime = ?, sessionTitle = ?, programFocus = ?, instructorName = ?, isActive = ?, sortOrder = ?, updatedBy = ?, updatedAt = ? WHERE id = ?")
+                    ->execute(array_merge($params, [$id]));
+            } else {
+                $db->prepare("INSERT INTO training_schedules (institutionId, branchId, dayOfWeek, startTime, endTime, sessionTitle, programFocus, instructorName, isActive, sortOrder, updatedBy, updatedAt, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                    ->execute(array_merge($params, [$id]));
+            }
             logAudit('schedules', 'schedule_saved', 'training_schedule', $id, "Saved schedule '{$sessionTitle}' ({$dayOfWeek} {$startTime}-{$endTime}).", [], $user, $instId, $branchId === 'all' ? 'HQ' : $branchId);
             $sStmt = $db->prepare("SELECT * FROM training_schedules WHERE institutionId = ? ORDER BY sortOrder ASC, startTime ASC, id ASC");
             $sStmt->execute([$instId]);
@@ -3230,7 +3394,7 @@ function handleCoreRoutes($path, $method) {
 
     if ($path === '/admin/id-formats') {
         if ($method === 'GET') {
-            $user = requireAuth();
+            $user = requirePermission('settings', 'view');
             $cfg = getEcosystemIdConfig($db);
             $previews = [];
             foreach (array_keys($cfg['entities']) as $k) {

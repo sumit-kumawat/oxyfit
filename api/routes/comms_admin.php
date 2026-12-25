@@ -7,6 +7,28 @@ require_once __DIR__ . '/../../includes/services/queue.php';
 require_once __DIR__ . '/../../includes/services/notifications.php';
 require_once __DIR__ . '/../../includes/services/workflows.php';
 
+/**
+ * Redact secret-like values in a backup export row. Handles both column names
+ * (users.password, smtp_profiles.passwordEnc, whatsapp_configs.apiToken, ...)
+ * and key/value config rows (config.key identifies the secret).
+ */
+function oxyfitRedactBackupRow(string $table, array $row): array {
+    $pattern = '/(secret|passw|token|api[_-]?key|private[_-]?key|hmac|credential|encryption)/i';
+    foreach ($row as $col => $val) {
+        if (preg_match($pattern, (string)$col)) {
+            if ($val !== null && $val !== '') $row[$col] = '[REDACTED]';
+            continue;
+        }
+        if ($table === 'config' && (string)$col === 'value') {
+            $cfgKey = (string)($row['key'] ?? '');
+            if ($cfgKey !== '' && preg_match($pattern, $cfgKey) && $val !== null && $val !== '') {
+                $row[$col] = '[REDACTED]';
+            }
+        }
+    }
+    return $row;
+}
+
 function handleCommsAdminRoutes($path, $method) {
     $db = getDB();
 
@@ -260,8 +282,11 @@ function handleCommsAdminRoutes($path, $method) {
             $instId = $user['institutionId'] ?? 'inst_default';
             $branchId = $_GET['branch'] ?? null;
             $cfg = getWhatsAppConfig($db, $instId, $branchId);
-            if ($cfg && !isSuperAdminRole($user['role']) && !isTenantAdmin($user['role'])) {
-                $cfg['apiToken'] = $cfg['apiToken'] ? '••••••••' : '';
+            if ($cfg) {
+                // Never return plaintext WhatsApp secrets to any caller; saves preserve
+                // the stored token when the masked placeholder or blank is submitted.
+                $cfg['apiToken'] = !empty($cfg['apiToken']) ? '••••••••' : '';
+                if (!empty($cfg['webhookVerifyToken'])) $cfg['webhookVerifyToken'] = '••••••••';
             }
             jsonResponse(['success' => true, 'config' => $cfg, 'providers' => getWhatsAppProvidersMetadata()]);
         }
@@ -302,6 +327,11 @@ function handleCommsAdminRoutes($path, $method) {
             $finalToken = ($inToken !== '' && $inToken !== '••••••••')
                 ? oxyfitEncryptSecret($inToken)
                 : $oldToken;
+            $oldWebhookToken = (string)($exWa['webhookVerifyToken'] ?? '');
+            $inWebhookToken = trim((string)($body['webhookVerifyToken'] ?? ''));
+            $finalWebhookToken = ($inWebhookToken !== '' && $inWebhookToken !== '••••••••')
+                ? $inWebhookToken
+                : $oldWebhookToken;
 
             $now = date('c');
             $rowValues = [
@@ -310,7 +340,7 @@ function handleCommsAdminRoutes($path, $method) {
                 trim($body['phoneNumberId'] ?? ''),
                 trim($body['businessAccountId'] ?? ''),
                 $finalToken,
-                trim($body['webhookVerifyToken'] ?? ''),
+                $finalWebhookToken,
                 $apiBaseUrl,
                 trim($body['senderName'] ?? ''),
                 trim($body['senderPhone'] ?? ''),
@@ -756,33 +786,55 @@ function handleCommsAdminRoutes($path, $method) {
             $chkWf = $db->prepare("SELECT institutionId FROM automation_workflows WHERE id = ? LIMIT 1");
             $chkWf->execute([$id]);
             $wfOwner = $chkWf->fetchColumn();
-            if ($wfOwner && $wfOwner !== $instId && !isRootUser($user)) {
-                jsonError('403 Forbidden. Cross-tenant workflow modification denied.', 403);
+            if ($wfOwner && $wfOwner !== $instId) {
+                if (!isRootUser($user)) {
+                    jsonError('403 Forbidden. Cross-tenant workflow modification denied.', 403);
+                }
+                // Root editing another tenant's workflow keeps original ownership.
+                $instId = (string)$wfOwner;
             }
-            $name = trim($body['name'] ?? '');
-            $triggerEvent = trim($body['triggerEvent'] ?? '');
+            $name = oxyfitSafeText($body['name'] ?? '', 150);
+            $triggerEvent = oxyfitSafeText($body['triggerEvent'] ?? '', 100);
             if ($name === '' || $triggerEvent === '') jsonError('Workflow name and trigger event are required.');
-            $branchId = trim($body['branchId'] ?? 'all') ?: 'all';
+            $branchId = trim((string)($body['branchId'] ?? 'all')) ?: 'all';
+            if ($branchId === 'all') {
+                if (getScopedBranchIds($user) !== null) {
+                    jsonError('403 Forbidden. You can only create workflows for your assigned branch.', 403);
+                }
+            } else {
+                $bChk = $db->prepare("SELECT id FROM branches WHERE institutionId = ? AND (id = ? OR code = ?) LIMIT 1");
+                $bChk->execute([$instId, $branchId, $branchId]);
+                if (!$bChk->fetchColumn()) {
+                    jsonError('Selected branch is invalid for this institution.', 400);
+                }
+                assertBranchAccess($user, $branchId, $instId);
+            }
             $now = date('c');
-            $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $sql = $driver === 'mysql'
-                ? "REPLACE INTO automation_workflows (id, institutionId, branchId, name, category, triggerEvent, scheduleCron, delayMinutes, offsetDays, templateCode, channel, targetAudience, isActive, maxRetries, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT createdAt FROM automation_workflows w2 WHERE w2.id = ?), ?), ?)"
-                : "INSERT OR REPLACE INTO automation_workflows (id, institutionId, branchId, name, category, triggerEvent, scheduleCron, delayMinutes, offsetDays, templateCode, channel, targetAudience, isActive, maxRetries, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT createdAt FROM automation_workflows WHERE id = ?), ?), ?)";
-            $db->prepare($sql)->execute([
-                $id, $instId, $branchId, $name,
-                $body['category'] ?? 'custom',
+            $params = [
+                $branchId, $name,
+                oxyfitSafeText($body['category'] ?? 'custom', 60) ?: 'custom',
                 $triggerEvent,
-                trim($body['scheduleCron'] ?? 'immediate'),
-                (int)($body['delayMinutes'] ?? 0),
-                (int)($body['offsetDays'] ?? 0),
-                trim($body['templateCode'] ?? $triggerEvent),
-                $body['channel'] ?? 'both',
-                $body['targetAudience'] ?? 'parent',
+                trim((string)($body['scheduleCron'] ?? 'immediate')) ?: 'immediate',
+                max(0, (int)($body['delayMinutes'] ?? 0)),
+                max(0, (int)($body['offsetDays'] ?? 0)),
+                trim((string)($body['templateCode'] ?? $triggerEvent)) ?: $triggerEvent,
+                in_array((string)($body['channel'] ?? 'both'), ['whatsapp', 'email', 'both', 'inapp'], true) ? (string)$body['channel'] : 'both',
+                in_array((string)($body['targetAudience'] ?? 'parent'), ['parent', 'student', 'staff', 'all'], true) ? (string)$body['targetAudience'] : 'parent',
                 isset($body['isActive']) ? (!empty($body['isActive']) ? 1 : 0) : 1,
-                max(1, (int)($body['maxRetries'] ?? 3)),
-                $user['username'],
-                $id, $now, $now
-            ]);
+                max(1, min(10, (int)($body['maxRetries'] ?? 3))),
+                $now
+            ];
+            if ($wfOwner) {
+                // Explicit update preserves original createdAt / createdBy / ownership.
+                $params[] = $id;
+                $params[] = $instId;
+                $db->prepare("UPDATE automation_workflows SET branchId = ?, name = ?, category = ?, triggerEvent = ?, scheduleCron = ?, delayMinutes = ?, offsetDays = ?, templateCode = ?, channel = ?, targetAudience = ?, isActive = ?, maxRetries = ?, updatedAt = ? WHERE id = ? AND institutionId = ?")->execute($params);
+            } else {
+                array_unshift($params, $id, $instId);
+                $params[] = $user['username'];
+                $params[] = $now;
+                $db->prepare("INSERT INTO automation_workflows (id, institutionId, branchId, name, category, triggerEvent, scheduleCron, delayMinutes, offsetDays, templateCode, channel, targetAudience, isActive, maxRetries, createdBy, createdAt, updatedAt) VALUES (?, ?" . str_repeat(', ?', 15) . ")")->execute($params);
+            }
             logAudit('workflows', 'workflow_saved', 'automation_workflow', $id, "Saved automation workflow '{$name}' ({$triggerEvent}).", [], $user);
             jsonResponse(['success' => true, 'id' => $id, 'message' => "Workflow '{$name}' saved."]);
         }
@@ -1169,6 +1221,12 @@ function handleCommsAdminRoutes($path, $method) {
 
     if ($path === '/system-logs/retention' && $method === 'POST') {
         $user = requirePermission('audit_logs', 'view');
+        $canManageRetention = isRootUser($user)
+            || isTenantAdmin($user['role'] ?? '')
+            || hasPermission($user, 'audit_logs', 'manage');
+        if (!$canManageRetention) {
+            jsonError("403 Forbidden. Missing permission 'audit_logs:manage'.", 403);
+        }
         $body = getJsonBody();
         $days = max(7, min(3650, (int)($body['retentionDays'] ?? 90)));
         $cutoff = date('c', time() - ($days * 86400));
@@ -1306,7 +1364,7 @@ function handleCommsAdminRoutes($path, $method) {
                     }
                     $rows = $db->query("SELECT * FROM {$t}")->fetchAll(PDO::FETCH_ASSOC);
                     foreach ($rows as $row) {
-                        if ($t === 'users' && isset($row['password'])) $row['password'] = '[REDACTED]';
+                        $row = oxyfitRedactBackupRow($t, $row);
                         $cols = array_map(fn($c) => '`' . str_replace('`', '', $c) . '`', array_keys($row));
                         $vals = array_map(fn($v) => $v === null ? 'NULL' : $db->quote((string)$v), array_values($row));
                         $sqlOut .= "INSERT INTO `{$t}` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n";
@@ -1332,7 +1390,7 @@ function handleCommsAdminRoutes($path, $method) {
                     if (!empty($rows)) {
                         fputcsv($out, array_keys($rows[0]), ',', '"', '');
                         foreach ($rows as $r) {
-                            if ($t === 'users' && isset($r['password'])) $r['password'] = '[REDACTED]';
+                            $r = oxyfitRedactBackupRow($t, $r);
                             fputcsv($out, array_map(fn($v) => sanitizeCsvCell($v), array_values($r)), ',', '"', '');
                         }
                     }
@@ -1353,9 +1411,10 @@ function handleCommsAdminRoutes($path, $method) {
         foreach ($tables as $t) {
             try {
                 $rows = $db->query("SELECT * FROM {$t}")->fetchAll();
-                if ($t === 'users') {
-                    foreach ($rows as &$r) unset($r['password']);
+                foreach ($rows as &$r) {
+                    if (is_array($r)) $r = oxyfitRedactBackupRow($t, $r);
                 }
+                unset($r);
                 $dump['tables'][$t] = $rows;
             } catch (Throwable $e) {}
         }

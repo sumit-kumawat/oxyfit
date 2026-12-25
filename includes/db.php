@@ -108,19 +108,40 @@ function dbRunInTransaction(callable $fn) {
         throw new Exception('Database connection unavailable.');
     }
     $startedTx = false;
+    $savepoint = null;
+    static $savepointSeq = 0;
     if (!$db->inTransaction()) {
         $db->beginTransaction();
         $startedTx = true;
+    } else {
+        // Nested call: isolate with a savepoint so a caught inner failure does not
+        // leave partial writes behind in the outer transaction.
+        $savepointSeq++;
+        $savepoint = 'oxyfit_sp_' . $savepointSeq;
+        $db->exec("SAVEPOINT {$savepoint}");
     }
     try {
         $result = $fn($db);
-        if ($startedTx && $db->inTransaction()) {
-            $db->commit();
+        if ($startedTx) {
+            if ($db->inTransaction()) {
+                $db->commit();
+            }
+        } elseif ($savepoint !== null) {
+            $db->exec("RELEASE SAVEPOINT {$savepoint}");
         }
         return $result;
     } catch (Throwable $e) {
-        if ($startedTx && $db->inTransaction()) {
-            $db->rollBack();
+        if ($startedTx) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        } elseif ($savepoint !== null) {
+            try {
+                $db->exec("ROLLBACK TO SAVEPOINT {$savepoint}");
+                $db->exec("RELEASE SAVEPOINT {$savepoint}");
+            } catch (Throwable $re) {
+                // Keep the original failure; outer transaction semantics remain intact.
+            }
         }
         throw $e;
     }

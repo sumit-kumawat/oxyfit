@@ -440,6 +440,28 @@ function oxyfit_sanitize_permission_map($perms) {
     return $out;
 }
 
+/**
+ * Clamp a permission map to actions the acting user is themselves allowed to hold.
+ * Used to prevent privilege escalation when managing user overrides or roles.
+ */
+function oxyfitFilterPermissionMapForCaller(array $perms, array $caller): array {
+    if (isRootUser($caller)) {
+        return oxyfit_sanitize_permission_map($perms);
+    }
+    $clean = oxyfit_sanitize_permission_map($perms);
+    $out = [];
+    foreach ($clean as $module => $actions) {
+        $allowed = [];
+        foreach ($actions as $act) {
+            if (hasPermission($caller, $module, $act)) {
+                $allowed[] = $act;
+            }
+        }
+        if (!empty($allowed)) $out[$module] = $allowed;
+    }
+    return $out;
+}
+
 function clampTenantRolePermissions(array $tenantPerms, array $rootCeiling) {
     // A tenant role with no root-granted ceiling gets no permissions at all.
     if (empty($rootCeiling)) return [];

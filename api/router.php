@@ -16,8 +16,7 @@ $serverHostNoPort = explode(':', $serverHost)[0];
 $envAllowed = array_filter(array_map('trim', explode(',', (string)(getenv('OXYFIT_ALLOWED_ORIGINS') ?: ''))));
 $originAllowed = false;
 if ($origin !== '') {
-    $parsedHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
-    if (($parsedHost !== '' && ($parsedHost === $serverHostNoPort || ($serverHost !== '' && strtolower((string)parse_url($origin, PHP_URL_HOST) . ':' . (parse_url($origin, PHP_URL_PORT) ?: '')) === $serverHost))) || in_array($origin, $envAllowed, true)) {
+    if (oxyfitRequestOriginMatches($origin) || in_array($origin, $envAllowed, true)) {
         $originAllowed = true;
     }
 }

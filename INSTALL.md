@@ -29,9 +29,24 @@ On every request after install, schema migrations run **incrementally and non-de
 
 ## Configuration templates
 - `config/database.php.example` → copy to `config/database.php` (or let the wizard create it)
-- `.env.example` → optional environment overrides (`DB_*`, `OXYFIT_CRON_SECRET`, `OXYFIT_SITE_URL`)
+- `.env.example` → optional environment overrides (`DB_*`, `OXYFIT_ENV`, `OXYFIT_APP_KEY`, `OXYFIT_CRON_SECRET`, `OXYFIT_SITE_URL`, `OXYFIT_ALLOWED_HOSTS`, `OXYFIT_ALLOWED_ORIGINS`, `OXYFIT_TRUSTED_PROXIES`, public-site URLs/email)
 
-Never commit real `config/database.php`, `config/app_key.php`, or `config/installed.lock`.
+Never commit real `config/database.php`, `config/app_key.php`, `config/.bootstrap_credentials.json`, or `config/installed.lock`.
+
+## Security notes
+- Set `OXYFIT_ENV=production` on live hosts and serve over HTTPS.
+- The setup wizard's privileged actions require a valid setup session CSRF token; post-install privileged setup actions require an installed ROOT session.
+- Migrations are additive/non-destructive. This release adds nullable `users.oauthIssuer` and `users.oauthSubject` columns for OIDC account binding; existing data is untouched.
+- First boot after upgrade applies migrations automatically; keep `config/`, `uploads/`, and `backups/` writable by PHP, and block direct web access to `config/`, `includes/`, `tests/`, and database files (root `.htaccess` does this for Apache/LiteSpeed).
+
+## Verify the installation
+Run the isolated test suites (temporary SQLite DB, no workspace data touched):
+```bash
+php tests/run_tests.php
+php tests/test_fitness_platform.php
+php tests/test_security_policy.php
+php tests/test_hardening_regressions.php
+```
 
 ## Cron (recommended)
 Every 5 minutes, run either:

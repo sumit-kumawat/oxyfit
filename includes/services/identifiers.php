@@ -64,24 +64,6 @@ function oxyfitNormalizeInstitutionId($institutionId): string {
 }
 
 /**
- * Active tenant/branch context for a session user (never trusts client-supplied foreign IDs).
- */
-function oxyfitResolveActorContext(array $user, ?PDO $db = null): array {
-    $instId = oxyfitNormalizeInstitutionId($user['institutionId'] ?? oxyfitDefaultInstitutionId());
-    $branchId = oxyfitNormalizeBranchId(
-        $db,
-        $user['activeBranchId'] ?? ($user['branchId'] ?? ''),
-        $instId
-    );
-    return [
-        'institutionId' => $instId,
-        'branchId' => $branchId,
-        'userId' => $user['id'] ?? null,
-        'role' => $user['role'] ?? 'viewer',
-    ];
-}
-
-/**
  * Validate that a branch belongs to the given institution.
  */
 function oxyfitAssertBranchBelongsToInstitution(PDO $db, string $branchId, string $institutionId): bool {
@@ -112,27 +94,4 @@ function oxyfitGenerateEntityId(?PDO $db, string $entityKey, $branchId = null, $
     $instId = oxyfitNormalizeInstitutionId($institutionId);
     $brId = oxyfitNormalizeBranchId($db, $branchId, $instId);
     return generateFormattedEcosystemId($db, $entityKey, $brId, $instId);
-}
-
-/**
- * Validate an Ecosystem-formatted identifier roughly matches configured prefixes.
- */
-function oxyfitValidateEcosystemId(?PDO $db, string $value, ?string $entityKey = null): bool {
-    $value = trim($value);
-    if ($value === '' || strlen($value) < 4) {
-        return false;
-    }
-    $cfg = getEcosystemIdConfig($db);
-    $org = preg_quote((string)($cfg['orgPrefix'] ?? 'OXYFIT'), '/');
-    if (!preg_match('/^' . $org . '/i', $value)) {
-        // Allow legacy non-ecosystem IDs (uuid-like / short codes) for backward compatibility.
-        return (bool)preg_match('/^[A-Za-z0-9._\\-]{3,80}$/', $value);
-    }
-    if ($entityKey) {
-        $code = (string)($cfg['entities'][$entityKey] ?? '');
-        if ($code !== '' && stripos($value, $code) === false) {
-            return false;
-        }
-    }
-    return true;
 }

@@ -255,8 +255,8 @@ function oidcRsaJwkToPem(string $nB64Url, string $eB64Url): ?string {
 }
 
 /**
- * Verify ID token signature against provider JWKS when possible; always validate claims.
- * Unsigned / unverifiable tokens are rejected when JWKS is available.
+ * Verify ID token signature and claims fail-closed: RS256 + JWKS only,
+ * require issuer, audience, expiry, nonce (when expected) and verified email.
  */
 function oidcVerifyIdToken(string $jwt, array $provider, array $discovery, string $expectedNonce): ?array {
     $parts = explode('.', $jwt);
@@ -268,98 +268,139 @@ function oidcVerifyIdToken(string $jwt, array $provider, array $discovery, strin
     if (!is_array($header) || !is_array($payload)) {
         return null;
     }
+    $alg = (string)($header['alg'] ?? '');
+    if ($alg !== 'RS256' || !function_exists('openssl_verify')) {
+        return null;
+    }
     $iss = rtrim((string)($payload['iss'] ?? ''), '/');
+    $expectedIss = rtrim((string)($provider['issuer'] ?? ''), '/');
     $aud = $payload['aud'] ?? '';
     $audOk = is_array($aud) ? in_array($provider['clientId'], $aud, true) : ((string)$aud === $provider['clientId']);
-    if ($iss === '' || rtrim($provider['issuer'], '/') !== $iss || !$audOk) {
+    if ($expectedIss === '' || $iss === '' || !hash_equals($expectedIss, $iss) || !$audOk) {
         return null;
     }
-    if (!empty($payload['exp']) && (int)$payload['exp'] < time() - 30) {
+    $exp = (int)($payload['exp'] ?? 0);
+    if ($exp <= 0 || $exp < time() - 30) {
         return null;
     }
-    if (!empty($expectedNonce) && (string)($payload['nonce'] ?? '') !== $expectedNonce) {
+    if (!empty($payload['nbf']) && (int)$payload['nbf'] > time() + 30) {
+        return null;
+    }
+    if ($expectedNonce !== '' && !hash_equals($expectedNonce, (string)($payload['nonce'] ?? ''))) {
+        return null;
+    }
+    $emailVerified = $payload['email_verified'] ?? false;
+    if (!filter_var($emailVerified, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
         return null;
     }
 
-    // Best-effort RS256 verification via JWKS
+    // Require a discovery document consistent with the configured issuer and an https JWKS URI.
     $jwksUri = (string)($discovery['jwks_uri'] ?? '');
+    $discoveryIss = rtrim((string)($discovery['issuer'] ?? ''), '/');
+    if ($jwksUri === '' || $discoveryIss === '' || !hash_equals($expectedIss, $discoveryIss) || !isSafeExternalHttpUrl($jwksUri, true)) {
+        return null;
+    }
+    $jwks = oidcHttpGetJson($jwksUri);
+    $keys = is_array($jwks) ? ($jwks['keys'] ?? []) : [];
     $kid = (string)($header['kid'] ?? '');
-    $alg = (string)($header['alg'] ?? '');
-    if ($jwksUri !== '' && $alg === 'RS256' && function_exists('openssl_verify')) {
-        $jwks = oidcHttpGetJson($jwksUri);
-        $keys = is_array($jwks) ? ($jwks['keys'] ?? []) : [];
-        $matched = null;
-        foreach ($keys as $k) {
-            if (!is_array($k)) continue;
-            if ($kid !== '' && ($k['kid'] ?? '') !== $kid) continue;
-            if (($k['kty'] ?? '') !== 'RSA') continue;
-            $matched = $k;
-            break;
-        }
-        if ($matched) {
-            $pem = oidcRsaJwkToPem((string)($matched['n'] ?? ''), (string)($matched['e'] ?? 'AQAB'));
-            if (!$pem) {
-                return null;
-            }
-            $signed = $parts[0] . '.' . $parts[1];
-            $sig = oidcBase64UrlDecode($parts[2]);
-            if ($sig === false) {
-                return null;
-            }
-            $ok = openssl_verify($signed, $sig, $pem, OPENSSL_ALGO_SHA256);
-            if ($ok !== 1) {
-                return null;
-            }
-        } elseif ($jwksUri !== '' && $alg === 'RS256') {
-            // JWKS available but no matching key — do not trust the token.
-            return null;
-        }
+    $matched = null;
+    foreach ($keys as $k) {
+        if (!is_array($k) || ($k['kty'] ?? '') !== 'RSA') continue;
+        if ($kid !== '' && (string)($k['kid'] ?? '') !== $kid) continue;
+        if (($k['use'] ?? 'sig') !== 'sig') continue;
+        $matched = $k;
+        break;
+    }
+    if (!$matched) {
+        return null;
+    }
+    $pem = oidcRsaJwkToPem((string)($matched['n'] ?? ''), (string)($matched['e'] ?? 'AQAB'));
+    if (!$pem) {
+        return null;
+    }
+    $sig = oidcBase64UrlDecode($parts[2]);
+    if ($sig === false) {
+        return null;
+    }
+    $ok = openssl_verify($parts[0] . '.' . $parts[1], $sig, $pem, OPENSSL_ALGO_SHA256);
+    if ($ok !== 1) {
+        return null;
     }
     return $payload;
 }
 
 /**
- * Map a verified OIDC identity to an existing user (email match). Never auto-creates ROOT.
+ * Map a verified OIDC identity to an existing user bound by (issuer, subject).
+ * Existing accounts are linked only by verified email and never when ROOT.
  */
-function oidcResolveOrProvisionUser(PDO $db, array $claims): array {
+function oidcResolveOrProvisionUser(PDO $db, array $claims, string $issuer = ''): array {
     $email = strtolower(trim((string)($claims['email'] ?? '')));
     $sub = trim((string)($claims['sub'] ?? ''));
+    $issuer = rtrim(trim($issuer), '/');
     $name = trim((string)($claims['name'] ?? ($claims['preferred_username'] ?? 'OIDC User')));
-    if ($email === '' || $sub === '') {
-        return ['success' => false, 'error' => 'OIDC token is missing required email or subject claims.'];
+    if ($email === '' || $sub === '' || $issuer === '') {
+        return ['success' => false, 'error' => 'OIDC token is missing required email, issuer, or subject claims.'];
     }
+    $verified = $claims['email_verified'] ?? false;
+    if (!filter_var($verified, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)) {
+        return ['success' => false, 'error' => 'OIDC email address is not verified.'];
+    }
+
+    // 1. Existing binding by (issuer, subject)
+    try {
+        $bound = $db->prepare("SELECT * FROM users WHERE oauthIssuer = ? AND oauthSubject = ? LIMIT 1");
+        $bound->execute([$issuer, $sub]);
+        $user = $bound->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        $user = false;
+    }
+    if ($user) {
+        if (isRootUser($user)) {
+            return ['success' => false, 'error' => 'ROOT accounts cannot sign in through OIDC.'];
+        }
+        return ['success' => true, 'user' => $user];
+    }
+
+    // 2. Link an existing non-ROOT account by verified email
     $stmt = $db->prepare("SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1");
+    $stmt->execute([$email]);
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($existing) {
+        if (isRootUser($existing)) {
+            return ['success' => false, 'error' => 'ROOT accounts cannot be linked through OIDC.'];
+        }
+        $existingIss = trim((string)($existing['oauthIssuer'] ?? ''));
+        $existingSub = trim((string)($existing['oauthSubject'] ?? ''));
+        if ($existingSub !== '' && ($existingSub !== $sub || ($existingIss !== '' && $existingIss !== $issuer))) {
+            return ['success' => false, 'error' => 'This email is already linked to a different OIDC identity.'];
+        }
+        $db->prepare("UPDATE users SET oauthIssuer = ?, oauthSubject = ?, updatedAt = ? WHERE id = ?")
+            ->execute([$issuer, $sub, date('c'), $existing['id']]);
+        return ['success' => true, 'user' => $existing];
+    }
+
+    // 3. Self-provision as pending member only — never elevated roles.
+    $id = function_exists('generateUuid') ? generateUuid('usr') : ('usr_' . bin2hex(random_bytes(8)));
+    $username = preg_replace('/[^a-z0-9._-]/', '', strtolower(explode('@', $email)[0]));
+    if ($username === '' || strlen($username) < 3) {
+        $username = 'oidc_' . substr(bin2hex(random_bytes(4)), 0, 8);
+    }
+    $dup = $db->prepare("SELECT id FROM users WHERE LOWER(username) = ? LIMIT 1");
+    $dup->execute([$username]);
+    if ($dup->fetchColumn()) {
+        $username .= '_' . substr(bin2hex(random_bytes(2)), 0, 4);
+    }
+    $now = date('c');
+    $pass = password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT, ['cost' => 12]);
+    $db->prepare("INSERT INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, isSystemReserved, mustChangePassword, approvalStatus, signupSource, oauthIssuer, oauthSubject) VALUES (?, 'inst_default', ?, ?, ?, ?, 'member', 'HQ', ?, 'active', ?, ?, 0, 0, 'pending', 'oidc', ?, ?)")
+        ->execute([$id, $username, $pass, $name, $email, json_encode(['HQ']), $now, $now, $issuer, $sub]);
     $stmt->execute([$email]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$user) {
-        // Self-provision as pending member only — never elevated roles.
-        $id = function_exists('generateUuid') ? generateUuid('usr') : ('usr_' . bin2hex(random_bytes(8)));
-        $username = preg_replace('/[^a-z0-9._-]/', '', strtolower(explode('@', $email)[0]));
-        if ($username === '' || strlen($username) < 3) {
-            $username = 'oidc_' . substr(bin2hex(random_bytes(4)), 0, 8);
-        }
-        $dup = $db->prepare("SELECT id FROM users WHERE LOWER(username) = ? LIMIT 1");
-        $dup->execute([$username]);
-        if ($dup->fetchColumn()) {
-            $username .= '_' . substr(bin2hex(random_bytes(2)), 0, 4);
-        }
-        $now = date('c');
-        $pass = password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT, ['cost' => 12]);
-        $db->prepare("INSERT INTO users (id, institutionId, username, password, name, email, role, branchId, branchIdsJson, status, createdAt, updatedAt, isSystemReserved, mustChangePassword, approvalStatus, signupSource) VALUES (?, 'inst_default', ?, ?, ?, ?, 'member', 'HQ', ?, 'active', ?, ?, 0, 0, 'pending', 'oidc')")
-            ->execute([$id, $username, $pass, $name, $email, json_encode(['HQ']), $now, $now]);
-        $stmt->execute([$email]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (function_exists('logAudit')) {
-            logAudit('auth', 'oidc_member_provisioned', 'user', $id, "OIDC provisioned pending member @{$username}.", ['status' => 'success', 'email' => $email], null);
-        }
-    }
-    if (!$user) {
         return ['success' => false, 'error' => 'Unable to resolve OIDC user account.'];
     }
-    if (function_exists('isRootUser') && isRootUser($user)) {
-        // Never allow silent ROOT login via OIDC auto-provision paths; require existing linked ROOT with explicit enablement.
-        // Existing ROOT with matching email may sign in, but we still audit heavily.
-        logAudit('auth', 'oidc_root_login', 'user', $user['id'], 'ROOT signed in via OIDC.', ['status' => 'success'], $user);
+    if (function_exists('logAudit')) {
+        logAudit('auth', 'oidc_member_provisioned', 'user', $id, "OIDC provisioned pending member @{$username}.", ['status' => 'success', 'issuer' => $issuer], null);
     }
     return ['success' => true, 'user' => $user];
 }

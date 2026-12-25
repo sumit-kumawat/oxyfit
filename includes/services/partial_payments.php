@@ -59,12 +59,16 @@ function oxyfitActivePartialApproval(PDO $db, string $instId, string $studentId)
 function oxyfitAssertMemberPayAmount(PDO $db, array $user, array $payer, float $amount): ?array {
     if (normalizeRoleKey($user['role'] ?? '') !== 'member') return null;
     $studentId = (string)($payer['studentId'] ?? '');
-    if ($studentId === '') return null;
+    if ($studentId === '') {
+        jsonError('Your member account is not linked to an active student membership record. Please contact the administration.', 403);
+    }
     $instId = (string)($payer['institutionId'] ?? ($user['institutionId'] ?? 'inst_default'));
     $stmt = $db->prepare("SELECT studentId, joinDate, monthlyFee FROM students WHERE institutionId = ? AND studentId = ? LIMIT 1");
     $stmt->execute([$instId, $studentId]);
     $student = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$student) return null;
+    if (!$student) {
+        jsonError('Your membership record could not be found. Please contact the administration.', 403);
+    }
     $dues = oxyfitMemberDues($db, $student, $instId);
     $payable = (float)$dues['payable'];
     if ($payable > 0 && abs($amount - $payable) < 0.01) return null;

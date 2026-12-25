@@ -170,7 +170,11 @@
     }
     buttons.forEach(function (b) { b.addEventListener('click', function () { render(b.getAttribute('data-cycle'), true); }); });
     $$('[data-plan-row]').forEach(function (r) {
-      r.addEventListener('click', function () { render(r.getAttribute('data-plan-row'), true); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+      var choose = function () { render(r.getAttribute('data-plan-row'), true); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      r.addEventListener('click', choose);
+      r.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(); }
+      });
     });
     var start = params.get('cycle');
     var popular = plans.filter(function (x) { return x.popular; })[0];

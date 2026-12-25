@@ -151,7 +151,9 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             'warning' => 'One-time initial passwords generated because OXYFIT_ROOT_PASSWORD / OXYFIT_ADMIN_PASSWORD env vars were unset. Change immediately upon login and delete this file.',
             'credentials' => $bootstrapNotes
         ], JSON_PRETTY_PRINT);
-        @file_put_contents($noticePath, $payload);
+        if (@file_put_contents($noticePath, $payload) === false) {
+            throw new RuntimeException('Unable to write one-time bootstrap credentials file. Set OXYFIT_ROOT_PASSWORD / OXYFIT_ADMIN_PASSWORD environment variables or make config/ writable.');
+        }
         @chmod($noticePath, 0600);
     }
 

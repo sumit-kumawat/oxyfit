@@ -87,6 +87,36 @@ function oxyfitIsProductWebsiteRequest(): bool {
     return (bool)preg_match('#/api/public/(captcha|contact|enquiry)/?$#', $path);
 }
 
+function oxyfitRequestOriginMatches($origin) {
+    $origin = trim((string)$origin);
+    if ($origin === '') return false;
+    $parts = @parse_url($origin);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) return false;
+    if (!empty($parts['user']) || !empty($parts['pass'])) return false;
+    $scheme = strtolower((string)$parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') return false;
+    $host = trim(strtolower((string)$parts['host']), '[]');
+    $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+    $hostHeader = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($hostHeader === '') return false;
+    $serverHost = $hostHeader;
+    $serverPort = null;
+    if (preg_match('/^\[([^\]]+)\](?::(\d+))?$/', $hostHeader, $m)) {
+        $serverHost = $m[1];
+        $serverPort = isset($m[2]) ? (int)$m[2] : null;
+    } elseif (substr_count($hostHeader, ':') === 1) {
+        [$h, $pt] = explode(':', $hostHeader, 2);
+        $serverHost = $h;
+        $serverPort = ctype_digit($pt) ? (int)$pt : null;
+    }
+    $https = function_exists('oxyfit_is_https')
+        ? oxyfit_is_https()
+        : (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off');
+    $serverScheme = $https ? 'https' : 'http';
+    $serverPortEff = $serverPort !== null ? $serverPort : ($serverScheme === 'https' ? 443 : 80);
+    return $host === trim($serverHost, '[]') && $scheme === $serverScheme && $port === $serverPortEff;
+}
+
 function verifyCsrfRequest() {
     $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
     if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
@@ -118,9 +148,7 @@ function verifyCsrfRequest() {
         return true;
     }
     if ($origin !== '') {
-        $oHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
-        $sHost = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);
-        if ($oHost === '' || ($sHost !== '' && $oHost !== $sHost)) {
+        if (!oxyfitRequestOriginMatches($origin)) {
             return false;
         }
     }
@@ -197,6 +225,29 @@ function generateCaptcha() {
     $db = getDB();
     if ($db) {
         try {
+            // Opportunity to prune expired/churned captcha rows so the config table
+            // cannot grow without bound under repeated challenge fetches.
+            $pruneStmt = $db->query("SELECT `key`, `value` FROM config WHERE `key` LIKE 'captcha_%'");
+            $rows = $pruneStmt ? $pruneStmt->fetchAll() : [];
+            if ($rows) {
+                $tracked = [];
+                foreach ($rows as $row) {
+                    $rec = json_decode((string)($row['value'] ?? ''), true);
+                    $tracked[] = [
+                        'key' => (string)$row['key'],
+                        'exp' => is_array($rec) ? (int)($rec['exp'] ?? 0) : 0
+                    ];
+                }
+                usort($tracked, static function ($a, $b) { return $a['exp'] <=> $b['exp']; });
+                $maxKeep = 500;
+                $total = count($tracked);
+                $delStmt = $db->prepare("DELETE FROM config WHERE `key` = ?");
+                foreach ($tracked as $idx => $recRow) {
+                    if ($recRow['exp'] < time() || ($total - $idx) > $maxKeep) {
+                        $delStmt->execute([$recRow['key']]);
+                    }
+                }
+            }
             $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
                 ? "REPLACE INTO config (`key`, `value`) VALUES (?, ?)"
                 : "INSERT OR REPLACE INTO config (`key`, `value`) VALUES (?, ?)";
@@ -734,6 +785,9 @@ function sanitizeConfigUrl($url, $allowRelative = true) {
 // Validate & Sanitize Base64 or File Upload Payload (with Magic-Byte Verification)
 function validateUploadedFileData($dataUri, $maxBytes = 5242880, $allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']) {
     if (empty($dataUri)) return ['valid' => true, 'data' => ''];
+    if (is_string($dataUri) && preg_match('/[\x00-\x1F\x7F"\'<>]/', $dataUri)) {
+        return ['valid' => false, 'error' => 'File data contains disallowed characters.'];
+    }
     if (is_string($dataUri) && (strpos($dataUri, 'https://') === 0 || strpos($dataUri, 'http://') === 0)) {
         if (!isSafeExternalHttpUrl($dataUri, false)) {
             return ['valid' => false, 'error' => 'URL must be a valid public http(s) address.'];
@@ -772,6 +826,47 @@ function validateUploadedFileData($dataUri, $maxBytes = 5242880, $allowedMimes =
     return ['valid' => true, 'data' => $dataUri, 'mime' => $mime, 'size' => strlen($decoded)];
 }
 
+/**
+ * Validate and normalize uploaded document lists (admission/student documents).
+ * Guarantees safe IDs, allowed MIME types and validated image/PDF data URIs or public URLs.
+ */
+function oxyfitNormalizeDocumentList($raw, int $maxDocs = 10): array {
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) $raw = [];
+    $out = [];
+    foreach ($raw as $idx => $doc) {
+        if (count($out) >= $maxDocs) break;
+        if (!is_array($doc)) continue;
+        $name = mb_substr(preg_replace('/[^A-Za-z0-9._ -]/', '', (string)($doc['name'] ?? ('Document_' . ($idx + 1)))), 0, 120);
+        if ($name === '') $name = 'Document_' . ($idx + 1);
+        $dataCheck = validateUploadedFileData($doc['data'] ?? '', 5242880);
+        if (!$dataCheck['valid']) {
+            return ['ok' => false, 'error' => 'Document error: ' . ($dataCheck['error'] ?? 'Invalid file.')];
+        }
+        $data = (string)($dataCheck['data'] ?? '');
+        if ($data === '') continue;
+        $id = (string)($doc['id'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id)) {
+            $id = 'doc_' . substr(bin2hex(random_bytes(8)), 0, 12);
+        }
+        $type = (string)($dataCheck['mime'] ?? ($doc['type'] ?? 'application/octet-stream'));
+        if (!in_array($type, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], true)) {
+            $type = 'application/octet-stream';
+        }
+        $out[] = [
+            'id' => $id,
+            'name' => $name,
+            'size' => (int)($doc['size'] ?? ($dataCheck['size'] ?? 0)),
+            'type' => $type,
+            'data' => $data,
+        ];
+    }
+    return ['ok' => true, 'documents' => $out, 'json' => json_encode($out, JSON_UNESCAPED_UNICODE) ?: '[]'];
+}
+
 // Neutralize CSV Spreadsheet Formula Injection (DDE / Excel Formula Execution)
 function sanitizeCsvCell($val) {
     if ($val === null) return '';
@@ -785,6 +880,84 @@ function sanitizeCsvCell($val) {
         return "'" . $s;
     }
     return $s;
+}
+
+// Strict allowlist sanitizer for rich HTML stored in email logs / sent via email.
+// Removes scripts, event handlers, dangerous URL schemes and unsupported embeds.
+function sanitizeRichEmailHtml($html) {
+    $html = (string)$html;
+    if ($html === '') return '';
+    if (strlen($html) > 200000) $html = substr($html, 0, 200000);
+    $allowedTags = ['a','b','blockquote','br','caption','code','div','em','h1','h2','h3','h4','h5','h6','hr','i','img','li','ol','p','pre','small','span','strong','sub','sup','table','tbody','td','tfoot','th','thead','tr','u','ul'];
+    $allowedAttrs = ['href','src','alt','title','width','height','colspan','rowspan','align','style','target','rel'];
+    $safeUrl = static function ($val, $allowMail = false) {
+        $v = trim((string)$val);
+        if ($v === '') return '';
+        if (preg_match('/^\s*(javascript|vbscript|data\s*:\s*text\/html|file):/i', $v)) return '';
+        if (preg_match('/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+\/=\s]+$/i', $v)) return $v;
+        if (preg_match('#^https?://#i', $v)) return $v;
+        if ($allowMail && preg_match('/^(mailto:|tel:|#)/i', $v)) return $v;
+        if (preg_match('#^/(?!/)#', $v)) return $v;
+        return '';
+    };
+    if (!class_exists('DOMDocument')) {
+        $clean = strip_tags($html, '<' . implode('><', $allowedTags) . '>');
+        $clean = preg_replace("/\\s+on[a-z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)/i", '', $clean);
+        $clean = preg_replace("/\\b(href|src)\\s*=\\s*([\"'])\\s*(?:javascript|vbscript|data\\s*:\\s*text\\/html)[^\"']*\\2/i", '', $clean);
+        return $clean;
+    }
+    $prev = libxml_use_internal_errors(true);
+    $doc = new DOMDocument('1.0', 'UTF-8');
+    $wrapped = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div id="__oxy_root">' . $html . '</div></body></html>';
+    $doc->loadHTML('<?xml encoding="UTF-8">' . $wrapped, LIBXML_NOERROR | LIBXML_NOWARNING);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prev);
+    $root = $doc->getElementById('__oxy_root');
+    if (!$root) return '';
+    $remove = ['script','style','iframe','object','embed','form','input','button','textarea','select','link','meta','base','svg','math','template','noscript'];
+    $walk = static function (DOMNode $node) use (&$walk, $allowedTags, $allowedAttrs, $safeUrl, $remove, $doc) {
+        $children = [];
+        foreach ($node->childNodes as $child) $children[] = $child;
+        foreach ($children as $child) {
+            if ($child instanceof DOMElement) {
+                $tag = strtolower($child->tagName);
+                if (in_array($tag, $remove, true)) { $node->removeChild($child); continue; }
+                $walk($child);
+                if (!in_array($tag, $allowedTags, true)) {
+                    while ($child->firstChild) $node->insertBefore($child->firstChild, $child);
+                    $node->removeChild($child);
+                    continue;
+                }
+                $attrs = [];
+                foreach ($child->attributes as $attr) $attrs[] = $attr->name;
+                foreach ($attrs as $attrName) {
+                    $lower = strtolower($attrName);
+                    if (strpos($lower, 'on') === 0 || !in_array($lower, $allowedAttrs, true)) {
+                        $child->removeAttribute($attrName);
+                        continue;
+                    }
+                    $val = $child->getAttribute($attrName);
+                    if ($lower === 'href' || $lower === 'src') {
+                        $cleanUrl = $safeUrl($val, $lower === 'href');
+                        if ($cleanUrl === '') $child->removeAttribute($attrName);
+                        else $child->setAttribute($attrName, $cleanUrl);
+                    } elseif ($lower === 'style') {
+                        $style = preg_replace('/expression\s*\(|url\s*\(\s*["\']?\s*javascript:|behavior\s*:|-moz-binding/i', '', $val);
+                        $child->setAttribute($attrName, (string)$style);
+                    } elseif ($lower === 'target') {
+                        $child->setAttribute('target', '_blank');
+                        $child->setAttribute('rel', 'noopener noreferrer');
+                    }
+                }
+            } elseif ($child instanceof DOMComment) {
+                $node->removeChild($child);
+            }
+        }
+    };
+    $walk($root);
+    $out = '';
+    foreach ($root->childNodes as $child) $out .= $doc->saveHTML($child);
+    return $out;
 }
 
 // CSV / Excel Export Helpers

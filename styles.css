@@ -23,7 +23,6 @@
 .rounded-xl,
 .rounded-2xl,
 .rounded-3xl,
-.rounded-full,
 .modal-box,
 .table-scroll-container,
 .oxyfit-idcard-light,
@@ -35,9 +34,18 @@ i.student-id-card,
 .modern-search-input,
 .sidebar-nav-item,
 .oxyfit-toast,
-button:not(.no-radius-override),
-[role="button"]:not(.no-radius-override) {
+button:not(.no-radius-override):not(.rounded-full),
+[role="button"]:not(.no-radius-override):not(.rounded-full) {
   border-radius: 12px !important;
+}
+
+/* Business-category module gate; separate from role visibility (.hidden). */
+.module-hide {
+  display: none !important;
+}
+
+.rounded-full {
+  border-radius: 9999px !important;
 }
 
 input[type="radio"] {
@@ -105,13 +113,13 @@ h1, h2, h3, h4, strong, b {
   font-weight: 600;
 }
 .font-extrabold {
-  font-weight: 600 !important;
+  font-weight: 600;
 }
 .font-bold {
-  font-weight: 500 !important;
+  font-weight: 500;
 }
 .font-semibold {
-  font-weight: 500 !important;
+  font-weight: 500;
 }
 #app-main-scroll h2,
 #app-main-scroll h3 {
@@ -726,7 +734,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   max-width: 100%;
   border-radius: 12px;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1062,7 +1070,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     padding-right: 2.35rem !important;
   }
   .modal-box {
-    border-radius: 5px !important;
+    border-radius: 12px !important;
     padding: 1rem !important;
   }
 }
@@ -1320,7 +1328,7 @@ body.mobile-sheet-open {
 }
 @media (min-width: 640px) {
   .overflow-x-auto:not(.allow-x-scroll) {
-    overflow-x: hidden;
+    overflow-x: auto;
   }
 }
 
@@ -1471,7 +1479,6 @@ html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
   height: auto !important;
   min-height: 2.75rem;
   padding: 0.4rem 0.75rem !important;
-  display: flex !important;
   align-items: center;
   justify-content: center;
   background: transparent;
@@ -1794,4 +1801,40 @@ tr.oxy-rec-row:hover { background: #f8fafc; }
   .oxy-scope-chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -4px; padding: 0 4px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .oxy-scope-chips::-webkit-scrollbar { display: none; }
   .oxy-scope-chip { flex-shrink: 0; }
+}
+
+/* Keyboard accessibility */
+.oxy-skip-link {
+  position: fixed;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 10000;
+  padding: 0.6rem 1rem;
+  border-radius: 0.75rem;
+  background: #0f172a;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+.oxy-skip-link:focus {
+  top: 0.75rem;
+  outline: 2px solid #d90429;
+  outline-offset: 2px;
+}
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #d90429;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

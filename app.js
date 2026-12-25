@@ -1118,7 +1118,21 @@ function tTerm(key, fallback = '') {
   return fallback || key;
 }
 
-const TAB_MODULES = { enquiries: 'enquiries', schedule: 'schedules' };
+const TAB_MODULES = {
+  dashboard: 'dashboard',
+  directory: 'members',
+  attendance: 'attendance',
+  'staff-attendance': 'attendance',
+  kiosk: 'attendance',
+  'belt-exam': 'exams',
+  enquiries: 'enquiries',
+  financials: 'financials',
+  expenses: 'expenses',
+  schedule: 'schedules',
+  branches: 'branches',
+  support: 'support',
+  'manager-users': 'users'
+};
 function isTabModuleEnabled(tab) {
   return !TAB_MODULES[tab] || isModuleEnabled(TAB_MODULES[tab]);
 }
@@ -1126,7 +1140,17 @@ function isTabModuleEnabled(tab) {
 function isModuleEnabled(module) {
   const mods = appState.enabledModules;
   if (!Array.isArray(mods) || mods.length === 0) return true;
-  const aliases = { students: 'members', directory: 'members', belt_exams: 'exams', crm: 'enquiries', leads: 'enquiries', whatsapp: 'communications' };
+  const aliases = {
+    students: 'members',
+    directory: 'members',
+    belt_exams: 'exams',
+    'belt-exam': 'exams',
+    kiosk: 'attendance',
+    crm: 'enquiries',
+    leads: 'enquiries',
+    whatsapp: 'communications',
+    schedule: 'schedules'
+  };
   const normalized = aliases[module] || module;
   return mods.includes(normalized) || mods.includes(module);
 }
@@ -1326,10 +1350,17 @@ const activeModalStack = [];
 
 let _modalZSeq = 200;
 
+function pruneHiddenModalsFromStack() {
+  for (let i = activeModalStack.length - 1; i >= 0; i--) {
+    if (!activeModalStack[i] || activeModalStack[i].classList.contains('hidden')) activeModalStack.splice(i, 1);
+  }
+}
+
 function pushModalStack(modalEl) {
   if (!modalEl) return;
   if (typeof modalEl === 'string') modalEl = document.getElementById(modalEl);
   if (!modalEl) return;
+  pruneHiddenModalsFromStack();
   const idx = activeModalStack.indexOf(modalEl);
   if (idx !== -1) activeModalStack.splice(idx, 1);
   activeModalStack.push(modalEl);
@@ -1361,6 +1392,7 @@ function closeSpecificModal(modalEl) {
   if (idx !== -1) activeModalStack.splice(idx, 1);
   modalEl.classList.add('hidden');
   modalEl.style.zIndex = '';
+  pruneHiddenModalsFromStack();
   if (activeModalStack.length === 0) document.body.style.overflow = '';
 }
 window.pushModalStack = pushModalStack;
@@ -1377,18 +1409,80 @@ function getVisibleModal() {
 
 function closeTopmostModal() {
   const topModal = getVisibleModal();
-  if (topModal && topModal.id === 'reset-password-modal' && appState.currentUser?.mustChangePassword) return;
-  if (topModal) {
-    topModal.classList.add('hidden');
-    document.body.style.overflow = '';
-    if (lightboxResolve) {
-      lightboxResolve(null);
-      lightboxResolve = null;
+  if (!topModal) {
+    while (activeModalStack.length && activeModalStack[activeModalStack.length - 1].classList.contains('hidden')) {
+      activeModalStack.pop();
     }
+    if (activeModalStack.length === 0) document.body.style.overflow = '';
+    return;
   }
+  if (topModal.id === 'reset-password-modal' && appState.currentUser?.mustChangePassword) return;
+  if (topModal.id === 'oxyfit-lightbox-modal') {
+    handleLightboxCancel();
+    return;
+  }
+  closeSpecificModal(topModal);
+}
+
+function setupModalAccessibility() {
+  const syncModal = (modal) => {
+    if (!modal || !modal.classList || !modal.classList.contains('modal-backdrop-container')) return;
+    if (modal.getAttribute('role') !== 'dialog') modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('tabindex', '-1');
+    if (!modal.hasAttribute('aria-label') && !modal.hasAttribute('aria-labelledby')) {
+      const heading = modal.querySelector('h1, h2, h3, h4, [id$="-title"]');
+      if (heading) {
+        if (!heading.id) heading.id = (modal.id || 'oxy-modal') + '-title';
+        modal.setAttribute('aria-labelledby', heading.id);
+      } else {
+        modal.setAttribute('aria-label', (modal.id || 'dialog').replace(/[-_]+/g, ' '));
+      }
+    }
+    const isOpen = !modal.classList.contains('hidden') && (!modal.id || modal.id !== 'view-login');
+    if (isOpen && !modal.dataset.oxyFocusRestore) {
+      modal.dataset.oxyFocusRestore = '1';
+      modal._oxyPreviousFocus = document.activeElement;
+      if (!modal.contains(document.activeElement)) {
+        const target = modal.querySelector('[autofocus], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+        (target || modal).focus?.({ preventScroll: true });
+      }
+    } else if (!isOpen && modal.dataset.oxyFocusRestore) {
+      delete modal.dataset.oxyFocusRestore;
+      const prev = modal._oxyPreviousFocus;
+      modal._oxyPreviousFocus = null;
+      if (prev && document.contains(prev) && typeof prev.focus === 'function') {
+        try { prev.focus({ preventScroll: true }); } catch (_) {}
+      }
+    }
+  };
+  const modals = Array.from(document.querySelectorAll('.modal-backdrop-container'));
+  modals.forEach(m => {
+    m.setAttribute('role', 'dialog');
+    m.setAttribute('aria-modal', 'true');
+    m.setAttribute('tabindex', '-1');
+    syncModal(m);
+    try {
+      new MutationObserver(() => syncModal(m)).observe(m, { attributes: true, attributeFilter: ['class'] });
+    } catch (_) {}
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const top = getVisibleModal();
+    if (!top || top.id === 'view-login') return;
+    const focusables = Array.from(top.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter(el => el.offsetParent !== null || el === document.activeElement);
+    if (!focusables.length) { e.preventDefault(); top.focus(); return; }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 }
 
 function setupGlobalPopupDismissal() {
+  setupModalAccessibility();
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeTopmostModal();
   });
@@ -1396,6 +1490,7 @@ function setupGlobalPopupDismissal() {
     const backdrop = e.target.closest('.modal-backdrop-container');
     if (backdrop && e.target === backdrop && backdrop.getAttribute('data-dismissible') === 'true') {
       if (backdrop.id === 'reset-password-modal' && appState.currentUser?.mustChangePassword) return;
+      if (backdrop.id === 'oxyfit-lightbox-modal') { handleLightboxCancel(); return; }
       closeSpecificModal(backdrop);
     }
   });
@@ -1560,7 +1655,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     if (eMatches.length > 0) {
       html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-violet-600 uppercase mb-1">CRM Enquiries</div>`;
       html += eMatches.map(e => `
-        <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtml(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
+        <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtmlJs(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
           <div class="font-bold text-slate-900">${escHtml(e.name)}</div>
           <div class="text-[10px] text-slate-500 font-mono">${escHtml(e.enquiryId || e.id)} · ${escHtml(e.status || 'new')}</div>
         </div>
@@ -1569,7 +1664,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     if (uMatches.length > 0) {
       html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-sky-600 uppercase mb-1">Portal Users</div>`;
       html += uMatches.map(u => `
-        <div onclick="clearGlobalSearch(); openStaffProfileModal('${escHtml(u.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center justify-between gap-2">
+        <div onclick="clearGlobalSearch(); openStaffProfileModal('${escHtmlJs(u.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center justify-between gap-2">
           <div><div class="font-bold text-slate-900">${escHtml(u.name || u.username)}</div><div class="text-[10px] text-slate-500 font-mono">@${escHtml(u.username)} • ${escHtml(oxyfitBranchOrDefault(u.branchId))}</div></div>
           <span class="role-badge role-${escHtml(u.role)}">${escHtml(String(u.role || '').toUpperCase())}</span>
         </div>
@@ -1587,7 +1682,7 @@ function renderSearchSuggestions(query, dropdownEl) {
     if (sMatches.length > 0) {
       html += `<div class="px-3 pt-1 border-t border-slate-100"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">${escHtml(tTerm('member', 'Member'))} Roster</div>`;
       html += sMatches.map(s => `
-        <div onclick="selectSearchStudent('${escHtml(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
+        <div onclick="selectSearchStudent('${escHtmlJs(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
           <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
           <div class="flex-1 overflow-hidden">
             <div class="font-bold text-slate-900 truncate">${escHtml(s.name)}</div>
@@ -1621,7 +1716,7 @@ function renderSearchSuggestions(query, dropdownEl) {
   if (eMatches.length > 0) {
     html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-violet-600 uppercase mb-1">CRM Enquiries</div>`;
     html += eMatches.map(e => `
-      <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtml(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
+      <div onclick="clearGlobalSearch(); switchTab('enquiries'); openEnquiryDetail('${escHtmlJs(e.id)}');" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer">
         <div class="font-bold text-slate-900">${escHtml(e.name)}</div>
         <div class="text-[10px] text-slate-500 font-mono">${escHtml(e.enquiryId || e.id)} · ${escHtml(e.status || 'new')}</div>
       </div>
@@ -1630,7 +1725,7 @@ function renderSearchSuggestions(query, dropdownEl) {
   if (sMatches.length > 0) {
     html += `<div class="px-3 pb-2"><div class="text-[10px] font-bold text-red-600 uppercase mb-1">${escHtml(tTerm('member_plural', 'Members'))}</div>`;
     html += sMatches.map(s => `
-      <div onclick="selectSearchStudent('${escHtml(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
+      <div onclick="selectSearchStudent('${escHtmlJs(s.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex items-center gap-2.5">
         <img class="w-7 h-7 rounded-full object-cover" src="${escHtml(s.avatar || DEFAULT_AVATAR)}" alt=""/>
         <div class="flex-1 overflow-hidden">
           <div class="font-bold text-slate-900 truncate">${escHtml(s.name)}</div>
@@ -1642,7 +1737,7 @@ function renderSearchSuggestions(query, dropdownEl) {
   if (fMatches.length > 0) {
     html += `<div class="px-3 pt-1 border-t border-slate-100"><div class="text-[10px] font-bold text-emerald-600 uppercase mb-1">Invoices</div>`;
     html += fMatches.map(f => `
-      <div onclick="selectSearchInvoice('${escHtml(f.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex justify-between">
+      <div onclick="selectSearchInvoice('${escHtmlJs(f.id)}')" class="p-2 hover:bg-slate-50 rounded-xl cursor-pointer flex justify-between">
         <div><strong class="font-mono text-red-600">${escHtml(f.invoiceId || f.id)}</strong> • ${escHtml(f.studentName)}</div>
         <strong class="text-emerald-700">${formatMoney(Number(f.finalPaid || f.amount || 0))}</strong>
       </div>
@@ -2665,13 +2760,21 @@ function capMobileBottomNav() {
 function setupAdminProfileDropdown() {
   const btn = document.getElementById('admin-profile-btn');
   const drop = document.getElementById('admin-profile-dropdown');
-  btn?.addEventListener('click', (e) => { e.stopPropagation(); drop?.classList.toggle('hidden'); });
+  const setOpen = (open) => {
+    if (!drop) return;
+    drop.classList.toggle('hidden', !open);
+    btn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  btn?.setAttribute('aria-haspopup', 'menu');
+  btn?.setAttribute('aria-expanded', 'false');
+  btn?.addEventListener('click', (e) => { e.stopPropagation(); setOpen(drop?.classList.contains('hidden')); });
   document.getElementById('mobile-profile-btn')?.addEventListener('click', openUserProfileModal);
   document.addEventListener('click', (e) => {
-    if (drop && !drop.contains(e.target) && btn && !btn.contains(e.target)) drop.classList.add('hidden');
+    if (drop && !drop.contains(e.target) && btn && !btn.contains(e.target)) setOpen(false);
   });
-  document.getElementById('menu-view-profile')?.addEventListener('click', (e) => { e.preventDefault(); drop?.classList.add('hidden'); openUserProfileModal(); });
-  document.getElementById('menu-reset-password')?.addEventListener('click', (e) => { e.preventDefault(); drop?.classList.add('hidden'); openResetPasswordModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drop && !drop.classList.contains('hidden')) setOpen(false); });
+  document.getElementById('menu-view-profile')?.addEventListener('click', (e) => { e.preventDefault(); setOpen(false); openUserProfileModal(); });
+  document.getElementById('menu-reset-password')?.addEventListener('click', (e) => { e.preventDefault(); setOpen(false); openResetPasswordModal(); });
 }
 
 function setupResetPasswordModal() {
@@ -2774,7 +2877,7 @@ function setupLightboxSystem() {
 }
 
 function handleLightboxCancel() {
-  document.getElementById('oxyfit-lightbox-modal')?.classList.add('hidden');
+  closeSpecificModal(document.getElementById('oxyfit-lightbox-modal'));
   if (lightboxResolve) { lightboxResolve(null); lightboxResolve = null; }
 }
 
@@ -2798,11 +2901,11 @@ function handleLightboxConfirm() {
       if (input.name) resultObj[input.name] = val;
     }
     errorBox?.classList.add('hidden');
-    modal?.classList.add('hidden');
+    closeSpecificModal(modal);
     if (lightboxResolve) { lightboxResolve(resultObj); lightboxResolve = null; }
     return;
   }
-  modal?.classList.add('hidden');
+  closeSpecificModal(modal);
   if (lightboxResolve) { lightboxResolve(true); lightboxResolve = null; }
 }
 
@@ -2812,6 +2915,11 @@ window.showCustomPrompt = (opts = {}) => showLightbox({ ...opts, type: opts.type
 
 function showLightbox(opts = {}) {
   return new Promise((resolve) => {
+    if (lightboxResolve) {
+      const pending = lightboxResolve;
+      lightboxResolve = null;
+      try { pending(null); } catch (_) {}
+    }
     lightboxResolve = resolve;
     const { title = 'System Message', message = '', html = '', type = 'info', confirmText = 'OK', cancelText = 'Cancel', fields = [], isPrompt = false, wide = false } = opts;
     const modal = document.getElementById('oxyfit-lightbox-modal');
@@ -2892,8 +3000,9 @@ function showLightbox(opts = {}) {
     const hideActions = opts.hideActions ?? /<form[\s>]/i.test(html);
     document.getElementById('lb-actions')?.classList.toggle('hidden', !!hideActions);
 
-    modal.classList.remove('hidden');
-    setTimeout(() => (fc?.querySelector('input, select, textarea') || msgEl?.querySelector('input, select, textarea'))?.focus(), 50);
+    pushModalStack(modal);
+    modal.style.zIndex = String(Math.max(1000, _modalZSeq + 200));
+    setTimeout(() => (fc?.querySelector('input, select, textarea') || msgEl?.querySelector('input, select, textarea') || document.getElementById('lb-btn-confirm'))?.focus(), 50);
   });
 }
 
@@ -3343,11 +3452,16 @@ function setupNavigation() {
 
 function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeMemberSec || 'profile') {
   const mergedStaffAtt = document.getElementById('nav-staff-attendance-link')?.classList.contains('nav-merged');
+  const markCurrent = (link, isTarget) => {
+    if (isTarget) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  };
   document.querySelectorAll('#operational-sidebar-nav [data-tab]').forEach(link => {
     const lt = link.getAttribute('data-tab');
     const isTarget = lt === tabId || (mergedStaffAtt && tabId === 'staff-attendance' && lt === 'attendance');
     link.classList.toggle('sidebar-nav-active', isTarget);
     link.classList.toggle('sidebar-nav-inactive', !isTarget);
+    markCurrent(link, isTarget);
   });
 
   document.querySelectorAll('#member-sidebar-nav [data-tab]').forEach(link => {
@@ -3355,6 +3469,7 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
     const isTarget = tabId === 'member-portal' && ms === memberSec;
     link.classList.toggle('sidebar-nav-active', isTarget);
     link.classList.toggle('sidebar-nav-inactive', !isTarget);
+    markCurrent(link, isTarget);
   });
 
   document.querySelectorAll('#administrative-sidebar-section [data-tab]').forEach(link => {
@@ -3363,6 +3478,7 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
     const isTarget = lt === 'admin-settings' ? (tabId === 'admin-settings' && ls === adminSec) : (lt === tabId);
     link.classList.toggle('sidebar-nav-active', isTarget);
     link.classList.toggle('sidebar-nav-inactive', !isTarget);
+    markCurrent(link, isTarget);
   });
 
   const setMobileNavState = (link, isTarget, activeWeight) => {
@@ -3370,6 +3486,7 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
     link.classList.toggle('text-slate-500', !isTarget);
     link.classList.toggle(activeWeight, isTarget);
     link.classList.toggle('font-medium', !isTarget);
+    markCurrent(link, isTarget);
   };
 
   document.querySelectorAll('#mobile-ops-bottom-links [data-mob-tab]').forEach(link => {
@@ -3485,6 +3602,14 @@ function switchTab(tabId, pushHistory = true) {
   if (tabId === 'kiosk' && !isSuperAdminRole(appState.userRole) && !isMemberPortalRole(appState.userRole)) setTimeout(startAutoKioskCamera, 150);
 }
 
+window.openSupportSection = function () {
+  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+    switchAdminSection('support');
+  } else {
+    switchTab('support');
+  }
+};
+
 window.switchMemberSection = function (secName, pushHistory = true) {
   const valid = ['profile', 'fees', 'support', 'attendance'];
   const target = valid.includes(secName) ? secName : 'profile';
@@ -3558,6 +3683,9 @@ async function renderAllViews() {
 
   if (isRoot || isTenantAdm) {
     safe(renderAdminDashboard);
+    if (canUserAccessModule('enquiries', 'view')) {
+      try { await loadEnquiries(); } catch (e) { console.error(e); }
+    }
     if (isRoot) safe(renderInstitutions);
     if (isRoot) safe(renderRootBranchesSection);
     safe(renderAdminUsersTable);
@@ -3648,7 +3776,7 @@ function renderAdminDashboard() {
     setT('adm-fin-paid-sub', `${ov.paidStudents || 0} fully paid student${(ov.paidStudents || 0) === 1 ? '' : 's'}`);
   } else {
     const students = appState.students || [];
-    const users = appState.users || [];
+    const users = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase()));
     const activeStudents = students.filter(s => s.accountStatus !== 'inactive');
     const todayStr = getTodayDateStr();
     const presentToday = activeStudents.filter(s => getStudentAttendanceStatus(s, todayStr) === 'present').length;
@@ -3920,9 +4048,9 @@ function renderAttendance() {
         <td class="py-3.5 px-6 text-right">
           ${!canEdit || s.accountStatus === 'inactive' ? `<span class="text-[10px] text-slate-400 font-bold uppercase">${s.accountStatus === 'inactive' ? 'Inactive' : 'Read-Only'}</span>` : `
             <div class="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-              <button onclick="setStudentStatus('${escHtml(s.id)}', 'present', '${escHtml(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'present' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-200'}">Present</button>
-              <button onclick="setStudentStatus('${escHtml(s.id)}', 'excused', '${escHtml(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'excused' ? 'bg-amber-500 text-white' : 'text-slate-600 hover:bg-slate-200'}">Excused</button>
-              <button onclick="setStudentStatus('${escHtml(s.id)}', 'absent', '${escHtml(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'absent' ? 'bg-red-600 text-white' : 'text-slate-600 hover:bg-slate-200'}">Absent</button>
+              <button onclick="setStudentStatus('${escHtmlJs(s.id)}', 'present', '${escHtmlJs(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'present' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-200'}">Present</button>
+              <button onclick="setStudentStatus('${escHtmlJs(s.id)}', 'excused', '${escHtmlJs(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'excused' ? 'bg-amber-500 text-white' : 'text-slate-600 hover:bg-slate-200'}">Excused</button>
+              <button onclick="setStudentStatus('${escHtmlJs(s.id)}', 'absent', '${escHtmlJs(selectedDate)}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition ${curr === 'absent' ? 'bg-red-600 text-white' : 'text-slate-600 hover:bg-slate-200'}">Absent</button>
             </div>
           `}
         </td>
@@ -4097,9 +4225,9 @@ function renderStaffAttendance() {
             </div>
           ` : (canMark ? `
             <div class="inline-flex gap-1 bg-slate-100 p-1 rounded-[12px]">
-              <button type="button" onclick="markStaffAttendance('${escHtml(u.id)}', 'present')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'present' ? 'bg-emerald-600 text-white' : 'text-slate-700'}">Present</button>
-              <button type="button" onclick="markStaffAttendance('${escHtml(u.id)}', 'half_day')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'half_day' ? 'bg-amber-500 text-white' : 'text-slate-700'}">Half-Day</button>
-              <button type="button" onclick="markStaffAttendance('${escHtml(u.id)}', 'absent')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'absent' ? 'bg-red-600 text-white' : 'text-slate-700'}">Absent</button>
+              <button type="button" onclick="markStaffAttendance('${escHtmlJs(u.id)}', 'present')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'present' ? 'bg-emerald-600 text-white' : 'text-slate-700'}">Present</button>
+              <button type="button" onclick="markStaffAttendance('${escHtmlJs(u.id)}', 'half_day')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'half_day' ? 'bg-amber-500 text-white' : 'text-slate-700'}">Half-Day</button>
+              <button type="button" onclick="markStaffAttendance('${escHtmlJs(u.id)}', 'absent')" class="px-2 py-1 rounded-[12px] text-[10px] font-semibold ${st === 'absent' ? 'bg-red-600 text-white' : 'text-slate-700'}">Absent</button>
             </div>
           ` : '<span class="text-slate-400">Read-Only</span>')}
         </td>
@@ -4439,9 +4567,9 @@ function renderDirectory() {
       const isInactive = s.accountStatus === 'inactive';
       const isChecked = selectedStudentIds.has(String(s.id));
       return `
-        <tr class="hover:bg-slate-50 transition cursor-pointer ${isInactive ? 'opacity-60' : ''}" onclick="if(!event.target.closest('input,button,a,.oxy-row-actions'))openStudentDetailsModal('${escHtml(s.id)}')">
+        <tr class="hover:bg-slate-50 transition cursor-pointer ${isInactive ? 'opacity-60' : ''}" onclick="if(!event.target.closest('input,button,a,.oxy-row-actions'))openStudentDetailsModal('${escHtmlJs(s.id)}')">
           <td class="py-3 px-3 sm:px-4 w-10 text-center" onclick="event.stopPropagation()">
-            <input type="checkbox" data-id="${escHtml(s.id)}" class="student-select-checkbox oxy-check cursor-pointer" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection('${escHtml(s.id)}')" aria-label="Select ${escHtml(s.name)}"/>
+            <input type="checkbox" data-id="${escHtml(s.id)}" class="student-select-checkbox oxy-check cursor-pointer" ${isChecked ? 'checked' : ''} onchange="toggleStudentSelection('${escHtmlJs(s.id)}')" aria-label="Select ${escHtml(s.name)}"/>
           </td>
           <td class="py-3 px-3 sm:px-4 font-mono font-bold text-red-600 text-xs">${escHtml(s.studentId)}</td>
           <td class="py-3 px-3 sm:px-4">
@@ -4584,7 +4712,7 @@ window.openStudentDetailsModal = async function (studentIdStr) {
           <td class="py-2.5 px-4">${escHtml(formatDate(inv.date || inv.dueDate))}</td>
           <td class="py-2.5 px-4">${escHtml(inv.paymentMethod)}</td>
           <td class="py-2.5 px-4 font-bold text-emerald-700">${escHtml(formatMoney(Number(inv.finalPaid ?? inv.amount ?? 0)))}</td>
-          <td class="py-2.5 px-4 text-right"><button onclick="openReceiptModal('${escHtml(inv.id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Receipt</button></td>
+          <td class="py-2.5 px-4 text-right"><button onclick="openReceiptModal('${escHtmlJs(inv.id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Receipt</button></td>
         </tr>
       `).join('');
   }
@@ -4619,7 +4747,7 @@ window.openStudentDetailsModal = async function (studentIdStr) {
         { icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${sid}')` },
         { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Reactivate' : 'Deactivate', onclick: `toggleStudentActive('${sid}')`, keepOpen: true }
       ] : []),
-      ...(canUserAccessModule('students', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${sid}')`, danger: true }] : [])
+      ...(isSuperAdminRole(appState.userRole) && canUserAccessModule('students', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${sid}')`, danger: true }] : [])
     ]);
   }
 
@@ -5043,7 +5171,7 @@ function renderFinancials() {
     return;
   }
   tbody.innerHTML = rows.map(f => `
-    <tr class="hover:bg-slate-50 cursor-pointer" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openReceiptModal('${escHtml(f.id)}')">
+    <tr class="hover:bg-slate-50 cursor-pointer" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openReceiptModal('${escHtmlJs(f.id)}')">
       <td class="py-3.5 px-6 font-mono font-bold text-slate-900">${escHtml(f.invoiceId || f.id)}</td>
       <td class="py-3.5 px-6 font-bold text-slate-900">${escHtml(f.studentName)}</td>
       <td class="py-3.5 px-6 text-xs">${escHtml(f.category || 'Tuition Fee')} • <span class="font-mono font-bold">${escHtml(oxyfitBranchOrDefault(f.branchId))}</span></td>
@@ -5052,7 +5180,7 @@ function renderFinancials() {
       <td class="py-3.5 px-6 font-extrabold text-emerald-700">${formatMoney(Number(f.finalPaid ?? f.amount ?? 0))}</td>
       <td class="py-3.5 px-6"><span class="status-badge status-paid">${escHtml(f.status || 'Paid')}</span></td>
       <td class="py-3.5 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-        ${oxyfitRowActionsHtml([{ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtml(f.id)}')` }])}
+        ${oxyfitRowActionsHtml([{ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtmlJs(f.id)}')` }])}
       </td>
     </tr>
   `).join('');
@@ -5355,8 +5483,8 @@ function renderExpenses() {
       <td class="py-3 px-6"><span class="status-badge status-${escHtml(e.approvalStatus || 'approved')}">${escHtml(e.approvalStatus || 'approved')}</span></td>
       <td class="py-3 px-6 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
-          ...(canApprove && (e.approvalStatus === 'pending' || e.approvalStatus === 'pending_approval') ? [{ icon: 'check_circle', label: 'Approve', onclick: `approveExpense('${escHtml(e.id)}', 'approved')` }] : []),
-          ...(canDelete ? [{ icon: 'delete', label: 'Delete', onclick: `deleteExpense('${escHtml(e.id)}')`, danger: true }] : [])
+          ...(canApprove && (e.approvalStatus === 'pending' || e.approvalStatus === 'pending_approval') ? [{ icon: 'check_circle', label: 'Approve', onclick: `approveExpense('${escHtmlJs(e.id)}', 'approved')` }] : []),
+          ...(canDelete ? [{ icon: 'delete', label: 'Delete', onclick: `deleteExpense('${escHtmlJs(e.id)}')`, danger: true }] : [])
         ])}
       </td>
     </tr>
@@ -5382,7 +5510,7 @@ function renderVendors() {
       <td class="py-2.5 px-4 font-mono text-xs">${escHtml(v.phone || '')} ${v.email ? '• ' + escHtml(v.email) : ''}</td>
       <td class="py-2.5 px-4 font-mono">${escHtml(oxyfitBranchOrDefault(v.branchId))}</td>
       <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-        ${oxyfitRowActionsHtml([{ icon: 'delete', label: 'Delete', onclick: `deleteVendor('${escHtml(v.id)}')`, danger: true }])}
+        ${oxyfitRowActionsHtml([{ icon: 'delete', label: 'Delete', onclick: `deleteVendor('${escHtmlJs(v.id)}')`, danger: true }])}
       </td>
     </tr>
   `).join('');
@@ -5588,7 +5716,7 @@ function renderBranches() {
     const exp = (appState.expenses || []).filter(e => oxyfitBranchOrDefault(e.branchId) === code).reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
 
     return `
-      <div ${canReorder ? `draggable="true" ondragstart="handleBranchDragStart(event, '${escHtml(b.id)}')" ondragend="handleBranchDragEnd(event)" ondragover="handleBranchDragOver(event)" ondragleave="handleBranchDragLeave(event)" ondrop="handleBranchDrop(event, '${escHtml(b.id)}', 'tenant')"` : ''}
+      <div ${canReorder ? `draggable="true" ondragstart="handleBranchDragStart(event, '${escHtmlJs(b.id)}')" ondragend="handleBranchDragEnd(event)" ondragover="handleBranchDragOver(event)" ondragleave="handleBranchDragLeave(event)" ondrop="handleBranchDrop(event, '${escHtmlJs(b.id)}', 'tenant')"` : ''}
         class="bg-white rounded-[12px] border ${isTopDefault ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200'} p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition ${canReorder ? 'cursor-grab active:cursor-grabbing' : ''}">
         <div class="flex items-center gap-3 min-w-0">
           ${canReorder ? `<span class="material-symbols-outlined text-slate-400 hover:text-slate-700 text-lg shrink-0 select-none" title="Drag to reorder / set default">drag_indicator</span>` : ''}
@@ -5607,7 +5735,7 @@ function renderBranches() {
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
-          <button onclick="openBranchStudentDirectory('${escHtml(code)}')" class="px-3 py-1.5 bg-red-50 border border-red-200 rounded-[12px] text-center hover:bg-red-100 transition">
+          <button onclick="openBranchStudentDirectory('${escHtmlJs(code)}')" class="px-3 py-1.5 bg-red-50 border border-red-200 rounded-[12px] text-center hover:bg-red-100 transition">
             <span class="text-[10px] font-medium text-red-700 block">${escHtml(tTerm('member_plural', 'Members'))}</span>
             <strong class="text-xs font-semibold text-red-900">${bStudents.length}</strong>
           </button>
@@ -5626,10 +5754,10 @@ function renderBranches() {
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-          ${canReorder && !isTopDefault && branches.length > 1 ? `<button onclick="setBranchAsDefaultTop('${escHtml(b.id)}', 'tenant')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold text-xs rounded-[12px]" title="Move to top as Default Branch">Set Default</button>` : ''}
-          <button onclick="openBranchStudentDirectory('${escHtml(code)}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px]">Directory</button>
-          ${canEdit ? `<button onclick="openEditBranchModal('${escHtml(b.id)}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-[12px] border border-slate-200">Edit</button>` : ''}
-          ${canDelete && !isTopDefault ? `<button onclick="openDeleteBranchModal('${escHtml(b.id)}')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-[12px] border border-red-200">Delete</button>` : ''}
+          ${canReorder && !isTopDefault && branches.length > 1 ? `<button onclick="setBranchAsDefaultTop('${escHtmlJs(b.id)}', 'tenant')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold text-xs rounded-[12px]" title="Move to top as Default Branch">Set Default</button>` : ''}
+          <button onclick="openBranchStudentDirectory('${escHtmlJs(code)}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-[12px]">Directory</button>
+          ${canEdit ? `<button onclick="openEditBranchModal('${escHtmlJs(b.id)}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-[12px] border border-slate-200">Edit</button>` : ''}
+          ${canDelete && !isTopDefault ? `<button onclick="openDeleteBranchModal('${escHtmlJs(b.id)}')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs rounded-[12px] border border-red-200">Delete</button>` : ''}
         </div>
       </div>
     `;
@@ -5679,8 +5807,8 @@ function renderTrainingSchedule() {
       ${canManage ? `
         <td class="py-3.5 px-5 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
           ${oxyfitRowActionsHtml([
-            { icon: 'edit', label: 'Edit', onclick: `openScheduleEditorModal('${escHtml(s.id)}')` },
-            { icon: 'delete', label: 'Delete', onclick: `deleteScheduleSlot('${escHtml(s.id)}')`, danger: true }
+            { icon: 'edit', label: 'Edit', onclick: `openScheduleEditorModal('${escHtmlJs(s.id)}')` },
+            { icon: 'delete', label: 'Delete', onclick: `deleteScheduleSlot('${escHtmlJs(s.id)}')`, danger: true }
           ])}
         </td>
       ` : ''}
@@ -5803,7 +5931,7 @@ function renderRootBranchesSection() {
     const isInactive = String(b.status || 'active').toLowerCase() === 'inactive';
     const isTopDefault = idx === 0 || Number(b.isDefault) === 1 || list.length === 1;
     return `
-      <tr draggable="true" ondragstart="handleBranchDragStart(event, '${escHtml(b.id)}')" ondragend="handleBranchDragEnd(event)" ondragover="handleBranchDragOver(event)" ondragleave="handleBranchDragLeave(event)" ondrop="handleBranchDrop(event, '${escHtml(b.id)}', 'root')" class="${isTopDefault ? 'bg-emerald-50/40' : 'hover:bg-slate-50'} cursor-grab active:cursor-grabbing transition">
+      <tr draggable="true" ondragstart="handleBranchDragStart(event, '${escHtmlJs(b.id)}')" ondragend="handleBranchDragEnd(event)" ondragover="handleBranchDragOver(event)" ondragleave="handleBranchDragLeave(event)" ondrop="handleBranchDrop(event, '${escHtmlJs(b.id)}', 'root')" class="${isTopDefault ? 'bg-emerald-50/40' : 'hover:bg-slate-50'} cursor-grab active:cursor-grabbing transition">
         <td class="py-3 px-4 font-semibold text-slate-900">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-slate-400 text-base select-none" title="Drag to top to set as Default Branch">drag_indicator</span>
@@ -5820,11 +5948,11 @@ function renderRootBranchesSection() {
         <td class="py-3 px-4"><span class="status-badge ${isInactive ? 'status-inactive' : 'status-active'}">${escHtml((b.status || 'active').toUpperCase())}</span></td>
         <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
           ${oxyfitRowActionsHtml([
-                ...(!isTopDefault && list.length > 1 ? [{ icon: 'star', label: 'Set Default', onclick: `setBranchAsDefaultTop('${escHtml(b.id)}', 'root')` }] : []),
-                { icon: 'edit', label: 'Edit', onclick: `openEditRootBranchModal('${escHtml(b.id)}')` },
+                ...(!isTopDefault && list.length > 1 ? [{ icon: 'star', label: 'Set Default', onclick: `setBranchAsDefaultTop('${escHtmlJs(b.id)}', 'root')` }] : []),
+                { icon: 'edit', label: 'Edit', onclick: `openEditRootBranchModal('${escHtmlJs(b.id)}')` },
                 ...(!isTopDefault ? [
-                  { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Enable' : 'Disable', onclick: `toggleRootBranchStatus('${escHtml(b.id)}', '${isInactive ? 'active' : 'inactive'}')` },
-                  { icon: 'delete', label: 'Delete', onclick: `deleteRootBranch('${escHtml(b.id)}', '${escHtml(b.institutionId || 'inst_default')}')`, danger: true }
+                  { icon: isInactive ? 'check_circle' : 'block', label: isInactive ? 'Enable' : 'Disable', onclick: `toggleRootBranchStatus('${escHtmlJs(b.id)}', '${isInactive ? 'active' : 'inactive'}')` },
+                  { icon: 'delete', label: 'Delete', onclick: `deleteRootBranch('${escHtmlJs(b.id)}', '${escHtmlJs(b.institutionId || 'inst_default')}')`, danger: true }
                 ] : [])
               ])}
         </td>
@@ -5976,10 +6104,10 @@ function renderInstitutions() {
       <div class="text-[11px] text-slate-500">Branches: <strong class="text-slate-800">${brCount}</strong> • Admins: <strong class="text-slate-800">${admCount}</strong></div>
       <div class="pt-2 flex justify-end">
         ${oxyfitRowActionsHtml([
-          { icon: 'swap_horiz', label: 'Switch To', onclick: `switchInstitutionContext('${escHtml(i.id)}')` },
-          ...(isRoot ? [{ icon: 'add_business', label: '+ Branch', onclick: `openAddBranchForInstitutionModal('${escHtml(i.id)}')` }] : []),
-          ...(isRoot ? [{ icon: 'person_add', label: '+ Admin', onclick: `openAssignInstitutionAdminModal('${escHtml(i.id)}')` }] : []),
-          ...(isRoot && i.id !== 'inst_default' ? [{ icon: 'delete', label: 'Delete', onclick: `deleteInstitution('${escHtml(i.id)}')`, danger: true }] : [])
+          { icon: 'swap_horiz', label: 'Switch To', onclick: `switchInstitutionContext('${escHtmlJs(i.id)}')` },
+          ...(isRoot ? [{ icon: 'add_business', label: '+ Branch', onclick: `openAddBranchForInstitutionModal('${escHtmlJs(i.id)}')` }] : []),
+          ...(isRoot ? [{ icon: 'person_add', label: '+ Admin', onclick: `openAssignInstitutionAdminModal('${escHtmlJs(i.id)}')` }] : []),
+          ...(isRoot && i.id !== 'inst_default' ? [{ icon: 'delete', label: 'Delete', onclick: `deleteInstitution('${escHtmlJs(i.id)}')`, danger: true }] : [])
         ])}
       </div>
     </div>
@@ -6156,7 +6284,7 @@ function renderPendingAdmissionsList() {
       c.innerHTML = `<div class="py-10 text-center text-slate-400 text-xs">No admission applications found.</div>`;
     } else {
       c.innerHTML = currentPendingAdmissionsList.map(a => `
-        <div onclick="selectAdmissionForReview('${escHtml(a.id)}')" class="p-3 rounded-xl border cursor-pointer flex items-center gap-3 ${a.id === currentSelectedAdmissionId ? 'bg-red-50 border-red-300' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+        <div onclick="selectAdmissionForReview('${escHtmlJs(a.id)}')" class="p-3 rounded-xl border cursor-pointer flex items-center gap-3 ${a.id === currentSelectedAdmissionId ? 'bg-red-50 border-red-300' : 'bg-white border-slate-200 hover:bg-slate-50'}">
           <img class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0" src="${escHtml(a.avatar || DEFAULT_AVATAR)}" alt=""/>
           <div class="overflow-hidden flex-1">
             <div class="font-bold text-xs text-slate-900 truncate">${escHtml(a.name)}</div>
@@ -6202,7 +6330,7 @@ window.selectAdmissionForReview = function (admissionId) {
     <div class="space-y-2 text-xs">
       <strong>Documents (${docs.length})</strong>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        ${docs.map(d => `<div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between"><span class="truncate font-bold">${escHtml(d.name)}</span><button onclick="previewAdmissionDoc('${escHtml(a.id)}','${escHtml(d.id)}')" class="px-2 py-1 bg-white border border-slate-200 rounded-xl font-bold">Preview</button></div>`).join('') || '<div class="text-slate-400">No documents attached.</div>'}
+        ${docs.map(d => `<div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between"><span class="truncate font-bold">${escHtml(d.name)}</span><button onclick="previewAdmissionDoc('${escHtmlJs(a.id)}','${escHtmlJs(d.id)}')" class="px-2 py-1 bg-white border border-slate-200 rounded-xl font-bold">Preview</button></div>`).join('') || '<div class="text-slate-400">No documents attached.</div>'}
       </div>
     </div>
     ${a.status === 'pending' && canUserAccessModule('applications', 'approve') ? `
@@ -6212,8 +6340,8 @@ window.selectAdmissionForReview = function (admissionId) {
           <div><label class="font-bold block mb-1">Monthly Fee</label><input type="number" id="adm-confirm-fee" value="${escHtml(String(orgMonthlyFee() || ""))}" class="w-full font-mono font-bold" /></div>
         </div>
         <div class="flex justify-between gap-2">
-          <button onclick="rejectAdmission('${escHtml(a.id)}')" class="px-4 py-2 bg-slate-100 text-red-600 font-bold rounded-xl">Reject</button>
-          <button onclick="approveAdmission('${escHtml(a.id)}')" class="px-5 py-2 bg-red-600 text-white font-bold rounded-xl">Approve & Enroll Student</button>
+          <button onclick="rejectAdmission('${escHtmlJs(a.id)}')" class="px-4 py-2 bg-slate-100 text-red-600 font-bold rounded-xl">Reject</button>
+          <button onclick="approveAdmission('${escHtmlJs(a.id)}')" class="px-5 py-2 bg-red-600 text-white font-bold rounded-xl">Approve & Enroll Student</button>
         </div>
       </div>
     ` : ''}
@@ -6225,12 +6353,35 @@ window.previewAdmissionDoc = function (admissionId, docId) {
   const a = currentPendingAdmissionsList.find(x => x.id === admissionId);
   const doc = (a?.documents || []).find(d => d.id === docId);
   if (!doc) return;
+  const data = String(doc.data || '');
+  const safeData = /^(data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+|https?:\/\/)/i.test(data) || /^\/(?!\/)/.test(data) ? data : '';
+  const isPdf = doc.type === 'application/pdf';
+  if (!safeData) return;
   document.getElementById('doc-preview-title').textContent = doc.name || 'Document';
-  document.getElementById('doc-preview-download-btn').href = doc.data;
+  const dl = document.getElementById('doc-preview-download-btn');
+  if (dl) { dl.href = safeData; dl.setAttribute('download', doc.name || 'document'); }
   const body = document.getElementById('doc-preview-body');
-  if (doc.type?.startsWith('image/')) body.innerHTML = `<img src="${doc.data}" class="max-h-[580px] object-contain" alt=""/>`;
-  else if (doc.type === 'application/pdf') body.innerHTML = `<embed src="${doc.data}" type="application/pdf" width="100%" height="580px"/>`;
-  else body.innerHTML = `<div class="p-6 text-center text-xs">Click Download above to view this document.</div>`;
+  if (!body) return;
+  body.textContent = '';
+  if (String(doc.type || '').startsWith('image/') && !isPdf) {
+    const img = document.createElement('img');
+    img.src = safeData;
+    img.className = 'max-h-[580px] object-contain';
+    img.alt = doc.name || 'Document preview';
+    body.appendChild(img);
+  } else if (isPdf) {
+    const embed = document.createElement('embed');
+    embed.src = safeData;
+    embed.type = 'application/pdf';
+    embed.width = '100%';
+    embed.height = '580px';
+    body.appendChild(embed);
+  } else {
+    const msg = document.createElement('div');
+    msg.className = 'p-6 text-center text-xs';
+    msg.textContent = 'Click Download above to view this document.';
+    body.appendChild(msg);
+  }
   pushModalStack('doc-preview-modal');
 };
 
@@ -6465,10 +6616,10 @@ window.renderBeltExamApplications = function () {
       <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
           ...(canApprove && app.status === 'pending' ? [
-            { icon: 'check_circle', label: 'Approve', onclick: `approveBeltExamApplication('${escHtml(app.id)}')` },
-            { icon: 'cancel', label: 'Reject', onclick: `rejectBeltExamApplication('${escHtml(app.id)}')` }
+            { icon: 'check_circle', label: 'Approve', onclick: `approveBeltExamApplication('${escHtmlJs(app.id)}')` },
+            { icon: 'cancel', label: 'Reject', onclick: `rejectBeltExamApplication('${escHtmlJs(app.id)}')` }
           ] : []),
-          ...(canUserAccessModule('exams', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteBeltExamApplication('${escHtml(app.id)}')`, danger: true }] : [])
+          ...(canUserAccessModule('exams', 'delete') ? [{ icon: 'delete', label: 'Delete', onclick: `deleteBeltExamApplication('${escHtmlJs(app.id)}')`, danger: true }] : [])
         ])}
       </td>
     </tr>
@@ -6509,14 +6660,14 @@ function renderApplicationForms() {
       <tr class="hover:bg-slate-50">
         <td class="py-3 px-4"><strong>${escHtml(f.title)}</strong><div class="text-[10px] text-slate-500 uppercase">${escHtml(f.formType)} • ${escHtml(f.accessMode)}</div></td>
         <td class="py-3 px-4 font-mono">${escHtml(f.branchId)}</td>
-        <td class="py-3 px-4"><button onclick="navigator.clipboard?.writeText('${escHtml(url)}'); showToast('Link copied!');" class="px-2 py-1 bg-slate-100 border border-slate-200 rounded-full font-mono text-[10px] text-blue-700">Copy Link</button></td>
+        <td class="py-3 px-4"><button onclick="navigator.clipboard?.writeText('${escHtmlJs(url)}'); showToast('Link copied!');" class="px-2 py-1 bg-slate-100 border border-slate-200 rounded-full font-mono text-[10px] text-blue-700">Copy Link</button></td>
         <td class="py-3 px-4 font-mono text-[11px]">${escHtml(f.expiresAt ? f.expiresAt.replace('T', ' ') : 'Never')}</td>
         <td class="py-3 px-4 font-mono">${f.submissionCount || 0} / ${f.maxSubmissions || '∞'}</td>
         <td class="py-3 px-4"><span class="status-badge status-${escHtml(f.status)}">${escHtml(f.status)}</span></td>
         <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
           ${oxyfitRowActionsHtml([
-            { icon: 'content_copy', label: 'Copy Link', onclick: `navigator.clipboard?.writeText('${escHtml(url)}'); showToast('Link copied!')` },
-            { icon: 'delete', label: 'Delete', onclick: `deleteApplicationForm('${escHtml(f.id)}')`, danger: true }
+            { icon: 'content_copy', label: 'Copy Link', onclick: `navigator.clipboard?.writeText('${escHtmlJs(url)}'); showToast('Link copied!')` },
+            { icon: 'delete', label: 'Delete', onclick: `deleteApplicationForm('${escHtmlJs(f.id)}')`, danger: true }
           ])}
         </td>
       </tr>
@@ -6591,7 +6742,7 @@ function renderManagerUsers() {
     const unLow = String(u.username || '').toLowerCase();
     const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
     return `
-      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtmlJs(u.id)}')">
         <td class="py-3 px-5 font-mono text-blue-600 font-semibold whitespace-nowrap">${escHtml(u.staffId || '-')}</td>
         <td class="py-3 px-5">
           <div class="flex items-center gap-2.5">
@@ -6669,7 +6820,7 @@ function renderAdminUsersTable() {
     const isPrimary = isRoot ? (unLow === 'root' || roleKey === 'root') : (unLow === 'admin' || roleKey === 'admin');
     const primaryLabel = isRoot ? 'PRIMARY OWNER' : 'PRIMARY ADMIN';
     return `
-      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtml(u.id)}')">
+      <tr class="${isPrimary ? 'bg-amber-50/70 border-b-2 border-amber-200' : 'hover:bg-slate-50'} cursor-pointer ${st === 'retired' ? 'opacity-75 bg-slate-50/70' : ''}" onclick="if(!event.target.closest('button,a,.oxy-row-actions'))openStaffProfileModal('${escHtmlJs(u.id)}')">
         <td class="py-2.5 px-4 font-semibold">
           <div class="flex flex-wrap items-center gap-1.5 min-w-0">
             <span class="truncate">${escHtml(u.name)}</span>
@@ -6770,13 +6921,13 @@ async function loadMemberApprovalsSection(status) {
         statusMeta = `<div class="text-[11px] text-red-700">Rejected${m.rejectedAt ? ' on ' + escHtml(String(m.rejectedAt).replace('T', ' ').slice(0, 16)) : ''}${m.rejectionReason ? ' — ' + escHtml(m.rejectionReason) : ''}</div>`;
       }
       const actions = [];
-      if (st !== 'approved') actions.push(`<button type="button" onclick="approveMemberAccount('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">check_circle</span>Approve</button>`);
-      if (st !== 'rejected') actions.push(`<button type="button" onclick="rejectMemberAccount('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">cancel</span>Reject</button>`);
-      actions.push(`<button type="button" onclick="viewMemberApprovalHistory('${escHtml(m.id)}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-xl border border-slate-200 inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">history</span>History</button>`);
+      if (st !== 'approved') actions.push(`<button type="button" onclick="approveMemberAccount('${escHtmlJs(m.id)}')" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">check_circle</span>Approve</button>`);
+      if (st !== 'rejected') actions.push(`<button type="button" onclick="rejectMemberAccount('${escHtmlJs(m.id)}')" class="px-2.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold rounded-xl inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">cancel</span>Reject</button>`);
+      actions.push(`<button type="button" onclick="viewMemberApprovalHistory('${escHtmlJs(m.id)}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold rounded-xl border border-slate-200 inline-flex items-center gap-1"><span class="material-symbols-outlined text-sm">history</span>History</button>`);
       return `
         <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3" data-member-id="${escHtml(m.id)}">
           <div class="flex items-start gap-3 min-w-0">
-            <img src="${escHtml(m.avatar || DEFAULT_AVATAR)}" onerror="this.src='${escHtml(DEFAULT_AVATAR)}'" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0" alt="">
+            <img src="${escHtml(m.avatar || DEFAULT_AVATAR)}" onerror="this.src='${escHtmlJs(DEFAULT_AVATAR)}'" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0" alt="">
             <div class="min-w-0 space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-semibold text-sm text-slate-900 truncate">${name}</span>
@@ -7744,6 +7895,11 @@ window.createCustomRbacRole = async function () {
 };
 
 window.archiveCustomRbacRole = async function (roleKey) {
+  roleKey = roleKey || appState._activeRbacRole || '';
+  if (!String(roleKey).startsWith('custom_')) {
+    showToast('Select a custom role first.');
+    return;
+  }
   const ok = await showCustomConfirm({
     title: 'Archive custom role',
     message: `Archive ${rbacRoleLabel(roleKey)}? Users must be reassigned first.`,
@@ -7777,17 +7933,31 @@ function renderRbacPolicyMatrix() {
   if (badge) badge.textContent = isRoot ? 'Platform Policy' : `Tenant Policy (${appState.activeInstitutionId})`;
 
   const editableRoles = RBAC_ROLES.filter(r => isRoot || r !== 'admin');
-  const activeRole = editableRoles.includes(getDefaultRbacRoleForEditor()) ? getDefaultRbacRoleForEditor() : editableRoles[0];
+  const activeRole = getDefaultRbacRoleForEditor();
   appState._activeRbacRole = activeRole;
+  window.__oxyfitActiveRbacRole = activeRole;
 
   const roleSelect = document.getElementById('rbac-active-role-select');
   if (roleSelect) {
     roleSelect.innerHTML = editableRoles.map(r => `<option value="${escHtml(r)}" ${r === activeRole ? 'selected' : ''}>${escHtml(rbacRoleLabel(r))}</option>`).join('');
   }
+  const copySelect = document.getElementById('rbac-copy-from-role');
+  if (copySelect) {
+    const prevCopy = copySelect.value;
+    copySelect.innerHTML = `<option value="">Choose role…</option>` + editableRoles
+      .filter(r => r !== activeRole)
+      .map(r => `<option value="${escHtml(r)}" ${r === prevCopy ? 'selected' : ''}>${escHtml(rbacRoleLabel(r))}</option>`)
+      .join('');
+  }
+  const archiveBtn = document.getElementById('rbac-archive-custom-btn');
+  if (archiveBtn) {
+    const isCustom = String(activeRole).startsWith('custom_') || (appState._customRoles || []).some(c => c.roleKey === activeRole);
+    archiveBtn.classList.toggle('hidden', !isCustom);
+  }
   const roleTabs = document.getElementById('rbac-role-selector-tabs');
   if (roleTabs) {
     roleTabs.innerHTML = editableRoles.map(r => `
-      <button type="button" onclick="selectRbacRole('${escHtml(r)}')" class="oxy-role-chip${r === activeRole ? ' is-active' : ''}" aria-pressed="${r === activeRole}">
+      <button type="button" onclick="selectRbacRole('${escHtmlJs(r)}')" class="oxy-role-chip${r === activeRole ? ' is-active' : ''}" aria-pressed="${r === activeRole}">
         <span class="oxy-role-chip-dot role-${escHtml(r)}">${escHtml(rbacRoleLabel(r).charAt(0))}</span>
         <span>${escHtml(rbacRoleLabel(r))}</span>
       </button>`).join('');
@@ -7822,7 +7992,7 @@ function renderRbacPolicyMatrix() {
           const allowedByRoot = isRoot || ceilActs.includes('*') || ceilActs.includes(it.act) || canUserAccessModule(it.mod, it.act);
           return `
             <button type="button" ${!allowedByRoot ? 'disabled' : ''}
-              onclick="toggleRbacPermissionPill(this, 'role', '${escHtml(activeRole)}', '${escHtml(it.mod)}', '${escHtml(it.act)}')"
+              onclick="toggleRbacPermissionPill(this, 'role', '${escHtmlJs(activeRole)}', '${escHtmlJs(it.mod)}', '${escHtmlJs(it.act)}')"
               class="rbac-perm-pill ${enabled ? 'is-enabled' : ''}">
               <span class="material-symbols-outlined text-sm">${enabled ? 'check_circle' : 'radio_button_unchecked'}</span>
               <span>${escHtml(it.label)}</span>
@@ -7975,7 +8145,7 @@ window.rbacSelectAllForActiveRole = async function (enable) {
     }
   }
   renderRbacPolicyMatrix();
-  showToast(`${enable ? 'Enabled' : 'Disabled'} ${changed} permission${changed === 1 ? '' : 's'} for ${RBAC_ROLE_LABELS[role] || role}.`);
+  showToast(`${enable ? 'Enabled' : 'Disabled'} ${changed} permission${changed === 1 ? '' : 's'} for ${rbacRoleLabel(role)}.`);
 };
 
 window.rbacCopyPermissionsFromRole = async function () {
@@ -7987,7 +8157,7 @@ window.rbacCopyPermissionsFromRole = async function () {
   }
   const ok = await showCustomConfirm({
     title: 'Copy role permissions',
-    message: `Replace permissions for ${RBAC_ROLE_LABELS[targetRole] || targetRole} with those from ${RBAC_ROLE_LABELS[sourceRole] || sourceRole}?`,
+    message: `Replace permissions for ${rbacRoleLabel(targetRole)} with those from ${rbacRoleLabel(sourceRole)}?`,
     confirmText: 'Copy permissions',
     type: 'warning'
   });
@@ -8021,7 +8191,7 @@ window.rbacCopyPermissionsFromRole = async function () {
     }).catch(() => {});
   }
   await loadRbacPolicyPage();
-  showToast(`Copied permissions from ${RBAC_ROLE_LABELS[sourceRole] || sourceRole}.`);
+  showToast(`Copied permissions from ${rbacRoleLabel(sourceRole)}.`);
 };
 
 function renderAdminStudentsTable() {
@@ -8037,9 +8207,9 @@ function renderAdminStudentsTable() {
       <td class="py-2.5 px-4"><span class="status-badge ${s.accountStatus === 'inactive' ? 'status-inactive' : 'status-active'}">${escHtml(s.accountStatus || 'active')}</span></td>
       <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
-          { icon: 'person', label: 'Details', onclick: `openStudentDetailsModal('${escHtml(s.id)}')` },
-          { icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${escHtml(s.id)}')` },
-          { icon: 'delete', label: 'Delete', onclick: `deleteStudent('${escHtml(s.id)}')`, danger: true }
+          { icon: 'person', label: 'Details', onclick: `openStudentDetailsModal('${escHtmlJs(s.id)}')` },
+          { icon: 'edit', label: 'Edit', onclick: `openEditStudentModal('${escHtmlJs(s.id)}')` },
+          ...(isSuperAdminRole(appState.userRole) ? [{ icon: 'delete', label: 'Delete', onclick: `deleteStudent('${escHtmlJs(s.id)}')`, danger: true }] : [])
         ])}
       </td>
     </tr>
@@ -8162,7 +8332,7 @@ function renderWhatsAppProviderCards(selectedId) {
       ? 'bg-white border-2 border-red-600 ring-2 ring-red-500/20 shadow-sm'
       : (p.recommended ? 'bg-emerald-50/70 border border-emerald-200 hover:border-emerald-400' : 'bg-amber-50/70 border border-amber-200 hover:border-amber-400');
     return `
-      <button type="button" onclick="selectWhatsAppProvider('${escHtml(p.id)}')"
+      <button type="button" onclick="selectWhatsAppProvider('${escHtmlJs(p.id)}')"
         class="text-left p-4 rounded-xl transition cursor-pointer space-y-2 flex flex-col justify-between ${baseStyle}">
         <div class="space-y-1.5 w-full">
           <div class="flex items-start justify-between gap-2">
@@ -8521,7 +8691,7 @@ function renderMessageTemplates() {
       <td class="py-2.5 px-4 truncate max-w-xs text-slate-600">${escHtml(t.whatsappBodyText)}</td>
       <td class="py-2.5 px-4"><span class="status-badge ${String(t.isActive) !== '0' ? 'status-active' : 'status-inactive'}">${String(t.isActive) !== '0' ? 'active' : 'inactive'}</span></td>
       <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
-        ${oxyfitRowActionsHtml([{ icon: 'edit', label: 'Edit', onclick: `openTemplateEditorModal('${escHtml(t.code)}')` }])}
+        ${oxyfitRowActionsHtml([{ icon: 'edit', label: 'Edit', onclick: `openTemplateEditorModal('${escHtmlJs(t.code)}')` }])}
       </td>
     </tr>`).join('');
 }
@@ -8537,7 +8707,7 @@ function renderDynamicNotificationTagChips(containerId, targetTextareaId) {
   if (!el) return;
   el.innerHTML = DYNAMIC_NOTIFICATION_TAGS.map(tag => {
     const token = `{${tag}}`;
-    return `<button type="button" onclick="insertNotificationDynamicTag('${escHtml(token)}', '${escHtml(targetTextareaId || '')}')" class="px-2 py-0.5 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-[12px] font-mono text-[10px] font-medium transition">${escHtml(token)}</button>`;
+    return `<button type="button" onclick="insertNotificationDynamicTag('${escHtmlJs(token)}', '${escHtmlJs(targetTextareaId || '')}')" class="px-2 py-0.5 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-[12px] font-mono text-[10px] font-medium transition">${escHtml(token)}</button>`;
   }).join('');
 }
 
@@ -8581,7 +8751,7 @@ async function loadNotificationsCenter() {
           <td class="py-2 px-4 text-[11px] text-red-600 max-w-xs truncate">${escHtml(n.lastError || '-')}</td>
           <td class="py-2 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
             ${(n.whatsappStatus === 'failed' || n.emailStatus === 'failed')
-              ? oxyfitRowActionsHtml([{ icon: 'replay', label: 'Retry', onclick: `retryNotification('${escHtml(n.id)}')` }])
+              ? oxyfitRowActionsHtml([{ icon: 'replay', label: 'Retry', onclick: `retryNotification('${escHtmlJs(n.id)}')` }])
               : '<span class="text-[10px] text-slate-400">—</span>'}
           </td>
         </tr>
@@ -8609,8 +8779,8 @@ function renderWorkflowsSection() {
           <td class="py-2.5 px-4"><span class="status-badge ${String(w.isActive) !== '0' ? 'status-active' : 'status-inactive'}">${String(w.isActive) !== '0' ? 'active' : 'paused'}</span></td>
           <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
             ${oxyfitRowActionsHtml([
-              { icon: String(w.isActive) !== '0' ? 'pause' : 'play_arrow', label: String(w.isActive) !== '0' ? 'Pause' : 'Activate', onclick: `toggleWorkflowActive('${escHtml(w.id)}')` },
-              { icon: 'delete', label: 'Delete', onclick: `deleteWorkflow('${escHtml(w.id)}')`, danger: true }
+              { icon: String(w.isActive) !== '0' ? 'pause' : 'play_arrow', label: String(w.isActive) !== '0' ? 'Pause' : 'Activate', onclick: `toggleWorkflowActive('${escHtmlJs(w.id)}')` },
+              { icon: 'delete', label: 'Delete', onclick: `deleteWorkflow('${escHtmlJs(w.id)}')`, danger: true }
             ])}
           </td>
         </tr>
@@ -8753,8 +8923,8 @@ window.filterAdminEmailLogs = function () {
       <td class="py-2.5 px-4"><span class="status-badge status-${escHtml(l.status)}">${escHtml(l.status)}</span></td>
       <td class="py-2.5 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
-          { icon: 'visibility', label: 'Preview', onclick: `openEmailPreviewModal('${escHtml(l.id)}')` },
-          ...(l.status === 'failed' ? [{ icon: 'replay', label: 'Retry', onclick: `retryFailedEmail('${escHtml(l.id)}')` }] : [])
+          { icon: 'visibility', label: 'Preview', onclick: `openEmailPreviewModal('${escHtmlJs(l.id)}')` },
+          ...(l.status === 'failed' ? [{ icon: 'replay', label: 'Retry', onclick: `retryFailedEmail('${escHtmlJs(l.id)}')` }] : [])
         ])}
       </td>
     </tr>
@@ -8766,7 +8936,15 @@ window.openEmailPreviewModal = function (logId) {
   if (!log) return;
   document.getElementById('email-preview-subject-header').textContent = log.subject || '';
   document.getElementById('email-preview-meta-info').textContent = `To: ${log.targetEmail} • Status: ${log.status}`;
-  document.getElementById('email-preview-container').innerHTML = `<div class="bg-white p-6 rounded-3xl border border-slate-200 w-full max-w-lg text-xs">${log.contentHtml || ''}</div>`;
+  const previewContainer = document.getElementById('email-preview-container');
+  previewContainer.textContent = '';
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', '');
+  frame.setAttribute('title', 'Email preview');
+  frame.className = 'bg-white rounded-2xl border border-slate-200 w-full max-w-lg text-xs';
+  frame.style.minHeight = '420px';
+  frame.srcdoc = '<!DOCTYPE html><html><head><meta charset="UTF-8"><base target="_blank"></head><body style="margin:0;padding:16px;font-family:system-ui,-apple-system,sans-serif;background:#fff;color:#0f172a;">' + (log.contentHtml || '') + '</body></html>';
+  previewContainer.appendChild(frame);
   pushModalStack('email-preview-modal');
 };
 window.closeEmailPreviewModal = () => closeSpecificModal('email-preview-modal');
@@ -8925,6 +9103,11 @@ window.loadSystemLogsTab = async function (tabKey) {
   const overviewEl = document.getElementById('system-logs-overview-cards');
   const retInp = document.getElementById('syslog-retention-days');
   if (retInp && data.retentionDays) retInp.value = data.retentionDays;
+  const retControls = document.getElementById('syslog-retention-controls');
+  if (retControls) {
+    const canManageRetention = isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole) || canUserAccessModule('audit_logs', 'manage');
+    retControls.classList.toggle('hidden', !canManageRetention);
+  }
 
   if (overviewEl) {
     if (active === 'overview' && data.overview) {
@@ -8989,6 +9172,10 @@ window.inspectSystemLogEntry = function (idx) {
 };
 
 window.saveLogRetentionPolicy = async function (pruneNow = false) {
+  if (!(isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole) || canUserAccessModule('audit_logs', 'manage'))) {
+    showLightbox({ title: 'Not Permitted', message: 'You do not have permission to change log retention settings.', type: 'warning' });
+    return;
+  }
   const days = parseInt(document.getElementById('syslog-retention-days')?.value || '90', 10) || 90;
   if (pruneNow) {
     const ok = await showCustomConfirm({ title: 'Prune Expired Logs', message: `Remove email/WhatsApp/notification delivery logs older than ${days} days? Immutable compliance audit trail entries are preserved.`, confirmText: 'Prune Now', type: 'warning' });
@@ -9209,10 +9396,10 @@ window.loadGlobalNotificationsHistory = async function () {
           <div class="text-[10px] text-slate-400 font-mono">${escHtml(n.createdAt)} • Branch: ${escHtml(oxyfitBranchOrDefault(n.branchId))}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="toggleNotificationRead('${escHtml(n.id)}', ${isUnread ? 'true' : 'false'})" class="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg text-[10px] font-semibold">
+          <button type="button" onclick="toggleNotificationRead('${escHtmlJs(n.id)}', ${isUnread ? 'true' : 'false'})" class="px-2.5 py-1 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg text-[10px] font-semibold">
             ${isUnread ? 'Mark Read' : 'Mark Unread'}
           </button>
-          ${(n.whatsappStatus === 'failed' || n.emailStatus === 'failed') ? `<button type="button" onclick="retryNotification('${escHtml(n.id)}').then(() => loadGlobalNotificationsHistory())" class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-[10px] font-semibold">Retry</button>` : ''}
+          ${(n.whatsappStatus === 'failed' || n.emailStatus === 'failed') ? `<button type="button" onclick="retryNotification('${escHtmlJs(n.id)}').then(() => loadGlobalNotificationsHistory())" class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-[10px] font-semibold">Retry</button>` : ''}
         </div>
       </div>
     `;
@@ -9939,7 +10126,7 @@ function setupPaymentStudentSearch() {
     const q = inp.value.trim().toLowerCase();
     if (!q || !drop) { drop?.classList.add('hidden'); return; }
     const matches = (appState.students || []).filter(s => (s.name || '').toLowerCase().includes(q) || (s.studentId || '').toLowerCase().includes(q)).slice(0, 6);
-    drop.innerHTML = matches.map(s => `<div onclick="selectPaymentStudent('${escHtml(s.id)}')" class="px-3 py-2 hover:bg-slate-50 cursor-pointer font-bold">${escHtml(s.name)} (${escHtml(s.studentId)})</div>`).join('') || '<div class="p-3 text-slate-400">No matches</div>';
+    drop.innerHTML = matches.map(s => `<div onclick="selectPaymentStudent('${escHtmlJs(s.id)}')" class="px-3 py-2 hover:bg-slate-50 cursor-pointer font-bold">${escHtml(s.name)} (${escHtml(s.studentId)})</div>`).join('') || '<div class="p-3 text-slate-400">No matches</div>';
     drop.classList.remove('hidden');
   });
   sel?.addEventListener('change', () => { if (sel.value) selectPaymentStudent(sel.value); });
@@ -10292,7 +10479,7 @@ function renderSupportTicketsTable(scope = 'ops') {
         <div class="font-medium text-slate-900">${escHtml(t.subject)}</div>
         <div class="text-[11px] text-slate-500 line-clamp-1">${escHtml(t.description || '')}</div>
         ${String(t.screenshot || '').startsWith('data:image/') || String(t.screenshot || '').startsWith('https://')
-          ? `<button type="button" onclick="viewTicketScreenshot('${escHtml(t.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-indigo-600 hover:underline">
+          ? `<button type="button" onclick="viewTicketScreenshot('${escHtmlJs(t.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-indigo-600 hover:underline">
                <img src="${escHtml(t.screenshot)}" alt="Screenshot thumbnail" loading="lazy" class="w-8 h-8 object-cover rounded border border-slate-200 bg-slate-100" />
                <span>View Screenshot</span>
              </button>`
@@ -10307,10 +10494,10 @@ function renderSupportTicketsTable(scope = 'ops') {
       <td class="py-3 px-4 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
           ...(isRoot || canManage
-            ? [{ icon: 'manage_accounts', label: isClosed && isRoot ? 'Edit' : 'Manage', onclick: `openReplySupportTicketModal('${escHtml(t.id)}','${escHtml(scope)}')` }]
-            : [{ icon: 'visibility', label: isClosed ? 'View (Closed)' : 'View', onclick: `viewSupportTicketModal('${escHtml(t.id)}')` }]),
-          ...(canEscalate ? [{ icon: 'keyboard_double_arrow_up', label: 'Escalate', onclick: `escalateSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')` }] : []),
-          ...(isRoot ? [{ icon: 'delete', label: 'Delete', onclick: `deleteSupportTicket('${escHtml(t.id)}','${escHtml(scope)}')`, danger: true }] : [])
+            ? [{ icon: 'manage_accounts', label: isClosed && isRoot ? 'Edit' : 'Manage', onclick: `openReplySupportTicketModal('${escHtmlJs(t.id)}','${escHtmlJs(scope)}')` }]
+            : [{ icon: 'visibility', label: isClosed ? 'View (Closed)' : 'View', onclick: `viewSupportTicketModal('${escHtmlJs(t.id)}')` }]),
+          ...(canEscalate ? [{ icon: 'keyboard_double_arrow_up', label: 'Escalate', onclick: `escalateSupportTicket('${escHtmlJs(t.id)}','${escHtmlJs(scope)}')` }] : []),
+          ...(isRoot ? [{ icon: 'delete', label: 'Delete', onclick: `deleteSupportTicket('${escHtmlJs(t.id)}','${escHtmlJs(scope)}')`, danger: true }] : [])
         ])}
       </td>
     </tr>
@@ -10748,7 +10935,7 @@ function renderBugTrackerSection() {
         ${r.errorInfo ? `<details class="mt-1.5"><summary class="cursor-pointer text-[11px] font-medium text-indigo-600">Error information</summary><pre class="mt-1 p-2 rounded-lg bg-slate-900 text-slate-100 text-[10px] whitespace-pre-wrap break-all max-h-48 overflow-auto">${escHtml(r.errorInfo)}</pre></details>` : ''}
         ${r.pageUrl ? `<div class="mt-1 text-[10px] text-slate-400 break-all">Page: ${escHtml(r.pageUrl)}</div>` : ''}
         ${r.userAgent ? `<div class="mt-0.5 text-[10px] text-slate-400 break-all">UA: ${escHtml(r.userAgent)}</div>` : ''}
-        ${hasShot ? `<button type="button" onclick="viewBugReportScreenshot('${escHtml(r.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-red-600 hover:underline">
+        ${hasShot ? `<button type="button" onclick="viewBugReportScreenshot('${escHtmlJs(r.id)}')" class="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-medium text-red-600 hover:underline">
           <img src="${escHtml(shot)}" alt="Bug screenshot thumbnail" loading="lazy" class="w-10 h-10 object-cover rounded border border-slate-200 bg-slate-100" />
           <span>View Screenshot</span></button>` : ''}
         ${r.adminNotes ? `<div class="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1"><span class="font-semibold">Admin Notes:</span> ${escHtml(r.adminNotes)}</div>` : ''}
@@ -10761,7 +10948,7 @@ function renderBugTrackerSection() {
       <td class="py-3 px-3">
         ${getBugTrackerStatusBadge(st)}
         <div class="mt-1.5">
-          <select onchange="updateBugReportStatus('${escHtml(r.id)}', this.value)" class="bg-white border border-slate-300 text-[11px] rounded-lg px-2 py-1 w-full">
+          <select onchange="updateBugReportStatus('${escHtmlJs(r.id)}', this.value)" class="bg-white border border-slate-300 text-[11px] rounded-lg px-2 py-1 w-full">
             ${statuses.map(([v, l]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </div>
@@ -10769,8 +10956,8 @@ function renderBugTrackerSection() {
       <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">${createdLabel}</td>
       <td class="py-3 px-3 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
-          { icon: 'sticky_note_2', label: 'Notes', onclick: `editBugReportNotes('${escHtml(r.id)}')` },
-          ...(hasShot ? [{ icon: 'image', label: 'Screenshot', onclick: `viewBugReportScreenshot('${escHtml(r.id)}')` }] : [])
+          { icon: 'sticky_note_2', label: 'Notes', onclick: `editBugReportNotes('${escHtmlJs(r.id)}')` },
+          ...(hasShot ? [{ icon: 'image', label: 'Screenshot', onclick: `viewBugReportScreenshot('${escHtmlJs(r.id)}')` }] : [])
         ])}
       </td>
     </tr>`;
@@ -11598,7 +11785,7 @@ function populateBankConfigBranchSelect() {
   const chips = document.getElementById('bank-branch-chips');
   if (chips) {
     const active = sel.value || '';
-    const chip = (code, label, meta, icon) => `<button type="button" class="oxy-role-chip oxy-scope-chip${active === code ? ' is-active' : ''}" aria-pressed="${active === code}" onclick="selectBankConfigScope('${escHtml(code)}')">
+    const chip = (code, label, meta, icon) => `<button type="button" class="oxy-role-chip oxy-scope-chip${active === code ? ' is-active' : ''}" aria-pressed="${active === code}" onclick="selectBankConfigScope('${escHtmlJs(code)}')">
         <span class="oxy-role-chip-dot oxy-scope-chip-ico"><span class="material-symbols-outlined">${icon}</span></span>
         <span>${escHtml(label)}</span>${meta ? `<span class="oxy-scope-chip-meta">${escHtml(meta)}</span>` : ''}
       </button>`;
@@ -13028,7 +13215,20 @@ function renderGatewayLinks() {
 }
 
 function escHtmlJs(s) {
-  return String(s).replace(/\\/g, '\\\\').replace(/'/g, '\\\'').replace(/</g, '\\x3c').replace(/>/g, '\\x3e');
+  // Safe inside a single-quoted JS string nested in a double-quoted HTML attribute:
+  // quote/ampersand/line-break characters are emitted as JS hex escapes so the HTML
+  // parser can never decode them into attribute or script breakouts.
+  return String(s)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, '\\\'')
+    .replace(/"/g, '\\x22')
+    .replace(/&/g, '\\x26')
+    .replace(/</g, '\\x3c')
+    .replace(/>/g, '\\x3e')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 function setupSupportAndMemberPortalHandlers() {
@@ -13485,7 +13685,7 @@ function renderEnquiriesTable() {
   const canConvert = canUserAccessModule('enquiries', 'approve');
   const canLose = canUserAccessModule('enquiries', 'reject');
   body.innerHTML = rows.map(r => `
-    <tr class="hover:bg-slate-50 cursor-pointer" onclick="openEnquiryDetail('${escHtml(r.id)}')">
+    <tr class="hover:bg-slate-50 cursor-pointer" onclick="openEnquiryDetail('${escHtmlJs(r.id)}')">
       <td class="px-4 py-3 font-mono text-[11px] font-semibold text-violet-700">${escHtml(r.enquiryId || r.id)}</td>
       <td class="px-4 py-3 font-semibold text-slate-900">${escHtml(r.name || '')}</td>
       <td class="px-4 py-3 text-slate-600">${escHtml(r.phone || '—')}<div class="text-[10px] text-slate-400">${escHtml(r.email || '')}</div></td>
@@ -13495,10 +13695,10 @@ function renderEnquiriesTable() {
       <td class="px-4 py-3 text-slate-600">${escHtml(r.assignedName || 'Unassigned')}</td>
       <td class="px-4 py-3 text-right oxy-row-actions-cell" onclick="event.stopPropagation()">
         ${oxyfitRowActionsHtml([
-          { icon: 'visibility', label: 'Open', onclick: `openEnquiryDetail('${escHtml(r.id)}')` },
-          ...(canEdit ? [{ icon: 'event', label: 'Follow-up', onclick: `openEnquiryDetail('${escHtml(r.id)}')` }] : []),
-          ...(canConvert && r.status !== 'converted' ? [{ icon: 'how_to_reg', label: 'Convert', onclick: `convertEnquiry('${escHtml(r.id)}')` }] : []),
-          ...(canLose && r.status !== 'lost' ? [{ icon: 'cancel', label: 'Mark Lost', onclick: `loseEnquiry('${escHtml(r.id)}')`, danger: true }] : [])
+          { icon: 'visibility', label: 'Open', onclick: `openEnquiryDetail('${escHtmlJs(r.id)}')` },
+          ...(canEdit ? [{ icon: 'event', label: 'Follow-up', onclick: `openEnquiryDetail('${escHtmlJs(r.id)}')` }] : []),
+          ...(canConvert && r.status !== 'converted' ? [{ icon: 'how_to_reg', label: 'Convert', onclick: `convertEnquiry('${escHtmlJs(r.id)}')` }] : []),
+          ...(canLose && r.status !== 'lost' ? [{ icon: 'cancel', label: 'Mark Lost', onclick: `loseEnquiry('${escHtmlJs(r.id)}')`, danger: true }] : [])
         ])}
       </td>
     </tr>`).join('');
@@ -13548,9 +13748,9 @@ async function openEnquiryDetail(id) {
         </div>
         <div class="space-y-1 max-h-40 overflow-y-auto"><h4 class="font-bold text-slate-800">Activity</h4>${timeline}</div>
         <div class="flex flex-wrap gap-2 justify-end pt-2 border-t border-slate-100">
-          ${canEdit ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white font-semibold" onclick="saveEnquiryFollowUp('${escHtml(e.id)}')">Save Follow-up</button>` : ''}
-          ${canConvert && e.status !== 'converted' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold" onclick="convertEnquiry('${escHtml(e.id)}')">Convert to Admission</button>` : ''}
-          ${canLose && e.status !== 'lost' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-slate-700 text-white font-semibold" onclick="loseEnquiry('${escHtml(e.id)}')">Mark Lost</button>` : ''}
+          ${canEdit ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white font-semibold" onclick="saveEnquiryFollowUp('${escHtmlJs(e.id)}')">Save Follow-up</button>` : ''}
+          ${canConvert && e.status !== 'converted' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold" onclick="convertEnquiry('${escHtmlJs(e.id)}')">Convert to Admission</button>` : ''}
+          ${canLose && e.status !== 'lost' ? `<button type="button" class="px-3 py-1.5 rounded-xl bg-slate-700 text-white font-semibold" onclick="loseEnquiry('${escHtmlJs(e.id)}')">Mark Lost</button>` : ''}
         </div>
       </div>`
   });
@@ -13730,8 +13930,8 @@ function openDashboardDetail(kind) {
     rowObjs = financials.filter(isVerified).map(f => ({
       cells: [
         f.studentName || '—', f.studentId || '—', f.branchId || '—', (f.date || '').slice(0, 10),
-        formatCurrency?.(f.origAmount || f.amount || 0) || (f.origAmount || f.amount || 0),
-        formatCurrency?.(f.finalPaid || f.amount || 0) || (f.finalPaid || f.amount || 0),
+        formatMoney(Number(f.origAmount ?? f.amount ?? 0)),
+        formatMoney(Number(f.finalPaid ?? f.amount ?? 0)),
         f.paymentMethod || '—', f.status || 'PAID'
       ],
       profileId: f.studentId,
@@ -13740,26 +13940,36 @@ function openDashboardDetail(kind) {
   } else if (kind === 'dues') {
     title = 'Pending Dues';
     headers = ['Member', 'ID', 'Branch', 'Due', 'Plan'];
-    rowObjs = students.filter(s => Number(s.dueAmount || 0) > 0).map(s => ({
-      cells: [s.name, s.studentId, s.branchId, formatCurrency?.(s.dueAmount) || s.dueAmount, s.membershipPlan || '—'],
-      profileId: s.id || s.studentId,
-      href: 'directory'
-    }));
+    rowObjs = students
+      .filter(s => String(s.accountStatus || 'active').toLowerCase() !== 'inactive')
+      .map(s => ({ s, st: getStudentFeeStatus(s) }))
+      .filter(x => x.st.key === 'due' && Number(x.st.dueAmount || 0) > 0)
+      .map(({ s, st }) => ({
+        cells: [s.name, s.studentId, s.branchId, formatMoney(Number(st.dueAmount || 0)), s.membershipPlan || '—'],
+        profileId: s.id || s.studentId,
+        href: 'directory'
+      }));
   } else if (kind === 'exams') {
     title = tTerm('exam', 'Assessments');
     headers = ['Candidate', 'Current', 'Target', 'Status'];
-    rowObjs = exams.filter(x => String(x.status || '') === 'pending').map(x => ({
+    rowObjs = exams.filter(x => String(x.status || '').toLowerCase() === 'pending').map(x => ({
       cells: [x.candidateName || x.studentId, x.currentBelt || '—', x.targetBelt || '—', x.status],
       profileId: x.studentId,
-      href: 'exams'
+      href: 'belt-exam'
     }));
   } else if (kind === 'expenses') {
     title = 'Expenses';
     headers = ['Date', 'Category', 'Vendor', 'Amount', 'Branch', 'Status'];
-    rowObjs = (appState.expenses || []).map(e => ({
-      cells: [(e.date || '').slice(0, 10), e.category, e.vendor || '—', formatCurrency?.(e.amount) || e.amount, e.branchId, e.approvalStatus || e.status],
-      href: 'financials'
+    const canOpenFin = isTabAllowedForRole('financials', appState.userRole);
+    const expenseRows = (appState.expenses || []).map(e => ({
+      cells: [(e.date || '').slice(0, 10), e.category || 'Expense', e.vendor || '—', formatMoney(Number(e.amount || 0)), e.branchId || '—', e.approvalStatus || e.status || '—'],
+      href: canOpenFin ? 'financials' : ''
     }));
+    const salaryRows = (appState.staffSalaries || []).map(s => ({
+      cells: [(s.paymentDate || s.month || '').slice(0, 10), 'Staff Salary', s.staffName || s.staffId || '—', formatMoney(Number(s.paidAmount ?? s.amount ?? 0)), s.branchId || '—', s.status || 'PAID'],
+      href: canOpenFin ? 'financials' : ''
+    }));
+    rowObjs = expenseRows.concat(salaryRows);
   } else if (kind === 'staff') {
     title = tTerm('staff_plural', 'Staff');
     headers = ['ID', 'Name', 'Role', 'Branch', 'Status'];
@@ -13792,7 +14002,7 @@ function openDashboardDetail(kind) {
             : (r.staffId
               ? `onclick="closeLightbox?.(); openStaffProfileModal('${escHtmlJs(String(r.staffId))}')"`
               : (r.href ? `onclick="closeLightbox?.(); switchTab('${escHtmlJs(r.href)}')"` : ''));
-          return `<tr class="hover:bg-slate-50 cursor-pointer" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
+          return `<tr class="${click ? 'hover:bg-slate-50 cursor-pointer' : ''}" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
         }).join('')
       : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No matching records</td></tr>`;
     if (meta) meta.textContent = `${total} record(s) · page ${p}/${pages} · click a row to open the profile`;
@@ -13830,10 +14040,6 @@ function applyTerminologyLabels() {
   document.querySelectorAll('.term-members-plural').forEach(el => { el.textContent = `Total ${tTerm('member_plural', 'Members')}`; });
   document.querySelectorAll('.term-attendance-label').forEach(el => { el.textContent = 'Attendance'; });
   document.querySelectorAll('.term-exam-label').forEach(el => { el.textContent = `${tTerm('exam', 'Exam')} Candidates`; });
-  const examEnabled = !!(appState.terminology?.exam_enabled) || isModuleEnabled('exams');
-  document.querySelectorAll('.module-exams-only').forEach(el => {
-    el.classList.toggle('hidden', !examEnabled);
-  });
   applyBusinessCategoryUi();
 }
 
@@ -13861,40 +14067,26 @@ function applyBusinessCategoryUi() {
     if (key && term[key]) el.setAttribute('placeholder', tpl.replace('{term}', term[key]));
   });
 
-  // Belt / assessment console
-  document.querySelectorAll('.module-exams-only, [data-module="exams"]').forEach(el => {
-    el.classList.toggle('hidden', !examEnabled);
-  });
-  const beltNav = document.getElementById('nav-belt-exams-link') || document.querySelector('[data-tab="belt-exams"], [data-tab="exams"]');
-  if (beltNav) beltNav.classList.toggle('hidden', !examEnabled);
-  const beltCfg = document.getElementById('admin-sec-fees') || document.getElementById('be-cfg-enabled');
-  // Admission naming
+  // Admission / assessment naming
   document.querySelectorAll('.term-admission-label').forEach(el => { el.textContent = admission; });
   document.querySelectorAll('.term-exam-name').forEach(el => { el.textContent = exam; });
   document.querySelectorAll('.term-branch-label').forEach(el => { el.textContent = branch; });
 
-  // Hide CRM when module disabled
-  const crmOn = !modules.length || modules.includes('enquiries') || isModuleEnabled('enquiries');
-  document.getElementById('view-enquiries')?.classList.toggle('module-disabled', !crmOn);
-
-  // Module visibility from business category enabledModules
+  // Module visibility from business category enabledModules. Uses a dedicated class so
+  // toggling a module never fights role-based `.hidden` visibility or leaves stale state.
   const moduleNavMap = {
-    exams: ['[data-tab="belt-exams"]', '[data-tab="exams"]', '.module-exams-only'],
-    admissions: ['[data-tab="approvals"]', '.module-admissions-only'],
-    enquiries: ['[data-tab="enquiries"]', '#nav-enquiries-link'],
-    schedules: ['[data-tab="schedule"]', '[data-tab="schedules"]'],
+    exams: ['[data-tab="belt-exam"]', '#nav-belt-exam-link', '.module-exams-only', '[data-module="exams"]'],
+    admissions: ['[data-tab="admin-settings"][data-admin-sec="approvals"]', '#nav-admin-approvals-link', '.module-admissions-only'],
+    enquiries: ['[data-tab="enquiries"]', '#nav-enquiries-link', '#nav-admin-enquiries-link', '#view-enquiries'],
+    schedules: ['[data-tab="schedule"]', '#nav-classes-link', '#view-schedule'],
     expenses: ['[data-tab="expenses"]'],
     payroll: ['[data-tab="payroll"]'],
     idcards: ['[data-idcard-action]']
   };
   Object.entries(moduleNavMap).forEach(([mod, sels]) => {
-    const on = !modules.length || modules.includes(mod) || isModuleEnabled(mod);
-    if (mod === 'exams') {
-      if (!examEnabled || !on) sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.add('hidden')));
-      return;
-    }
-    // A disabled module hides its entry points; enabling one never overrides role permissions.
-    if (!on) sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.add('hidden')));
+    let on = !modules.length || modules.includes(mod) || isModuleEnabled(mod);
+    if (mod === 'exams') on = on && examEnabled;
+    sels.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.toggle('module-hide', !on)));
   });
 
   // Dynamic placeholders for admission / exam / CRM

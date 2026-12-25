@@ -172,6 +172,8 @@ function runDatabaseMigrations(PDO $pdo) {
         ['users', 'linkedStudentId', 'VARCHAR(50) NULL'],
         ['users', 'approvalStatus', 'VARCHAR(30) DEFAULT \'approved\''],
         ['users', 'signupSource', 'VARCHAR(30) NULL'],
+        ['users', 'oauthIssuer', 'VARCHAR(255) NULL'],
+        ['users', 'oauthSubject', 'VARCHAR(255) NULL'],
         ['users', 'approvedBy', 'VARCHAR(100) NULL'],
         ['users', 'approvedAt', 'VARCHAR(100) NULL'],
         ['users', 'rejectedBy', 'VARCHAR(100) NULL'],

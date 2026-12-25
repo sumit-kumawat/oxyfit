@@ -56,7 +56,7 @@ $jsonPlans = json_encode(['baseMonthly' => $pricing['baseMonthly'] ?? 0, 'plans'
         <thead><tr><th>Billing cycle</th><th>Price</th><th>Per month</th><th>You save</th></tr></thead>
         <tbody>
 <?php foreach ($plans as $p): ?>
-          <tr data-plan-row="<?= oxyE($p['id']) ?>" style="cursor:pointer"<?= $popular && $p['id'] === $popular['id'] ? ' class="is-current"' : '' ?>>
+          <tr data-plan-row="<?= oxyE($p['id']) ?>" tabindex="0" role="button" style="cursor:pointer"<?= $popular && $p['id'] === $popular['id'] ? ' class="is-current"' : '' ?>>
             <td><strong><?= oxyE($p['name']) ?></strong></td>
             <td class="num"><?= oxyE(oxyMoney($p['price'])) ?></td>
             <td><?= oxyE(oxyMoney($p['perMonth'])) ?></td>

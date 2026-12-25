@@ -234,10 +234,6 @@ function getBusinessCategoryCatalog() {
     return $catalog;
 }
 
-function getBusinessCategoryIds() {
-    return array_keys(getBusinessCategoryCatalog());
-}
-
 function normalizeBusinessCategoryId($categoryId) {
     $id = strtolower(trim((string)$categoryId));
     $catalog = getBusinessCategoryCatalog();
@@ -301,7 +297,8 @@ function resolveInstitutionTerminology(?array $institution = null, ?array $confi
     if (!empty($config['terminology']) && is_array($config['terminology'])) {
         $fromCfg = $config['terminology'];
     } elseif (!empty($config['terminologyJson'])) {
-        $decoded = json_decode((string)$config['terminologyJson'], true);
+        $rawTerm = $config['terminologyJson'];
+        $decoded = is_array($rawTerm) ? $rawTerm : json_decode((string)$rawTerm, true);
         if (is_array($decoded)) $fromCfg = $decoded;
     }
     return mergeTerminology(mergeTerminology($base, $fromInst), $fromCfg);
@@ -329,25 +326,6 @@ function resolveInstitutionEnabledModules(?array $institution = null, ?array $co
         if ($m !== '') $clean[] = $m;
     }
     return array_values(array_unique($clean));
-}
-
-function isModuleEnabledForInstitution($module, ?array $institution = null, ?array $config = null) {
-    $module = strtolower(trim((string)$module));
-    // Legacy aliases used across the codebase
-    $aliases = [
-        'students' => 'members',
-        'directory' => 'members',
-        'belt_exams' => 'exams',
-        'exams' => 'exams',
-        'kiosk' => 'attendance',
-        'staff' => 'staff',
-        'whatsapp' => 'communications',
-        'crm' => 'enquiries',
-        'leads' => 'enquiries'
-    ];
-    $normalized = $aliases[$module] ?? $module;
-    $enabled = resolveInstitutionEnabledModules($institution, $config);
-    return in_array($normalized, $enabled, true) || in_array($module, $enabled, true);
 }
 
 function applyBusinessCategoryToInstitution(PDO $pdo, $institutionId, $categoryId, array $overrides = []) {
@@ -446,4 +424,67 @@ function oxyfitDefaultMemberLevel(?PDO $db = null, $institutionId = 'inst_defaul
     }
     $options = getDefaultTerminologyForCategory($category)['level_options'] ?? [];
     return $cache[$instId] = (string)($options[0] ?? 'Beginner');
+}
+
+/**
+ * Allowed member levels / belts for a tenant (category defaults + custom terminology).
+ * Martial arts includes the extended Kyu/Dan grade list accepted by the public exam portal.
+ */
+function oxyfitInstitutionLevelOptions(?PDO $db = null, $institutionId = 'inst_default', $categoryId = null) {
+    $instId = (string)($institutionId ?: 'inst_default');
+    $institution = [];
+    $category = '';
+    if ($db) {
+        try {
+            $stmt = $db->prepare("SELECT * FROM institutions WHERE id = ? LIMIT 1");
+            $stmt->execute([$instId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                $institution = $row;
+                $category = (string)($row['businessCategory'] ?? '');
+            }
+            if ($category === '') {
+                $cfg = $db->prepare("SELECT `value` FROM config WHERE `key` = 'businessCategory' LIMIT 1");
+                $cfg->execute();
+                $category = (string)($cfg->fetchColumn() ?: '');
+            }
+        } catch (Throwable $e) {}
+    }
+    if ($categoryId !== null && trim((string)$categoryId) !== '') {
+        $category = (string)$categoryId;
+    }
+    $categoryNorm = normalizeBusinessCategoryId($category);
+    $term = resolveInstitutionTerminology($institution ?: null, null);
+    $rawOptions = $term['level_options'] ?? [];
+    if (!is_array($rawOptions)) $rawOptions = [];
+    $options = [];
+    foreach ($rawOptions as $opt) {
+        if (!is_string($opt)) continue;
+        $opt = trim($opt);
+        if ($opt !== '') $options[] = $opt;
+    }
+    $options = array_values(array_unique($options));
+    if (empty($options)) {
+        $options = getDefaultTerminologyForCategory($categoryNorm)['level_options'] ?? [];
+    }
+    if ($categoryNorm === 'martial_arts') {
+        $extended = ['White Belt', 'Yellow Belt', 'Orange Belt', 'Green Belt', 'Blue Belt', 'Purple Belt', 'Brown Belt', 'Brown Belt 3rd Kyu', 'Brown Belt 2nd Kyu', 'Brown Belt 1st Kyu', 'Black Belt', 'Black Belt 1st Dan', 'Black Belt 2nd Dan'];
+        foreach ($extended as $b) {
+            if (!in_array($b, $options, true)) $options[] = $b;
+        }
+    }
+    return $options;
+}
+
+/**
+ * Canonicalize a level/belt string against the tenant's allowed list (case-insensitive).
+ * Returns the canonical stored label, or null when it is not allowed.
+ */
+function oxyfitCanonicalMemberLevel(?PDO $db, $institutionId, $value) {
+    $needle = trim((string)$value);
+    if ($needle === '') return null;
+    foreach (oxyfitInstitutionLevelOptions($db, $institutionId) as $level) {
+        if (strcasecmp($level, $needle) === 0) return $level;
+    }
+    return null;
 }

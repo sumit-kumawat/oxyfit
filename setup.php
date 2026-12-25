@@ -96,11 +96,8 @@ function setup_is_root_session_installed() {
     $db = null;
     if (is_readable($cfgFile)) {
         try {
-            $cfg = @include $cfgFile;
-            if (is_array($cfg)) {
-                require_once __DIR__ . '/includes/db.php';
-                $db = getDB(true);
-            }
+            require_once __DIR__ . '/includes/db.php';
+            $db = getDB(true);
         } catch (Throwable $e) {
             $db = null;
         }
@@ -261,6 +258,18 @@ if (isset($_GET['action']) && $_GET['action'] === 'download_backup') {
 if (isset($_GET['action']) && $_GET['action'] === 'fix_perms') {
     setup_require_root_or_deny();
     header('Content-Type: application/json');
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'error' => 'POST required.']);
+        exit;
+    }
+    $permCsrf = (string)($_POST['csrf_token'] ?? '');
+    $permSess = (string)($_SESSION['setup_csrf_token'] ?? '');
+    if ($permSess === '' || !hash_equals($permSess, $permCsrf)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Security token mismatch. Please refresh and try again.']);
+        exit;
+    }
     $dirs = [__DIR__ . '/config', __DIR__ . '/uploads', __DIR__ . '/backups'];
     foreach ($dirs as $d) {
         if (!is_dir($d)) {
@@ -288,7 +297,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'test_db') {
     $dbPort = trim($_POST['db_port'] ?? '') ?: '3306';
     $dbName = trim($_POST['db_name'] ?? '');
     $dbUser = trim($_POST['db_user'] ?? '');
-    $dbPass = trim($_POST['db_pass'] ?? '');
+    $dbPass = (string)($_POST['db_pass'] ?? '');
     $sqliteFile = setup_resolve_sqlite_path($_POST['sqlite_file'] ?? '');
 
     if ($dbDriver === 'sqlite') {
@@ -738,15 +747,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (@file_put_contents($configFile, $configContent) === false) {
                 throw new Exception("Database initialized, but unable to write config/database.php. Check /config directory permissions.");
             }
-            @file_put_contents($lockFile, "INSTALLED_ON=" . date('c'));
+            if (@file_put_contents($lockFile, "INSTALLED_ON=" . date('c')) === false) {
+                throw new Exception("Database initialized, but unable to write config/installed.lock. Check /config directory permissions before launching.");
+            }
 
-            $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') ? "https" : "http";
+            $scheme = function_exists('oxyfit_is_https') && oxyfit_is_https() ? 'https' : 'http';
             $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+            $siteBase = function_exists('oxyfit_site_url') ? rtrim((string)oxyfit_site_url(), '/') : "{$scheme}://{$host}";
             $cronCliPath = realpath(__DIR__ . '/api/cron.php') ?: (__DIR__ . '/api/cron.php');
 
             $installSummary = [
                 'installedAt' => date('c'),
-                'appUrl' => "{$scheme}://{$host}",
+                'appUrl' => $siteBase,
                 'database' => [
                     'driver' => $dbDriver,
                     'host' => $dbHost,
@@ -807,7 +819,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'phpBinary' => PHP_BINARY ?: 'php',
                 'scriptPath' => $cronCliPath,
                 'command' => escapeshellarg(PHP_BINARY ?: 'php') . ' ' . escapeshellarg($cronCliPath),
-                'url' => "{$scheme}://{$host}/api/cron.php",
+                'url' => $siteBase . '/api/cron.php',
                 'secret' => $cronSecret
             ];
 
@@ -995,7 +1007,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
         </div>
         <script>
-          const __OxyFit_SETUP_CSRF = <?= json_encode($csrfToken, JSON_UNESCAPED_SLASHES) ?>;
           async function downloadInstallBackup(ext) {
             const format = ext === 'json' ? 'json' : 'txt';
             try {
@@ -1344,6 +1355,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   </footer>
 
   <script>
+    const __OxyFit_SETUP_CSRF = <?= json_encode($csrfToken, JSON_UNESCAPED_SLASHES) ?>;
+    function escSetupHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
     let currentStep = 0;
     let prerequisitesOk = <?= $allRequirementsPassed ? 'true' : 'false' ?>;
     let isDbTestedAndVerified = false;
@@ -1423,7 +1440,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     async function attemptFixPermissions() {
       try {
-        const res = await fetch('setup?action=fix_perms');
+        const body = new URLSearchParams();
+        body.set('csrf_token', __OxyFit_SETUP_CSRF);
+        const res = await fetch('setup?action=fix_perms', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString()
+        });
         const data = await res.json();
         prerequisitesOk = Boolean(data.success);
         const list = document.getElementById('requirements-list');
@@ -1432,9 +1456,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="flex items-center justify-between p-3 rounded-[12px] border ${r.pass ? 'bg-emerald-50/50 border-emerald-200' : 'bg-red-50/60 border-red-200'}">
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined text-base ${r.pass ? 'text-emerald-600' : 'text-red-600'}">${r.pass ? 'check_circle' : 'cancel'}</span>
-                <span class="text-xs font-semibold text-slate-800">${r.name}</span>
+                <span class="text-xs font-semibold text-slate-800">${escSetupHtml(r.name)}</span>
               </div>
-              <span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-[12px] ${r.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">${r.current}</span>
+              <span class="text-xs font-mono font-semibold px-2.5 py-1 rounded-[12px] ${r.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">${escSetupHtml(r.current)}</span>
             </div>
           `).join('');
         }
@@ -1569,7 +1593,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           isDbTestedAndVerified = true;
           updateStepUI();
           status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200';
-          status.innerHTML = `<span class="material-symbols-outlined text-emerald-600 text-base">check_circle</span><span>${data.message}</span>`;
+          status.innerHTML = `<span class="material-symbols-outlined text-emerald-600 text-base">check_circle</span><span>${escSetupHtml(data.message)}</span>`;
 
           if (data.existingTables && data.existingTables > 0) {
             const missT = (data.missingTables || []).length;
@@ -1578,7 +1602,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               ? `Detected <strong>${missT}</strong> missing table(s) and <strong>${missC}</strong> missing column(s) needed by this codebase.`
               : `All required codebase tables and columns are already present.`;
             optionsContainer.innerHTML = `
-              <div class="font-bold text-amber-950">Existing Database Detected (${data.existingTables} tables in '${data.dbName}')</div>
+              <div class="font-bold text-amber-950">Existing Database Detected (${Number(data.existingTables) || 0} tables in '${escSetupHtml(data.dbName)}')</div>
               <div class="text-amber-800">${diffTxt} Select how to proceed:</div>
               <label class="flex items-start gap-2.5 p-2.5 bg-white rounded-[12px] border border-amber-300 cursor-pointer">
                 <input type="radio" name="db_mode" value="sync" checked class="mt-0.5 text-red-600" />
@@ -1586,7 +1610,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </label>
               <label class="flex items-start gap-2.5 p-2.5 bg-white rounded-[12px] border border-red-200 cursor-pointer">
                 <input type="radio" name="db_mode" value="fresh" class="mt-0.5 text-red-600" />
-                <div><strong class="text-red-700">Fresh Setup (Clear All Existing Tables)</strong><span class="block text-[11px] text-slate-600">Drop older tables in '${data.dbName}' and build a completely clean database from scratch.</span></div>
+                <div><strong class="text-red-700">Fresh Setup (Clear All Existing Tables)</strong><span class="block text-[11px] text-slate-600">Drop older tables in '${escSetupHtml(data.dbName)}' and build a completely clean database from scratch.</span></div>
               </label>
             `;
             optionsContainer.classList.remove('hidden');
@@ -1596,14 +1620,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           isDbTestedAndVerified = false;
           updateStepUI();
           status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-red-50 text-red-700 border border-red-200';
-          status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">cancel</span><span>${data.error || 'Connection Failed'}</span>`;
+          status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">cancel</span><span>${escSetupHtml(data.error || 'Connection Failed')}</span>`;
           return false;
         }
       } catch (err) {
         isDbTestedAndVerified = false;
         updateStepUI();
         status.className = 'p-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-2 bg-red-50 text-red-700 border border-red-200';
-        status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">error</span><span>Request failed: ${err.message}</span>`;
+        status.innerHTML = `<span class="material-symbols-outlined text-red-600 text-base">error</span><span>Request failed: ${escSetupHtml(err && err.message ? err.message : 'Network error')}</span>`;
         return false;
       }
     }

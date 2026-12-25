@@ -244,6 +244,8 @@ function dispatchAutomatedEmail(array $opts) {
     $rawBody = $opts['contentHtml'] ?? $opts['customBody'] ?? '';
     if ($rawBody !== '' && strip_tags($rawBody) === $rawBody) {
         $rawBody = nl2br(htmlspecialchars($rawBody));
+    } elseif ($rawBody !== '') {
+        $rawBody = function_exists('sanitizeRichEmailHtml') ? sanitizeRichEmailHtml($rawBody) : strip_tags($rawBody);
     }
     $triggeredBy = $opts['triggeredBy'] ?? 'System';
     $profileId = $opts['profileId'] ?? null;

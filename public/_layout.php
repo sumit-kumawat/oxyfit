@@ -10,12 +10,22 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
     exit;
 }
 
-const OXY_PUBLIC_EMAIL = 'oxyfit@conzex.com';
-const OXY_PUBLIC_URL = 'https://oxyfit.conzex.com';
-const OXY_PUBLIC_PHONE = '+91 80070 60308';
-const OXY_PUBLIC_PHONE_E164 = '+918007060308';
-const OXY_PUBLIC_WHATSAPP = 'https://wa.me/918007060308';
-const OXY_LOGIN_URL = 'https://oxyfit-demo.conzex.com/';
+function oxyPublicEnvUrl(string $key, string $fallback): string {
+    $val = getenv($key);
+    if ($val !== false && trim((string)$val) !== '') {
+        $candidate = trim((string)$val);
+        if (preg_match('#^https?://[^\s]+$#i', $candidate)) {
+            return rtrim($candidate, '/');
+        }
+    }
+    return rtrim($fallback, '/');
+}
+define('OXY_PUBLIC_EMAIL', getenv('OXYFIT_PUBLIC_EMAIL') ?: 'oxyfit@conzex.com');
+define('OXY_PUBLIC_URL', oxyPublicEnvUrl('OXYFIT_PUBLIC_SITE_URL', 'https://oxyfit.conzex.com'));
+define('OXY_PUBLIC_PHONE', '+91 80070 60308');
+define('OXY_PUBLIC_PHONE_E164', '+918007060308');
+define('OXY_PUBLIC_WHATSAPP', 'https://wa.me/918007060308');
+define('OXY_LOGIN_URL', oxyPublicEnvUrl('OXYFIT_LOGIN_URL', 'https://oxyfit-demo.conzex.com') . '/');
 
 /**
  * Where the contact and demo forms send enquiries. Inside the app this is the app's own API;

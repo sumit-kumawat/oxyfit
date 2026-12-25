@@ -24,5 +24,5 @@ Step-by-step guides with screenshots for every role are in [docs/](docs/README.m
 ## Tests
 
 ```bash
-php tests/run_tests.php && php tests/test_fitness_platform.php && php tests/test_security_policy.php
+php tests/run_tests.php && php tests/test_fitness_platform.php && php tests/test_security_policy.php && php tests/test_hardening_regressions.php
 ```

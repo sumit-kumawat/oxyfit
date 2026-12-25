@@ -2344,9 +2344,9 @@ assertTrue(
     $rApprovedOverview['code'] === 200 &&
     ($rApprovedOverview['json']['profile']['approvalStatus'] ?? '') === 'approved' &&
     ($rApprovedOverview['json']['profile']['isPendingApproval'] ?? true) === false &&
-    $rApprovedPay['code'] === 200 &&
-    ($rApprovedPay['json']['status'] ?? '') === 'pending',
-    'Manager approves pending member with actor/timestamp history; approved member regains restricted portal access'
+    $rApprovedPay['code'] === 403 &&
+    ($rApprovedPay['json']['error'] ?? '') !== '',
+    'Manager approves pending member with actor/timestamp history; approved member regains portal access but unlinked accounts cannot initiate payments'
 );
 // Reject flow requires reason, blocks portal, and records history with rejecting user
 $signupCodeReject = $mkSignupMarker('reject.' . $uSuffix . '@gmail.test', 'Rejected Member');

@@ -688,7 +688,7 @@ function handleGoogleAuthRoutes(string $path, string $method): void {
             if (!$claims) {
                 throw new RuntimeException('invalid_id_token');
             }
-            $resolved = oidcResolveOrProvisionUser($db, $claims);
+            $resolved = oidcResolveOrProvisionUser($db, $claims, (string)$provider['issuer']);
             if (empty($resolved['success'])) {
                 throw new RuntimeException($resolved['error'] ?? 'user_resolve_failed');
             }

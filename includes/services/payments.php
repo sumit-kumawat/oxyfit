@@ -218,11 +218,19 @@ function billdeskVerifyTransactionStatus(string $orderId, array $config) {
         'NA' => 'failed'
     ];
     $status = $statusMap[$authStatus] ?? 'failed';
+    $amount = null;
+    foreach (['amount', 'transaction_amount', 'txn_amount', 'amount_paid'] as $ak) {
+        if (isset($res[$ak]) && is_numeric($res[$ak]) && (float)$res[$ak] > 0) {
+            $amount = (float)$res[$ak];
+            break;
+        }
+    }
     return [
         'status' => $status,
         'authStatus' => $authStatus,
         'transactionId' => $txnId,
         'description' => $desc,
+        'amount' => $amount,
         'raw' => $res
     ];
 }
@@ -773,12 +781,6 @@ function oxyfitGetPaymentOrder(PDO $db, string $orderId): ?array {
     return $stmt->fetch() ?: null;
 }
 
-function oxyfitFindPaymentOrderByReference(PDO $db, string $referenceKey): ?array {
-    $stmt = $db->prepare("SELECT * FROM payment_orders WHERE referenceKey = ? ORDER BY createdAt DESC LIMIT 1");
-    $stmt->execute([$referenceKey]);
-    return $stmt->fetch() ?: null;
-}
-
 function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?array $actor = null): array {
     if (($order['status'] ?? '') === 'paid') {
         return [
@@ -792,9 +794,12 @@ function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?arr
         throw new RuntimeException('Payment order is no longer pending (status: ' . ($order['status'] ?? 'unknown') . ').');
     }
 
-    // Verify gateway-confirmed amount & currency against the stored order when supplied.
+    // Verify gateway-confirmed amount & currency against the stored order.
     $expectedPaid = (float)($order['finalPaid'] ?? 0);
     if ($expectedPaid <= 0) { $expectedPaid = (float)($order['orderAmount'] ?? 0); }
+    if ($expectedPaid <= 0) {
+        throw new RuntimeException('Payment order has no payable amount.');
+    }
     // Gateways report amounts either in major units (rupees) or minor units (paise/cents).
     // Prefer amountMinor when supplied and normalize to major units before comparing.
     $verifiedMinor = $verified['amountMinor'] ?? null;
@@ -803,10 +808,14 @@ function oxyfitCompletePaymentOrder(PDO $db, array $order, array $verified, ?arr
     } else {
         $verifiedAmount = $verified['amount'] ?? null;
     }
-    if ($verifiedAmount !== null && $verifiedAmount !== '' && (float)$verifiedAmount > 0 && $expectedPaid > 0) {
-        if (abs((float)$verifiedAmount - $expectedPaid) > 0.01) {
-            throw new RuntimeException('Gateway-confirmed amount does not match the payment order.');
-        }
+    $provider = strtolower((string)($order['provider'] ?? ''));
+    $amountProvided = ($verifiedAmount !== null && $verifiedAmount !== '' && is_numeric($verifiedAmount) && (float)$verifiedAmount > 0);
+    // BillDesk's status/JWS payloads may omit amount; all other gateway integrations must confirm it.
+    if (!$amountProvided && $provider !== 'billdesk') {
+        throw new RuntimeException('Gateway confirmation did not include a verified payment amount.');
+    }
+    if ($amountProvided && abs((float)$verifiedAmount - $expectedPaid) > 0.01) {
+        throw new RuntimeException('Gateway-confirmed amount does not match the payment order.');
     }
     $expectedCurrency = strtoupper((string)($order['currency'] ?? 'INR'));
     $verifiedCurrency = strtoupper((string)($verified['currency'] ?? ''));
@@ -911,10 +920,3 @@ function oxyfitFailPaymentOrder(PDO $db, array $order, string $reason = '', stri
     return ['orderId' => $order['id'], 'status' => $finalStatus];
 }
 
-function oxyfitExpirePaymentOrder(PDO $db, string $orderId): array {
-    $order = oxyfitGetPaymentOrder($db, $orderId);
-    if (!$order) {
-        return ['orderId' => $orderId, 'status' => 'not_found'];
-    }
-    return oxyfitFailPaymentOrder($db, $order, 'Payment order expired.', 'expired');
-}

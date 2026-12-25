@@ -39,7 +39,7 @@ When a member pays in person, staff use **Record Payment** instead. See the [Rec
 
 ## Online payment gateways
 
-Card and online gateways such as Razorpay, Stripe or Cashfree are connected by your platform provider. Gateway payments are confirmed by the gateway's own server notification, not by the page the member returns to. OxyFit never stores card numbers or CVVs.
+Card and online gateways such as Razorpay, Stripe or Cashfree are connected by your platform provider. Gateway payments are confirmed by the gateway's own server notification and authoritative API verification (order ID, amount and currency must match the payment order), not by the page the member returns to. A redirect or signature alone never marks a payment paid. OxyFit never stores card numbers or CVVs.
 
 ## Partial payments
 

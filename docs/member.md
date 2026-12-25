@@ -2,7 +2,7 @@
 
 The member portal is where you see your membership, pay fees, check your attendance and the class timetable, and ask the front desk for help.
 
-Your login is created by your gym or studio. If you don't have one yet, ask at reception. The first time you sign in you may be asked to choose a new password. See [Getting started](getting-started.md).
+Your login is created by your gym or studio. If you don't have one yet, ask at reception. Your portal account must be linked to your member record by staff (Member Directory); if it is not linked yet, you can still sign in and view your account, but online payment is blocked until staff link your profile. The first time you sign in you may be asked to choose a new password. See [Getting started](getting-started.md).
 
 ## 1. My Profile
 

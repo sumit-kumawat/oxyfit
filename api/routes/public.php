@@ -99,6 +99,9 @@ function handlePublicRoutes($path, $method) {
 
     // 2. Public CAPTCHA Challenge
     if ($path === '/public/captcha' && $method === 'GET') {
+        if (!checkRateLimit('public_captcha:' . getClientIp(), 60, 300)) {
+            jsonError('Too many security check requests. Please wait a moment and try again.', 429);
+        }
         jsonResponse(generateCaptcha());
     }
 
@@ -503,27 +506,21 @@ function handlePublicRoutes($path, $method) {
         }
 
         // Validate photo & documents
-        $avatarCheck = validateUploadedFileData($body['avatar'] ?? '', 5242880, ['image/jpeg', 'image/png', 'image/webp']);
+        $avatarRaw = trim((string)($body['avatar'] ?? ''));
+        // The portal's default placeholder path is not an uploaded file; store empty to use the default avatar.
+        if ($avatarRaw === '' || $avatarRaw === 'assets/user.jpg' || $avatarRaw === 'assets/avatar-placeholder.png') {
+            $avatarRaw = '';
+        }
+        $avatarCheck = validateUploadedFileData($avatarRaw, 5242880, ['image/jpeg', 'image/png', 'image/webp']);
         if (!$avatarCheck['valid']) {
             jsonError('Photo error: ' . $avatarCheck['error']);
         }
-        $docs = [];
-        $rawDocs = is_array($body['documents'] ?? null) ? $body['documents'] : [];
-        foreach ($rawDocs as $idx => $doc) {
-            if ($idx >= 5) break;
-            if (!is_array($doc)) continue;
-            $docCheck = validateUploadedFileData($doc['data'] ?? '', 5242880);
-            if (!$docCheck['valid']) {
-                jsonError('Document error: ' . $docCheck['error']);
-            }
-            $docs[] = [
-                'id' => oxyfitSafeText($doc['id'] ?? generateUuid('doc'), 64),
-                'name' => mb_substr(preg_replace('/[^A-Za-z0-9._ -]/', '', (string)($doc['name'] ?? ("Document_" . ($idx + 1)))), 0, 120),
-                'size' => (int)($doc['size'] ?? ($docCheck['size'] ?? 0)),
-                'type' => $docCheck['mime'] ?? 'application/octet-stream',
-                'data' => $docCheck['data']
-            ];
+        $avatarClean = (string)($avatarCheck['data'] ?? '');
+        $docNorm = oxyfitNormalizeDocumentList($body['documents'] ?? [], 5);
+        if (empty($docNorm['ok'])) {
+            jsonError($docNorm['error'] ?? 'Invalid document upload.');
         }
+        $docs = $docNorm['documents'] ?? [];
 
         $admissionDate = oxyfitResolveAdmissionDate($body['admissionDate'] ?? $body['joinDate'] ?? '', true);
         if ($admissionDate === null) jsonError('Admission date must be a valid date (YYYY-MM-DD).', 400);
@@ -542,7 +539,7 @@ function handlePublicRoutes($path, $method) {
 
         try {
         $defaultLevel = oxyfitDefaultMemberLevel($db, $institutionId);
-        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $admissionDate, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarCheck, $docs, $now, $defaultLevel) {
+        dbRunInTransaction(function (PDO $tx) use ($formId, $appId, $institutionId, $fullName, $firstName, $middleName, $lastName, $email, $phone, $branchId, $gender, $dob, $bloodGroup, $membershipPlan, $admissionDate, $medicalNotes, $parentName, $address, $city, $state, $pincode, $govIdType, $govIdNumber, $avatarClean, $docs, $now, $defaultLevel) {
             if ($formId) {
                 // Atomic quota enforcement: only increment while under the max limit.
                 $inc = $tx->prepare("UPDATE application_forms SET submissionCount = submissionCount + 1 WHERE id = ? AND (COALESCE(maxSubmissions, 0) = 0 OR submissionCount < maxSubmissions)");
@@ -581,7 +578,7 @@ function handlePublicRoutes($path, $method) {
                 $pincode,
                 $govIdType,
                 $govIdNumber,
-                $avatarCheck['data'],
+                $avatarClean,
                 json_encode($docs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $now,
                 $now
@@ -654,9 +651,11 @@ function handlePublicRoutes($path, $method) {
             jsonError('Student record not found for Student ID provided.', 404);
         }
 
-        $allowedBelts = ['White Belt', 'Yellow Belt', 'Orange Belt', 'Green Belt', 'Blue Belt', 'Purple Belt', 'Brown Belt 3rd Kyu', 'Brown Belt 2nd Kyu', 'Brown Belt 1st Kyu', 'Black Belt 1st Dan', 'Black Belt 2nd Dan'];
-        $targetBelt = oxyfitSafeText($body['targetBelt'] ?? 'Yellow Belt', 60) ?: 'Yellow Belt';
-        if (!in_array($targetBelt, $allowedBelts, true)) {
+        $allowedBelts = oxyfitInstitutionLevelOptions($db, $instId);
+        $defaultTarget = $allowedBelts[1] ?? ($allowedBelts[0] ?? 'Yellow Belt');
+        $targetRaw = oxyfitSafeText($body['targetBelt'] ?? $defaultTarget, 60) ?: $defaultTarget;
+        $targetBelt = oxyfitCanonicalMemberLevel($db, $instId, $targetRaw);
+        if ($targetBelt === null) {
             jsonError('Please select a valid target belt.', 400);
         }
         $allowedInstructorRec = ['Recommended by Chief Instructor', 'Pre-qualified via Mat Attendance', 'Self Application for Open Examination', 'Recommended'];
@@ -957,17 +956,35 @@ function handlePublicRoutes($path, $method) {
         $generic = ['success' => true, 'message' => 'If an account with that information exists and has a valid email on file, a password reset link has been sent.'];
 
         if (!filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
-            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1");
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(username) = LOWER(?)");
             $stmt->execute([$identifier]);
         } else {
-            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1");
+            $stmt = $db->prepare("SELECT id, institutionId, branchId, username, name, email, role FROM users WHERE LOWER(email) = LOWER(?)");
             $stmt->execute([$identifier]);
         }
-        $target = $stmt->fetch();
+        $matches = $stmt->fetchAll();
+        // Ambiguous identifiers (same email across tenants) must not guess an account:
+        // prefer a unique match within the host-resolved tenant, otherwise stay generic.
+        if (count($matches) > 1) {
+            $hostInstId = resolveInstitutionIdByHost($db, 'inst_default');
+            $scoped = array_values(array_filter($matches, static function ($m) use ($hostInstId) {
+                return (string)($m['institutionId'] ?? 'inst_default') === (string)$hostInstId;
+            }));
+            if (count($scoped) === 1) {
+                $matches = $scoped;
+            }
+        }
+        if (count($matches) !== 1) {
+            jsonResponse($generic);
+        }
+        $target = $matches[0];
         if (!$target || isPlaceholderEmail($target['email'] ?? '')) {
             jsonResponse($generic);
         }
 
+        $targetInstId = (string)($target['institutionId'] ?? 'inst_default');
+        $targetBranchId = trim((string)($target['branchId'] ?? ''));
+        if ($targetBranchId === '') $targetBranchId = oxyfitResolveDefaultBranchId($db, $targetInstId);
         $reset = createPasswordResetToken($db, $target, 'self_service', 3600);
         $siteUrl = function_exists('oxyfit_site_url') ? rtrim(oxyfit_site_url(), '/') : '';
         $resetUrl = $siteUrl . '/?reset_token=' . urlencode($reset['token']);
@@ -980,8 +997,8 @@ function handlePublicRoutes($path, $method) {
             . "<p>This link expires in 1 hour and can be used only once. If you did not request this, you can safely ignore this email.</p>";
         try {
             dispatchAutomatedEmail([
-                'institutionId' => $target['institutionId'] ?? 'inst_default',
-                'branchId' => $target['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId),
+                'institutionId' => $targetInstId,
+                'branchId' => $targetBranchId,
                 'category' => 'password_reset',
                 'targetEmail' => $target['email'],
                 'targetName' => $target['name'] ?? $target['username'],
@@ -994,7 +1011,7 @@ function handlePublicRoutes($path, $method) {
         } catch (Throwable $me) {
             error_log('[Password Reset Email] ' . $me->getMessage());
         }
-        logAudit('auth', 'password_reset_requested', 'user', $target['id'], "Password reset link requested for @{$target['username']}.", [], null, $target['institutionId'] ?? 'inst_default', $target['branchId'] ?? null);
+        logAudit('auth', 'password_reset_requested', 'user', $target['id'], "Password reset link requested for @{$target['username']}.", [], null, $targetInstId, $targetBranchId);
         jsonResponse($generic);
     }
 
@@ -1201,10 +1218,17 @@ function handlePublicRoutes($path, $method) {
                 $txnId = is_array($payEntity) ? (string)($payEntity['id'] ?? '') : '';
                 if (in_array($event, ['payment.captured', 'order.paid'], true)) {
                     $action = 'complete';
+                    $amountMinor = is_array($payEntity) ? (int)($payEntity['amount'] ?? 0) : 0;
+                    if ($amountMinor <= 0 && is_array($orderEntity)) {
+                        $amountMinor = (int)($orderEntity['amount_paid'] ?? ($orderEntity['amount'] ?? 0));
+                    }
+                    $verifiedAmountCurrency = is_array($payEntity)
+                        ? (string)($payEntity['currency'] ?? '')
+                        : (is_array($orderEntity) ? (string)($orderEntity['currency'] ?? '') : '');
                     $verified = [
                         'transactionId' => $txnId !== '' ? $txnId : $providerOrderId,
-                        'amountMinor' => is_array($payEntity) ? (int)($payEntity['amount'] ?? 0) : 0,
-                        'currency' => is_array($payEntity) ? (string)($payEntity['currency'] ?? 'INR') : '',
+                        'amountMinor' => $amountMinor,
+                        'currency' => $verifiedAmountCurrency,
                         'raw' => $dec
                     ];
                 } elseif (in_array($event, ['payment.failed', 'order.payment.failed'], true)) {
@@ -1359,11 +1383,11 @@ function handlePublicRoutes($path, $method) {
                     oxyfitFailPaymentOrder($db, $order, 'Razorpay reported payment failure.');
                     oxyfitPublicReturnRespond(false, 'Payment was not completed.', (string)$order['id'], 200, 'failed');
                 }
-                if (($api['status'] ?? '') === 'pending') {
+                if (($api['status'] ?? '') !== 'succeeded') {
                     oxyfitPublicReturnRespond(false, 'Payment is being confirmed by Razorpay. This page will refresh shortly.', (string)$order['id'], 200, 'pending');
                 }
-                if (!empty($api['orderId']) && (string)$api['orderId'] !== $rzpOrderId) {
-                    oxyfitPublicReturnRespond(false, 'Razorpay payment does not belong to this order.', (string)$order['id'], 400, 'failed');
+                if (trim((string)($api['orderId'] ?? '')) === '' || (string)$api['orderId'] !== $rzpOrderId) {
+                    jsonError('Razorpay payment does not belong to this order.', 400);
                 }
                 if (!empty($api['transactionId'])) {
                     $verified['transactionId'] = $api['transactionId'];
@@ -1375,8 +1399,9 @@ function handlePublicRoutes($path, $method) {
                     $verified['currency'] = (string)$api['currency'];
                 }
             } catch (Throwable $e) {
-                // Signature already verified against the merchant secret; proceed on signature proof.
-                error_log('[PaymentReturn][razorpay] API verify fallback: ' . $e->getMessage());
+                // Without an authoritative API amount/binding check, never mark the order paid from the redirect alone.
+                error_log('[PaymentReturn][razorpay] API verify failed: ' . $e->getMessage());
+                oxyfitPublicReturnRespond(false, 'Payment is being confirmed by Razorpay. This page will refresh shortly.', (string)$order['id'], 200, 'pending');
             }
             try {
                 oxyfitPublicRecordGatewayTxn($db, $order, $verified, 'return', 'razorpay_return');

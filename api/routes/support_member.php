@@ -10,19 +10,14 @@ require_once __DIR__ . '/../../includes/services/partial_payments.php';
  */
 function oxyfitResolveMemberPayer(PDO $db, array $user): array {
     $instId = $user['institutionId'] ?? 'inst_default';
-    $linkedId = $user['linkedStudentId'] ?? '';
+    $linkedId = trim((string)($user['linkedStudentId'] ?? ''));
     $student = null;
+    // Only the explicitly linked student record is trusted; never infer ownership by email or staff id.
     if ($linkedId !== '') {
         $sStmt = $db->prepare("SELECT id, studentId, name, branchId, email, phone FROM students WHERE (studentId = ? OR id = ?) AND institutionId = ? LIMIT 1");
         $sStmt->execute([$linkedId, $linkedId, $instId]);
         $student = $sStmt->fetch() ?: null;
     }
-    if (!$student && !empty($user['email'])) {
-        $sStmt = $db->prepare("SELECT id, studentId, name, branchId, email, phone FROM students WHERE LOWER(email) = LOWER(?) AND institutionId = ? LIMIT 1");
-        $sStmt->execute([$user['email'], $instId]);
-        $student = $sStmt->fetch() ?: null;
-    }
-    $studentId = $student['studentId'] ?? ($linkedId !== '' ? $linkedId : ($user['staffId'] ?? $user['username'] ?? ''));
     $branchId = $student['branchId'] ?? ($user['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId));
     $studentName = $student['name'] ?? ($user['name'] ?? $user['username'] ?? 'Member');
     $email = trim((string)($student['email'] ?? ($user['email'] ?? '')));
@@ -30,11 +25,25 @@ function oxyfitResolveMemberPayer(PDO $db, array $user): array {
     return [
         'institutionId' => $instId,
         'branchId' => $branchId,
-        'studentId' => $studentId,
+        'studentId' => (string)($student['studentId'] ?? ''),
         'studentName' => $studentName,
         'customerEmail' => $email,
-        'customerPhone' => $phone
+        'customerPhone' => $phone,
+        'linked' => (bool)$student
     ];
+}
+
+function oxyfitRequireMemberPortalUser(array $user, string $actionLabel = 'access this feature'): void {
+    if (!isMemberPortalRole($user['role'] ?? '')) {
+        jsonError('403 Forbidden. Member portal access is restricted to member accounts.', 403);
+    }
+    oxyfitAssertMemberApprovalActive($user, $actionLabel);
+}
+
+function oxyfitRequireLinkedMemberPayer(array $payer): void {
+    if (empty($payer['linked']) || trim((string)($payer['studentId'] ?? '')) === '') {
+        jsonError('Your member account is not linked to an active student membership record. Please contact the administration.', 403);
+    }
 }
 
 /**
@@ -94,7 +103,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                 $where = "institutionId = ? AND (userId = ? OR (studentId IS NOT NULL AND studentId != '' AND studentId = ?))";
                 $params[] = $user['institutionId'] ?? 'inst_default';
                 $params[] = $user['id'];
-                $params[] = $user['linkedStudentId'] ?? ($user['staffId'] ?? '');
+                $params[] = trim((string)($user['linkedStudentId'] ?? ''));
             } elseif ($isRoot) {
                 $where = "1=1";
                 if (!empty($_GET['institutionId']) && $_GET['institutionId'] !== 'all') {
@@ -198,6 +207,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     $stStmt = $db->prepare("SELECT id, studentId, name, branchId FROM students WHERE (id = ? OR studentId = ?) AND institutionId = ? LIMIT 1");
                     $stStmt->execute([$relatedId, $relatedId, $instId]);
                     if ($stRow = $stStmt->fetch()) {
+                        assertBranchAccess($user, $stRow['branchId'], $instId);
                         $resolvedStudentId = $stRow['studentId'];
                         $resolvedName = $stRow['name'];
                         $resolvedRole = 'student';
@@ -209,6 +219,7 @@ function handleSupportAndMemberRoutes($path, $method) {
                     $uStmt = $db->prepare("SELECT id, staffId, username, name, role, branchId FROM users WHERE (id = ? OR staffId = ? OR username = ?) AND institutionId = ? AND LOWER(role) NOT IN ('root','super_admin') LIMIT 1");
                     $uStmt->execute([$relatedId, $relatedId, $relatedId, $instId]);
                     if ($uRow = $uStmt->fetch()) {
+                        assertBranchAccess($user, $uRow['branchId'], $instId);
                         $resolvedUserId = $uRow['id'];
                         $resolvedStudentId = $uRow['staffId'] ?: $uRow['username'];
                         $resolvedName = $uRow['name'];
@@ -645,23 +656,22 @@ function handleSupportAndMemberRoutes($path, $method) {
     // 4. Member / Candidate / Student Portal Live Read-Only Snapshot + Online/Bank Fee Payment
     if ($path === '/member/overview' && $method === 'GET') {
         $user = requireAuth();
+        if (!isMemberPortalRole($user['role'] ?? '')) {
+            jsonError('403 Forbidden. Member portal access is restricted to member accounts.', 403);
+        }
         $instId = $user['institutionId'] ?? 'inst_default';
-        $linkedId = $user['linkedStudentId'] ?? '';
+        $linkedId = trim((string)($user['linkedStudentId'] ?? ''));
         $isPendingApproval = oxyfitIsPendingMember($user);
         $isRejectedApproval = oxyfitIsRejectedMember($user);
         $isApprovalRestricted = $isPendingApproval || $isRejectedApproval;
         $approvalStatus = strtolower(trim((string)($user['approvalStatus'] ?? 'approved'))) ?: 'approved';
 
         $student = null;
+        // Ownership is only via the explicit account link; never match another student by email.
         if ($linkedId !== '') {
             $sStmt = $db->prepare("SELECT id, institutionId, studentId, name, belt, branchId, accountStatus, joinDate, matHours, monthlyFee, membershipPlan, avatar FROM students WHERE (studentId = ? OR id = ?) AND institutionId = ? LIMIT 1");
             $sStmt->execute([$linkedId, $linkedId, $instId]);
-            $student = $sStmt->fetch();
-        }
-        if (!$student && !empty($user['email'])) {
-            $sStmt = $db->prepare("SELECT id, institutionId, studentId, name, belt, branchId, accountStatus, joinDate, matHours, monthlyFee, membershipPlan, avatar FROM students WHERE LOWER(email) = LOWER(?) AND institutionId = ? LIMIT 1");
-            $sStmt->execute([$user['email'], $instId]);
-            $student = $sStmt->fetch();
+            $student = $sStmt->fetch() ?: null;
         }
 
         $invoices = [];
@@ -777,7 +787,7 @@ function handleSupportAndMemberRoutes($path, $method) {
 
     if ($path === '/member/pay-online' && $method === 'POST') {
         $user = requireAuth();
-        oxyfitAssertMemberApprovalActive($user, 'make online payments');
+        oxyfitRequireMemberPortalUser($user, 'make online payments');
         $body = getJsonBody();
         $instId = $user['institutionId'] ?? 'inst_default';
         $amount = round((float)($body['amount'] ?? 0), 2);
@@ -805,6 +815,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
 
         $payer = oxyfitResolveMemberPayer($db, $user);
+        oxyfitRequireLinkedMemberPayer($payer);
         $instId = $payer['institutionId'];
         $partialApproval = oxyfitAssertMemberPayAmount($db, $user, $payer, $amount);
 
@@ -885,7 +896,7 @@ function handleSupportAndMemberRoutes($path, $method) {
 
     if ($path === '/member/payments/initiate' && $method === 'POST') {
         $user = requireAuth();
-        oxyfitAssertMemberApprovalActive($user, 'make online payments');
+        oxyfitRequireMemberPortalUser($user, 'make online payments');
         $brand = function_exists('getPublicBrandingPayload') ? getPublicBrandingPayload($db) : ['appTitle' => 'OxyFit', 'logoUrl' => ''];
         $body = getJsonBody();
         $amount = round((float)($body['amount'] ?? 0), 2);
@@ -899,6 +910,7 @@ function handleSupportAndMemberRoutes($path, $method) {
         }
 
         $payer = oxyfitResolveMemberPayer($db, $user);
+        oxyfitRequireLinkedMemberPayer($payer);
         $instId = $payer['institutionId'];
         $partialApproval = oxyfitAssertMemberPayAmount($db, $user, $payer, $amount);
 
@@ -1380,6 +1392,7 @@ function handleSupportAndMemberRoutes($path, $method) {
             jsonError('403 Forbidden. You cannot access this payment order.', 403);
         }
 
+        $order = oxyfitExpireStalePaymentOrder($db, $order);
         if (($order['status'] ?? '') === 'paid') {
             jsonResponse([
                 'success' => true,
@@ -1464,14 +1477,24 @@ function handleSupportAndMemberRoutes($path, $method) {
         try {
             if ($provider === 'razorpay') {
                 $paymentId = trim((string)($body['razorpayPaymentId'] ?? ($body['transactionId'] ?? '')));
+                $storedProviderOrder = trim((string)($order['providerOrderId'] ?? ''));
+                if ($storedProviderOrder === '') {
+                    jsonError('Payment order is missing its gateway reference. Please contact the administrator.', 400);
+                }
                 if ($paymentId !== '') {
                     $v = razorpayVerifyPayment($paymentId, $settings);
-                    if (!empty($v['orderId']) && !empty($order['providerOrderId']) && $v['orderId'] !== $order['providerOrderId']) {
+                    $verifiedOrderId = trim((string)($v['orderId'] ?? ''));
+                    if ($verifiedOrderId === '' || $verifiedOrderId !== $storedProviderOrder) {
                         jsonError('Payment does not belong to this order.', 400);
                     }
                     $verified = $v;
                 } else {
-                    $verified = razorpayVerifyOrderPayments((string)$order['providerOrderId'], $settings);
+                    $v = razorpayVerifyOrderPayments($storedProviderOrder, $settings);
+                    $verifiedOrderId = trim((string)($v['orderId'] ?? ''));
+                    if ($verifiedOrderId !== '' && $verifiedOrderId !== $storedProviderOrder) {
+                        jsonError('Payment does not belong to this order.', 400);
+                    }
+                    $verified = $v;
                 }
             } elseif ($provider === 'stripe') {
                 $verified = stripeRetrieveSession((string)$order['providerOrderId'], $settings);
@@ -1491,6 +1514,9 @@ function handleSupportAndMemberRoutes($path, $method) {
         if ($vStatus === 'succeeded') {
             try {
                 $verifiedTxnId = trim((string)($verified['transactionId'] ?? ''));
+                if ($verifiedTxnId === '') {
+                    throw new RuntimeException('Gateway verification did not return a transaction id.');
+                }
                 if ($verifiedTxnId !== '') {
                     $db->prepare("UPDATE payment_orders SET providerTransactionId = ?, updatedAt = ? WHERE id = ?")
                         ->execute([$verifiedTxnId, date('c'), $orderId]);
@@ -1761,14 +1787,14 @@ function handleSupportAndMemberRoutes($path, $method) {
     // Partial payments: members request, admins / managers approve.
     if ($path === '/member/partial-payment' && $method === 'POST') {
         $user = requireAuth();
-        if (normalizeRoleKey($user['role'] ?? '') !== 'member') jsonError('Only members can request a partial payment.', 403);
-        oxyfitAssertMemberApprovalActive($user, 'request a partial payment');
+        oxyfitRequireMemberPortalUser($user, 'request a partial payment');
         $body = getJsonBody();
         $amount = round((float)($body['amount'] ?? 0), 2);
         $reason = mb_substr(trim(strip_tags((string)($body['reason'] ?? ''))), 0, 500);
         if ($amount <= 0) jsonError('Enter the amount you would like to pay.', 400);
         if ($reason === '') jsonError('Please add a short reason for the partial payment.', 400);
         $payer = oxyfitResolveMemberPayer($db, $user);
+        oxyfitRequireLinkedMemberPayer($payer);
         $instId = $payer['institutionId'];
         $studentId = (string)($payer['studentId'] ?? '');
         if ($studentId === '') jsonError('Your membership record could not be found.', 404);

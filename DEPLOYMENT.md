@@ -19,13 +19,22 @@ Database connection settings are managed in `config/database.php` and support en
 | `DB_PASS` | *(empty)* | MySQL password |
 | `SQLITE_FILE` | `<root>/oxyfit_manager.sqlite` | SQLite database file path when `DB_DRIVER` is `sqlite` or falls back in `auto` mode |
 
+Additional optional environment variables are documented in `.env.example` (`OXYFIT_ENV`,
+`OXYFIT_DEBUG`, `OXYFIT_APP_KEY`, `OXYFIT_CRON_SECRET`, `OXYFIT_SITE_URL`, `APP_URL`,
+`OXYFIT_ALLOWED_HOSTS`, `OXYFIT_ALLOWED_ORIGINS`, `OXYFIT_TRUSTED_PROXIES`,
+`OXYFIT_PRODUCT_SITE_ORIGINS`, `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`,
+`OXYFIT_PUBLIC_EMAIL`, `OXYFIT_ROOT_PASSWORD`, `OXYFIT_ADMIN_PASSWORD`, `WA_BRIDGE_URL`,
+`WA_BRIDGE_TOKEN`).
+
 ### Initial Setup & Schema Migration
 1. For MySQL production environments, set `DB_DRIVER=mysql` and credentials in your environment or `config/database.php`.
-2. Run `/setup.php` in the browser (or allow `includes/migrations.php` to execute automatically on first bootstrap).
+2. Run `/setup` (`/setup.php`) in the browser (or allow `includes/migrations.php` to execute automatically on first bootstrap).
 3. Migrations are **non-destructive**:
    - Tables and indexes from `schema.sql` / `includes/migrations.php` are created idempotently (`CREATE TABLE IF NOT EXISTS` and safe column checks).
+   - This release adds nullable OIDC account-binding columns to `users`: `oauthIssuer VARCHAR(255) NULL` and `oauthSubject VARCHAR(255) NULL`. Existing rows remain valid and are not rewritten.
    - If `db.json` exists and the database has not been seeded yet, legacy records are imported into SQL without deleting `db.json`.
    - Default `email_templates`, `application_forms`, `institutions`, and `branches` are created only if missing.
+   - Nested write transactions use savepoints so partial failures roll back cleanly without breaking the outer transaction.
 
 ## 3. Web Server & Security Checklist
 - Ensure `config/`, `schema.sql`, `seed.php`, `db.json`, and any `.sqlite` files are blocked from direct HTTP access (Apache `.htaccess` already includes deny rules for `config/`, `schema.sql`, and `seed.php`; for Nginx, add explicit `deny all;` location blocks for `/config`, `/tests`, `/includes`, `/scripts`, and `*.sql|*.sqlite|*.json`).
@@ -73,8 +82,53 @@ Only two integration options are supported:
 - Cron (`api/cron.php`) handles outbound queues without requiring Redis, Supervisor, or Docker.
 
 ## 6. Backups & Verification
-- **Database Backups**: Super Administrators can export full database backups from **System & Admin → Settings / Database Health**, or automate `mysqldump` daily via cron.
-- **Automated Test Suite**: Run the HTTP integration test suite (uses an isolated temporary SQLite database in `/tmp` and leaves workspace data untouched):
+- **Database Backups**: Super Administrators can export database backups from **System & Admin → Settings / Database Health** (ROOT only; secret/password/token columns and secret `config` keys are redacted as `[REDACTED]`). All backup/restore/retention actions require ROOT, tenant admin or `audit_logs:manage`.
+- **Full DR snapshot**: For complete disaster recovery use `mysqldump --single-transaction` (MySQL/MariaDB) or a consistent copy of the SQLite file (stop writes or use `.backup`). The built-in export covers core operational tables and intentionally omits some newer tables (`custom_roles`, `payment_orders`, `partial_payment_requests`, enquiry/CRM and queue/rate-limit tables).
+- **Automated Test Suites**: Run the HTTP integration and regression suites (each uses an isolated temporary SQLite database and leaves workspace data untouched):
 ```bash
 php tests/run_tests.php
+php tests/test_fitness_platform.php
+php tests/test_security_policy.php
+php tests/test_hardening_regressions.php
 ```
+Static checks used during release verification:
+```bash
+find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+node --check app.js && node --check public/assets/site.js
+```
+
+## 7. Security Hardening Summary (this release)
+- **RBAC ceiling**: non-ROOT callers cannot edit their own permissions, cannot modify `admin`/`global_manager` targets, and cannot grant permissions they do not themselves hold. Role matrix saves are clamped; only ROOT/admin manages global managers, only management creates branch managers, and the `admin` role is reserved. Custom roles support create/copy/clear/archive.
+- **Tenant & branch isolation**: API routes enforce institution/branch ownership; `/api/db` returns redacted/role-projected payloads (no staff email/phone/salary/permissions without `users:view`, no bank/UPI/tax/payment secrets or hidden branches for unprivileged roles, masked secrets, stripped `local_dev_*` keys).
+- **Installer**: `/setup` privileged actions require an installed ROOT/SUPER_ADMIN session; `fix_perms` is POST-only with setup-session CSRF; DB password whitespace is preserved; bootstrap credential write failures fail loudly; dynamic installer output is escaped.
+- **OIDC / Google sign-in**: fail-closed ID token validation (RS256 only, HTTPS JWKS only, issuer/audience/expiry/nonce/`email_verified` required). Accounts bind by `(oauthIssuer, oauthSubject)`; verified-email linking applies only to non-ROOT accounts; ROOT can never be linked or signed in via OIDC; new OIDC users are provisioned as pending members.
+- **Member & payments**: member routes are member-role only; payer identity comes solely from explicit `users.linkedStudentId` within the same institution (unlinked accounts get 403 on payment initiation). Gateway completion verifies provider order ID, authoritative amount/currency and idempotency; redirect signatures or API failures never mark an order paid. Partial-payment approvals expire.
+- **Communications & uploads**: HTML email bodies are sanitized and previewed in a sandboxed iframe; WhatsApp secrets are masked; uploaded documents are normalized/validated (extension/MIME/size) with safe client-side previews.
+- **Request security**: CSRF double-submit cookie + header requires exact scheme/host/effective-port origin matching; CORS allowlist honors `OXYFIT_ALLOWED_ORIGINS`; captcha is rate-limited and pruned; login/password-reset ambiguities return generic responses; CSP and security headers are set on app and public site.
+- **Transactional & privacy guards**: attendance/notification/ID-card endpoints restrict recipients by tenant/role; admission and belt-exam approvals validate institution levels/ranks; workflow updates preserve tenant ownership; backup exports redact secrets.
+- **Frontend UX/accessibility**: shared modal/lightbox stack (focus trap, focus restore, Escape/backdrop close, topmost-only), standard row action menus, permission/module-based visibility, safe HTML/JS escaping, responsive mobile navigation using the same `admin-profile-dropdown`/modal components.
+
+## 8. Known Limitations
+- The built-in ROOT database export does not include every newer table (see §6); schedule full `mysqldump`/SQLite snapshots for DR.
+- Custom-role archive requires affected users to be reassigned first; role changes take effect on the next session refresh/bootstrap.
+- OIDC requires an HTTPS callback URL reachable by the browser and provider; local HTTP testing must use a provider configured for localhost.
+- SQLite is suitable for single-node/small deployments; use MySQL/MariaDB for concurrent multi-branch production traffic.
+- Product website (`/public`) redirects/emails use the configured public URLs; update `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`, and `OXYFIT_PUBLIC_EMAIL` when white-labeling.
+
+## 9. Upgrade, Rollback & Recovery
+### Upgrade
+1. Take a full database backup (`mysqldump` / SQLite snapshot) and archive the current application files.
+2. Deploy the new files over the existing install without deleting `config/`, `uploads/`, `backups/`, or the database.
+3. Load the app once so additive migrations run, then verify login, dashboards, payments and a test backup export.
+4. Ensure `OXYFIT_ENV=production` and HTTPS are active; keep `config/`, `uploads/`, `backups/` writable only as needed.
+
+### Rollback
+1. Put the site in maintenance mode or stop cron workers.
+2. Restore the previous application release files (keep the current `config/` and `uploads/` unless restoring a full snapshot).
+3. The schema changes in this release are additive nullable columns, so the previous release can read the same database; if a full snapshot is preferred, restore the pre-upgrade database dump/SQLite copy.
+4. Clear any PHP OPcache/session cache on the host, reload the app, and re-run the test suites against a temporary database to confirm integrity.
+
+### Data recovery
+- MySQL/MariaDB: restore with `mysql -u USER -p DB_NAME < backup.sql`.
+- SQLite: stop writes, replace the database file with the snapshot, remove stale `-wal`/`-shm` files, and verify `PRAGMA integrity_check;`.
+- After restoring, confirm `config/installed.lock` and `config/database.php` point at the restored database and remove any temporary credentials file (`config/.bootstrap_credentials.json`) once strong passwords are set.

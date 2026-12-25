@@ -497,7 +497,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
   <!-- CLIENT-SIDE APPLICATION SCRIPT -->
   <script>
     let attachedDocuments = [];
-    let currentPhotoBase64 = 'assets/user.jpg';
+    let currentPhotoBase64 = '';
 
     // WIZARD NAVIGATION STATE & LOGIC
     let currentWizardStep = 1;
