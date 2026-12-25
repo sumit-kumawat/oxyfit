@@ -641,6 +641,65 @@ function getRequestBearerToken() {
 if (!defined('OXYFIT_SESSION_IDLE_SECONDS')) define('OXYFIT_SESSION_IDLE_SECONDS', 15 * 60);
 if (!defined('OXYFIT_SESSION_MAX_SECONDS')) define('OXYFIT_SESSION_MAX_SECONDS', 12 * 60 * 60);
 
+/**
+ * Record why a session could not be authenticated so the login page can show an
+ * accurate message (inactivity expiry vs. max lifetime vs. invalidated session).
+ */
+function oxyfitAuthNoticeReasons() {
+    return ['inactivity', 'expired', 'invalid', 'forced_signout', 'tenant_mismatch'];
+}
+function oxyfitSetAuthNotice($reason) {
+    $reason = strtolower(trim((string)$reason));
+    if (!in_array($reason, oxyfitAuthNoticeReasons(), true)) return;
+    // Preserve the first (most specific) classification for this request.
+    if (empty($GLOBALS['_oxyfit_auth_notice_reason'])) {
+        $GLOBALS['_oxyfit_auth_notice_reason'] = $reason;
+    }
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        @setcookie('oxyfit_auth_notice', $reason, [
+            'expires' => time() + 120,
+            'path' => '/',
+            'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    }
+}
+function oxyfitClearAuthNotice() {
+    unset($GLOBALS['_oxyfit_auth_notice_reason']);
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        @setcookie('oxyfit_auth_notice', '', [
+            'expires' => time() - 3600,
+            'path' => '/',
+            'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    }
+}
+function oxyfitAuthNoticeFromRequest() {
+    $fromGlobal = strtolower(trim((string)($GLOBALS['_oxyfit_auth_notice_reason'] ?? '')));
+    if ($fromGlobal !== '') return $fromGlobal;
+    $cookie = strtolower(trim((string)($_COOKIE['oxyfit_auth_notice'] ?? '')));
+    return in_array($cookie, oxyfitAuthNoticeReasons(), true) ? $cookie : '';
+}
+/** Map internal classification to the compact client/API reason key. */
+function oxyfitPublicAuthReason() {
+    $r = oxyfitAuthNoticeFromRequest();
+    if ($r === 'inactivity' || $r === 'expired') return $r;
+    if ($r === 'tenant_mismatch') return 'invalid';
+    if ($r === 'forced_signout') return 'forced_signout';
+    return 'invalid';
+}
+/** True when a user account may authenticate on the current host's tenant. */
+function oxyfitUserAllowedOnHostTenant(PDO $db, array $userRow) {
+    $hostTenant = function_exists('oxyfitRequestHostTenantId') ? oxyfitRequestHostTenantId($db) : null;
+    if ($hostTenant === null || $hostTenant === '') return true;
+    if (isRootUser($userRow)) return true;
+    $userInst = (string)($userRow['institutionId'] ?? 'inst_default');
+    return $userInst === '' || $userInst === $hostTenant;
+}
+
 function oxyfit_session_cookie_options($expires) {
     // Strict reduces CSRF surface for the session cookie. Cross-site OAuth returns
     // use one-time codes via query/body rather than relying on this cookie.
@@ -699,6 +758,8 @@ function getCurrentUser() {
         $stmt->execute([$token]);
         $sessionRow = $stmt->fetch();
         if (!$sessionRow || empty($sessionRow['userJson'])) {
+            // Token presented but no matching session: revoked by admin/logout on another tab.
+            oxyfitSetAuthNotice('invalid');
             return null;
         }
         $now = time();
@@ -707,15 +768,18 @@ function getCurrentUser() {
         $sessionExpiresAt = !empty($sessionRow['expiresAt']) ? strtotime((string)$sessionRow['expiresAt']) : 0;
         if ($sessionExpiresAt > 0 && $sessionExpiresAt < $now) {
             $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            oxyfitSetAuthNotice('inactivity');
             return null;
         }
         if ($sessionMaxExpiresAt > 0 && $sessionMaxExpiresAt <= $now) {
             $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            oxyfitSetAuthNotice('expired');
             return null;
         }
 
         $sessionUser = json_decode($sessionRow['userJson'], true);
         if (!is_array($sessionUser) || empty($sessionUser['id'])) {
+            oxyfitSetAuthNotice('invalid');
             return null;
         }
 
@@ -723,8 +787,20 @@ function getCurrentUser() {
         $uStmt = $db->prepare("SELECT * FROM users WHERE id = ?");
         $uStmt->execute([$sessionUser['id']]);
         $liveUser = $uStmt->fetch();
-        if (!$liveUser || in_array(strtolower((string)($liveUser['status'] ?? 'active')), ['disabled', 'retired'], true)) {
+        if (!$liveUser) {
             $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            oxyfitSetAuthNotice('invalid');
+            return null;
+        }
+        if (in_array(strtolower((string)($liveUser['status'] ?? 'active')), ['disabled', 'retired'], true)) {
+            $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            oxyfitSetAuthNotice('forced_signout');
+            return null;
+        }
+        // Tenant-bound hosts must never accept a session for another organization.
+        if (!oxyfitUserAllowedOnHostTenant($db, $liveUser)) {
+            $db->prepare("DELETE FROM sessions WHERE token = ?")->execute([$token]);
+            oxyfitSetAuthNotice('tenant_mismatch');
             return null;
         }
 
@@ -921,6 +997,11 @@ function authenticateUser($username, $password, $mfaCode = '') {
         return ['success' => false, 'error' => 'Invalid username or password credentials.'];
     }
 
+    if (!oxyfitUserAllowedOnHostTenant($db, $user)) {
+        logAudit('auth', 'login_domain_blocked', 'user', $user['id'], "Blocked login for '{$user['username']}' on a domain bound to another organization.", [], $user);
+        return ['success' => false, 'error' => "This account is not authorized for this domain. Please use your organization's sign-in address."];
+    }
+
     // Optional TOTP MFA — issue a short-lived challenge instead of a full session.
     if (oxyfitUserRequiresMfa($user, $db)) {
         $code = preg_replace('/\s+/', '', (string)$mfaCode);
@@ -968,6 +1049,9 @@ function authenticateUser($username, $password, $mfaCode = '') {
     if (isRootUser($dto)) {
         oxyfitMarkRootStepUp();
     }
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        @setcookie('oxyfit_auth_notice', '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+    }
     @setcookie('oxyfit_session', $token, oxyfit_session_cookie_options(min(time() + OXYFIT_SESSION_IDLE_SECONDS, time() + OXYFIT_SESSION_MAX_SECONDS)));
 
     logAudit('auth', 'login_success', 'user', $dto['id'], "User {$dto['username']} logged in.", ['role' => $dto['role'], 'mfa' => !empty($user['mfaEnabled'])], $dto);
@@ -998,6 +1082,10 @@ function completeMfaLogin($mfaToken, $mfaCode) {
         logAudit('auth', 'mfa_failed', 'user', $user['id'], "Invalid MFA code during challenge for '{$user['username']}'.", [], $user);
         return ['success' => false, 'error' => 'Invalid authentication code.', 'mfaRequired' => true];
     }
+    if (!oxyfitUserAllowedOnHostTenant($db, $user)) {
+        logAudit('auth', 'login_domain_blocked', 'user', $user['id'], "Blocked MFA login for '{$user['username']}' on a domain bound to another organization.", [], $user);
+        return ['success' => false, 'error' => "This account is not authorized for this domain. Please use your organization's sign-in address."];
+    }
     // Password already verified when the challenge was created — finalize session.
     oxyfitClearLoginFailures($db, (string)$user['id']);
     $db->prepare("UPDATE users SET lastLoginAt = ? WHERE id = ?")->execute([date('c'), $user['id']]);
@@ -1019,7 +1107,7 @@ function completeMfaLogin($mfaToken, $mfaCode) {
 function requireRoot() {
     $user = getCurrentUser();
     if (!$user) {
-        jsonError('Unauthorized. Session expired or invalid token.', 401);
+        jsonError('Unauthorized. Session expired or invalid token.', 401, ['reason' => oxyfitPublicAuthReason()]);
     }
     if (!isRootUser($user)) {
         jsonError('403 Forbidden. You do not have permission to perform this action.', 403);
@@ -1030,7 +1118,7 @@ function requireRoot() {
 function requireAuth($allowedRoles = []) {
     $user = getCurrentUser();
     if (!$user) {
-        jsonError('Unauthorized. Session expired or invalid token.', 401);
+        jsonError('Unauthorized. Session expired or invalid token.', 401, ['reason' => oxyfitPublicAuthReason()]);
     }
 
     if (!empty($allowedRoles)) {

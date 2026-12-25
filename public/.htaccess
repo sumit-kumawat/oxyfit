@@ -25,6 +25,12 @@ DirectoryIndex index.php
     # Documentation source files are never served directly.
     RewriteRule ^docs/(content|manifest\.php)(/|$) 404.php [L]
     RewriteRule ^docs/.*\.(md|json)$ 404.php [L]
+    RewriteRule ^docs/index\.php$ /docs [R=301,L]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/docs/index\.php[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)docs/index\.php$
+    RewriteRule ^docs/index\.php$ %1docs [R=301,L]
+    RewriteRule ^docs/.*\.(php|html?)$ 404.php [L]
 
     # Old addresses with .php / .html redirect to the clean form (GET/HEAD only so form
     # posts keep working; THE_REQUEST stops the internal rewrite below from looping).

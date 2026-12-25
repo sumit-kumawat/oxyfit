@@ -53,26 +53,39 @@ function handleCoreRoutes($path, $method) {
 
     // 2. Logout
     if ($path === '/logout' && $method === 'POST') {
+        $body = getJsonBody();
+        $clientReason = strtolower(trim((string)($body['reason'] ?? 'logout')));
+        $logoutReason = in_array($clientReason, ['inactivity', 'forced_signout', 'logout'], true) ? $clientReason : 'logout';
         $user = getCurrentUser();
         $token = getRequestBearerToken();
         if ($token) {
             removeTokenInDb($token);
         }
         if ($user) {
-            logAudit('auth', 'logout', 'user', $user['id'], "User {$user['username']} logged out.", [], $user);
+            $label = $logoutReason === 'inactivity' ? 'logged out after inactivity timeout' : ($logoutReason === 'forced_signout' ? 'was signed out' : 'logged out');
+            logAudit('auth', 'logout', 'user', $user['id'], "User {$user['username']} {$label}.", ['reason' => $logoutReason], $user);
         }
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_unset();
             session_destroy();
         }
-        @setcookie('oxyfit_session', '', [
-            'expires' => time() - 3600,
-            'path' => '/',
-            'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
-            'httponly' => true,
-            'samesite' => 'Lax'
-        ]);
-        jsonResponse(['success' => true, 'message' => 'Session terminated successfully.']);
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            // Explicit user logout is intentional: clear any stale expiry notice.
+            @setcookie('oxyfit_auth_notice', '', [
+                'expires' => time() - 3600,
+                'path' => '/',
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
+            @setcookie('oxyfit_session', '', [
+                'expires' => time() - 3600,
+                'path' => '/',
+                'secure' => function_exists('oxyfit_is_https') ? oxyfit_is_https() : false,
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
+        }
+        jsonResponse(['success' => true, 'reason' => $logoutReason, 'message' => 'Session terminated successfully.']);
     }
 
     // 3. Verify Session
@@ -86,7 +99,19 @@ function handleCoreRoutes($path, $method) {
                 'buildId' => SERVER_BUILD_ID
             ]);
         }
-        jsonResponse(['valid' => false, 'error' => 'No active user session.'], 401);
+        $reason = oxyfitPublicAuthReason();
+        $messages = [
+            'inactivity' => 'Your session expired due to inactivity. Please sign in again.',
+            'expired' => 'Your session expired. Please sign in again.',
+            'forced_signout' => 'You have been signed out. Please sign in again.',
+            'invalid' => 'Your session is no longer valid. Please sign in again.',
+        ];
+        jsonResponse([
+            'valid' => false,
+            'reason' => $reason,
+            'code' => $reason === 'inactivity' ? 'session_inactivity' : ($reason === 'expired' ? 'session_expired' : 'session_invalid'),
+            'error' => $messages[$reason] ?? 'No active user session.'
+        ], 401);
     }
 
     // 4. Change Password (Authenticated User Self-Service)

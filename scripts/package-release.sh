@@ -73,7 +73,7 @@ fi
 cp -R "$ROOT/public/." "$TMP/public/"
 find "$TMP/public" -name '.DS_Store' -delete
 
-# Standalone documentation folder (for docs.conzex.com/oxyfit or similar).
+# Standalone documentation folder (for docs.oxyfit.app/oxyfit or similar).
 cp -R "$ROOT/public/docs/." "$TMP/docs/"
 find "$TMP/docs" -name '.DS_Store' -delete
 

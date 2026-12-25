@@ -32,4 +32,4 @@ Run `./start.sh` (or `start.bat`), which starts PHP with the required router. If
 
 ## Still stuck?
 
-Email `oxyfit@conzex.com`, call `+91 80070 60308`, or use **Report a Bug** / **Support Tickets** inside the app.
+Email `oxyfit@oxyfit.app`, call `+91 80070 60308`, or use **Report a Bug** / **Support Tickets** inside the app.

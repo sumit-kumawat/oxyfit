@@ -16,6 +16,7 @@ if (!checkDBConnection()) {
     renderDatabaseErrorPage();
     exit;
 }
+oxyfitEnforceHostPolicy(getDB(), 'app');
 // Never serve a cached copy of the portal shell: after logout or session expiry the browser
 // must re-ask the server, which renders the dashboard only for a live authenticated session.
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
@@ -26,11 +27,22 @@ header('Expires: 0');
 $serverAuthUser = getCurrentUser();
 $initialBeltExamGate = getBeltExamGateStatus(getDB());
 $initialNewAdmissionGate = getNewAdmissionGateStatus(getDB());
+$authNoticeReason = '';
+if (is_file(__DIR__ . '/config/installed.lock') && is_file(__DIR__ . '/config/database.php')) {
+    require_once __DIR__ . '/includes/auth.php';
+    $authNoticeReason = oxyfitAuthNoticeFromRequest();
+    if ($authNoticeReason !== '') {
+        $validNoticeReasons = oxyfitAuthNoticeReasons();
+        if (!in_array($authNoticeReason, $validNoticeReasons, true)) $authNoticeReason = '';
+        oxyfitClearAuthNotice();
+    }
+}
 $showBeltExamLoginLink = !empty($initialBeltExamGate['enabled']);
 $showNewAdmissionLoginLink = !empty($initialNewAdmissionGate['enabled']);
 // Server-side root branding: title, subtitle, logo, favicon, icons, colors,
 // footer/support/privacy/terms links, login background, legal copy, Google OAuth.
-$brand = getSiteBrandingConfig(getDB(), 'inst_default', false);
+$hostInstitutionId = resolveInstitutionIdByHost(getDB(), 'inst_default');
+$brand = getSiteBrandingConfig(getDB(), $hostInstitutionId ?: 'inst_default', false);
 $esc = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $googleSignInEnabled = !empty($brand['googleOAuthEnabled']);
 $oidcSignInEnabled = !empty($brand['oidcEnabled']);
@@ -83,7 +95,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 </head>
 
-<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen">
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen" data-auth-notice="<?= htmlspecialchars($authNoticeReason, ENT_QUOTES, 'UTF-8') ?>">
   <a href="#app-main-scroll" class="oxy-skip-link">Skip to main content</a>
 
   <!-- ========================================== -->
@@ -104,8 +116,8 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
       <form id="login-form" class="space-y-4" onsubmit="return false;">
         <div id="inactivity-logout-alert" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2">
-          <span class="material-symbols-outlined text-base text-amber-600">timer_off</span>
-          <span>Your session expired due to inactivity. Please sign in again.</span>
+          <span class="material-symbols-outlined text-base text-amber-600" aria-hidden="true">timer_off</span>
+          <span data-auth-notice-text>Your session expired due to inactivity. Please sign in again.</span>
         </div>
 
         <div id="login-error" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
@@ -495,6 +507,10 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">assignment</span>
               <span class="truncate">System & Audit Logs</span>
             </a>
+            <a href="#" data-tab="admin-settings" data-admin-sec="demo-data" id="nav-admin-demo-data-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
+              <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">dataset</span>
+              <span class="truncate">Demo Data Management</span>
+            </a>
             <a href="#" data-tab="admin-settings" data-admin-sec="security" id="nav-admin-security-link" class="sidebar-nav-item root-only-nav flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium text-[13px]">
               <span class="material-symbols-outlined sidebar-nav-icon text-[18px] w-5 h-5 inline-flex items-center justify-center shrink-0 text-slate-500">shield_lock</span>
               <span class="truncate">Security Policy</span>
@@ -749,7 +765,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('admissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('admissions');}">
+          <div class="module-admissions-only p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('admissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('admissions');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">New Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
@@ -758,7 +774,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Enrolled This Month</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('pendingAdmissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('pendingAdmissions');}">
+          <div class="module-admissions-only p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('pendingAdmissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('pendingAdmissions');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
@@ -1413,12 +1429,12 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <!-- ========================================== -->
       <div id="view-belt-exam" class="tab-content hidden space-y-5">
         <div class="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap">
-          <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
+          <button type="button" id="app-console-tab-admissions" onclick="switchAppConsoleTab('admissions')" class="module-admissions-only px-4 py-2.5 rounded-2xl font-extrabold text-xs transition bg-red-600 text-white shadow-sm flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">how_to_reg</span>
             <span>New Admission Applications</span>
             <span id="admissions-console-count-badge" class="px-2 py-0.5 rounded-full bg-white/20 text-white font-mono text-[10px]">0</span>
           </button>
-          <button type="button" id="app-console-tab-beltexams" onclick="switchAppConsoleTab('beltexams')" class="px-4 py-2.5 rounded-xl font-extrabold text-xs transition bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-2">
+          <button type="button" id="app-console-tab-beltexams" onclick="switchAppConsoleTab('beltexams')" class="module-exams-only px-4 py-2.5 rounded-xl font-extrabold text-xs transition bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-2">
             <span class="material-symbols-outlined text-sm">military_tech</span>
             <span data-term="exam" data-term-tpl="{term} Applications">Exam Applications</span>
             <span id="beltexam-console-count-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-mono text-[10px]">0</span>
@@ -1430,7 +1446,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <!-- TAB 1: NEW ADMISSION APPLICATIONS -->
-        <div id="app-console-sec-admissions" class="space-y-6">
+        <div id="app-console-sec-admissions" class="space-y-6 module-admissions-only">
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4" data-perm="applications:manage">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
@@ -1497,7 +1513,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <!-- TAB 2: BELT EXAM APPLICATIONS -->
-        <div id="app-console-sec-beltexams" class="hidden space-y-6">
+        <div id="app-console-sec-beltexams" class="hidden space-y-6 module-exams-only">
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2025,10 +2041,10 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                     <div class="sm:col-span-2"><label for="cfg-institution-domain" class="font-semibold text-slate-700 block mb-1">Custom domain (optional)</label><input type="text" id="cfg-institution-domain" class="w-full" placeholder="club.yourdomain.com" maxlength="255" /><p class="text-[10px] text-slate-400 mt-1">When set, this address shows this organisation's branding. Leave blank for the shared address.</p></div>
                 </div>
               </div>
-              <div class="oxy-cfg-savebar"><span>Business settings are saved separately from branding.</span><button type="button" onclick="saveBusinessCategorySettings()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Business Settings</button></div>
+              <div class="oxy-cfg-savebar"><span>Business settings are saved separately from branding.</span><button type="button" data-oxy-save="1" data-required-perm="settings:manage" onclick="saveBusinessCategorySettings()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Business Settings</button></div>
             </div>
               </section>
-              <form id="admin-config-form" class="text-xs">
+              <form id="admin-config-form" data-required-root="1" data-required-perm="settings:manage" class="text-xs">
               <section data-cfg-panel="identity" class="oxy-cfg-panel hidden">
                 <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">palette</span><div><h4>Brand identity</h4><p>Your name, colour and logos.</p></div></header>
                 <div class="oxy-cfg-group">
@@ -2139,10 +2155,10 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div class="oxy-cfg-group-head"><h5>Footer &amp; legal links</h5><p>Links shown in the app footer and on the login page.</p></div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div><label for="cfg-footer-text" class="font-semibold text-slate-700 block mb-1">Footer text</label><input type="text" id="cfg-footer-text" class="w-full" placeholder="OxyFit" maxlength="200" /></div>
-                    <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="https://oxyfit.conzex.com" /></div>
-                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/support" /></div>
-                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/privacy" /></div>
-                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/terms" /></div>
+                    <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="https://www.oxyfit.app" /></div>
+                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://www.oxyfit.app/support" /></div>
+                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://www.oxyfit.app/privacy" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://www.oxyfit.app/terms" /></div>
                     <div class="sm:col-span-2"><label for="cfg-legal-content" class="font-semibold text-slate-700 block mb-1">Copyright &amp; legal note</label><textarea id="cfg-legal-content" rows="3" class="w-full"></textarea><p class="text-[10px] text-slate-400 mt-1">Shown in the footer. Up to 20,000 characters.</p></div>
                   </div>
                 </div>
@@ -2379,7 +2395,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
               <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform Settings</span>
             </div>
-            <form id="admin-oidc-form" class="space-y-3 text-xs">
+            <form id="admin-oidc-form" class="space-y-3 text-xs" data-required-root="1" data-required-perm="settings:manage">
               <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <div class="text-[11px] font-semibold text-indigo-700 flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-sm">fingerprint</span>
@@ -3550,7 +3566,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
               <div id="syslog-retention-controls" class="lg:col-span-2 flex items-center gap-2 hidden">
                 <input type="number" id="syslog-retention-days" min="7" max="3650" value="90" class="w-24 font-mono" aria-label="Retention days" title="Retention Days" />
-                <button type="button" onclick="saveLogRetentionPolicy(false)" class="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-lg text-xs shrink-0">Save Retention (Days)</button>
+                <button type="button" data-oxy-save="1" onclick="saveLogRetentionPolicy(false)" class="oxy-btn oxy-btn-primary shrink-0">Save Retention (Days)</button>
                 <button type="button" onclick="saveLogRetentionPolicy(true)" class="px-3 py-2 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-semibold rounded-lg text-xs shrink-0">Prune Expired</button>
               </div>
             </div>
@@ -3570,6 +3586,70 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </thead>
                 <tbody id="system-logs-unified-body" class="divide-y divide-slate-100 font-medium"></tbody>
               </table>
+            </div>
+          </div>
+
+          <!-- Area 7a: ROOT DEMO DATA MANAGEMENT -->
+          <div id="admin-sec-demo-data" class="admin-tab-area root-only-nav oxy-sec hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div class="oxy-section-stack">
+              <div class="oxy-section-head flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                <div>
+                  <h3 class="flex items-center gap-2"><span class="material-symbols-outlined text-violet-600">dataset</span><span>Demo Data Management</span></h3>
+                  <p class="oxy-section-desc">Platform administrator control of the clearly marked demo dataset (five records per applicable category). Demo records are isolated by batch markers and cleanup never touches genuine records.</p>
+                </div>
+                <button type="button" onclick="loadDemoDataStatus()" class="oxy-btn-refresh shrink-0"><span class="material-symbols-outlined">refresh</span><span>Refresh</span></button>
+              </div>
+
+              <div id="demo-data-status-cards" class="oxy-card-grid">
+                <div class="oxy-card"><span class="oxy-card-sub">Dataset status</span><strong id="demo-status-active" class="oxy-card-title">Loading…</strong><span id="demo-status-batch" class="oxy-card-sub">—</span></div>
+                <div class="oxy-card"><span class="oxy-card-sub">Demo records</span><strong id="demo-status-total" class="oxy-card-title">0</strong><span class="oxy-card-sub">Marked demo rows only</span></div>
+                <div class="oxy-card"><span class="oxy-card-sub">Automatic hourly restoration</span><strong id="demo-status-auto" class="oxy-card-title">—</strong><span id="demo-status-next" class="oxy-card-sub">—</span></div>
+                <div class="oxy-card"><span class="oxy-card-sub">Last restored</span><strong id="demo-status-restored" class="oxy-card-title">—</strong><span id="demo-status-run" class="oxy-card-sub">—</span></div>
+              </div>
+
+              <div class="oxy-section">
+                <div class="oxy-section-head"><h4>Category counts</h4><p>Default seed creates exactly five records per category with valid relationships.</p></div>
+                <div id="demo-data-counts" class="oxy-card-grid"></div>
+              </div>
+
+              <div class="oxy-section">
+                <div class="oxy-section-head"><h4>Actions</h4><p>Import or restore replaces only the active demo batch. Delete removes all marked demo rows for this organisation.</p></div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" data-oxy-save="1" data-required-root="1" onclick="demoDataImport()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">download</span>Import Demo Data</button>
+                  <button type="button" data-oxy-save="1" data-required-root="1" onclick="demoDataRestore()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">restore</span>Restore Default Demo Data</button>
+                  <button type="button" data-oxy-save="1" data-required-root="1" onclick="demoDataRunNow()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">play_arrow</span>Run Restoration Now</button>
+                  <button type="button" data-oxy-save="1" data-required-root="1" onclick="demoDataDelete()" class="oxy-btn oxy-btn-danger"><span class="material-symbols-outlined">delete</span>Delete Demo Data</button>
+                </div>
+                <div class="oxy-savebar">
+                  <label class="flex items-center gap-2 text-xs font-medium text-slate-700" for="demo-auto-restore-toggle">
+                    <input type="checkbox" id="demo-auto-restore-toggle" class="rounded border-slate-300" />
+                    <span>Enable automatic hourly demo restoration (idempotent, runs via cron/CLI)</span>
+                  </label>
+                  <div class="oxy-savebar-actions">
+                    <button type="button" data-oxy-save="1" data-required-root="1" onclick="demoDataSaveSettings()" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Demo Settings</button>
+                  </div>
+                </div>
+                <p id="demo-data-run-message" class="text-[11px] text-slate-500"></p>
+              </div>
+
+              <div class="oxy-section">
+                <div class="oxy-section-head"><h4>Recent runs</h4><p>Import, delete, manual run and hourly restoration history with status and timestamps.</p></div>
+                <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
+                  <table class="w-full text-left text-xs oxy-data-table">
+                    <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th class="py-2.5 px-3">Completed</th>
+                        <th class="py-2.5 px-3">Type</th>
+                        <th class="py-2.5 px-3">Trigger</th>
+                        <th class="py-2.5 px-3">Status</th>
+                        <th class="py-2.5 px-3">Message</th>
+                        <th class="py-2.5 px-3">Actor</th>
+                      </tr>
+                    </thead>
+                    <tbody id="demo-data-runs-body" class="divide-y divide-slate-100 font-medium"></tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -3605,7 +3685,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
               <div class="flex flex-col sm:flex-row gap-3 pt-2 border-t border-slate-100">
                 <input type="password" id="sec-confirm-password" placeholder="Confirm your password to save" class="flex-1" autocomplete="current-password" />
-                <button type="button" id="btn-save-security-policy" class="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl">Save Security Policy</button>
+                <button type="button" id="btn-save-security-policy" data-oxy-save="1" data-required-perm="security:manage" class="oxy-btn oxy-btn-primary">Save Security Policy</button>
               </div>
             </form>
             <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs">

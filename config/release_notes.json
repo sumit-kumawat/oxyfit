@@ -1,13 +1,15 @@
 {
-  "version": "1.5.12",
-  "title": "Unified public site, docs and dashboard polish",
-  "releasedAt": "2026-12-25T18:00:00Z",
+  "version": "2.0.0",
+  "title": "OxyFit 2.0 \u2014 Guided setup, demo data, multi-domain tenancy and docs",
+  "releasedAt": "2026-12-25T20:00:00Z",
   "updates": [
-    "Public website pages use clean extension-free addresses and a shared mega menu, with the Login button opening the hosted OxyFit app",
-    "New self-contained Documentation portal at /docs (also deployable under docs.conzex.com/oxyfit) with search, navigation and 22 guides",
-    "ROOT can publish a website banner and Instagram gallery from Branding settings, with safe URL validation and previews",
-    "Contact details are centralized to oxyfit@conzex.com and +91 80070 60308 across the website, docs, emails and email templates",
-    "Dashboard tables scroll inside their own containers with sticky headers, and shared page headers/cards are consistent across settings",
-    "Payment Verification cards and links open the matching member profile with the transaction highlighted and a back route to the queue"
+    "New 10-step installation wizard with environment check, live database test, application and organisation setup, module selection, optional demo import, review and verified post-install lockdown",
+    "Platform administrators can manage clearly marked demo data (five records per category) from System -> Demo Data Management with import, restore, delete, manual runs and enable/disable hourly restoration",
+    "Default product branding is centralised to oxyfit.app across app, wizard, public website, docs, emails and documents, while tenant custom branding still overrides only when configured and valid",
+    "Secure multi-domain routing resolves public website, docs, app and tenant subdomains/custom domains from validated hostnames, with tenant-bound sessions and unknown-host rejection",
+    "New Admissions and Exam Forms are gated centrally across navigation, dashboards, buttons, direct URLs and backend APIs while preserving existing data and restoring access on re-enable",
+    "Global responsive card/layout stabilisation and a shared Save action component standardise primary settings actions with validation, duplicate-submit protection, state feedback and permission checks",
+    "Documentation portal expanded to 26 sections including deployment, multi-tenancy, demo data and module access, with on-page contents, callouts, search, breadcrumbs and clean URLs",
+    "Logout messages now distinguish deliberate sign-out from inactivity expiry, invalid sessions, auth failure and forced sign-out"
   ]
 }

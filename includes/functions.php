@@ -77,7 +77,7 @@ function getOrCreateCsrfToken($rotate = false) {
 function oxyfitIsProductWebsiteRequest(): bool {
     $origin = rtrim(trim((string)($_SERVER['HTTP_ORIGIN'] ?? '')), '/');
     if ($origin === '' || !empty($_COOKIE['oxyfit_session'])) return false;
-    $productUrl = defined('OXYFIT_PRODUCT_URL') ? rtrim((string)OXYFIT_PRODUCT_URL, '/') : 'https://oxyfit.conzex.com';
+    $productUrl = defined('OXYFIT_PRODUCT_URL') ? rtrim((string)OXYFIT_PRODUCT_URL, '/') : 'https://www.oxyfit.app';
     $allowed = [$productUrl];
     $productHost = (string)(parse_url($productUrl, PHP_URL_HOST) ?: '');
     if ($productHost !== '') {
@@ -1021,13 +1021,23 @@ function getBeltExamGateStatus(?PDO $db, $institutionId = null) {
         return ['enabled' => false, 'reason' => 'Belt Examination applications are currently disabled by administration.'];
     }
 
-    if ($institutionId) {
+    $beltGateInstId = $institutionId ?: resolveInstitutionIdByHost($db, 'inst_default');
+    if ($beltGateInstId) {
         try {
-            $stmt = $db->prepare("SELECT beltExamEnabled FROM institutions WHERE id = ?");
-            $stmt->execute([$institutionId]);
-            $instVal = $stmt->fetchColumn();
-            if ($instVal !== false && $instVal !== null && (int)$instVal === 0) {
-                return ['enabled' => false, 'reason' => 'Belt Examination portal is disabled for this institution.'];
+            $stmt = $db->prepare("SELECT beltExamEnabled, businessCategory, enabledModulesJson FROM institutions WHERE id = ?");
+            $stmt->execute([$beltGateInstId]);
+            $instRow = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($instRow)) {
+                if (isset($instRow['beltExamEnabled']) && $instRow['beltExamEnabled'] !== null && (int)$instRow['beltExamEnabled'] === 0) {
+                    return ['enabled' => false, 'reason' => 'Belt Examination portal is disabled for this institution.'];
+                }
+                if (!function_exists('resolveInstitutionEnabledModules')) {
+                    require_once __DIR__ . '/business_categories.php';
+                }
+                $mods = resolveInstitutionEnabledModules($instRow, $cfg);
+                if (is_array($mods) && !in_array('exams', $mods, true)) {
+                    return ['enabled' => false, 'reason' => 'The Belt Examination module is disabled for this organisation.'];
+                }
             }
         } catch (Throwable $e) {}
     }
@@ -1074,7 +1084,70 @@ function getNewAdmissionGateStatus(?PDO $db, $institutionId = null) {
         return ['enabled' => false, 'reason' => 'New admissions are currently disabled by administration.'];
     }
 
+    // Central module availability gate: the admissions module must be enabled for the tenant.
+    try {
+        if (!function_exists('resolveInstitutionEnabledModules')) {
+            require_once __DIR__ . '/business_categories.php';
+        }
+        $gateInstId = $institutionId ?: resolveInstitutionIdByHost($db, 'inst_default');
+        $instRow = [];
+        try {
+            $st = $db->prepare("SELECT businessCategory, enabledModulesJson, status FROM institutions WHERE id = ? LIMIT 1");
+            $st->execute([$gateInstId]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) $instRow = $row;
+        } catch (Throwable $e) {}
+        $mods = resolveInstitutionEnabledModules($instRow, $cfg);
+        if (is_array($mods) && !in_array('admissions', $mods, true)) {
+            return ['enabled' => false, 'reason' => 'The New Admission module is disabled for this organisation.'];
+        }
+    } catch (Throwable $e) {}
+
     return ['enabled' => true, 'reason' => null];
+}
+
+/**
+ * Central module availability check for authenticated backend APIs.
+ * Module availability and per-user RBAC permission are deliberately separate checks.
+ * Returns ['enabled' => bool, 'reason' => ?string].
+ */
+function oxyfitGetModuleGateStatus(?PDO $db, $module, $institutionId = null) {
+    $mod = strtolower(trim((string)$module));
+    if (!$db || $mod === '') {
+        return ['enabled' => true, 'reason' => null];
+    }
+    $cfg = [];
+    try {
+        foreach ($db->query("SELECT `key`, `value` FROM config")->fetchAll() as $r) {
+            $cfg[$r['key']] = $r['value'];
+        }
+    } catch (Throwable $e) {}
+    $instId = $institutionId ?: resolveInstitutionIdByHost($db, 'inst_default');
+    $instRow = [];
+    try {
+        $st = $db->prepare("SELECT businessCategory, enabledModulesJson, status FROM institutions WHERE id = ? LIMIT 1");
+        $st->execute([$instId]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        if (is_array($row)) $instRow = $row;
+    } catch (Throwable $e) {}
+    if (!function_exists('resolveInstitutionEnabledModules')) {
+        require_once __DIR__ . '/business_categories.php';
+    }
+    $mods = resolveInstitutionEnabledModules($instRow, $cfg);
+    if (is_array($mods) && !in_array($mod, $mods, true)) {
+        return ['enabled' => false, 'reason' => "The {$mod} module is disabled for this organisation."];
+    }
+    return ['enabled' => true, 'reason' => null];
+}
+
+function oxyfitRequireModuleEnabled(?PDO $db, $module, $institutionId = null) {
+    $gate = oxyfitGetModuleGateStatus($db, $module, $institutionId);
+    if (empty($gate['enabled'])) {
+        jsonError($gate['reason'] ?: 'This module is disabled for this organisation.', 403, [
+            'code' => 'module_disabled',
+            'module' => strtolower(trim((string)$module))
+        ]);
+    }
 }
 
 /**
@@ -1425,7 +1498,7 @@ function oxyfitLoadConfigMap(?PDO $db = null) {
  * current central OxyFit defaults. Tenant-specific custom values are left untouched.
  */
 function oxyfitNormalizeLegacyBrandingValues(array $values): array {
-    $productEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+    $productEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
     $productPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
     $isLegacyPhone = static function ($value): bool {
         $digits = preg_replace('/\D+/', '', (string)$value);
@@ -1620,33 +1693,172 @@ function oxyfitComputeStudentFeeStatus(array $student, $paid = 0.0, $today = nul
  * @return array
  */
 /**
- * Resolve tenant institution from HTTP Host when a custom domain is configured.
- * Falls back to inst_default for shared / single-tenant installs.
+ * Normalise and strictly validate an HTTP Host header. Returns '' for malformed,
+ * injected or control-character host values (never trust raw Host).
+ */
+function oxyfitNormalizeRequestHost($host = null) {
+    $raw = $host === null ? (string)($_SERVER['HTTP_HOST'] ?? '') : (string)$host;
+    $raw = strtolower(trim($raw));
+    if ($raw === '' || strpos($raw, "\n") !== false || strpos($raw, "\r") !== false || strpos($raw, "\0") !== false) return '';
+    if (strpos($raw, ',') !== false || strpos($raw, ' ') !== false || strpos($raw, '/') !== false) return '';
+    // IPv6 literal with optional port
+    if (preg_match('/^(\[[0-9a-f:]+\])(?::\d+)?$/', $raw, $m)) {
+        return $m[1];
+    }
+    $hostOnly = preg_replace('/:\d+$/', '', $raw);
+    if ($hostOnly === '' || strpos($hostOnly, '..') !== false) return '';
+    if (!preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $hostOnly)) return '';
+    return rtrim($hostOnly, '.');
+}
+
+/** Configured platform domains (base + public + docs + app + env overrides). */
+function oxyfitPlatformDomainList(): array {
+    $base = defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app';
+    $domains = ['oxyfit.app', 'oxyfit.org', $base];
+    $env = getenv('OXYFIT_PLATFORM_DOMAINS');
+    if ($env !== false && trim((string)$env) !== '') {
+        foreach (preg_split('/[\s,]+/', (string)$env) as $d) {
+            $d = strtolower(trim($d));
+            if ($d !== '' && preg_match('/^[a-z0-9.-]+$/', $d)) $domains[] = $d;
+        }
+    }
+    return array_values(array_unique(array_filter($domains, static fn($d) => $d !== '')));
+}
+
+/**
+ * Resolve the HTTP host into a strict routing context.
+ * - Reserved public/docs/app hosts always map to the default platform tenant.
+ * - Configured custom domains and tenant subdomains resolve to their institution.
+ * - Unknown hosts NEVER cross over to a tenant; institutionId stays null.
+ */
+function oxyfitResolveHostContext(?PDO $db = null, $host = null): array {
+    $normalized = oxyfitNormalizeRequestHost($host);
+    $local = in_array($normalized, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+    $ctx = ['host' => $normalized, 'kind' => 'unknown', 'institutionId' => null, 'canonicalHost' => $normalized, 'isLocal' => $local, 'valid' => $normalized !== ''];
+    if ($normalized === '') return $ctx;
+    if ($local) return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
+
+    $envAllowed = getenv('OXYFIT_ALLOWED_HOSTS');
+    if ($envAllowed !== false && trim((string)$envAllowed) !== '') {
+        foreach (preg_split('/[\s,]+/', (string)$envAllowed) as $allow) {
+            $allow = oxyfitNormalizeRequestHost(trim($allow));
+            if ($allow !== '' && ($allow === $normalized)) {
+                return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
+            }
+        }
+    }
+
+    $docsHosts = ['docs.oxyfit.app', 'docs.oxyfit.org', 'docs.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
+    $publicHosts = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'www.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app'), (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
+    $appHosts = ['app.oxyfit.app', 'app.oxyfit.org', 'app.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
+    if (in_array($normalized, array_unique($docsHosts), true)) {
+        return array_merge($ctx, ['kind' => 'docs', 'institutionId' => 'inst_default']);
+    }
+    if (in_array($normalized, array_unique($publicHosts), true)) {
+        return array_merge($ctx, ['kind' => 'public', 'institutionId' => 'inst_default']);
+    }
+    if (in_array($normalized, array_unique($appHosts), true)) {
+        return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
+    }
+
+    $db = $db ?: (function_exists('getDB') ? getDB() : null);
+    if ($db) {
+        try {
+            $stmt = $db->prepare("SELECT id FROM institutions WHERE LOWER(TRIM(COALESCE(domain, ''))) = ? AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1");
+            $stmt->execute([$normalized]);
+            $id = $stmt->fetchColumn();
+            if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
+            $alt = strpos($normalized, 'www.') === 0 ? substr($normalized, 4) : 'www.' . $normalized;
+            $stmt->execute([$alt]);
+            $id = $stmt->fetchColumn();
+            if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
+
+            // Tenant subdomain of a configured platform domain: <tenant>.<platform-domain>
+            foreach (oxyfitPlatformDomainList() as $platform) {
+                $suffix = '.' . $platform;
+                if (substr($normalized, -strlen($suffix)) !== $suffix) continue;
+                $label = substr($normalized, 0, -strlen($suffix));
+                if ($label === '' || strpos($label, '.') !== false) continue;
+                if (in_array($label, ['www', 'docs', 'app', 'api', 'admin', 'static', 'cdn', 'mail'], true)) continue;
+                $stmt2 = $db->prepare("SELECT id FROM institutions WHERE LOWER(COALESCE(status, 'active')) = 'active' AND (LOWER(TRIM(COALESCE(code, ''))) = ? OR LOWER(id) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ?) LIMIT 1");
+                $stmt2->execute([$label, $label, $normalized, $label . '.' . $platform]);
+                $id = $stmt2->fetchColumn();
+                if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
+            }
+        } catch (Throwable $e) {}
+    }
+    return $ctx;
+}
+
+/** Strict host validation helper for entry points / API requests. */
+function oxyfitIsHostAllowed(?PDO $db = null): bool {
+    $ctx = oxyfitResolveHostContext($db);
+    if (!$ctx['valid']) return false;
+    if ($ctx['kind'] !== 'unknown') return true;
+    $allow = strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: '')));
+    return in_array($allow, ['1', 'true', 'yes'], true);
+}
+
+/** Emit a minimal host-policy error page and stop. */
+function oxyfitFailHostPolicy(int $status = 400): void {
+    http_response_code($status);
+    header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: no-store');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;color:#0f172a"><h1 style="margin:0 0 .5rem">' . ($status === 421 ? '421 Misdirected Request' : '400 — Unrecognized host') . '</h1><p style="margin:0;color:#475569">This domain is not configured for this OxyFit deployment. Contact the platform administrator to add it to the allowed domains.</p></body></html>';
+    exit;
+}
+
+/**
+ * Central entry-point host policy. Rejects malformed or unconfigured hosts (prevents
+ * host-header injection, tenant crossover and cache poisoning) and canonicalises bare
+ * platform website domains to their www form. Reserved app/docs/tenant hosts are kept.
+ */
+function oxyfitEnforceHostPolicy(?PDO $db = null, string $entry = 'app'): void {
+    $ctx = oxyfitResolveHostContext($db);
+    if (empty($ctx['valid']) || !oxyfitIsHostAllowed($db)) {
+        oxyfitFailHostPolicy(400);
+    }
+    if (!empty($ctx['isLocal'])) return;
+    $host = (string)$ctx['host'];
+    $scheme = oxyfit_is_https() ? 'https' : 'http';
+    // Canonicalise bare public website domains to www (GET/HEAD only, never API writes).
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    if (in_array($method, ['GET', 'HEAD'], true) && in_array($host, ['oxyfit.app', 'oxyfit.org'], true)) {
+        // Canonical public website URLs always use https + www.
+        $target = 'https://www.' . $host;
+        $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+        if ($uri === '' || $uri[0] !== '/') $uri = '/';
+        header('Location: ' . $target . $uri, true, 301);
+        exit;
+    }
+    // Dedicated docs host serving the app/API is a misdirected request unless docs path.
+    if ($entry === 'app' && $ctx['kind'] === 'docs') {
+        oxyfitFailHostPolicy(421);
+    }
+    if ($entry === 'public' && $ctx['kind'] === 'docs') {
+        oxyfitFailHostPolicy(421);
+    }
+    if ($entry === 'docs' && $ctx['kind'] === 'public') {
+        // /docs on the public website is valid and handled by the website deployment.
+        return;
+    }
+}
+
+/** Resolve the validated tenant bound to the current request host, or null. */
+function oxyfitRequestHostTenantId(?PDO $db = null): ?string {
+    $ctx = oxyfitResolveHostContext($db);
+    return ($ctx['kind'] === 'tenant' && !empty($ctx['institutionId'])) ? (string)$ctx['institutionId'] : null;
+}
+
+/**
+ * Resolve tenant institution from HTTP Host. Reserved public/docs/app hosts and
+ * localhost map to the default tenant. Configured custom domains and tenant
+ * subdomains map to their institution. Unknown hosts fall back only to the
+ * supplied fallback (never to another tenant).
  */
 function resolveInstitutionIdByHost(?PDO $db = null, $fallback = 'inst_default') {
-    $db = $db ?: (function_exists('getDB') ? getDB() : null);
-    if (!$db) return $fallback;
-    $host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
-    $host = explode(':', $host)[0];
-    if ($host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
-        return $fallback;
-    }
-    try {
-        $stmt = $db->prepare("SELECT id FROM institutions WHERE LOWER(TRIM(COALESCE(domain, ''))) = ? AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1");
-        $stmt->execute([$host]);
-        $id = $stmt->fetchColumn();
-        if ($id) return (string)$id;
-        // Also match without leading www.
-        if (strpos($host, 'www.') === 0) {
-            $stmt->execute([substr($host, 4)]);
-            $id = $stmt->fetchColumn();
-            if ($id) return (string)$id;
-        } else {
-            $stmt->execute(['www.' . $host]);
-            $id = $stmt->fetchColumn();
-            if ($id) return (string)$id;
-        }
-    } catch (Throwable $e) {}
+    $ctx = oxyfitResolveHostContext($db);
+    if (!empty($ctx['institutionId'])) return (string)$ctx['institutionId'];
     return $fallback;
 }
 
@@ -1664,15 +1876,29 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         } catch (Throwable $e) {}
     }
 
-    $pick = static function ($key, $instKey = null, $default = '') use ($cfg, $inst) {
-        $v = $cfg[$key] ?? null;
-        if (($v === null || $v === '') && $instKey !== null && isset($inst[$instKey]) && $inst[$instKey] !== '') {
-            $v = $inst[$instKey];
+    $isTenantContext = $institutionId !== '' && $institutionId !== 'inst_default';
+    $pick = static function ($key, $instKey = null, $default = '') use ($cfg, $inst, $isTenantContext) {
+        $cfgVal = $cfg[$key] ?? null;
+        $instVal = ($instKey !== null && isset($inst[$instKey])) ? $inst[$instKey] : null;
+        // Custom tenant branding only overrides when a non-empty value is configured for that tenant.
+        if ($isTenantContext && $instVal !== null && $instVal !== '') {
+            $v = $instVal;
+        } else {
+            $v = ($cfgVal !== null && $cfgVal !== '') ? $cfgVal : $instVal;
         }
         if ($v === null || $v === '') {
             return $default;
         }
         return $v;
+    };
+    $resolveBrandAsset = static function ($raw, $fallback) {
+        $url = sanitizeConfigUrl((string)$raw);
+        if ($url === '' || strpos($url, '..') !== false) return $fallback;
+        if (preg_match('#^https?://#i', $url)) return $url;
+        $appRootDir = dirname(__DIR__);
+        $rel = ltrim($url, '/');
+        if (is_file($appRootDir . '/' . $rel)) return $url;
+        return $fallback;
     };
 
     $siteUrl = function_exists('oxyfit_site_url') ? oxyfit_site_url() : '';
@@ -1682,19 +1908,18 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     if ($title === '') $title = 'OxyFit';
     $subtitle = oxyfitSafeText($pick('appSubtitle', 'appSubtitle', ''), 120);
 
-    $logo = sanitizeConfigUrl($pick('logoUrl', 'logoUrl', 'assets/oxyfit-logo.png'));
-    if ($logo === '') $logo = 'assets/oxyfit-logo.png';
-    $favicon = sanitizeConfigUrl($pick('faviconUrl', 'faviconUrl', $logo));
-    if ($favicon === '') $favicon = 'assets/oxyfit-icon.png';
-    $appIcon = sanitizeConfigUrl($pick('appIcon', 'appIcon', sanitizeConfigUrl($pick('faviconUrl', 'faviconUrl', ''))));
-    if ($appIcon === '') $appIcon = 'assets/oxyfit-icon.png';
+    $defaultLogo = 'assets/oxyfit-logo.png';
+    $defaultIcon = 'assets/oxyfit-icon.png';
+    $logo = $resolveBrandAsset($pick('logoUrl', 'logoUrl', $defaultLogo), $defaultLogo);
+    $favicon = $resolveBrandAsset($pick('faviconUrl', 'faviconUrl', ''), $defaultIcon);
+    $appIcon = $resolveBrandAsset($pick('appIcon', 'appIcon', ''), $defaultIcon);
 
     $primaryColor = trim((string)$pick('primaryColor', 'primaryColor', '#d90429'));
     if (!preg_match('/^#[0-9a-fA-F]{6}$/', $primaryColor)) {
         $primaryColor = '#d90429';
     }
 
-    $productBase = defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://oxyfit.conzex.com';
+    $productBase = defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://www.oxyfit.app';
     $footerText = oxyfitSafeText($pick('footerText', 'footerText', 'OxyFit'), 200);
     $footerLinkRaw = $pick('footerLink', 'footerLink', $productBase);
     $footerLink = sanitizeConfigUrl($footerLinkRaw);
@@ -1713,7 +1938,7 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $whatsappSignature = oxyfitSafeText($pick('whatsappSignature', 'whatsappSignature', ''), 200);
 
     $defaultPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
-    $defaultEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+    $defaultEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
     $contactPhone = oxyfitSafeText(($cfg['contactPhone'] ?? '') ?: ($inst['phone'] ?? '') ?: $defaultPhone, 40);
     $contactEmail = oxyfitSafeText(($cfg['contactEmail'] ?? '') ?: ($inst['email'] ?? '') ?: $defaultEmail, 160);
     $legacyNormalized = oxyfitNormalizeLegacyBrandingValues([
@@ -1744,9 +1969,9 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         $s = strtolower(trim((string)$v));
         return !in_array($s, ['0', 'false', 'off', 'no'], true);
     };
-    $overrideUrl = static function ($key) use ($cfg) {
+    $overrideUrl = static function ($key) use ($cfg, $resolveBrandAsset) {
         $raw = is_scalar($cfg[$key] ?? null) ? trim((string)$cfg[$key]) : '';
-        return $raw === '' ? '' : sanitizeConfigUrl($raw);
+        return $raw === '' ? '' : $resolveBrandAsset($raw, '');
     };
     $overrideText = static function ($key, $maxLen = 120) use ($cfg) {
         return oxyfitSafeText($cfg[$key] ?? '', $maxLen);
@@ -1874,6 +2099,9 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'idCardContactPhone' => $idCardContactPhone,
         'idCardContactEmail' => $idCardContactEmail,
         'siteUrl' => $siteUrl,
+        'productDomain' => 'oxyfit.app',
+        'productUrl' => defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://www.oxyfit.app',
+        'docsUrl' => defined('OXYFIT_DOCS_URL') ? OXYFIT_DOCS_URL : 'https://docs.oxyfit.app',
         'googleOAuthEnabled' => $googleLoginReady,
         'googleLoginConfigured' => $googleLoginReady,
         'googleClientId' => $googleLoginReady ? $googleClientId : '',

@@ -10,6 +10,53 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
     exit;
 }
 
+// Host policy: when running inside the installed app use the central resolver; when the
+// public folder is deployed standalone validate against platform/env hosts.
+(function () {
+    $appRoot = dirname(__DIR__);
+    $insideApp = is_file($appRoot . '/api/router.php');
+    if ($insideApp && is_file($appRoot . '/config/installed.lock') && is_file($appRoot . '/config/database.php')) {
+        require_once $appRoot . '/config/app.php';
+        require_once $appRoot . '/includes/db.php';
+        require_once $appRoot . '/includes/functions.php';
+        $db = null;
+        try { if (checkDBConnection()) $db = getDB(); } catch (Throwable $e) {}
+        oxyfitEnforceHostPolicy($db, 'public');
+        return;
+    }
+    $rawHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    $host = preg_replace('/:\d+$/', '', $rawHost);
+    $valid = $host !== '' && strpos($rawHost, "\n") === false && strpos($rawHost, "\r") === false
+        && !strpos($rawHost, ' ') && !strpos($rawHost, '/') && strpos($rawHost, ',') === false
+        && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $host);
+    if (!$valid) {
+        http_response_code(400);
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit deployment.</p></body></html>';
+        exit;
+    }
+    $allowUnknown = in_array(strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: ''))), ['1', 'true', 'yes'], true);
+    if ($allowUnknown || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)) return;
+    $allowed = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'app.oxyfit.app', 'app.oxyfit.org'];
+    foreach (['OXYFIT_ALLOWED_HOSTS', 'OXYFIT_PLATFORM_DOMAINS'] as $envKey) {
+        foreach (preg_split('/[\s,]+/', (string)(getenv($envKey) ?: '')) as $h) {
+            $h = strtolower(trim($h));
+            if ($h !== '') $allowed[] = $h;
+        }
+    }
+    foreach (['OXYFIT_PUBLIC_SITE_URL', 'OXYFIT_DOCS_URL', 'OXYFIT_LOGIN_URL'] as $envKey) {
+        $u = trim((string)(getenv($envKey) ?: ''));
+        $ph = $u !== '' ? strtolower((string)(parse_url($u, PHP_URL_HOST) ?: '')) : '';
+        if ($ph !== '') $allowed[] = $ph;
+    }
+    if (!in_array($host, array_unique($allowed), true)) {
+        http_response_code(400);
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit deployment.</p></body></html>';
+        exit;
+    }
+})();
+
 function oxyPublicEnvUrl(string $key, string $fallback): string {
     $val = getenv($key);
     if ($val !== false && trim((string)$val) !== '') {
@@ -21,14 +68,31 @@ function oxyPublicEnvUrl(string $key, string $fallback): string {
     return rtrim($fallback, '/');
 }
 $oxyPublicEmailEnv = trim((string)(getenv('OXYFIT_PUBLIC_EMAIL') ?: ''));
-define('OXY_PUBLIC_EMAIL', filter_var($oxyPublicEmailEnv, FILTER_VALIDATE_EMAIL) ? $oxyPublicEmailEnv : 'oxyfit@conzex.com');
-define('OXY_PUBLIC_URL', oxyPublicEnvUrl('OXYFIT_PUBLIC_SITE_URL', 'https://oxyfit.conzex.com'));
+define('OXY_PUBLIC_EMAIL', filter_var($oxyPublicEmailEnv, FILTER_VALIDATE_EMAIL) ? $oxyPublicEmailEnv : 'oxyfit@oxyfit.app');
+define('OXY_PUBLIC_URL', oxyPublicEnvUrl('OXYFIT_PUBLIC_SITE_URL', 'https://www.oxyfit.app'));
 $oxyPublicPhoneEnv = trim((string)(getenv('OXYFIT_PUBLIC_PHONE') ?: ''));
 define('OXY_PUBLIC_PHONE', preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $oxyPublicPhoneEnv) ? $oxyPublicPhoneEnv : '+91 80070 60308');
 define('OXY_PUBLIC_PHONE_E164', '+' . preg_replace('/\D+/', '', OXY_PUBLIC_PHONE));
 define('OXY_PUBLIC_WHATSAPP', 'https://wa.me/' . ltrim(OXY_PUBLIC_PHONE_E164, '+'));
-define('OXY_LOGIN_URL', oxyPublicEnvUrl('OXYFIT_LOGIN_URL', 'https://oxyfit-demo.conzex.com') . '/');
+define('OXY_LOGIN_URL', oxyPublicEnvUrl('OXYFIT_LOGIN_URL', 'https://app.oxyfit.app') . '/');
 define('OXY_DOCS_URL', oxyPublicEnvUrl('OXYFIT_DOCS_URL', OXY_PUBLIC_URL . '/docs'));
+
+// Canonical bare platform website hosts -> www (GET/HEAD only).
+(function () {
+    $m = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    if (!in_array($m, ['GET', 'HEAD'], true)) return;
+    $raw = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    $host = preg_replace('/:\d+$/', '', $raw);
+    foreach (['oxyfit.app', 'oxyfit.org'] as $bare) {
+        if ($host === $bare) {
+            $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+            if ($uri === '' || $uri[0] !== '/') $uri = '/';
+            // Canonical public website addresses always use https + www.
+            header('Location: https://www.' . $host . $uri, true, 301);
+            exit;
+        }
+    }
+})();
 
 /**
  * Where the contact and demo forms send enquiries. Inside the app this is the app's own API;
@@ -606,7 +670,7 @@ function oxyPublicContactForm(string $defaultType, string $heading, string $intr
 }
 
 function oxyPublicContactInfo(): void {
-    $hostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'oxyfit.conzex.com'));
+    $hostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.app'));
     ?>
           <aside class="info-card">
             <div class="info-row"><span class="material-symbols-outlined">mail</span><div><strong>Email</strong><a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a><small>Sales, billing and support</small></div></div>

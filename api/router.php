@@ -9,6 +9,9 @@ require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/auth.php';
 
+// Central host validation: reject malformed or unconfigured Host headers before auth/routing.
+oxyfitEnforceHostPolicy(null, 'app');
+
 // Strict Same-Origin / Allowlist CORS Headers (never reflect arbitrary origins with credentials)
 $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
 $serverHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
@@ -47,6 +50,35 @@ if ($path === '/') {
     $path = '/';
 }
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+// Manual or external-cron trigger for hourly demo dataset restoration.
+if ($path === '/cron/demo-restore' && ($method === 'GET' || $method === 'POST')) {
+    $demoCronAuthorized = (php_sapi_name() === 'cli');
+    if (!$demoCronAuthorized) {
+        $providedSecret = trim((string)($_SERVER['HTTP_X_CRON_SECRET'] ?? ''));
+        $envSecret = trim((string)(getenv('OXYFIT_CRON_SECRET') ?: ''));
+        $dbSecret = '';
+        if ($dbTmp = getDB()) {
+            try { $dbSecret = oxyfitGetCronSecret($dbTmp); } catch (Throwable $e) {}
+        }
+        $expectedSecret = $envSecret !== '' ? $envSecret : $dbSecret;
+        if ($expectedSecret !== '' && $providedSecret !== '' && hash_equals($expectedSecret, $providedSecret)) {
+            $demoCronAuthorized = true;
+        } else {
+            $authUser = getCurrentUser();
+            if ($authUser && isRootUser($authUser)) $demoCronAuthorized = true;
+        }
+    }
+    if (!$demoCronAuthorized) {
+        jsonError('403 Forbidden. Demo restore requires CLI access, valid cron secret, or ROOT authentication.', 403);
+    }
+    require_once __DIR__ . '/../includes/demo_data.php';
+    $demoDb = getDB();
+    if (!$demoDb) jsonError('Database unavailable.', 503);
+    $force = filter_var($_GET['force'] ?? ($method === 'POST' ? (getJsonBody()['force'] ?? false) : false), FILTER_VALIDATE_BOOLEAN);
+    $tick = $force ? oxyfitDemoRunRestore($demoDb, 'inst_default', 'cron', null, true) : oxyfitDemoCronTick($demoDb);
+    jsonResponse(['success' => empty($tick['error']), 'result' => $tick, 'timestamp' => date('c')]);
+}
 
 // Handle Public HTML aliases if requested via /api/
 if ($path === '/belt_exam.html' || $path === '/belt_exam') {
@@ -205,7 +237,7 @@ if (!$isPublicApiPath) {
     }
 }
 if (!$isPublicApiPath && !getCurrentUser()) {
-    jsonError('Unauthorized. Session expired or invalid token.', 401);
+    jsonError('Unauthorized. Session expired or invalid token.', 401, ['reason' => oxyfitPublicAuthReason()]);
 }
 
 // Forced password change is enforced server-side: until the initial/reset password is replaced,
@@ -231,6 +263,7 @@ require_once __DIR__ . '/routes/comms_admin.php';
 require_once __DIR__ . '/routes/support_member.php';
 require_once __DIR__ . '/routes/auth_google.php';
 require_once __DIR__ . '/routes/crm.php';
+require_once __DIR__ . '/routes/demo_data.php';
 
 try {
     handlePublicRoutes($path, $method);
@@ -240,6 +273,7 @@ try {
     handleFinanceRoutes($path, $method);
     handleCommsAdminRoutes($path, $method);
     handleSupportAndMemberRoutes($path, $method);
+    handleDemoDataRoutes($path, $method);
     handleCrmRoutes($path, $method);
 } catch (Throwable $e) {
     error_log('[API Exception] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());

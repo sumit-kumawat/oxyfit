@@ -1,5 +1,12 @@
 <?php
 require_once __DIR__ . '/config/app.php';
+require_once __DIR__ . '/includes/functions.php';
+$verifyDb = null;
+if (is_file(__DIR__ . '/config/installed.lock') && is_file(__DIR__ . '/config/database.php')) {
+    require_once __DIR__ . '/includes/db.php';
+    if (checkDBConnection()) $verifyDb = getDB();
+}
+oxyfitEnforceHostPolicy($verifyDb, 'web');
 $memberId = trim((string)($_GET['id'] ?? ($_GET['studentId'] ?? '')));
 ?>
 <!DOCTYPE html>

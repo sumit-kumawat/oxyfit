@@ -2513,7 +2513,8 @@ assertTrue(
     strpos($setupSrc, 'brand_logo_data') !== false &&
     strpos($setupSrc, 'brand_icon_data') !== false &&
     strpos($setupSrc, 'brand_bg_data') !== false &&
-    strpos($setupSrc, 'skipBrandingStep') !== false &&
+    strpos($setupSrc, 'Application Configuration') !== false &&
+    strpos($setupSrc, 'SETUP_DRAFT_KEY') !== false &&
     strpos($setupSrc, 'validateUploadedFileData') !== false &&
     strpos($idxSrc, 'brand-upload-input') !== false &&
     strpos($idxSrc, 'cfg-loginbackground-file') !== false &&
@@ -2983,12 +2984,12 @@ assertTrue(
     strpos($secIdxSrc, '<?php if ($serverAuthUser): ?>') !== false &&
     strpos($secIdxSrc, 'OXYFIT_SERVER_AUTHENTICATED') !== false &&
     strpos($secRouterSrc, '$publicExactPaths') !== false &&
-    strpos($secRouterSrc, "jsonError('Unauthorized. Session expired or invalid token.', 401)") !== false &&
+    strpos($secRouterSrc, "jsonError('Unauthorized. Session expired or invalid token.', 401, ['reason'") !== false &&
     strpos($secAuthSrc, "setcookie('oxyfit_session', \$token, oxyfit_session_cookie_options(\$newExpTs))") !== false &&
     strpos($secAppSrc, 'function hasServerDashboardShell()') !== false &&
     strpos($secAppSrc, 'function isServerAuthenticatedShell()') !== false &&
     strpos($secAppSrc, 'function redirectToServerLogin(') !== false &&
-    strpos($secAppSrc, 'function handleSessionExpired()') !== false &&
+    strpos($secAppSrc, 'function handleSessionExpired(') !== false &&
     strpos($secAppSrc, 'function finishLoginAndEnterApp(') !== false &&
     strpos($secAppSrc, 'function setupSessionLifecycleGuards()') !== false &&
     strpos($secAppSrc, "event.persisted") !== false &&
@@ -3052,8 +3053,8 @@ assertTrue(
     'Section 8 (overflow): filter selects wrap/full-width on mobile, grids stack, student-detail tables scroll horizontally'
 );
 assertTrue(
-    strpos($respSetupSrc, 'grid grid-cols-5 gap-1 sm:gap-2 relative') !== false &&
-    strpos($respSetupSrc, 'text-[10px] sm:text-xs font-bold text-slate-900 mt-1 sm:mt-1.5') !== false &&
+    strpos($respSetupSrc, 'grid grid-cols-2 sm:grid-cols-5 gap-1.5 relative') !== false &&
+    strpos($respSetupSrc, 'text-[10px] sm:text-[11px] font-bold text-slate-900 mt-1 leading-tight') !== false &&
     strpos($respVerifySrc, 'grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50') !== false,
     'Section 8 (setup/verify): installer stepper and verification grid fit small mobile widths'
 );
@@ -3252,7 +3253,7 @@ assertTrue(
 );
 
 // The product website on its own domain may use only the public captcha/enquiry endpoints.
-$siteOrigin = 'Origin: https://oxyfit.conzex.com';
+$siteOrigin = 'Origin: https://www.oxyfit.app';
 $chCors = curl_init($baseUrl . '/api/public/captcha');
 curl_setopt_array($chCors, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => [$siteOrigin], CURLOPT_TIMEOUT => 10]);
 $corsRaw = (string)curl_exec($chCors);
@@ -3260,7 +3261,7 @@ $siteContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'e
 $evilContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, ['Origin: https://evil.example']);
 $siteLogin = httpReq('POST', '/api/login', ['username' => 'nobody', 'password' => 'x'], null, [$siteOrigin]);
 assertTrue(
-    stripos($corsRaw, "Access-Control-Allow-Origin: https://oxyfit.conzex.com") !== false &&
+    stripos($corsRaw, "Access-Control-Allow-Origin: https://www.oxyfit.app") !== false &&
     stripos($corsRaw, 'Access-Control-Allow-Credentials') === false &&
     $siteContact['code'] === 400 && stripos((string)($siteContact['json']['error'] ?? ''), 'Security verification') !== false &&
     $evilContact['code'] === 403 &&
@@ -3292,7 +3293,7 @@ assertTrue(
     $docsManifestBlocked['code'] === 404 &&
     $layoutBlocked['code'] === 404 &&
     substr_count($docsManifestSrc, '"file"') >= 22 &&
-    strpos($docsIndex['body'], 'oxyfit@conzex.com') !== false &&
+    strpos($docsIndex['body'], 'oxyfit@oxyfit.app') !== false &&
     strpos($docsIndex['body'], '+91 80070 60308') !== false,
     'Docs: /docs and nested topic routes resolve, 22+ topics exist, private sources are blocked and contact details are central'
 );
@@ -3307,22 +3308,22 @@ foreach (['/public/about', '/public/features', '/public/solutions', '/public/sup
 }
 assertTrue(
     $publicPagesOk &&
-    $loginRedirect['code'] === 302 && $loginRedirect['location'] === 'https://oxyfit-demo.conzex.com/' &&
-    strpos($contactPage['body'], 'oxyfit@conzex.com') !== false &&
+    $loginRedirect['code'] === 302 && $loginRedirect['location'] === 'https://app.oxyfit.app/' &&
+    strpos($contactPage['body'], 'oxyfit@oxyfit.app') !== false &&
     strpos($contactPage['body'], '+91 80070 60308') !== false &&
-    strpos($contactPage['body'], 'mailto:oxyfit@conzex.com') !== false &&
+    strpos($contactPage['body'], 'mailto:oxyfit@oxyfit.app') !== false &&
     strpos($contactPage['body'], 'tel:+918007060308') !== false &&
     strpos($contactPage['body'], 'https://wa.me/918007060308') !== false &&
-    strpos($contactPage['body'], 'rel="canonical" href="https://oxyfit.conzex.com/contact"') !== false &&
-    strpos($faqPage['body'], 'mailto:oxyfit@conzex.com') !== false &&
+    strpos($contactPage['body'], 'rel="canonical" href="https://www.oxyfit.app/contact"') !== false &&
+    strpos($faqPage['body'], 'mailto:oxyfit@oxyfit.app') !== false &&
     strpos($faqPage['body'], 'tel:+918007060308') !== false &&
     strpos($faqPage['body'], 'https://wa.me/918007060308') !== false &&
-    strpos($faqPage['body'], 'https://oxyfit.conzex.com/docs') !== false &&
+    strpos($faqPage['body'], 'https://www.oxyfit.app/docs') !== false &&
     strpos($faqPage['body'], '<?=') === false &&
     strpos($publicHome['body'], '<?=') === false &&
     strpos($contactPage['body'], '<?=') === false &&
     strpos($publicHome['body'], 'oxy-contact-email') !== false &&
-    strpos($publicHome['body'], 'https://oxyfit.conzex.com/docs') !== false &&
+    strpos($publicHome['body'], 'https://www.oxyfit.app/docs') !== false &&
     strpos($publicHome['body'], 'info@oxyfit.app') === false &&
     strpos($publicHome['body'], '7040925257') === false &&
     strpos($publicHome['body'], 'Where Champions Are Made') === false,
@@ -3383,13 +3384,191 @@ preg_match_all('/<table\b/i', $idxTableSrc, $tableMatches);
 $scrollContainerCount = substr_count($idxTableSrc, 'table-scroll-container');
 $stylesSrc = (string)file_get_contents($rootDir . '/styles.css');
 assertTrue(
-    count($tableMatches[0]) === 34 &&
+    count($tableMatches[0]) === 35 &&
     $scrollContainerCount >= count($tableMatches[0]) &&
     strpos($stylesSrc, 'position: sticky') !== false &&
     strpos($stylesSrc, '#app-main-scroll') !== false &&
     strpos($stylesSrc, 'min-height: 0') !== false &&
     strpos($stylesSrc, '#view-attendance .table-scroll-container') !== false,
     'Dashboard shell: all dashboard tables are wrapped in internal scroll containers with sticky headers and shell scroll boundaries'
+);
+
+
+// ============================================================================
+// v2 UPGRADE TESTS: docs 26 topics, host policy, demo data, setup wizard,
+// shared save component, module gating, logout classification.
+// ============================================================================
+$v2Manifest = (string)file_get_contents($rootDir . '/public/docs/manifest.php');
+$v2DocsFiles = ['installation-wizard.md', 'multi-tenant-domains.md', 'demo-data-management.md', 'module-access.md'];
+$v2DocsPresent = true;
+foreach ($v2DocsFiles as $df) {
+    if (!is_file($rootDir . '/public/docs/content/' . $df) || filesize($rootDir . '/public/docs/content/' . $df) < 200) $v2DocsPresent = false;
+}
+$v2DocsCss = (string)file_get_contents($rootDir . '/public/docs/assets/docs.css');
+$v2DocsIndexBody = $probeUrl('GET', '/docs')['body'];
+$v2DocsNewTopic = $probeUrl('GET', '/docs/demo-data-management')['body'];
+assertTrue(
+    substr_count($v2Manifest, '"file"') === 26 &&
+    $v2DocsPresent &&
+    strpos($v2Manifest, '"installation-wizard"') !== false &&
+    strpos($v2Manifest, '"multi-tenant-domains"') !== false &&
+    strpos($v2Manifest, '"demo-data-management"') !== false &&
+    strpos($v2Manifest, '"module-access"') !== false &&
+    strpos($v2DocsIndexBody, 'docs-version-badge') !== false &&
+    strpos($v2DocsNewTopic, 'docs-toc') !== false &&
+    strpos($v2DocsNewTopic, 'docs-article-layout') !== false &&
+    strpos($v2DocsNewTopic, 'docs-callout') !== false &&
+    strpos($v2DocsCss, '.docs-toc') !== false &&
+    strpos($v2DocsCss, '.docs-callout-warning') !== false,
+    'v2 Docs: 26 topics with deployment category, on-page TOC, version badge and callout styling render'
+);
+
+// Host policy: central resolution and HTTP enforcement.
+$ctxEvil = oxyfitResolveHostContext(null, 'evil.example');
+$ctxLocal = oxyfitResolveHostContext(null, 'localhost:8080');
+$ctxDocs = oxyfitResolveHostContext(null, 'docs.oxyfit.app');
+$ctxBare = oxyfitResolveHostContext(null, 'oxyfit.app');
+$ctxBad = oxyfitResolveHostContext(null, 'bad host');
+$ctxTenant = oxyfitResolveHostContext(null, 'demo.oxyfit.app');
+$ctxOrg = oxyfitResolveHostContext(null, 'docs.oxyfit.org');
+assertTrue(
+    ($ctxEvil['kind'] ?? '') === 'unknown' && ($ctxLocal['kind'] ?? '') === 'app' && ($ctxLocal['institutionId'] ?? '') === 'inst_default' &&
+    ($ctxDocs['kind'] ?? '') === 'docs' && ($ctxBare['kind'] ?? '') === 'public' && empty($ctxBad['valid']) &&
+    ($ctxTenant['kind'] ?? '') === 'unknown' && ($ctxOrg['kind'] ?? '') === 'docs',
+    'Host policy: validates/canonicalises known hosts, keeps unknown tenants unresolved and rejects malformed hosts'
+);
+
+function httpReqHostV2($method, $path, $host, $body = null, $token = null) {
+    global $baseUrl;
+    $ch = curl_init($baseUrl . $path);
+    $headers = ['Accept: application/json', 'Host: ' . $host];
+    if ($body !== null) $headers[] = 'Content-Type: application/json';
+    if ($token) $headers[] = 'Authorization: Bearer ' . $token;
+    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 10]);
+    if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body));
+    $raw = (string)curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $hsz = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    $bodyRaw = substr($raw, $hsz);
+    curl_close($ch);
+    return ['code' => $code, 'headers' => substr($raw, 0, $hsz), 'body' => $bodyRaw, 'json' => json_decode($bodyRaw, true)];
+}
+$v2EvilApi = httpReqHostV2('GET', '/api/version', 'evil.example');
+$v2BareApi = httpReqHostV2('GET', '/api/version', 'oxyfit.app');
+$v2DocsApi = httpReqHostV2('GET', '/api/version', 'docs.oxyfit.app');
+$v2DocsHostPage = httpReqHostV2('GET', '/docs', 'docs.oxyfit.app');
+$v2OrgDocsPage = httpReqHostV2('GET', '/docs', 'docs.oxyfit.org');
+$v2EvilDocs = httpReqHostV2('GET', '/docs', 'evil.example');
+$v2PublicDocs = httpReqHostV2('GET', '/docs', 'www.oxyfit.app');
+assertTrue(
+    $v2EvilApi['code'] === 400 &&
+    $v2BareApi['code'] === 301 && stripos($v2BareApi['headers'], 'https://www.oxyfit.app/api/version') !== false &&
+    $v2DocsApi['code'] === 421 &&
+    $v2DocsHostPage['code'] === 200 && strpos($v2DocsHostPage['body'], 'OxyFit Documentation') !== false &&
+    $v2OrgDocsPage['code'] === 200 && strpos($v2OrgDocsPage['body'], 'docs.oxyfit.org') !== false &&
+    $v2EvilDocs['code'] === 400 &&
+    $v2PublicDocs['code'] === 200,
+    'Host policy enforced on API and docs: unknown 400, bare domain 301 to www, docs-host app 421, docs hosts and www/docs resolve'
+);
+
+// Demo data lifecycle via ROOT-only API.
+$v2RootLogin = httpReq('POST', '/api/login', ['username' => 'root', 'password' => $testRootPass]);
+$v2RootToken = $v2RootLogin['json']['token'] ?? $rootToken;
+$v2AdminLogin = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => 'Tenant!Rotated#2026x']);
+$v2AdminToken = $v2AdminLogin['json']['token'] ?? $adminToken;
+$v2DemoAnon = httpReq('GET', '/api/admin/demo-data');
+$v2DemoAdmin = httpReq('GET', '/api/admin/demo-data', null, $v2AdminToken);
+$v2DemoRootStatus = httpReq('GET', '/api/admin/demo-data', null, $v2RootToken);
+$v2Pdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$v2GenuineBefore = (int)$v2Pdo->query("SELECT COUNT(*) FROM students WHERE COALESCE(isDemo,0) = 0")->fetchColumn();
+$v2DemoImport = httpReq('POST', '/api/admin/demo-data/import', [], $v2RootToken);
+$v2DemoAfterImport = httpReq('GET', '/api/admin/demo-data', null, $v2RootToken);
+$v2Counts = $v2DemoAfterImport['json']['counts'] ?? [];
+$v2AllFive = count($v2Counts) === 12;
+foreach ($v2Counts as $tbl => $cnt) { if ((int)$cnt !== 5) $v2AllFive = false; }
+$v2DemoSettingsOff = httpReq('POST', '/api/admin/demo-data/settings', ['autoRestoreEnabled' => false], $v2RootToken);
+$v2DemoSettingsOn = httpReq('POST', '/api/admin/demo-data/settings', ['autoRestoreEnabled' => true], $v2RootToken);
+$v2DemoCronSkipped = httpReq('POST', '/api/cron/demo-restore', [], $v2RootToken);
+$v2DemoDelete = httpReq('POST', '/api/admin/demo-data/delete', [], $v2RootToken);
+$v2DemoAfterDelete = httpReq('GET', '/api/admin/demo-data', null, $v2RootToken);
+$v2GenuineAfter = (int)$v2Pdo->query("SELECT COUNT(*) FROM students WHERE COALESCE(isDemo,0) = 0")->fetchColumn();
+$v2DemoLeft = array_sum(array_map('intval', $v2DemoAfterDelete['json']['counts'] ?? ['x' => 1]));
+assertTrue(
+    $v2DemoAnon['code'] === 401 &&
+    $v2DemoAdmin['code'] === 403 &&
+    $v2DemoRootStatus['code'] === 200 && ($v2DemoRootStatus['json']['success'] ?? false) === true &&
+    $v2DemoImport['code'] === 200 && (int)($v2DemoImport['json']['total'] ?? 0) === 60 &&
+    $v2AllFive &&
+    ($v2DemoSettingsOff['json']['autoRestoreEnabled'] ?? true) === false &&
+    ($v2DemoSettingsOn['json']['autoRestoreEnabled'] ?? false) === true &&
+    $v2DemoCronSkipped['code'] === 200 && empty($v2DemoCronSkipped['json']['result']['ran']) &&
+    $v2DemoDelete['code'] === 200 && (int)($v2DemoDelete['json']['total'] ?? 0) === 60 &&
+    $v2DemoLeft === 0 &&
+    $v2GenuineBefore === $v2GenuineAfter,
+    'Demo data: ROOT-only API, 5 records across all 12 categories, enable/disable, idempotent cron skip, transactional delete preserving genuine records'
+);
+
+// Logout classification: normal logout vs inactivity/forced reasons.
+$v2AdminCurrentPass = 'Tenant!Rotated#2026x';
+$v2LogoutToken = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => $v2AdminCurrentPass])['json']['token'] ?? '';
+$v2LogoutNormal = $v2LogoutToken ? httpReq('POST', '/api/logout', ['reason' => 'logout'], $v2LogoutToken) : ['code' => 0, 'json' => []];
+$v2LogoutToken2 = httpReq('POST', '/api/login', ['username' => 'admin', 'password' => $v2AdminCurrentPass])['json']['token'] ?? '';
+$v2LogoutInactivity = $v2LogoutToken2 ? httpReq('POST', '/api/logout', ['reason' => 'inactivity'], $v2LogoutToken2) : ['code' => 0, 'json' => []];
+$v2AppSrc = (string)file_get_contents($rootDir . '/app.js');
+assertTrue(
+    $v2LogoutNormal['code'] === 200 && ($v2LogoutNormal['json']['reason'] ?? '') === 'logout' &&
+    $v2LogoutInactivity['code'] === 200 && ($v2LogoutInactivity['json']['reason'] ?? '') === 'inactivity' &&
+    strpos($v2AppSrc, 'applyAuthNoticeToLoginShell') !== false &&
+    strpos($v2AppSrc, "const noticeReasons = ['inactivity', 'expired', 'invalid', 'forced_signout']") !== false &&
+    strpos($v2AppSrc, "body: JSON.stringify({ reason })") !== false,
+    'Logout classification: reason is preserved for logout/inactivity/forced_signout and client redirect handling distinguishes them'
+);
+
+// Setup wizard: 10 steps, optional demo import, module selection, draft persistence, submit lock.
+$v2SetupSrc = (string)file_get_contents($rootDir . '/setup.php');
+$v2SetupPage = $probeUrl('GET', '/setup');
+$v2SetupStepLabels = ['Welcome', 'Environment Check', 'Database Configuration', 'Application Configuration', 'Organisation / Tenant Setup', 'ROOT / Administrator Account', 'Module Selection', 'Optional Demo Data Import', 'Review & Apply', 'Installation Complete'];
+$v2AllSteps = true;
+foreach ($v2SetupStepLabels as $lbl) { if (strpos($v2SetupSrc, $lbl) === false) $v2AllSteps = false; }
+assertTrue(
+    in_array($v2SetupPage['code'], [200, 302], true) &&
+    $v2AllSteps &&
+    strpos($v2SetupSrc, 'name="enabled_modules[]"') !== false &&
+    strpos($v2SetupSrc, 'name="demo_import"') !== false &&
+    strpos($v2SetupSrc, 'SETUP_DRAFT_KEY') !== false &&
+    strpos($v2SetupSrc, 'sessionStorage') !== false &&
+    strpos($v2SetupSrc, 'isSubmitting') !== false &&
+    strpos($v2SetupSrc, 'pageshow') !== false &&
+    strpos($v2SetupSrc, "root_pass") !== false &&
+    strpos($v2SetupSrc, 'minlength') === false,
+    'Setup wizard: all 10 steps present, optional demo/module selection, draft persistence without passwords and duplicate-submit lock'
+);
+
+// Shared save component + global card/section layout CSS + module gating + branding centralisation.
+$v2StylesSrc = (string)file_get_contents($rootDir . '/styles.css');
+$v2IdxSrc = (string)file_get_contents($rootDir . '/index.php');
+$v2FunctionsSrc = (string)file_get_contents($rootDir . '/includes/functions.php');
+$v2DemoSrc = (string)file_get_contents($rootDir . '/includes/demo_data.php');
+assertTrue(
+    strpos($v2AppSrc, 'oxyStandardSaveDone') !== false &&
+    strpos($v2AppSrc, 'oxyStandardSaveFail') !== false &&
+    strpos($v2AppSrc, 'dataset.requiredPerm') !== false &&
+    strpos($v2AppSrc, 'dataset.requiredRoot') !== false &&
+    strpos($v2IdxSrc, 'data-required-perm') !== false &&
+    strpos($v2AppSrc, "btn.classList.add(stateClass)") !== false &&
+    strpos($v2StylesSrc, '.oxy-card-grid') !== false &&
+    strpos($v2StylesSrc, '.oxy-section-stack') !== false &&
+    strpos($v2StylesSrc, '.oxy-savebar') !== false &&
+    strpos($v2StylesSrc, '.oxy-btn-primary') !== false &&
+    strpos($v2IdxSrc, 'data-oxy-save="1"') !== false &&
+    strpos($v2IdxSrc, 'oxy-section-stack') !== false &&
+    strpos($v2FunctionsSrc, 'function oxyfitGetModuleGateStatus') !== false &&
+    strpos($v2FunctionsSrc, 'function oxyfitRequireModuleEnabled') !== false &&
+    strpos($v2DemoSrc, "isDemo = 1 AND demoBatchId = ?") !== false &&
+    strpos($v2DemoSrc, 'oxyfitDemoAcquireLock') !== false &&
+    strpos($v2DemoSrc, 'oxyfitDemoSetAutoRestore') !== false &&
+    strpos((string)file_get_contents($rootDir . '/public/docs/index.php'), 'docs.oxyfit.app') !== false,
+    'v2 platform: shared save states, global card/section styles, module gates, marker-scoped demo data and central oxyfit.app/docs host branding are wired'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

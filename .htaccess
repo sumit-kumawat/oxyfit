@@ -53,6 +53,21 @@ DirectoryIndex index.php
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
     RewriteCond %{REQUEST_URI} ^(.*/)(admission|verify|setup|belt-exam)/$
     RewriteRule ^(admission|verify|setup|belt-exam)/$ %1%2 [R=301,L]
+    # ---- DOCUMENTATION /docs front controller (explicit before physical pass-through) ----
+    # /docs and /docs/ both open the same documentation homepage; nested topic routes,
+    # canonical extension-free URLs and front-controller 404s are handled by docs/index.php.
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/docs/index\.php[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)docs/index\.php$
+    RewriteRule ^docs/index\.php$ %1docs [R=301,L]
+    RewriteRule ^(?:public/)?docs/(content|manifest\.php)(/|$) - [F,L]
+    RewriteRule ^(?:public/)?docs/.*\.(md|json)$ - [F,L]
+    RewriteRule ^(?:public/)?docs/.*\.(php|html?)$ - [R=404,L]
+    RewriteRule ^docs/?$ public/docs/index.php [L,QSA]
+    RewriteRule ^docs/(.*)$ public/docs/index.php [L,QSA]
+    RewriteRule ^public/docs/?$ public/docs/index.php [L,QSA]
+    RewriteRule ^public/docs/(.*)$ public/docs/index.php [L,QSA]
+
     # Serve existing physical files / directories as-is
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d

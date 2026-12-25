@@ -15,6 +15,12 @@ if (!checkDBConnection()) {
     renderDatabaseErrorPage();
     exit;
 }
+oxyfitEnforceHostPolicy(getDB(), 'web');
+$hostTenantId = resolveInstitutionIdByHost(getDB(), 'inst_default');
+$publicBrand = getSiteBrandingConfig(getDB(), $hostTenantId ?: 'inst_default', false);
+$publicBrandTitle = trim((string)($publicBrand['appTitle'] ?? '')) ?: 'OxyFit';
+$publicBrandFavicon = trim((string)($publicBrand['faviconUrl'] ?? '')) ?: 'assets/oxyfit-icon.png';
+$publicBrandLogo = trim((string)($publicBrand['logoUrl'] ?? '')) ?: 'assets/oxyfit-logo.png';
 $admissionGate = getNewAdmissionGateStatus(getDB());
 $admissionHasCustomForm = trim((string)($_GET['slug'] ?? '')) !== '';
 $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomForm;
@@ -25,10 +31,10 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Online Student Admission - OxyFit</title>
+  <title>Online Student Admission - <?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?></title>
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png">
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars($publicBrandFavicon, ENT_QUOTES, 'UTF-8') ?>">
 
   <!-- Google Fonts & Material Symbols -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -73,13 +79,13 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
       <div class="flex items-center gap-3">
         <div
           class="w-12 h-12 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm border border-slate-200">
-          <img id="adm-header-logo" data-pb-logo src="assets/oxyfit-logo.png" alt="OxyFit Logo"
+          <img id="adm-header-logo" data-pb-logo src="<?= htmlspecialchars($publicBrandLogo, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?> Logo"
             class="max-w-full max-h-full object-contain"
             onerror="this.onerror=null; this.style.display='none';" />
         </div>
         <div>
           <h1 class="font-extrabold text-base tracking-tight text-slate-900 flex items-center gap-2">
-            <span id="adm-header-title" data-pb-title>OXYFIT</span>
+            <span id="adm-header-title" data-pb-title><?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?></span>
             <span
               class="text-[10px] font-mono px-2 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600 font-bold uppercase">Admissions
               2026</span>
@@ -489,7 +495,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         <strong id="adm-footer-text" data-pb-footer-text>OxyFit Management Portal</strong>
       </div>
       <div>
-        <a id="adm-footer-link" data-pb-footer-link href="https://oxyfit.conzex.com" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
+        <a id="adm-footer-link" data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
       </div>
     </div>
   </footer>

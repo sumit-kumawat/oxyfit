@@ -16,7 +16,7 @@ oxyPublicHeader(['file' => 'privacy', 'active' => 'company', 'suffix' => 'Privac
       <p class="updated">Last updated: December 2026</p>
 
       <h2>1. Who we are</h2>
-      <?php $oxyPublicHostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'oxyfit.conzex.com')); ?>
+      <?php $oxyPublicHostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.app')); ?>
       <p>OxyFit ("we", "us") provides the OxyFit membership management platform and this website at <a href="<?= oxyE(OXY_PUBLIC_URL) ?>"><?= oxyE($oxyPublicHostLabel) ?></a>. This policy explains what information we collect, why, and the choices you have.</p>
 
       <h2>2. Information we collect</h2>

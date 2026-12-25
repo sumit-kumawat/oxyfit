@@ -261,8 +261,40 @@ function redirectToServerLogin(reason = '') {
   window.location.replace(appPath());
 }
 
-function handleSessionExpired() {
-  redirectToServerLogin('expired');
+function authReasonFromServer(reason) {
+  const r = String(reason || '').toLowerCase();
+  if (r === 'inactivity' || r === 'expired' || r === 'invalid' || r === 'forced_signout') return r;
+  return 'expired';
+}
+
+function handleSessionExpired(reason = 'expired') {
+  redirectToServerLogin(authReasonFromServer(reason));
+}
+
+function applyAuthNoticeToLoginShell(rawReason) {
+  const reason = String(rawReason || '').toLowerCase();
+  // A deliberate user sign-out never shows an expiry/warning banner.
+  const noticeReasons = ['inactivity', 'expired', 'invalid', 'forced_signout'];
+  if (!noticeReasons.includes(reason)) return;
+  const alertEl = document.getElementById('inactivity-logout-alert');
+  if (!alertEl) return;
+  const messages = {
+    inactivity: 'Your session expired due to inactivity. Please sign in again.',
+    expired: 'Your session expired. Please sign in again.',
+    invalid: 'Your session is no longer valid. Please sign in again.',
+    forced_signout: 'You have been signed out by an administrator. Please sign in again.'
+  };
+  const iconMap = {
+    inactivity: 'timer_off',
+    expired: 'schedule',
+    invalid: 'lock_reset',
+    forced_signout: 'logout'
+  };
+  const icon = alertEl.querySelector('.material-symbols-outlined');
+  if (icon) icon.textContent = iconMap[reason] || 'info';
+  const textSpan = alertEl.querySelector('[data-auth-notice-text]') || alertEl.querySelector('span:last-child');
+  if (textSpan) textSpan.textContent = messages[reason];
+  alertEl.classList.remove('hidden');
 }
 
 function isLoginRememberPreferred() {
@@ -316,7 +348,12 @@ async function apiFetch(url, options = {}) {
   if (res.status === 401 && !url.includes('/login') && !url.includes('/logout') && !url.includes('/verify-session')) {
     if (hasServerDashboardShell() || appState.isAuthenticated) {
       // Expired/invalid session: force a server-side re-auth with no interactive dialog.
-      handleSessionExpired();
+      let reason = 'expired';
+      try {
+        const d = await res.clone().json();
+        reason = authReasonFromServer(d && d.reason);
+      } catch (e) {}
+      handleSessionExpired(reason);
     }
   }
   return res;
@@ -337,7 +374,12 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 400) {
     clearTimeout(timeoutId);
     if (response.status === 401 && !url.includes('/login') && !url.includes('/verify-session')) {
       if (hasServerDashboardShell() || appState.isAuthenticated) {
-        handleSessionExpired();
+        let reason = 'expired';
+        try {
+          const d = await response.clone().json();
+          reason = authReasonFromServer(d && d.reason);
+        } catch (e) {}
+        handleSessionExpired(reason);
       }
       return { data: null, error: 'Session expired. Redirecting to sign in…', status: 401 };
     }
@@ -582,19 +624,13 @@ async function initApp() {
     syncLoginBeltExamLinkVisibility();
 
     // Surface the reason if the server bounced us here after expiry/inactivity.
+    // A normal user-initiated sign-out ('logout') deliberately shows no banner.
     try {
-      const reason = sessionStorage.getItem('oxyfit_last_logout_reason');
-      if (reason) {
-        sessionStorage.removeItem('oxyfit_last_logout_reason');
-        const alertEl = document.getElementById('inactivity-logout-alert');
-        if (alertEl) {
-          if (reason === 'expired' && !alertEl.querySelector('[data-expiry-msg]')) {
-            const span = alertEl.querySelector('span:last-child');
-            if (span) span.textContent = 'Your session expired. Please sign in again.';
-          }
-          alertEl.classList.remove('hidden');
-        }
-      }
+      const storedReason = sessionStorage.getItem('oxyfit_last_logout_reason') || '';
+      if (storedReason) sessionStorage.removeItem('oxyfit_last_logout_reason');
+      const serverNotice = (document.body && document.body.dataset && document.body.dataset.authNotice) || '';
+      const reason = storedReason || serverNotice;
+      applyAuthNoticeToLoginShell(reason);
       sessionStorage.removeItem('oxyfit_reauth_guard');
     } catch (e) {}
 
@@ -1180,7 +1216,7 @@ function isTabAllowedForRole(tabId, role, adminSec = null) {
     if (tabId === 'admin-dashboard' || tabId === 'enquiries') return true;
     if (tabId === 'admin-settings') {
       // Core Branding & Config is ROOT-only. Tenant Admin uses Bank/UPI and gateway sections for payments.
-      const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'tax', 'students', 'fees', 'security', 'danger', 'bug-tracker'];
+      const rootOnlySecs = ['branding', 'institutions', 'branches', 'oidc', 'ecosystem-id', 'versions', 'payments', 'tax', 'students', 'fees', 'security', 'danger', 'bug-tracker', 'demo-data'];
       return !adminSec || !rootOnlySecs.includes(adminSec);
     }
     return false;
@@ -1789,15 +1825,17 @@ function setupLogoRefreshHandler() {
 // AUTHENTICATION & SESSION MANAGEMENT
 // ==========================================
 // Revokes the session server-side (awaited by callers that log out) and clears local state.
-function clearSessionStore() {
+function clearSessionStore(logoutReason = 'logout') {
   const token = localStorage.getItem('oxyfit_token') || sessionStorage.getItem('oxyfit_token');
   let revoke = Promise.resolve();
+  const reason = ['logout', 'inactivity', 'forced_signout'].includes(logoutReason) ? logoutReason : 'logout';
   if (token) {
     revoke = fetch(getApiUrl('/api/logout'), {
       method: 'POST',
       headers: withCsrfHeaders({ 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }),
       credentials: 'same-origin',
-      keepalive: true
+      keepalive: true,
+      body: JSON.stringify({ reason })
     }).catch(() => {});
   }
   localStorage.clear();
@@ -2492,7 +2530,7 @@ window.triggerLogout = async function (isInactivity = false) {
   document.querySelectorAll('.modal-backdrop-container').forEach(m => m.classList.add('hidden'));
   document.getElementById('admin-profile-dropdown')?.classList.add('hidden');
   try {
-    const revoke = clearSessionStore();
+    const revoke = clearSessionStore(isInactivity ? 'inactivity' : 'logout');
     if (revoke && typeof revoke.then === 'function') {
       await Promise.race([revoke, new Promise(res => setTimeout(res, 1200))]);
     }
@@ -2508,7 +2546,14 @@ window.triggerLogout = async function (isInactivity = false) {
     return;
   }
   if (window.history && window.history.pushState) window.history.pushState(null, '', '#login');
-  document.getElementById('inactivity-logout-alert')?.classList.toggle('hidden', !isInactivity);
+  const alertEl = document.getElementById('inactivity-logout-alert');
+  if (alertEl) {
+    if (isInactivity) {
+      applyAuthNoticeToLoginShell('inactivity');
+    } else {
+      alertEl.classList.add('hidden');
+    }
+  }
   showLoginScreen();
   showToast(isInactivity ? 'Your session expired due to inactivity. Please sign in again.' : 'Signed out.');
 };
@@ -2939,6 +2984,7 @@ window.showCustomConfirm = (opts = {}) => showLightbox({ ...opts, type: 'confirm
 window.showCustomPrompt = (opts = {}) => showLightbox({ ...opts, type: opts.type || 'prompt', isPrompt: true });
 
 function showLightbox(opts = {}) {
+  try { window.oxyStandardSaveDone?.(false); } catch (e) {}
   return new Promise((resolve) => {
     if (lightboxResolve) {
       const pending = lightboxResolve;
@@ -3359,7 +3405,7 @@ function updateDynamicBrandingUI() {
     setV('cfg-favicon-url', blankIfDemo(cfg.faviconUrl, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-app-icon', blankIfDemo(cfg.appIcon, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit']));
-    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app', 'https://oxyfit.conzex.com']));
+    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app', 'https://www.oxyfit.app']));
     setV('cfg-support-url', cfg.supportUrl || '');
     setV('cfg-privacy-url', cfg.privacyUrl || '');
     setV('cfg-terms-url', cfg.termsUrl || '');
@@ -3711,9 +3757,11 @@ function switchAdminSection(secName, pushHistory = true) {
   if (secName === 'emails') loadAdminEmailLogs();
   if (secName === 'exports') renderExportsCenter();
   if (secName === 'logs') renderSystemLogsSection();
+  if (secName === 'demo-data') loadDemoDataStatus();
   if (secName === 'security') loadSecurityPolicySection();
   if (secName === 'oidc') loadGenericOidcConfig();
   if (secName === 'danger') setDangerWipeStep(1);
+  try { window.oxyStandardizeSaveButtons?.(document.getElementById('view-admin-settings')); } catch (e) {}
 }
 
 async function renderAllViews() {
@@ -6358,6 +6406,10 @@ function setupAdmissionsHandlers() {
 }
 
 window.openPendingAdmissionsModal = function () {
+  if (!isModuleEnabled('admissions')) {
+    showLightbox({ title: 'Module Disabled', message: 'The Admissions module is disabled for this organisation.', type: 'warning' });
+    return;
+  }
   if (!canUserAccessModule('applications', 'view')) {
     showLightbox({ title: 'Access Restricted', message: 'Admission verification is restricted.', type: 'warning' });
     return;
@@ -10401,11 +10453,12 @@ function setupInactivityWatchdog() {
   ['mousemove', 'keydown', 'mousedown', 'touchstart', 'click'].forEach(ev => window.addEventListener(ev, resetInactivityTimer, { passive: true }));
 }
 
-function showToast(message) {
+function showToast(message, type = 'info') {
+  try { window.oxyStandardSaveDone?.(type !== 'error'); } catch (e) {}
   document.querySelector('.oxyfit-toast')?.remove();
   const t = document.createElement('div');
   t.className = 'oxyfit-toast fixed bottom-20 right-6 lg:bottom-8 lg:right-8 bg-slate-900 text-white px-5 py-3 rounded-[12px] shadow-2xl z-[1200] flex items-center gap-3 border border-slate-700 text-xs font-medium';
-  t.innerHTML = `<span class="material-symbols-outlined text-red-500 text-sm">notifications</span><span>${escHtml(message)}</span>`;
+  t.innerHTML = `<span class="material-symbols-outlined ${type === 'error' ? 'text-red-400' : 'text-emerald-400'} text-sm">${type === 'error' ? 'error' : 'notifications'}</span><span>${escHtml(message)}</span>`;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 3500);
 }
@@ -14345,8 +14398,8 @@ function applyBusinessCategoryUi() {
   // Module visibility from business category enabledModules. Uses a dedicated class so
   // toggling a module never fights role-based `.hidden` visibility or leaves stale state.
   const moduleNavMap = {
-    exams: ['[data-tab="belt-exam"]', '#nav-belt-exam-link', '.module-exams-only', '[data-module="exams"]'],
-    admissions: ['[data-tab="admin-settings"][data-admin-sec="approvals"]', '#nav-admin-approvals-link', '.module-admissions-only'],
+    exams: ['[data-tab="belt-exam"]', '#nav-belt-exam-link', '.module-exams-only', '[data-module="exams"]', '#app-console-tab-beltexams', '#app-console-sec-beltexams'],
+    admissions: ['[data-tab="admin-settings"][data-admin-sec="approvals"]', '#nav-admin-approvals-link', '.module-admissions-only', '[data-module="admissions"]', '#stat-new-admissions-card', '#stat-pending-admissions-card', '#app-console-tab-admissions', '#app-console-sec-admissions', '#public-admission-open-link'],
     enquiries: ['[data-tab="enquiries"]', '#nav-enquiries-link', '#nav-admin-enquiries-link', '#view-enquiries'],
     schedules: ['[data-tab="schedule"]', '#nav-classes-link', '#view-schedule'],
     expenses: ['[data-tab="expenses"]'],
@@ -14580,3 +14633,317 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => e.target.reportValidity?.(), 0);
   }, true);
 });
+
+/* ==========================================================================
+   SHARED SAVE / UPDATE / SUBMIT / APPLY ACTION COMPONENT
+   Standardises primary settings actions (visuals + duplicate-submit guard +
+   loading/success/error states + permission gate) across the whole app while
+   preserving user input on every outcome.
+   ========================================================================== */
+(function setupOxyStandardSaveActions() {
+  const activeButtons = new Set();
+  const STANDARD_TEXT_RE = /^(save|update|apply|submit)\b/i;
+
+  function buttonLabelText(btn) {
+    if (!btn) return '';
+    const clone = btn.cloneNode(true);
+    clone.querySelectorAll('.material-symbols-outlined, .oxy-save-spinner').forEach(n => n.remove());
+    return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function standardizeOne(btn) {
+    if (!btn || btn.dataset.oxySaveSkip === '1') return;
+    const text = buttonLabelText(btn);
+    const isExplicit = btn.dataset.oxySave === '1';
+    if (!isExplicit && !STANDARD_TEXT_RE.test(text)) return;
+    if (btn.classList.contains('oxy-btn') && btn.classList.contains('oxy-btn-primary')) {
+      btn.dataset.oxySave = '1';
+      return;
+    }
+    const keep = Array.from(btn.classList).filter(c => {
+      if (c === 'oxy-btn' || c === 'oxy-btn-primary') return false;
+      return !/^(bg-|hover:bg-|text-(white|slate|red|indigo|emerald|amber|green)|px-|py-|p-|rounded|shadow|font-|border|tracking-)/.test(c);
+    });
+    btn.className = ['oxy-btn', 'oxy-btn-primary', ...keep].join(' ');
+    btn.dataset.oxySave = '1';
+  }
+
+  window.oxyStandardizeSaveButtons = function (root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('#app-wrapper button[type="submit"], #app-wrapper button[data-oxy-save], #app-wrapper form button[type="submit"]').forEach(standardizeOne);
+  };
+
+  function restoreButton(btn) {
+    if (!btn) return;
+    if (btn._oxySaveTimer) { clearTimeout(btn._oxySaveTimer); btn._oxySaveTimer = null; }
+    if (btn._oxyOrigHtml !== undefined) {
+      btn.innerHTML = btn._oxyOrigHtml;
+      delete btn._oxyOrigHtml;
+    }
+    btn.disabled = false;
+    btn.classList.remove('is-saving');
+    btn.removeAttribute('aria-busy');
+    delete btn.dataset.oxySaving;
+    activeButtons.delete(btn);
+  }
+
+  window.oxyStandardSaveDone = function (success = true) {
+    Array.from(activeButtons).forEach(btn => {
+      restoreButton(btn);
+      const stateClass = success ? 'is-success' : 'is-error';
+      btn.classList.add(stateClass);
+      setTimeout(() => btn.classList.remove(stateClass), success ? 900 : 2500);
+    });
+    document.querySelectorAll('#app-wrapper form[data-oxy-saving="1"]').forEach(f => { delete f.dataset.oxySaving; });
+  };
+
+  window.oxyStandardSaveFail = function (btn, message) {
+    if (!btn) return;
+    if (message && typeof showToast === 'function') showToast(message, 'error');
+    if (btn._oxySaveTimer) { clearTimeout(btn._oxySaveTimer); btn._oxySaveTimer = null; }
+    if (btn._oxyOrigHtml !== undefined) {
+      btn.innerHTML = btn._oxyOrigHtml;
+      delete btn._oxyOrigHtml;
+    }
+    btn.disabled = false;
+    btn.classList.remove('is-saving');
+    btn.classList.add('is-error');
+    btn.removeAttribute('aria-busy');
+    delete btn.dataset.oxySaving;
+    activeButtons.delete(btn);
+    setTimeout(() => btn.classList.remove('is-error'), 2500);
+  };
+
+  function checkPermission(trigger, btn) {
+    const perm = (btn && btn.dataset.requiredPerm) || (trigger && trigger.dataset && trigger.dataset.requiredPerm) || '';
+    if (perm && perm.includes(':')) {
+      const [mod, action] = perm.split(':');
+      if (typeof canUserAccessModule === 'function' && !canUserAccessModule(mod, action || 'manage')) {
+        showLightbox({ title: 'Permission Required', message: `You do not have permission to ${action || 'manage'} ${mod}.`, type: 'warning' });
+        return false;
+      }
+    }
+    const rootOnly = (btn && btn.dataset.requiredRoot === '1') || (trigger && trigger.dataset && trigger.dataset.requiredRoot === '1');
+    if (rootOnly && !(typeof isSuperAdminRole === 'function' && isSuperAdminRole(appState.userRole))) {
+      showLightbox({ title: 'Restricted', message: 'This configuration is restricted to the platform administrator.', type: 'warning' });
+      return false;
+    }
+    return true;
+  }
+
+  function beginSave(trigger, btn, label) {
+    if (!btn || btn.dataset.oxySaving === '1') return false;
+    if (trigger && trigger.dataset && trigger.dataset.oxySaving === '1') return false;
+    if (!checkPermission(trigger, btn)) return false;
+    if (trigger && trigger.dataset) trigger.dataset.oxySaving = '1';
+    btn.dataset.oxySaving = '1';
+    btn._oxyOrigHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('is-saving');
+    btn.setAttribute('aria-busy', 'true');
+    const shortLabel = label || (/update/i.test(buttonLabelText(btn)) ? 'Updating' : (/apply/i.test(buttonLabelText(btn)) ? 'Applying' : (/submit/i.test(buttonLabelText(btn)) ? 'Submitting' : 'Saving')));
+    btn.innerHTML = `<span class="oxy-save-spinner" aria-hidden="true"></span><span>${escHtml(shortLabel)}…</span>`;
+    activeButtons.add(btn);
+    btn._oxySaveTimer = setTimeout(() => restoreButton(btn), 20000);
+    return true;
+  }
+
+  // Capture phase: runs before any app submit handler so duplicate clicks/submits
+  // are rejected before they can mutate data. Inputs are never reset here.
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || !form.closest || !form.closest('#app-wrapper')) return;
+    if (form.dataset.oxySaveSkip === '1') return;
+    if (form.closest('#admin-sec-danger')) return;
+    const btn = e.submitter || form.querySelector('button[type="submit"].oxy-btn-primary, button[type="submit"][data-oxy-save], button[type="submit"]');
+    if (btn && !btn.dataset.oxySave) standardizeOne(btn);
+    if (!btn || !btn.dataset.oxySave) return;
+    if (form.dataset.oxySaving === '1') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!checkPermission(form, btn)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!beginSave(form, btn)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  // Button-style save actions (onclick handlers) carry data-oxy-save="1"; standardise
+  // on demand so dynamically rendered sections and RBAC-revealed buttons are covered.
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('#app-wrapper button') : null;
+    if (!btn || btn.type === 'submit' || btn.closest('form')) return;
+    if (!btn.dataset.oxySave) standardizeOne(btn);
+    if (btn.dataset.oxySave !== '1') return;
+    if (btn.dataset.oxySaving === '1') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!beginSave(btn, btn)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  // Recover from unexpected handler failures so buttons never stay stuck.
+  window.addEventListener('unhandledrejection', () => { try { window.oxyStandardSaveDone?.(false); } catch (e) {} });
+  window.addEventListener('error', () => { try { window.oxyStandardSaveDone?.(false); } catch (e) {} });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      window.oxyStandardizeSaveButtons();
+      setTimeout(() => window.oxyStandardizeSaveButtons(), 400);
+    });
+  } else {
+    window.oxyStandardizeSaveButtons();
+    setTimeout(() => window.oxyStandardizeSaveButtons(), 400);
+  }
+
+  // Keep newly rendered cards, modals and role-revealed sections on the same component.
+  let standardizeTimer = null;
+  const scheduleStandardize = () => {
+    if (standardizeTimer) return;
+    standardizeTimer = setTimeout(() => {
+      standardizeTimer = null;
+      window.oxyStandardizeSaveButtons();
+    }, 60);
+  };
+  const attachObserver = () => {
+    const wrapper = document.getElementById('app-wrapper');
+    if (!wrapper || typeof MutationObserver === 'undefined') return;
+    new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.addedNodes && m.addedNodes.length) { scheduleStandardize(); return; }
+      }
+    }).observe(wrapper, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attachObserver);
+  else attachObserver();
+})();
+
+
+/* ==========================================================================
+   ROOT DEMO DATA MANAGEMENT UI
+   ========================================================================== */
+function demoFmtDate(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+}
+
+function renderDemoDataStatus(data) {
+  const d = data || {};
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  setText('demo-status-active', d.active ? 'Demo dataset active' : 'No active demo dataset');
+  setText('demo-status-batch', d.activeBatchId ? 'Batch: ' + d.activeBatchId : 'Import demo data to create a marked batch.');
+  setText('demo-status-total', String(Number(d.total || 0)));
+  setText('demo-status-auto', d.autoRestoreEnabled ? 'Enabled' : 'Disabled');
+  setText('demo-status-next', d.nextRestoreAt ? 'Next run: ' + demoFmtDate(d.nextRestoreAt) : (d.autoRestoreEnabled ? 'Scheduled on next hourly cron' : 'Hourly restoration is off'));
+  setText('demo-status-restored', demoFmtDate(d.lastRestoredAt || d.lastImportedAt));
+  setText('demo-status-run', (d.lastRunStatus ? 'Last run: ' + d.lastRunStatus : 'No runs yet') + (d.lastRunAt ? ' · ' + demoFmtDate(d.lastRunAt) : ''));
+  setText('demo-data-run-message', d.lastRunMessage || '');
+  const toggle = document.getElementById('demo-auto-restore-toggle');
+  if (toggle) toggle.checked = !!d.autoRestoreEnabled;
+  const countsEl = document.getElementById('demo-data-counts');
+  if (countsEl) {
+    const cats = Array.isArray(d.categories) ? d.categories : [];
+    countsEl.innerHTML = cats.map(c => `
+      <div class="oxy-card">
+        <span class="oxy-card-sub flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px] text-slate-400">${escHtml(c.icon || 'category')}</span>${escHtml(c.label || c.table)}</span>
+        <strong class="oxy-card-title">${Number(c.count || 0)}</strong>
+        <span class="oxy-card-sub">${escHtml(c.group || '')}</span>
+      </div>`).join('');
+  }
+  const runsEl = document.getElementById('demo-data-runs-body');
+  if (runsEl) {
+    const runs = Array.isArray(d.recentRuns) ? d.recentRuns : [];
+    if (!runs.length) {
+      runsEl.innerHTML = '<tr><td colspan="6" class="py-4 px-3 text-center text-slate-400">No demo data runs recorded yet.</td></tr>';
+    } else {
+      runsEl.innerHTML = runs.map(r => {
+        const ok = String(r.status || '').toLowerCase() === 'success';
+        const skip = String(r.status || '').toLowerCase() === 'skipped';
+        const badge = ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (skip ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-red-50 text-red-700 border-red-200');
+        return `<tr>
+          <td class="py-2.5 px-3 whitespace-nowrap">${escHtml(demoFmtDate(r.completedAt))}</td>
+          <td class="py-2.5 px-3">${escHtml(String(r.runType || '').replace(/_/g, ' '))}</td>
+          <td class="py-2.5 px-3">${escHtml(r.triggerSource || '—')}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge}">${escHtml(String(r.status || '').toUpperCase())}</span></td>
+          <td class="py-2.5 px-3 max-w-[260px] truncate" title="${escHtml(r.message || '')}">${escHtml(r.message || '—')}</td>
+          <td class="py-2.5 px-3">${escHtml(r.actor || 'system')}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+}
+
+async function loadDemoDataStatus() {
+  if (!isSuperAdminRole(appState.userRole)) return;
+  try {
+    const res = await apiFetch('/api/admin/demo-data');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showToast(data.error || 'Unable to load demo data status.');
+      return;
+    }
+    renderDemoDataStatus(data);
+  } catch (e) {
+    showToast('Unable to load demo data status.');
+  }
+}
+window.loadDemoDataStatus = loadDemoDataStatus;
+
+async function demoDataPostAction(url, body, successFallback) {
+  try {
+    const res = await apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showLightbox({ title: 'Demo Data Action Failed', message: data.error || 'The demo data operation could not be completed.', type: 'error' });
+      return;
+    }
+    if (data.status) renderDemoDataStatus(data.status);
+    showToast(data.message || successFallback);
+  } catch (e) {
+    showLightbox({ title: 'Demo Data Action Failed', message: 'Network error while contacting the server.', type: 'error' });
+  }
+}
+
+window.demoDataImport = async function () {
+  await demoDataPostAction('/api/admin/demo-data/import', {}, 'Demo data imported.');
+};
+
+window.demoDataRestore = async function () {
+  await demoDataPostAction('/api/admin/demo-data/restore', {}, 'Default demo data restored.');
+};
+
+window.demoDataRunNow = async function () {
+  await demoDataPostAction('/api/admin/demo-data/run', {}, 'Demo restoration completed.');
+};
+
+window.demoDataDelete = async function () {
+  const ok = await showLightbox({
+    title: 'Delete Demo Data',
+    message: 'Delete all marked demo records for this organisation? Genuine records, settings, users and configuration are never touched.',
+    type: 'confirm',
+    confirmText: 'Delete Demo Data',
+    danger: true
+  });
+  if (!ok) return;
+  await demoDataPostAction('/api/admin/demo-data/delete', {}, 'Demo data deleted.');
+};
+
+window.demoDataSaveSettings = async function () {
+  const enabled = !!document.getElementById('demo-auto-restore-toggle')?.checked;
+  await demoDataPostAction('/api/admin/demo-data/settings', { autoRestoreEnabled: enabled }, 'Demo settings saved.');
+};

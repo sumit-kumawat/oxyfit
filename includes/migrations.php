@@ -93,7 +93,12 @@ function runDatabaseMigrations(PDO $pdo) {
             "CREATE INDEX IF NOT EXISTS idx_password_history_user ON password_history (userId, createdAt)",
             "CREATE TABLE IF NOT EXISTS mfa_challenges (id TEXT PRIMARY KEY, userId TEXT NOT NULL, payloadJson TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS partial_payment_requests (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', branchId TEXT, studentId TEXT NOT NULL, studentName TEXT, userId TEXT, requestedAmount REAL DEFAULT 0, approvedAmount REAL DEFAULT 0, reason TEXT, status TEXT NOT NULL DEFAULT 'requested', decidedBy TEXT, decidedByName TEXT, decidedRole TEXT, decisionNote TEXT, decidedAt TEXT, expiresAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
-            "CREATE INDEX IF NOT EXISTS idx_partial_pay_student ON partial_payment_requests (institutionId, studentId, status)"
+            "CREATE INDEX IF NOT EXISTS idx_partial_pay_student ON partial_payment_requests (institutionId, studentId, status)",
+            "CREATE TABLE IF NOT EXISTS demo_data_state (institutionId TEXT PRIMARY KEY, activeBatchId TEXT, autoRestoreEnabled INTEGER DEFAULT 1, lastImportedAt TEXT, lastRestoredAt TEXT, lastDeletedAt TEXT, lastRunAt TEXT, lastRunStatus TEXT, lastRunMessage TEXT, nextRestoreAt TEXT, lockOwner TEXT, lockExpiresAt TEXT, createdAt TEXT, updatedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS demo_data_batches (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', label TEXT, source TEXT, actor TEXT, status TEXT DEFAULT 'active', recordCount INTEGER DEFAULT 0, createdAt TEXT, replacedAt TEXT, deletedAt TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_demo_batches_inst ON demo_data_batches (institutionId, status)",
+            "CREATE TABLE IF NOT EXISTS demo_data_runs (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', batchId TEXT, runType TEXT NOT NULL, triggerSource TEXT NOT NULL, status TEXT NOT NULL, message TEXT, statsJson TEXT, actor TEXT, startedAt TEXT, completedAt TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_demo_runs_inst ON demo_data_runs (institutionId, completedAt)"
         ];
 
         foreach ($sqliteTables as $ddl) {
@@ -299,7 +304,31 @@ function runDatabaseMigrations(PDO $pdo) {
         ['financials', 'taxRate', 'DECIMAL(6,2) DEFAULT 0'],
         ['financials', 'taxableAmount', 'DECIMAL(12,2) NULL'],
         ['financials', 'taxAmount', 'DECIMAL(12,2) DEFAULT 0'],
-        ['payment_orders', 'partialApprovalId', 'VARCHAR(50) NULL']
+        ['payment_orders', 'partialApprovalId', 'VARCHAR(50) NULL'],
+        ['students', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['students', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['attendance', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['attendance', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['financials', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['financials', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['vendors', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['vendors', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['expenses', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['expenses', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['training_schedules', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['training_schedules', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['training_batches', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['training_batches', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['batch_members', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['batch_members', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['enquiries', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['enquiries', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['belt_exams', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['belt_exams', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['pending_admissions', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['pending_admissions', 'demoBatchId', 'VARCHAR(80) NULL'],
+        ['financial_ledger', 'isDemo', 'TINYINT(1) DEFAULT 0'],
+        ['financial_ledger', 'demoBatchId', 'VARCHAR(80) NULL'],
     ];
 
     $existingColsCache = [];
@@ -368,6 +397,49 @@ function runDatabaseMigrations(PDO $pdo) {
             `createdAt` VARCHAR(100) NOT NULL,
             `updatedAt` VARCHAR(100) NULL,
             UNIQUE KEY `uniq_custom_roles_inst_key` (`institutionId`, `roleKey`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS `demo_data_state` (
+            `institutionId` VARCHAR(50) NOT NULL PRIMARY KEY,
+            `activeBatchId` VARCHAR(80) NULL,
+            `autoRestoreEnabled` TINYINT(1) DEFAULT 1,
+            `lastImportedAt` VARCHAR(100) NULL,
+            `lastRestoredAt` VARCHAR(100) NULL,
+            `lastDeletedAt` VARCHAR(100) NULL,
+            `lastRunAt` VARCHAR(100) NULL,
+            `lastRunStatus` VARCHAR(20) NULL,
+            `lastRunMessage` TEXT NULL,
+            `nextRestoreAt` VARCHAR(100) NULL,
+            `lockOwner` VARCHAR(120) NULL,
+            `lockExpiresAt` VARCHAR(100) NULL,
+            `createdAt` VARCHAR(100) NULL,
+            `updatedAt` VARCHAR(100) NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS `demo_data_batches` (
+            `id` VARCHAR(80) NOT NULL PRIMARY KEY,
+            `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+            `label` VARCHAR(180) NULL,
+            `source` VARCHAR(60) NULL,
+            `actor` VARCHAR(120) NULL,
+            `status` VARCHAR(20) DEFAULT 'active',
+            `recordCount` INT DEFAULT 0,
+            `createdAt` VARCHAR(100) NULL,
+            `replacedAt` VARCHAR(100) NULL,
+            `deletedAt` VARCHAR(100) NULL,
+            INDEX `idx_demo_batches_inst` (`institutionId`, `status`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS `demo_data_runs` (
+            `id` VARCHAR(100) NOT NULL PRIMARY KEY,
+            `institutionId` VARCHAR(50) NOT NULL DEFAULT 'inst_default',
+            `batchId` VARCHAR(80) NULL,
+            `runType` VARCHAR(40) NOT NULL,
+            `triggerSource` VARCHAR(40) NOT NULL,
+            `status` VARCHAR(20) NOT NULL,
+            `message` TEXT NULL,
+            `statsJson` LONGTEXT NULL,
+            `actor` VARCHAR(120) NULL,
+            `startedAt` VARCHAR(100) NULL,
+            `completedAt` VARCHAR(100) NULL,
+            INDEX `idx_demo_runs_inst` (`institutionId`, `completedAt`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ] : [
         "CREATE TABLE IF NOT EXISTS custom_roles (id TEXT PRIMARY KEY, institutionId TEXT NOT NULL DEFAULT 'inst_default', roleKey TEXT NOT NULL, label TEXT NOT NULL, baseRole TEXT NOT NULL DEFAULT 'viewer', status TEXT NOT NULL DEFAULT 'active', createdBy TEXT, createdAt TEXT NOT NULL, updatedAt TEXT)",
@@ -516,7 +588,10 @@ function inspectSchemaAgainstCodebase(PDO $pdo) {
         'equipment_assets' => ['id', 'institutionId', 'branchId', 'name', 'status'],
         'facilities' => ['id', 'institutionId', 'branchId', 'name', 'status'],
         'rbac_policy_history' => ['id', 'institutionId', 'role', 'permissionsJson', 'createdAt'],
-        'custom_roles' => ['id', 'institutionId', 'roleKey', 'label', 'baseRole', 'status', 'createdAt']
+        'custom_roles' => ['id', 'institutionId', 'roleKey', 'label', 'baseRole', 'status', 'createdAt'],
+        'demo_data_state' => ['institutionId', 'activeBatchId', 'autoRestoreEnabled', 'lastRestoredAt', 'nextRestoreAt'],
+        'demo_data_batches' => ['id', 'institutionId', 'status', 'recordCount', 'createdAt'],
+        'demo_data_runs' => ['id', 'institutionId', 'runType', 'triggerSource', 'status', 'startedAt', 'completedAt']
     ];
 
     $existingTables = [];

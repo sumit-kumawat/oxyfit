@@ -1,4 +1,4 @@
-# OxyFit Documentation — standalone folder routing (works at /docs or /oxyfit on docs.conzex.com)
+# OxyFit Documentation — standalone folder routing (works at /docs or /oxyfit on docs.oxyfit.app)
 # All paths are relative to this folder, so it can live at any URL prefix.
 
 Options -Indexes -MultiViews

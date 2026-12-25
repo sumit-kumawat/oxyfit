@@ -503,6 +503,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
     // 2. Admissions Queue, Approval & Rejection
     if ($path === '/admissions/pending' && $method === 'GET') {
         $user = requirePermission('applications', 'view');
+        oxyfitRequireModuleEnabled($db, 'admissions', $user['institutionId'] ?? null);
         $params = [];
         $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all');
         $status = trim($_GET['status'] ?? 'pending');
@@ -522,6 +523,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
     if ($path === '/admissions/approve' && $method === 'POST') {
         $user = requirePermission('applications', 'approve');
+        oxyfitRequireModuleEnabled($db, 'admissions', $user['institutionId'] ?? null);
         $body = getJsonBody();
         $admissionId = trim((string)($body['admissionId'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -668,6 +670,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
     if ($path === '/admissions/reject' && $method === 'POST') {
         $user = requirePermission('applications', 'approve');
+        oxyfitRequireModuleEnabled($db, 'admissions', $user['institutionId'] ?? null);
         $body = getJsonBody();
         $admissionId = trim((string)($body['admissionId'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -722,6 +725,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
     // 3. Belt Examinations Approval / Rejection / Delete
     if ($path === '/belt-exams' && $method === 'GET') {
         $user = requirePermission('exams', 'view');
+        oxyfitRequireModuleEnabled($db, 'exams', $user['institutionId'] ?? null);
         $params = [];
         $where = buildScopeWhere($user, '', $params, $_GET['branch'] ?? 'all', 'dojoBranch');
         $stmt = $db->prepare("SELECT * FROM belt_exams WHERE {$where} ORDER BY createdAt DESC");
@@ -731,6 +735,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
     if ($path === '/belt-exams/approve' && $method === 'POST') {
         $user = requirePermission('exams', 'approve');
+        oxyfitRequireModuleEnabled($db, 'exams', $user['institutionId'] ?? null);
         $body = getJsonBody();
         $examId = trim((string)($body['examId'] ?? $body['id'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -815,6 +820,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
     if ($path === '/belt-exams/reject' && $method === 'POST') {
         $user = requirePermission('exams', 'approve');
+        oxyfitRequireModuleEnabled($db, 'exams', $user['institutionId'] ?? null);
         $body = getJsonBody();
         $examId = trim((string)($body['examId'] ?? $body['id'] ?? ''));
         $instId = $user['institutionId'] ?? 'inst_default';
@@ -851,6 +857,7 @@ function handleStudentsAttendanceRoutes($path, $method) {
 
     if ($path === '/belt-exams' && $method === 'DELETE') {
         $user = requirePermission('exams', 'delete');
+        oxyfitRequireModuleEnabled($db, 'exams', $user['institutionId'] ?? null);
         $id = trim($_GET['id'] ?? '');
         $instId = $user['institutionId'] ?? 'inst_default';
         if ($id === '') jsonError('Exam application ID is required.');

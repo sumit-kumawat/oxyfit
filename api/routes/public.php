@@ -401,10 +401,11 @@ function handlePublicRoutes($path, $method) {
             jsonError('Database unavailable.', 503);
         }
 
+        $instId = resolveInstitutionIdByHost($db, 'inst_default');
         // Default public New Admission portal honours the central availability gate.
         // Custom application forms (formSlug) have their own independent lifecycle.
         if (empty($body['formSlug'])) {
-            $admissionGate = getNewAdmissionGateStatus($db, 'inst_default');
+            $admissionGate = getNewAdmissionGateStatus($db, $instId);
             if (!$admissionGate['enabled']) {
                 jsonError($admissionGate['reason'] ?: 'New admissions are currently disabled by administration.', 403);
             }
@@ -469,7 +470,7 @@ function handlePublicRoutes($path, $method) {
 
         $membershipPlan = oxyfitSafeText($body['membershipPlan'] ?? 'Monthly', 40) ?: 'Monthly';
 
-        $institutionId = 'inst_default';
+        $institutionId = $instId;
         $branchId = oxyfitSafeText($body['branchId'] ?? oxyfitResolveDefaultBranchId($db, $instId), 40) ?: oxyfitResolveDefaultBranchId($db, $instId);
         $formId = null;
 
@@ -1133,7 +1134,7 @@ function handlePublicRoutes($path, $method) {
 
             // Notify the configured product contact inbox (best-effort, never blocks the response)
             try {
-                $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+                $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
                 $eName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
                 $eEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
                 $ePhone = htmlspecialchars($safePhone !== '' ? $safePhone : 'Not provided', ENT_QUOTES, 'UTF-8');
@@ -1176,7 +1177,7 @@ function handlePublicRoutes($path, $method) {
             ]);
         } catch (Throwable $e) {
             error_log('[Public Contact] ' . $e->getMessage());
-            $supportEmailFallback = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+            $supportEmailFallback = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
             jsonError('We could not submit your enquiry right now. Please try again shortly or email ' . $supportEmailFallback . '.', 500);
         }
     }

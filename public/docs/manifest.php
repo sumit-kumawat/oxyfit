@@ -65,6 +65,17 @@ return json_decode(<<<'JSON'
         "security-privacy",
         "troubleshooting"
       ]
+    },
+    {
+      "id": "deployment",
+      "title": "Deployment & tenancy",
+      "icon": "dns",
+      "topics": [
+        "installation-wizard",
+        "multi-tenant-domains",
+        "demo-data-management",
+        "module-access"
+      ]
     }
   ],
   "topics": {
@@ -243,6 +254,38 @@ return json_decode(<<<'JSON'
       "summary": "Fix common sign-in, email, WhatsApp, payment and hosting problems.",
       "file": "troubleshooting.md",
       "categoryTitle": "Data & help"
+    },
+    "installation-wizard": {
+      "title": "Installation wizard",
+      "category": "deployment",
+      "icon": "rocket_launch",
+      "summary": "Install OxyFit with the 10-step wizard, optional demo import and post-install lockdown.",
+      "file": "installation-wizard.md",
+      "categoryTitle": "Deployment & tenancy"
+    },
+    "multi-tenant-domains": {
+      "title": "Multi-tenant domains & hosting",
+      "category": "deployment",
+      "icon": "dns",
+      "summary": "Map customer subdomains, custom domains, the public website and docs to the right tenant safely.",
+      "file": "multi-tenant-domains.md",
+      "categoryTitle": "Deployment & tenancy"
+    },
+    "demo-data-management": {
+      "title": "Demo data management",
+      "category": "deployment",
+      "icon": "dataset",
+      "summary": "Import, restore, delete and schedule the clearly marked demo dataset without touching genuine records.",
+      "file": "demo-data-management.md",
+      "categoryTitle": "Deployment & tenancy"
+    },
+    "module-access": {
+      "title": "Module access & gating",
+      "category": "deployment",
+      "icon": "toggle_on",
+      "summary": "Enable or disable admissions and belt exam modules centrally while keeping data and permissions intact.",
+      "file": "module-access.md",
+      "categoryTitle": "Deployment & tenancy"
     }
   }
 }

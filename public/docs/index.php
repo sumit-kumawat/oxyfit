@@ -1,7 +1,7 @@
 <?php
 /**
  * OxyFit documentation (self-contained).
- * Works at /docs, /public/docs locally, or as a folder on docs.conzex.com (e.g. /oxyfit).
+ * Works at /docs, /public/docs locally, or as a folder on docs.oxyfit.app (e.g. /oxyfit).
  * Set OXYFIT_DOCS_BASE_PATH to override the detected base path.
  */
 declare(strict_types=1);
@@ -10,6 +10,7 @@ $manifest = require __DIR__ . '/manifest.php';
 $topics = $manifest['topics'] ?? [];
 $categories = $manifest['categories'] ?? [];
 
+$requestPath = rawurldecode((string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/'));
 $envBase = $_SERVER['OXYFIT_DOCS_BASE_PATH'] ?? getenv('OXYFIT_DOCS_BASE_PATH');
 $base = '';
 if (is_string($envBase) && trim($envBase) !== '') {
@@ -22,13 +23,25 @@ if (is_string($envBase) && trim($envBase) !== '') {
     } else {
         $dir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
     }
-    $base = ($dir === '' || $dir === '.' || $dir === '/') ? '' : $dir;
+    $dir = ($dir === '.' || $dir === '/') ? '' : $dir;
+    // App-root Apache rewrite maps /docs/* to public/docs/index.php while SCRIPT_NAME keeps
+    // the physical /public/docs path. Prefer the public /docs URL prefix in that case.
+    if (preg_match('#^(.*)/public/docs$#', $dir, $dirMatch)) {
+        $prefix = $dirMatch[1];
+        $docsAtPrefix = $prefix . '/docs';
+        $publicDocsAtPrefix = $prefix . '/public/docs';
+        if ($requestPath === $publicDocsAtPrefix || strpos($requestPath, $publicDocsAtPrefix . '/') === 0) {
+            $base = $publicDocsAtPrefix;
+        } else {
+            $base = $docsAtPrefix;
+        }
+    } else {
+        $base = $dir;
+    }
 }
-
-$requestPath = rawurldecode((string)(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/'));
 // Never expose /index.php directly; keep every docs address extension-free.
 if (preg_match('#/index\.php$#i', $requestPath)) {
-    header('Location: ' . ($base === '' ? '/' : $base . '/'), true, 301);
+    header('Location: ' . ($base === '' ? '/' : $base), true, 301);
     exit;
 }
 if ($base !== '' && ($requestPath === $base || strpos($requestPath, $base . '/') === 0)) {
@@ -44,11 +57,74 @@ $docsEnv = static function (string $key, string $fallback): string {
     $v = is_string($v) ? trim($v) : '';
     return $v !== '' ? $v : $fallback;
 };
-$siteUrl = rtrim($docsEnv('OXYFIT_PUBLIC_SITE_URL', 'https://oxyfit.conzex.com'), '/');
-$loginUrl = rtrim($docsEnv('OXYFIT_LOGIN_URL', 'https://oxyfit-demo.conzex.com'), '/') . '/';
-$canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $siteUrl . '/docs'), '/');
-$contactEmail = $docsEnv('OXYFIT_PUBLIC_EMAIL', 'oxyfit@conzex.com');
-if (!filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) $contactEmail = 'oxyfit@conzex.com';
+$requestHostRaw = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+$requestHost = preg_replace('/:\d+$/', '', $requestHostRaw);
+if (!preg_match('/^[a-z0-9.-]+$/', $requestHost)) $requestHost = '';
+$requestScheme = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') ? 'https' : 'http';
+if (strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https') $requestScheme = 'https';
+$appRoot = dirname(__DIR__, 2);
+$docsInApp = is_file($appRoot . '/api/router.php');
+// Host validation: reject malformed hosts and hosts outside configured platform domains.
+$docsHostValid = $requestHost !== '' && strpos($requestHostRaw, ' ') === false && strpos($requestHostRaw, '/') === false
+    && strpos($requestHostRaw, ',') === false && strpos($requestHostRaw, "\n") === false && strpos($requestHostRaw, "\r") === false
+    && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $requestHost) === 1;
+if ($docsHostValid && !in_array($requestHost, ['localhost', '127.0.0.1', '::1'], true)) {
+    // Canonical bare website hosts -> www for docs under /docs.
+    if (in_array($requestHost, ['oxyfit.app', 'oxyfit.org'], true) && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
+        // Canonical public/docs addresses always use https + www.
+        $target = 'https://www.' . $requestHost . ($requestPath !== '' ? $requestPath : '/');
+        if (!empty($_SERVER['QUERY_STRING'])) $target .= '?' . $_SERVER['QUERY_STRING'];
+        header('Location: ' . $target, true, 301);
+        exit;
+    }
+    $docsHostAllow = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'docs.oxyfit.app', 'docs.oxyfit.org', 'app.oxyfit.app', 'app.oxyfit.org'];
+    foreach (['OXYFIT_ALLOWED_HOSTS', 'OXYFIT_PLATFORM_DOMAINS'] as $envKey) {
+        foreach (preg_split('/[\s,]+/', (string)(getenv($envKey) ?: '')) as $h) {
+            $h = strtolower(trim($h));
+            if ($h !== '') $docsHostAllow[] = $h;
+        }
+    }
+    foreach (['OXYFIT_PUBLIC_SITE_URL', 'OXYFIT_DOCS_URL', 'OXYFIT_LOGIN_URL'] as $envKey) {
+        $u = trim((string)(getenv($envKey) ?: ''));
+        $ph = $u !== '' ? strtolower((string)(parse_url($u, PHP_URL_HOST) ?: '')) : '';
+        if ($ph !== '') $docsHostAllow[] = $ph;
+    }
+    $docsAllowUnknown = in_array(strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: ''))), ['1', 'true', 'yes'], true);
+    $isAllowedDocsHost = $docsAllowUnknown || in_array($requestHost, array_unique($docsHostAllow), true);
+    if (!$isAllowedDocsHost && $docsInApp && is_file($appRoot . '/config/installed.lock') && is_file($appRoot . '/config/database.php')) {
+        try {
+            require_once $appRoot . '/config/app.php';
+            require_once $appRoot . '/includes/db.php';
+            require_once $appRoot . '/includes/functions.php';
+            $isAllowedDocsHost = oxyfitIsHostAllowed(checkDBConnection() ? getDB() : null);
+        } catch (Throwable $e) {}
+    }
+    if (!$isAllowedDocsHost) {
+        http_response_code(400);
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit documentation deployment.</p></body></html>';
+        exit;
+    }
+} elseif (!$docsHostValid) {
+    http_response_code(400);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body><h1>400 — Unrecognized host</h1></body></html>';
+    exit;
+}
+$isOrgHost = $requestHost !== '' && preg_match('/(^|\.)oxyfit\.org$/', $requestHost) === 1;
+$defaultSiteUrl = $isOrgHost ? 'https://www.oxyfit.org' : 'https://www.oxyfit.app';
+$siteUrl = rtrim($docsEnv('OXYFIT_PUBLIC_SITE_URL', $defaultSiteUrl), '/');
+$loginUrl = rtrim($docsEnv('OXYFIT_LOGIN_URL', 'https://app.oxyfit.app'), '/') . '/';
+$configuredCanonicalBase = trim((string)getenv('OXYFIT_DOCS_CANONICAL_BASE'));
+$isDedicatedDocsHost = in_array($requestHost, ['docs.oxyfit.app', 'docs.oxyfit.org'], true);
+if ($isDedicatedDocsHost) {
+    // Dedicated docs subdomain: canonical lives at the subdomain root (or configured folder).
+    $canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $requestScheme . '://' . $requestHost . $base), '/');
+} else {
+    $canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $siteUrl . ($base !== '' ? $base : '/docs')), '/');
+}
+$contactEmail = $docsEnv('OXYFIT_PUBLIC_EMAIL', 'oxyfit@oxyfit.app');
+if (!filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) $contactEmail = 'oxyfit@oxyfit.app';
 $contactPhone = $docsEnv('OXYFIT_PUBLIC_PHONE', '+91 80070 60308');
 if (!preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $contactPhone)) $contactPhone = '+91 80070 60308';
 
@@ -106,9 +182,8 @@ $notFound = false;
 // Source files and the internal manifest must never be exposed; render a safe 404.
 if ($rest !== '' && (preg_match('/\.(md|json)$/i', $rest) || strcasecmp(basename($rest), 'manifest.php') === 0 || strpos($rest, 'content/') === 0)) {
     $notFound = true;
-} elseif ($rest !== '' && preg_match('/\.php$/i', $rest)) {
-    header('Location: ' . $base . '/', true, 301);
-    exit;
+} elseif ($rest !== '' && preg_match('/\.(php|html?)$/i', $rest)) {
+    $notFound = true;
 }
 if (!$notFound && $segments) {
     $candidate = end($segments);
@@ -233,7 +308,22 @@ function oxyDocsMarkdown(string $md, string $base, string $siteUrl): string {
         }
         if (preg_match('/^>\s?(.*)$/', $line, $m)) {
             $flushPara(); $flushList();
-            $html .= '<blockquote>' . oxyDocsInline($m[1], $base, $siteUrl) . "</blockquote>\n";
+            $quote = trim($m[1]);
+            $calloutClass = '';
+            if (preg_match('/^\[!(NOTE|TIP|IMPORTANT)\]\s*(.*)$/i', $quote, $cm)) {
+                $calloutClass = ' docs-callout docs-callout-note';
+                $quote = $cm[2] !== '' ? $cm[2] : $cm[1];
+            } elseif (preg_match('/^\[!(WARNING|CAUTION)\]\s*(.*)$/i', $quote, $cm)) {
+                $calloutClass = ' docs-callout docs-callout-warning';
+                $quote = $cm[2] !== '' ? $cm[2] : $cm[1];
+            } elseif (preg_match('/^\*\*(Note|Tip|Important):?\*\*\s*(.*)$/i', $quote, $cm)) {
+                $calloutClass = ' docs-callout docs-callout-note';
+                $quote = $cm[2];
+            } elseif (preg_match('/^\*\*(Warning|Caution|Danger):?\*\*\s*(.*)$/i', $quote, $cm)) {
+                $calloutClass = ' docs-callout docs-callout-warning';
+                $quote = $cm[2];
+            }
+            $html .= '<blockquote class="' . trim($calloutClass) . '">' . oxyDocsInline($quote, $base, $siteUrl) . "</blockquote>\n";
             continue;
         }
         if (preg_match('/^\|(.+)\|\s*$/', $line)) {
@@ -267,7 +357,26 @@ if ($notFound) {
     }
 }
 
-$pageTitle = $notFound ? 'Page not found' : ($topic ? ($topic['title'] . ' — ' . $appTitle . ' Docs') : ($appTitle . ' Documentation'));
+$docsVersion = '2.0.0';
+$versionFile = $appRoot . '/version.txt';
+if (is_file($versionFile)) {
+    $vf = trim((string)@file_get_contents($versionFile));
+    if ($vf !== '' && preg_match('/^[0-9]+(?:\.[0-9]+){1,3}$/', $vf)) $docsVersion = $vf;
+}
+// Build an on-page table of contents from rendered h2/h3 headings.
+$docsToc = [];
+if (!$notFound && !$isHome && $articleHtml !== '') {
+    if (preg_match_all('/<h([23])(?:\s+id="([^"]+)")?>([\s\S]*?)<\/h\1>/i', $articleHtml, $hm, PREG_SET_ORDER)) {
+        foreach ($hm as $h) {
+            $hid = trim((string)($h[2] ?? ''));
+            $label = trim(strip_tags($h[3] ?? ''));
+            if ($hid !== '' && $label !== '') {
+                $docsToc[] = ['id' => $hid, 'label' => $label, 'level' => (int)$h[1]];
+            }
+        }
+    }
+}
+$pageTitle = $notFound ? 'Page not found' : ($topic ? ($topic['title'] . ' — ' . $appTitle . ' Docs v' . $docsVersion) : ($appTitle . ' Documentation v' . $docsVersion));
 $canonical = $canonicalBase . ($topic ? '/' . $slug : '');
 $searchIndex = [];
 foreach ($topics as $s => $t) {
@@ -326,6 +435,7 @@ if ($topic) {
       <div class="docs-header-actions">
         <a class="docs-header-link" href="<?= oxyDocsE($siteUrl) ?>">Product website</a>
         <a class="docs-header-link" href="<?= oxyDocsE($siteUrl) ?>/support">Support</a>
+        <span class="docs-version-badge" title="Documentation version">v<?= oxyDocsE($docsVersion) ?></span>
         <a class="docs-btn" href="<?= oxyDocsE($loginUrl) ?>">Log in</a>
       </div>
     </div>
@@ -408,8 +518,20 @@ if ($topic) {
           <h1><?= oxyDocsE($topic['title']) ?></h1>
           <p><?= oxyDocsE($topic['summary'] ?? '') ?></p>
         </header>
-        <div class="docs-prose">
-          <?= $articleHtml ?>
+        <div class="docs-article-layout<?= $docsToc ? ' has-toc' : '' ?>">
+          <div class="docs-prose">
+            <?= $articleHtml ?>
+          </div>
+<?php if ($docsToc): ?>
+          <aside class="docs-toc" aria-label="On this page">
+            <p class="docs-toc-title">On this page</p>
+            <ul role="list">
+<?php foreach ($docsToc as $tocItem): ?>
+              <li class="docs-toc-level-<?= (int)$tocItem['level'] ?>"><a href="#<?= oxyDocsE($tocItem['id']) ?>"><?= oxyDocsE($tocItem['label']) ?></a></li>
+<?php endforeach; ?>
+            </ul>
+          </aside>
+<?php endif; ?>
         </div>
         <nav class="docs-pager" aria-label="Previous and next guides">
 <?php if ($prevSlug && isset($topics[$prevSlug])): ?>
@@ -426,7 +548,7 @@ if ($topic) {
 
   <footer class="docs-footer">
     <div class="docs-container docs-footer-row">
-      <p>&copy; <?= date('Y') ?> <?= oxyDocsE($appTitle) ?>. All rights reserved.</p>
+      <p>&copy; <?= date('Y') ?> <?= oxyDocsE($appTitle) ?> v<?= oxyDocsE($docsVersion) ?>. All rights reserved.</p>
       <nav aria-label="Footer">
         <a href="<?= oxyDocsE($siteUrl) ?>">Website</a>
         <a href="<?= oxyDocsE($siteUrl) ?>/contact">Contact</a>

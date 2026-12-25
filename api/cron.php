@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/services/queue.php';
 require_once __DIR__ . '/../includes/services/workflows.php';
+require_once __DIR__ . '/../includes/demo_data.php';
 
 $isAuthorizedCron = (php_sapi_name() === 'cli');
 if (!$isAuthorizedCron) {
@@ -40,14 +41,20 @@ $timestamp = date('Y-m-d H:i:s');
 $db = getDB();
 $jobStats = ['processed' => 0, 'succeeded' => 0, 'failed' => 0];
 $wfStats = ['scheduledExecuted' => 0];
+$demoStats = ['ran' => false, 'skipped' => true, 'status' => 'idle', 'message' => ''];
 
 if ($db) {
     try {
         $wfStats = runScheduledWorkflows($db);
         $jobStats = processPendingJobs($db, 50);
+        // Hourly idempotent demo dataset restoration (respects enable/disable + 1h interval).
+        $demoStats = oxyfitDemoCronTick($db);
+        $demoNote = !empty($demoStats['ran'])
+            ? " demo restore: {$demoStats['status']} ({$demoStats['message']})"
+            : " demo restore: skipped" . (!empty($demoStats['reason']) ? " ({$demoStats['reason']})" : '');
         logActivity(
             'Automated Cron Sync',
-            "Cron executed: {$jobStats['processed']} jobs processed ({$jobStats['succeeded']} succeeded, {$jobStats['failed']} failed), {$wfStats['scheduledExecuted']} scheduled workflow(s).",
+            "Cron executed: {$jobStats['processed']} jobs processed ({$jobStats['succeeded']} succeeded, {$jobStats['failed']} failed), {$wfStats['scheduledExecuted']} scheduled workflow(s).{$demoNote}",
             'system',
             'cPanel Cron'
         );
@@ -56,4 +63,4 @@ if ($db) {
     }
 }
 
-echo "[{$timestamp}] OxyFit Cron Sync Completed (Processed: {$jobStats['processed']}, Succeeded: {$jobStats['succeeded']}, Failed: {$jobStats['failed']}, Workflows: {$wfStats['scheduledExecuted']}).\n";
+echo "[{$timestamp}] OxyFit Cron Sync Completed (Processed: {$jobStats['processed']}, Succeeded: {$jobStats['succeeded']}, Failed: {$jobStats['failed']}, Workflows: {$wfStats['scheduledExecuted']}, DemoRestore: " . (!empty($demoStats['ran']) ? (string)$demoStats['status'] : 'skipped') . ").\n";

@@ -1865,3 +1865,200 @@ textarea:focus-visible {
 .oxy-gallery-preview-thumb { display: grid; place-items: center; aspect-ratio: 1 / 1; background: linear-gradient(150deg, #fff1f2, #f8fafc); color: #fda4af; overflow: hidden; }
 .oxy-gallery-preview-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .oxy-gallery-preview-card strong { display: block; padding: 0.4rem 0.5rem; font-size: 0.65rem; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ==========================================================================
+   v2 GLOBAL LAYOUT STABILISATION & SHARED PAGE COMPONENTS
+   Prevents card overlap across roles, modules, dynamic/RBAC-hidden nodes,
+   long content and every viewport while keeping the fixed app shell.
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Fixed shell: single internal scroller, no document-level double scrollbar. */
+html:has(#app-wrapper:not(.hidden)),
+body:has(#app-wrapper:not(.hidden)) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden !important;
+}
+#app-main-column > header {
+  flex-shrink: 0;
+  min-width: 0;
+  position: relative;
+  z-index: 40;
+}
+#app-main-scroll {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 0.75rem;
+}
+#app-main-scroll > * {
+  min-width: 0;
+  max-width: 100%;
+}
+#app-main-scroll .tab-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+/* Global responsive card system: shared card primitive + grid safety. */
+.oxy-card,
+.oxy-kpi-card,
+#app-main-scroll .grid > div,
+#app-main-scroll .grid > a,
+#app-main-scroll .grid > section,
+#app-main-scroll .grid > article {
+  min-width: 0;
+  max-width: 100%;
+}
+.oxy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  height: auto;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.oxy-card > * { min-width: 0; }
+.oxy-card-title { font-size: 0.9375rem; font-weight: 600; line-height: 1.35; color: #0f172a; overflow-wrap: anywhere; }
+.oxy-card-sub { font-size: 0.75rem; line-height: 1.45; color: #64748b; overflow-wrap: anywhere; }
+.oxy-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  align-items: stretch;
+  min-width: 0;
+}
+.oxy-card-grid > * { min-width: 0; height: auto; }
+
+/* Dynamic dashboard/KPI cards never rely on fixed heights or absolute overlap. */
+#app-main-scroll [id$="-grid"] > *,
+#app-main-scroll [class*="dash"] .grid > * {
+  min-width: 0;
+  min-height: 0;
+}
+#app-main-scroll [id$="-grid"] > * h3,
+#app-main-scroll [id$="-grid"] > * p,
+#app-main-scroll [id$="-grid"] > * span {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* Hidden cards/modules collapse fully so CSS grid reflows with no holes/overlap. */
+#app-main-scroll .hidden,
+#app-main-scroll .module-hide { display: none !important; }
+
+/* Narrow viewports: arbitrary multi-column utility grids collapse safely. */
+@media (max-width: 479px) {
+  #app-main-scroll .grid[class*="grid-cols-"]:not(.oxy-keep-grid):not(.oxy-seg) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  #app-main-scroll .grid[class*="grid-cols-"]:not(.oxy-keep-grid) > [class*="col-span-"] {
+    grid-column: 1 / -1 !important;
+  }
+  #app-main-scroll .oxy-page-header { align-items: flex-start; }
+  #app-main-scroll .oxy-page-header-actions { width: 100%; }
+  #app-main-scroll .oxy-page-header-actions > * { flex: 1 1 auto; }
+}
+
+/* Standard multi-section page chrome: consistent headings, descriptions, spacing. */
+.oxy-section-stack { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.oxy-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.oxy-section-head,
+.oxy-page-header.oxy-sec-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+.oxy-section-head h3,
+.oxy-section-head h4 { margin: 0; font-size: 0.9375rem; font-weight: 600; color: #0f172a; overflow-wrap: anywhere; }
+.oxy-section-head p,
+.oxy-section-desc { margin: 0; font-size: 0.75rem; line-height: 1.45; color: #64748b; overflow-wrap: anywhere; }
+.oxy-section-body { min-width: 0; display: flex; flex-direction: column; gap: 0.875rem; }
+#view-admin-settings .admin-tab-area {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#view-admin-settings .admin-tab-area > .border-b:first-child {
+  padding-bottom: 0.75rem;
+  border-bottom-color: #f1f5f9;
+}
+#view-admin-settings .admin-tab-area > .border-b:first-child h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+#view-admin-settings .admin-tab-area > .border-b:first-child p {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+/* Shared Save action component (matches Core Branding & Config savebar). */
+.oxy-savebar,
+.oxy-cfg-savebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 -6px 18px -12px rgba(15, 23, 42, 0.25);
+}
+.oxy-savebar > span,
+.oxy-savebar .oxy-save-note { font-size: 0.6875rem; line-height: 1.4; color: #64748b; min-width: 0; }
+.oxy-savebar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
+
+/* Primary action state machine: idle -> saving -> saved/error. */
+.oxy-btn-primary,
+button.oxy-btn-primary {
+  background: #dc2626 !important;
+  color: #fff !important;
+  border-color: #dc2626 !important;
+}
+.oxy-btn-primary:hover:not(:disabled) { background: #b91c1c !important; border-color: #b91c1c !important; }
+.oxy-btn:disabled,
+.oxy-btn.is-saving,
+button.oxy-btn-primary:disabled,
+button.oxy-btn-primary.is-saving {
+  opacity: 0.72;
+  cursor: progress;
+  pointer-events: none;
+}
+.oxy-btn.is-saving::after,
+.oxy-save-spinner {
+  content: '';
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px !important;
+  animation: oxySaveSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+.oxy-btn.is-success { background: #059669 !important; border-color: #059669 !important; color: #fff !important; }
+.oxy-btn.is-error { outline: 2px solid #fca5a5; outline-offset: 1px; }
+@keyframes oxySaveSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .oxy-btn.is-saving::after, .oxy-save-spinner { animation-duration: 1.6s; }
+}

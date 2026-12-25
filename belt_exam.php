@@ -15,6 +15,12 @@ if (!checkDBConnection()) {
     renderDatabaseErrorPage();
     exit;
 }
+oxyfitEnforceHostPolicy(getDB(), 'web');
+$hostTenantId = resolveInstitutionIdByHost(getDB(), 'inst_default');
+$publicBrand = getSiteBrandingConfig(getDB(), $hostTenantId ?: 'inst_default', false);
+$publicBrandTitle = trim((string)($publicBrand['appTitle'] ?? '')) ?: 'OxyFit';
+$publicBrandFavicon = trim((string)($publicBrand['faviconUrl'] ?? '')) ?: 'assets/oxyfit-icon.png';
+$publicBrandLogo = trim((string)($publicBrand['logoUrl'] ?? '')) ?: 'assets/oxyfit-logo.png';
 
 $beltExamGate = getBeltExamGateStatus(getDB());
 $beltExamEnabled = !empty($beltExamGate['enabled']);
@@ -31,8 +37,8 @@ if (!$beltExamEnabled) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Belt Examination Application • OxyFit</title>
-  <link rel="icon" type="image/png" href="assets/oxyfit-icon.png" />
+  <title>Belt Examination Application • <?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?></title>
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars($publicBrandFavicon, ENT_QUOTES, 'UTF-8') ?>" />
 
   <!-- Google Fonts & Icons -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -65,10 +71,10 @@ if (!$beltExamEnabled) {
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
     <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
       <a href="./" class="flex items-center gap-3 group">
-        <img data-pb-logo src="assets/oxyfit-logo.png" alt="OxyFit Logo" class="h-10 w-10 object-contain" />
+        <img data-pb-logo src="<?= htmlspecialchars($publicBrandLogo, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?> Logo" class="h-10 w-10 object-contain" />
         <div>
           <h1 class="font-extrabold text-base text-slate-900 tracking-tight leading-none group-hover:text-red-600 transition">
-            <span data-pb-title>OXYFIT</span>
+            <span data-pb-title><?= htmlspecialchars($publicBrandTitle, ENT_QUOTES, 'UTF-8') ?></span>
           </h1>
           <span class="text-[11px] font-bold text-red-600 tracking-wider uppercase">Official Belt Exam Portal</span>
         </div>
@@ -329,7 +335,7 @@ if (!$beltExamEnabled) {
   <footer class="bg-white border-t border-slate-200 py-6 mt-12 text-center text-xs text-slate-500">
     <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
       <div><strong data-pb-footer-text>OxyFit</strong> • Official Mat Examination Portal</div>
-      <div><a data-pb-footer-link href="https://oxyfit.conzex.com" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
+      <div><a data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
     </div>
   </footer>
 
