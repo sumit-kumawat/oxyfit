@@ -31,7 +31,7 @@ $pricing = oxyPublicData('pricing');
       </ul>
 
       <h2>4. Cancellation</h2>
-      <p>You can cancel by writing to <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a> before your renewal date. Access continues until the end of the paid cycle. Refunds, where applicable, follow the terms agreed at purchase.</p>
+      <p>You can cancel by writing to <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a> before your renewal date. Access continues until the end of the paid cycle. Refunds, where applicable, follow the terms agreed at purchase.</p>
 
       <h2>5. Your data</h2>
       <p>You own the data you store in OxyFit. You can export it at any time. After cancellation we keep it for a limited period so you can export it, then delete it, unless the law requires us to keep it longer.</p>
@@ -46,7 +46,7 @@ $pricing = oxyPublicData('pricing');
       <p>To the extent permitted by law, OxyFit is not liable for indirect or consequential losses, and our total liability is limited to the fees paid for the twelve months before the claim.</p>
 
       <h2>9. Contact</h2>
-      <p>Questions about these terms: <a href="mailto:<?= OXY_PUBLIC_EMAIL ?>"><?= OXY_PUBLIC_EMAIL ?></a> or <a href="support">contact us</a>.</p>
+      <p>Questions about these terms: <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a> or <a href="support">contact us</a>.</p>
     </div>
   </section>
 </main>

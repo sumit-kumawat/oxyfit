@@ -1176,7 +1176,8 @@ function handlePublicRoutes($path, $method) {
             ]);
         } catch (Throwable $e) {
             error_log('[Public Contact] ' . $e->getMessage());
-            jsonError('We could not submit your enquiry right now. Please try again shortly or email oxyfit@conzex.com.', 500);
+            $supportEmailFallback = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+            jsonError('We could not submit your enquiry right now. Please try again shortly or email ' . $supportEmailFallback . '.', 500);
         }
     }
 

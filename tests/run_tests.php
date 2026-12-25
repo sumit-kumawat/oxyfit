@@ -3227,7 +3227,7 @@ $probeUrl = function (string $method, string $path) use ($baseUrl) {
 $cleanChecks = [
     ['/public/pricing.php', 301, '/public/pricing'],
     ['/public/index.php', 301, '/public/'],
-    ['/public/contact.html', 301, '/public/support'],
+    ['/public/contact.html', 301, '/public/contact'],
     ['/admission.php', 301, '/admission'],
     ['/belt_exam.php', 301, '/belt-exam'],
     ['/verify.php?id=X1', 301, '/verify?id=X1'],
@@ -3266,6 +3266,130 @@ assertTrue(
     $evilContact['code'] === 403 &&
     $siteLogin['code'] === 403,
     'Product website origin may use public captcha/enquiry endpoints only (no credentials); other origins and endpoints stay blocked'
+);
+
+
+// Public docs, central contact details, demo login redirect and ROOT banner/gallery configuration.
+$docsManifestSrc = (string)file_get_contents($rootDir . '/public/docs/manifest.php');
+$docsIndex = $probeUrl('GET', '/docs');
+$docsTopic = $probeUrl('GET', '/docs/getting-started');
+$docsDeep = $probeUrl('GET', '/docs/start/getting-started');
+$docsCssPage = $probeUrl('GET', '/docs/assets/docs.css');
+$docsMissing = $probeUrl('GET', '/docs/no-such-topic');
+$docsSourceBlocked = $probeUrl('GET', '/docs/README.md');
+$docsManifestBlocked = $probeUrl('GET', '/docs/manifest.php');
+$layoutBlocked = $probeUrl('GET', '/public/_layout.php');
+$docsTopicCount = preg_match_all('/"file"\\s*=>|"file":/', $docsManifestSrc);
+assertTrue(
+    $docsIndex['code'] === 200 &&
+    strpos($docsIndex['body'], 'OxyFit Documentation') !== false &&
+    strpos($docsIndex['body'], 'docs.css') !== false &&
+    $docsTopic['code'] === 200 &&
+    $docsDeep['code'] === 200 &&
+    $docsCssPage['code'] === 200 &&
+    $docsMissing['code'] === 404 &&
+    $docsSourceBlocked['code'] === 404 &&
+    $docsManifestBlocked['code'] === 404 &&
+    $layoutBlocked['code'] === 404 &&
+    substr_count($docsManifestSrc, '"file"') >= 22 &&
+    strpos($docsIndex['body'], 'oxyfit@conzex.com') !== false &&
+    strpos($docsIndex['body'], '+91 80070 60308') !== false,
+    'Docs: /docs and nested topic routes resolve, 22+ topics exist, private sources are blocked and contact details are central'
+);
+
+$contactPage = $probeUrl('GET', '/public/contact');
+$faqPage = $probeUrl('GET', '/public/faq');
+$loginRedirect = $probeUrl('GET', '/public/login');
+$publicHome = $probeUrl('GET', '/public/');
+$publicPagesOk = $contactPage['code'] === 200 && $faqPage['code'] === 200;
+foreach (['/public/about', '/public/features', '/public/solutions', '/public/support', '/public/demo', '/public/privacy', '/public/terms'] as $pubPath) {
+    if ($probeUrl('GET', $pubPath)['code'] !== 200) $publicPagesOk = false;
+}
+assertTrue(
+    $publicPagesOk &&
+    $loginRedirect['code'] === 302 && $loginRedirect['location'] === 'https://oxyfit-demo.conzex.com/' &&
+    strpos($contactPage['body'], 'oxyfit@conzex.com') !== false &&
+    strpos($contactPage['body'], '+91 80070 60308') !== false &&
+    strpos($contactPage['body'], 'mailto:oxyfit@conzex.com') !== false &&
+    strpos($contactPage['body'], 'tel:+918007060308') !== false &&
+    strpos($contactPage['body'], 'https://wa.me/918007060308') !== false &&
+    strpos($contactPage['body'], 'rel="canonical" href="https://oxyfit.conzex.com/contact"') !== false &&
+    strpos($faqPage['body'], 'mailto:oxyfit@conzex.com') !== false &&
+    strpos($faqPage['body'], 'tel:+918007060308') !== false &&
+    strpos($faqPage['body'], 'https://wa.me/918007060308') !== false &&
+    strpos($faqPage['body'], 'https://oxyfit.conzex.com/docs') !== false &&
+    strpos($faqPage['body'], '<?=') === false &&
+    strpos($publicHome['body'], '<?=') === false &&
+    strpos($contactPage['body'], '<?=') === false &&
+    strpos($publicHome['body'], 'oxy-contact-email') !== false &&
+    strpos($publicHome['body'], 'https://oxyfit.conzex.com/docs') !== false &&
+    strpos($publicHome['body'], 'info@oxyfit.app') === false &&
+    strpos($publicHome['body'], '7040925257') === false &&
+    strpos($publicHome['body'], 'Where Champions Are Made') === false,
+    'Public site: clean pages resolve, contact details are centralized with mail/tel/WhatsApp links, login redirects to hosted demo and legacy demo branding is gone'
+);
+
+$rBannerBad = httpReq('POST', '/api/admin/config', [
+    'mainBannerConfig' => ['enabled' => true, 'imageUrl' => 'javascript:alert(1)', 'heading' => 'Bad']
+], $rootToken);
+$rGalleryBad = httpReq('POST', '/api/admin/config', [
+    'instagramGalleryConfig' => ['enabled' => true, 'profileUrl' => 'https://evil.example/profile', 'items' => [['url' => 'https://evil.example/p/1']]]
+], $rootToken);
+$rBannerSave = httpReq('POST', '/api/admin/config', [
+    'mainBannerConfig' => [
+        'enabled' => true,
+        'imageUrl' => 'https://example.com/banner.jpg',
+        'alt' => 'Open house banner',
+        'linkUrl' => '/pricing',
+        'heading' => 'Open House Week',
+        'body' => 'Join a free trial session'
+    ],
+    'instagramGalleryConfig' => [
+        'enabled' => true,
+        'profileUrl' => 'https://www.instagram.com/oxyfit/',
+        'title' => 'OxyFit on Instagram',
+        'items' => [[
+            'url' => 'https://www.instagram.com/p/ABC123/',
+            'caption' => 'Morning batch',
+            'alt' => 'Members training'
+        ]]
+    ]
+], $rootToken);
+$publicWithBanner = $probeUrl('GET', '/public/');
+$rPublicBranding = httpReq('GET', '/api/public/branding');
+$pbCfg = $rPublicBranding['json']['branding'] ?? [];
+assertTrue(
+    $rBannerBad['code'] === 422 &&
+    $rGalleryBad['code'] === 422 &&
+    $rBannerSave['code'] === 200 &&
+    ($pbCfg['mainBannerConfig']['enabled'] ?? false) === true &&
+    ($pbCfg['mainBannerConfig']['imageUrl'] ?? '') === 'https://example.com/banner.jpg' &&
+    ($pbCfg['instagramGalleryConfig']['items'][0]['url'] ?? '') === 'https://www.instagram.com/p/ABC123/' &&
+    strpos($publicWithBanner['body'], 'site-banner') !== false &&
+    strpos($publicWithBanner['body'], 'Open House Week') !== false &&
+    strpos($publicWithBanner['body'], 'https://example.com/banner.jpg') !== false &&
+    strpos($publicWithBanner['body'], 'instagram-grid') !== false &&
+    strpos($publicWithBanner['body'], 'https://www.instagram.com/p/ABC123/') !== false,
+    'ROOT main banner and Instagram gallery validate URLs, persist centrally and render on the public site'
+);
+httpReq('POST', '/api/admin/config', [
+    'mainBannerConfig' => ['enabled' => false, 'imageUrl' => '', 'alt' => '', 'linkUrl' => '', 'heading' => '', 'body' => ''],
+    'instagramGalleryConfig' => ['enabled' => false, 'profileUrl' => '', 'title' => '', 'subtitle' => '', 'items' => []]
+], $rootToken);
+
+// Dashboard tables: every table sits inside an internal scroll container so sticky headers work in real scroll parents.
+$idxTableSrc = (string)file_get_contents($rootDir . '/index.php');
+preg_match_all('/<table\b/i', $idxTableSrc, $tableMatches);
+$scrollContainerCount = substr_count($idxTableSrc, 'table-scroll-container');
+$stylesSrc = (string)file_get_contents($rootDir . '/styles.css');
+assertTrue(
+    count($tableMatches[0]) === 34 &&
+    $scrollContainerCount >= count($tableMatches[0]) &&
+    strpos($stylesSrc, 'position: sticky') !== false &&
+    strpos($stylesSrc, '#app-main-scroll') !== false &&
+    strpos($stylesSrc, 'min-height: 0') !== false &&
+    strpos($stylesSrc, '#view-attendance .table-scroll-container') !== false,
+    'Dashboard shell: all dashboard tables are wrapped in internal scroll containers with sticky headers and shell scroll boundaries'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

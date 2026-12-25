@@ -3370,6 +3370,21 @@ function updateDynamicBrandingUI() {
     setV('cfg-primary-color', cfg.primaryColor || '#d90429');
     setV('cfg-receipt-header', blankIfDemo(cfg.receiptHeader, ['OXYFIT', 'OxyFit', subtitle, title]));
     setV('cfg-wa-signature', blankIfDemo(cfg.whatsappSignature, [subtitle, title, 'Where Champions Are Made']));
+    const bannerCfg = oxyCfgObject(cfg.mainBannerConfig);
+    setChk('cfg-banner-enabled', !!bannerCfg.enabled);
+    setV('cfg-banner-image-url', bannerCfg.imageUrl || '');
+    setV('cfg-banner-alt', bannerCfg.alt || '');
+    setV('cfg-banner-link-url', bannerCfg.linkUrl || '');
+    setV('cfg-banner-heading', bannerCfg.heading || '');
+    setV('cfg-banner-body', bannerCfg.body || '');
+    const galleryCfg = oxyCfgObject(cfg.instagramGalleryConfig);
+    setChk('cfg-gallery-enabled', !!galleryCfg.enabled);
+    setV('cfg-gallery-profile-url', galleryCfg.profileUrl || '');
+    setV('cfg-gallery-title', galleryCfg.title || '');
+    setV('cfg-gallery-subtitle', galleryCfg.subtitle || '');
+    window.__galleryItems = Array.isArray(galleryCfg.items) ? galleryCfg.items.map(it => ({ url: String(it.url || ''), imageUrl: String(it.imageUrl || ''), caption: String(it.caption || ''), alt: String(it.alt || '') })) : [];
+    window.renderGalleryItems?.();
+    window.syncBannerPreview?.();
   }
   // Dedicated OIDC / Google Sign-In panel (separate from Branding), own dirty guard.
   const oidcForm = document.getElementById('admin-oidc-form');
@@ -9651,7 +9666,8 @@ function setupBrandingUploaders() {
     'cfg-sidebar-logo-url': '',
     'cfg-login-logo-url': '',
     'cfg-mobile-logo-url': '',
-    'cfg-idcard-logo-url': ''
+    'cfg-idcard-logo-url': '',
+    'cfg-banner-image-url': ''
   };
 
   const refreshPreview = (targetId, previewId) => {
@@ -10076,6 +10092,26 @@ function setupAdminSettingsForms() {
       cfg.idCardContactPhone = v('cfg-idcard-contact-phone');
       cfg.idCardContactEmail = v('cfg-idcard-contact-email');
       cfg.idCardFooterNote = v('cfg-idcard-footer-note');
+      cfg.mainBannerConfig = {
+        enabled: !!document.getElementById('cfg-banner-enabled')?.checked,
+        imageUrl: v('cfg-banner-image-url'),
+        alt: v('cfg-banner-alt'),
+        linkUrl: v('cfg-banner-link-url'),
+        heading: v('cfg-banner-heading'),
+        body: v('cfg-banner-body')
+      };
+      cfg.instagramGalleryConfig = {
+        enabled: !!document.getElementById('cfg-gallery-enabled')?.checked,
+        profileUrl: v('cfg-gallery-profile-url'),
+        title: v('cfg-gallery-title'),
+        subtitle: v('cfg-gallery-subtitle'),
+        items: (window.__galleryItems || []).map(it => ({
+          url: String(it.url || '').trim(),
+          imageUrl: String(it.imageUrl || '').trim(),
+          caption: String(it.caption || '').trim(),
+          alt: String(it.alt || '').trim()
+        })).filter(it => it.url)
+      };
       // Google/OIDC settings live in the dedicated OIDC panel and are saved via #admin-oidc-form.
 
       const res = await apiFetch('/api/admin/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
@@ -14404,13 +14440,138 @@ window.setBrandingTab = function (tab) {
   const key = root.querySelector(`[data-cfg-panel="${tab}"]`) ? tab : 'business';
   root.querySelectorAll('[data-cfg-tab]').forEach(b => b.classList.toggle('active', b.dataset.cfgTab === key));
   root.querySelectorAll('[data-cfg-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.cfgPanel !== key));
-  document.getElementById('branding-savebar')?.classList.toggle('hidden', !['identity', 'links', 'placement', 'idcard'].includes(key));
+  document.getElementById('branding-savebar')?.classList.toggle('hidden', !['identity', 'links', 'placement', 'idcard', 'website'].includes(key));
   const hex = document.getElementById('cfg-primary-color')?.value || '';
   const sw = root.querySelector('.oxy-cfg-swatch');
   if (sw && /^#[0-9a-fA-F]{6}$/.test(hex)) sw.value = hex;
+  if (key === 'website') {
+    window.renderGalleryItems?.();
+    window.syncBannerPreview?.();
+    window.refreshBrandingPreviews?.();
+  }
+};
+
+function oxyCfgObject(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try { const parsed = JSON.parse(value); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed; } catch (_) {}
+  }
+  return {};
+}
+
+window.syncBannerPreview = function () {
+  const wrap = document.getElementById('cfg-banner-preview');
+  if (!wrap) return;
+  const url = (document.getElementById('cfg-banner-image-url')?.value || '').trim();
+  const enabled = !!document.getElementById('cfg-banner-enabled')?.checked;
+  const img = document.getElementById('cfg-banner-preview-img');
+  const heading = document.getElementById('cfg-banner-preview-heading');
+  const body = document.getElementById('cfg-banner-preview-body');
+  const safe = /^(https?:\/\/|assets\/|uploads\/)/i.test(url) && !url.includes('..');
+  if (img) {
+    if (safe) { img.src = url; img.style.display = 'block'; img.alt = (document.getElementById('cfg-banner-alt')?.value || 'Banner preview'); }
+    else { img.removeAttribute('src'); img.style.display = 'none'; }
+  }
+  if (heading) heading.textContent = (document.getElementById('cfg-banner-heading')?.value || '').trim() || (enabled ? 'Main banner' : 'Banner preview');
+  if (body) body.textContent = (document.getElementById('cfg-banner-body')?.value || '').trim() || (enabled ? 'This banner will appear near the top of public website pages.' : 'Enable the banner and choose an image to preview it here.');
+  wrap.classList.toggle('is-disabled', !enabled);
+};
+
+window.renderGalleryItems = function () {
+  const wrap = document.getElementById('cfg-gallery-items');
+  const preview = document.getElementById('cfg-gallery-preview');
+  if (!wrap) return;
+  const items = Array.isArray(window.__galleryItems) ? window.__galleryItems : (window.__galleryItems = []);
+  wrap.innerHTML = '';
+  if (preview) preview.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-lg p-3 text-center';
+    empty.textContent = 'No post links yet. Add post or reel URLs, or leave empty to show a profile fallback card.';
+    wrap.appendChild(empty);
+    return;
+  }
+  items.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'oxy-gallery-row';
+    row.innerHTML = `
+      <div class="oxy-gallery-row-head">
+        <span class="font-semibold text-slate-700">Item ${idx + 1}${item.url ? ' · <span class="font-normal text-slate-400">' + escHtml(String(item.url).replace(/^https?:\/\/(www\.)?instagram\.com/i, 'instagram.com')) + '</span>' : ''}</span>
+        <span class="flex items-center gap-1">
+          <button type="button" class="oxy-icon-btn" onclick="window.moveGalleryItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Move item ${idx + 1} up" title="Move up"><span class="material-symbols-outlined">arrow_upward</span></button>
+          <button type="button" class="oxy-icon-btn" onclick="window.moveGalleryItem(${idx}, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="Move item ${idx + 1} down" title="Move down"><span class="material-symbols-outlined">arrow_downward</span></button>
+          <button type="button" class="oxy-icon-btn danger" onclick="window.removeGalleryItem(${idx})" aria-label="Remove item ${idx + 1}" title="Remove"><span class="material-symbols-outlined">delete</span></button>
+        </span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="sm:col-span-2"><label class="font-semibold text-slate-600 block mb-1">Instagram post, reel or TV URL</label><input type="text" class="w-full" value="${escHtml(item.url || '')}" placeholder="https://www.instagram.com/p/XXXX/" oninput="window.updateGalleryItem(${idx}, 'url', this.value); window.renderGalleryPreview?.()" /></div>
+        <div><label class="font-semibold text-slate-600 block mb-1">Image URL (optional)</label><input type="text" class="w-full" value="${escHtml(item.imageUrl || '')}" placeholder="uploads/branding/post.jpg or https://..." oninput="window.updateGalleryItem(${idx}, 'imageUrl', this.value); window.renderGalleryPreview?.()" /></div>
+        <div><label class="font-semibold text-slate-600 block mb-1">Caption (optional)</label><input type="text" class="w-full" maxlength="160" value="${escHtml(item.caption || '')}" oninput="window.updateGalleryItem(${idx}, 'caption', this.value)" /></div>
+        <div class="sm:col-span-2"><label class="font-semibold text-slate-600 block mb-1">Alt text (optional)</label><input type="text" class="w-full" maxlength="160" value="${escHtml(item.alt || '')}" oninput="window.updateGalleryItem(${idx}, 'alt', this.value)" /></div>
+      </div>`;
+    wrap.appendChild(row);
+  });
+  window.renderGalleryPreview?.();
+};
+
+window.renderGalleryPreview = function () {
+  const preview = document.getElementById('cfg-gallery-preview');
+  if (!preview) return;
+  const items = Array.isArray(window.__galleryItems) ? window.__galleryItems : [];
+  if (!items.length) { preview.innerHTML = ''; return; }
+  preview.innerHTML = '';
+  items.slice(0, 8).forEach((item) => {
+    const card = document.createElement('div');
+    card.className = 'oxy-gallery-preview-card';
+    const imgUrl = String(item.imageUrl || '').trim();
+    const safe = /^(https?:\/\/|assets\/|uploads\/)/i.test(imgUrl) && !imgUrl.includes('..');
+    const thumb = document.createElement('span');
+    thumb.className = 'oxy-gallery-preview-thumb';
+    if (safe) {
+      const img = document.createElement('img');
+      img.src = imgUrl; img.alt = item.alt || item.caption || 'Gallery preview';
+      img.onerror = () => { img.remove(); thumb.innerHTML = '<span class="material-symbols-outlined">photo_camera</span>'; };
+      thumb.appendChild(img);
+    } else {
+      thumb.innerHTML = '<span class="material-symbols-outlined">photo_camera</span>';
+    }
+    const cap = document.createElement('strong');
+    cap.textContent = item.caption || 'Instagram post';
+    card.append(thumb, cap);
+    preview.appendChild(card);
+  });
+};
+
+window.updateGalleryItem = function (idx, field, value) {
+  if (!Array.isArray(window.__galleryItems) || !window.__galleryItems[idx]) return;
+  window.__galleryItems[idx][field] = value;
+};
+window.addGalleryItem = function (item) {
+  if (!Array.isArray(window.__galleryItems)) window.__galleryItems = [];
+  if (window.__galleryItems.length >= 24) { showToast('Instagram gallery supports at most 24 posts.', 'error'); return; }
+  window.__galleryItems.push(item && typeof item === 'object' ? item : { url: '', imageUrl: '', caption: '', alt: '' });
+  window.renderGalleryItems?.();
+};
+window.removeGalleryItem = function (idx) {
+  if (!Array.isArray(window.__galleryItems)) return;
+  window.__galleryItems.splice(idx, 1);
+  window.renderGalleryItems?.();
+};
+window.moveGalleryItem = function (idx, dir) {
+  const arr = window.__galleryItems;
+  if (!Array.isArray(arr) || !arr[idx]) return;
+  const next = idx + dir;
+  if (next < 0 || next >= arr.length) return;
+  const tmp = arr[idx]; arr[idx] = arr[next]; arr[next] = tmp;
+  window.renderGalleryItems?.();
 };
 document.addEventListener('DOMContentLoaded', () => {
   window.setBrandingTab?.('business');
+  document.getElementById('admin-config-form')?.addEventListener('input', (e) => {
+    if (e.target && ['cfg-banner-alt', 'cfg-banner-image-url', 'cfg-banner-heading', 'cfg-banner-body', 'cfg-banner-enabled'].includes(e.target.id)) {
+      window.syncBannerPreview?.();
+    }
+  });
   // Required fields on a hidden tab would otherwise block the save silently.
   document.getElementById('admin-config-form')?.addEventListener('invalid', (e) => {
     const panel = e.target.closest?.('[data-cfg-panel]');

@@ -1,0 +1,28 @@
+# OxyFit Documentation — standalone folder routing (works at /docs or /oxyfit on docs.conzex.com)
+# All paths are relative to this folder, so it can live at any URL prefix.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Never serve markdown sources, JSON data or the internal manifest directly.
+    # Route them to the front controller, which renders the documentation 404 page.
+    RewriteRule ^(content|manifest\.php)(/|$) index.php [L]
+    RewriteRule \.(md|json)$ index.php [L]
+    RewriteRule ^\. - [F,L]
+
+    # Serve real static assets (CSS, JS, images) as-is.
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # Extension-free nested routes -> docs front controller.
+    RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

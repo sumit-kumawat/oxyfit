@@ -22,17 +22,16 @@ DirectoryIndex index.php
     RewriteRule ^_layout(\.php)?$ 404.php [L]
     RewriteRule ^\. - [F,L]
 
+    # Documentation source files are never served directly.
+    RewriteRule ^docs/(content|manifest\.php)(/|$) 404.php [L]
+    RewriteRule ^docs/.*\.(md|json)$ 404.php [L]
+
     # Old addresses with .php / .html redirect to the clean form (GET/HEAD only so form
     # posts keep working; THE_REQUEST stops the internal rewrite below from looping).
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
     RewriteCond %{THE_REQUEST} \s[^\s?]*/index\.(php|html)[\s?]
     RewriteCond %{REQUEST_URI} ^(.*/)index\.(php|html)$
     RewriteRule ^index\.(php|html)$ %1 [R=301,L]
-
-    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-    RewriteCond %{THE_REQUEST} \s[^\s?]*/contact(\.php|\.html)?[\s?]
-    RewriteCond %{REQUEST_URI} ^(.*/)contact(\.php|\.html)?$
-    RewriteRule ^contact(\.php|\.html)?$ %1support [R=301,L]
 
     RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
     RewriteCond %{THE_REQUEST} \s[^\s?]*/[a-z\-]+\.(php|html)[\s?]
@@ -52,6 +51,9 @@ DirectoryIndex index.php
     # Clean page address -> its PHP file
     RewriteCond %{REQUEST_FILENAME}.php -f
     RewriteRule ^([a-z\-]+)$ $1.php [L]
+
+    # Documentation routes (extension-free, including nested paths) -> docs front controller
+    RewriteRule ^docs(/.*)?$ docs/index.php [L,QSA]
 
     # Anything else gets the website's own "Page not found" page.
     RewriteRule ^ 404.php [L]

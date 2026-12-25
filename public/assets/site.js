@@ -4,6 +4,8 @@
 
   var apiMeta = document.querySelector('meta[name="oxy-api"]');
   var API = (apiMeta && apiMeta.content) || '../api';
+  var contactEmailMeta = document.querySelector('meta[name="oxy-contact-email"]');
+  var CONTACT_EMAIL = (contactEmailMeta && contactEmailMeta.content) || 'oxyfit@conzex.com';
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var fineHover = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -394,7 +396,7 @@
           loadCaptcha();
         })
         .catch(function () {
-          showStatus('err', 'Network error. Please check your connection, or email oxyfit@conzex.com.');
+          showStatus('err', 'Network error. Please check your connection, or email ' + CONTACT_EMAIL + '.');
           loadCaptcha();
         })
         .finally(function () {

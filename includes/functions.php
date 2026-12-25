@@ -77,7 +77,13 @@ function getOrCreateCsrfToken($rotate = false) {
 function oxyfitIsProductWebsiteRequest(): bool {
     $origin = rtrim(trim((string)($_SERVER['HTTP_ORIGIN'] ?? '')), '/');
     if ($origin === '' || !empty($_COOKIE['oxyfit_session'])) return false;
-    $allowed = ['https://oxyfit.conzex.com', 'https://www.oxyfit.conzex.com'];
+    $productUrl = defined('OXYFIT_PRODUCT_URL') ? rtrim((string)OXYFIT_PRODUCT_URL, '/') : 'https://oxyfit.conzex.com';
+    $allowed = [$productUrl];
+    $productHost = (string)(parse_url($productUrl, PHP_URL_HOST) ?: '');
+    if ($productHost !== '') {
+        $bareHost = preg_replace('/^www\./i', '', $productHost);
+        $allowed[] = 'https://www.' . $bareHost;
+    }
     foreach (explode(',', (string)(getenv('OXYFIT_PRODUCT_SITE_ORIGINS') ?: '')) as $extra) {
         $extra = rtrim(trim($extra), '/');
         if ($extra !== '') $allowed[] = $extra;
@@ -1414,6 +1420,45 @@ function oxyfitLoadConfigMap(?PDO $db = null) {
     return $map;
 }
 
+/**
+ * Replace legacy OxyFit product defaults (left over from older releases) with the
+ * current central OxyFit defaults. Tenant-specific custom values are left untouched.
+ */
+function oxyfitNormalizeLegacyBrandingValues(array $values): array {
+    $productEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+    $productPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
+    $isLegacyPhone = static function ($value): bool {
+        $digits = preg_replace('/\D+/', '', (string)$value);
+        return $digits === '917040925257' || $digits === '7040925257';
+    };
+    foreach (['appTitle', 'receiptHeader', 'whatsappSignature'] as $key) {
+        if (isset($values[$key]) && is_scalar($values[$key]) && preg_match('/^\s*oxyfit(\s+manager)?\s*$/i', trim((string)$values[$key]))) {
+            $values[$key] = $key === 'receiptHeader' ? 'OXYFIT' : 'OxyFit';
+        }
+    }
+    foreach (['appSubtitle', 'footerText', 'whatsappSignature'] as $key) {
+        if (isset($values[$key]) && is_scalar($values[$key]) && strcasecmp(trim((string)$values[$key]), 'Where Champions Are Made') === 0) {
+            $values[$key] = $key === 'appSubtitle' ? '' : 'OxyFit';
+        }
+    }
+    foreach (['contactEmail', 'email'] as $key) {
+        if (isset($values[$key]) && is_scalar($values[$key]) && strcasecmp(trim((string)$values[$key]), 'info@oxyfit.app') === 0) {
+            $values[$key] = $productEmail;
+        }
+    }
+    foreach (['contactPhone', 'phone'] as $key) {
+        if (isset($values[$key]) && is_scalar($values[$key]) && $isLegacyPhone($values[$key])) {
+            $values[$key] = $productPhone;
+        }
+    }
+    if (isset($values['receiptFooter']) && is_scalar($values['receiptFooter'])) {
+        $footer = (string)$values['receiptFooter'];
+        $updated = preg_replace('/\+?91[\s\-]?70409[\s\-]?25257|\+?70409[\s\-]?25257/', $productPhone, $footer);
+        if (is_string($updated)) $values['receiptFooter'] = $updated;
+    }
+    return $values;
+}
+
 function oxyfitSafeText($value, $maxLen = 200) {
     $value = trim((string)$value);
     $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value) ?? '';
@@ -1649,14 +1694,14 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         $primaryColor = '#d90429';
     }
 
+    $productBase = defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://oxyfit.conzex.com';
     $footerText = oxyfitSafeText($pick('footerText', 'footerText', 'OxyFit'), 200);
-    $footerLinkRaw = $pick('footerLink', 'footerLink', 'https://oxyfit.conzex.com');
+    $footerLinkRaw = $pick('footerLink', 'footerLink', $productBase);
     $footerLink = sanitizeConfigUrl($footerLinkRaw);
-    if ($footerLink === '') $footerLink = 'https://oxyfit.conzex.com';
-
-    $supportUrl = sanitizeConfigUrl($pick('supportUrl', '', ''));
-    $privacyUrl = sanitizeConfigUrl($pick('privacyUrl', '', ''));
-    $termsUrl = sanitizeConfigUrl($pick('termsUrl', '', ''));
+    if ($footerLink === '') $footerLink = $productBase;
+    $supportUrl = sanitizeConfigUrl($pick('supportUrl', '', $productBase . '/support'));
+    $privacyUrl = sanitizeConfigUrl($pick('privacyUrl', '', $productBase . '/privacy'));
+    $termsUrl = sanitizeConfigUrl($pick('termsUrl', '', $productBase . '/terms'));
     $loginBackground = sanitizeConfigUrl($pick('loginBackgroundUrl', 'loginBackgroundUrl', ''));
     $legalContent = (string)($cfg['legalContent'] ?? '');
     if (mb_strlen($legalContent) > 20000) {
@@ -1667,8 +1712,28 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $receiptFooter = oxyfitSafeText($pick('receiptFooter', 'receiptFooter', ''), 500);
     $whatsappSignature = oxyfitSafeText($pick('whatsappSignature', 'whatsappSignature', ''), 200);
 
-    $contactPhone = oxyfitSafeText($cfg['contactPhone'] ?? ($inst['phone'] ?? ''), 40);
-    $contactEmail = oxyfitSafeText($cfg['contactEmail'] ?? ($inst['email'] ?? ''), 160);
+    $defaultPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
+    $defaultEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
+    $contactPhone = oxyfitSafeText(($cfg['contactPhone'] ?? '') ?: ($inst['phone'] ?? '') ?: $defaultPhone, 40);
+    $contactEmail = oxyfitSafeText(($cfg['contactEmail'] ?? '') ?: ($inst['email'] ?? '') ?: $defaultEmail, 160);
+    $legacyNormalized = oxyfitNormalizeLegacyBrandingValues([
+        'appTitle' => $title,
+        'appSubtitle' => $subtitle,
+        'footerText' => $footerText,
+        'receiptHeader' => $receiptHeader,
+        'receiptFooter' => $receiptFooter,
+        'whatsappSignature' => $whatsappSignature,
+        'contactPhone' => $contactPhone,
+        'contactEmail' => $contactEmail,
+    ]);
+    $title = $legacyNormalized['appTitle'];
+    $subtitle = $legacyNormalized['appSubtitle'];
+    $footerText = $legacyNormalized['footerText'];
+    $receiptHeader = $legacyNormalized['receiptHeader'];
+    $receiptFooter = $legacyNormalized['receiptFooter'];
+    $whatsappSignature = $legacyNormalized['whatsappSignature'];
+    $contactPhone = $legacyNormalized['contactPhone'];
+    $contactEmail = $legacyNormalized['contactEmail'];
 
     // Per-area branding controls (Section Visibility + overrides). Empty override = inherit core value.
     $bool = static function ($key, $default = true) use ($cfg) {
@@ -1745,7 +1810,12 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $timezone = oxyfitSafeText($cfg['timezone'] ?? ($inst['timezone'] ?? 'Asia/Kolkata'), 64) ?: 'Asia/Kolkata';
     $locale = oxyfitSafeText($cfg['locale'] ?? ($inst['locale'] ?? 'en-IN'), 20) ?: 'en-IN';
 
+    $bannerCfg = oxyfitNormalizeMainBannerConfig($cfg['mainBannerConfig'] ?? []);
+    $galleryCfg = oxyfitNormalizeInstagramGalleryConfig($cfg['instagramGalleryConfig'] ?? []);
+
     $data = [
+        'mainBannerConfig' => $bannerCfg,
+        'instagramGalleryConfig' => $galleryCfg,
         'appTitle' => $title,
         'appSubtitle' => $subtitle,
         'version' => $version,
@@ -1829,6 +1899,8 @@ function getPublicBrandingPayload(?PDO $db = null) {
     $instId = resolveInstitutionIdByHost($db, 'inst_default');
     $b = getSiteBrandingConfig($db, $instId, false);
     return [
+        'mainBannerConfig' => $b['mainBannerConfig'] ?? oxyfitDefaultMainBannerConfig(),
+        'instagramGalleryConfig' => $b['instagramGalleryConfig'] ?? oxyfitDefaultInstagramGalleryConfig(),
         'appTitle' => $b['appTitle'],
         'appSubtitle' => $b['appSubtitle'],
         'version' => $b['version'],
@@ -1889,6 +1961,128 @@ function getPublicBrandingPayload(?PDO $db = null) {
         'oidcEnabled' => !empty($b['oidcEnabled']),
         'oidcProviderLabel' => $b['oidcProviderLabel'] ?? 'OpenID Connect',
     ];
+}
+
+/**
+ * Central website Main Banner and Instagram Gallery configuration (stored in config table,
+ * editable by ROOT under Branding → Website banner & gallery). No scraping or credentials.
+ */
+function oxyfitDefaultMainBannerConfig() {
+    return ['enabled' => false, 'imageUrl' => '', 'alt' => '', 'linkUrl' => '', 'heading' => '', 'body' => ''];
+}
+
+function oxyfitDefaultInstagramGalleryConfig() {
+    return ['enabled' => false, 'profileUrl' => '', 'title' => '', 'subtitle' => '', 'items' => []];
+}
+
+function oxyfitDecodeConfigJson($value, $default = []) {
+    if (is_array($value)) return $value;
+    if (is_string($value) && trim($value) !== '') {
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) return $decoded;
+    }
+    return $default;
+}
+
+function oxyfitIsValidImageAssetUrl($url) {
+    $url = trim((string)$url);
+    if ($url === '') return false;
+    $clean = sanitizeConfigUrl($url);
+    if ($clean === '') return false;
+    $path = (string)(parse_url($clean, PHP_URL_PATH) ?? $clean);
+    return (bool)preg_match('/\.(png|jpe?g|webp|gif|avif)$/i', $path);
+}
+
+function oxyfitNormalizeMainBannerConfig($value, array &$errors = []) {
+    $defaults = oxyfitDefaultMainBannerConfig();
+    $in = oxyfitDecodeConfigJson($value, []);
+    $out = $defaults;
+    if (array_key_exists('enabled', $in)) {
+        $out['enabled'] = is_bool($in['enabled']) ? $in['enabled'] : filter_var($in['enabled'], FILTER_VALIDATE_BOOLEAN);
+    }
+    $imageUrl = is_scalar($in['imageUrl'] ?? null) ? trim((string)$in['imageUrl']) : '';
+    if ($imageUrl !== '') {
+        if (strlen($imageUrl) > 2048) {
+            $errors[] = 'Banner image URL is too long.';
+        } elseif (!oxyfitIsValidImageAssetUrl($imageUrl)) {
+            $errors[] = 'Banner image must be a PNG, JPG, WebP, GIF or AVIF URL.';
+        } else {
+            $out['imageUrl'] = sanitizeConfigUrl($imageUrl);
+        }
+    }
+    $alt = is_scalar($in['alt'] ?? null) ? trim(strip_tags((string)$in['alt'])) : '';
+    if (mb_strlen($alt) > 160) $alt = mb_substr($alt, 0, 160);
+    $out['alt'] = oxyfitSafeText($alt, 160);
+    $linkUrl = is_scalar($in['linkUrl'] ?? null) ? trim((string)$in['linkUrl']) : '';
+    if ($linkUrl !== '') {
+        if (strlen($linkUrl) > 2048) {
+            $errors[] = 'Banner link URL is too long.';
+        } elseif (sanitizeConfigUrl($linkUrl) === '') {
+            $errors[] = 'Banner link must be a valid http(s) URL or safe path.';
+        } else {
+            $out['linkUrl'] = sanitizeConfigUrl($linkUrl);
+        }
+    }
+    $out['heading'] = oxyfitSafeText($in['heading'] ?? '', 120);
+    $out['body'] = oxyfitSafeText($in['body'] ?? '', 240);
+    return $out;
+}
+
+function oxyfitNormalizeInstagramGalleryConfig($value, array &$errors = []) {
+    $defaults = oxyfitDefaultInstagramGalleryConfig();
+    $in = oxyfitDecodeConfigJson($value, []);
+    $out = $defaults;
+    if (array_key_exists('enabled', $in)) {
+        $out['enabled'] = is_bool($in['enabled']) ? $in['enabled'] : filter_var($in['enabled'], FILTER_VALIDATE_BOOLEAN);
+    }
+    $isInstagram = static function ($url) {
+        $parts = parse_url((string)$url);
+        if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https') return false;
+        $host = strtolower((string)($parts['host'] ?? ''));
+        return in_array($host, ['instagram.com', 'www.instagram.com'], true);
+    };
+    $profileUrl = is_scalar($in['profileUrl'] ?? null) ? trim((string)$in['profileUrl']) : '';
+    if ($profileUrl !== '') {
+        if (strlen($profileUrl) > 2048 || !$isInstagram($profileUrl) || !preg_match('#^/[_A-Za-z0-9.]+/?$#', (string)(parse_url($profileUrl, PHP_URL_PATH) ?: ''))) {
+            $errors[] = 'Instagram profile URL must be a profile link such as https://www.instagram.com/yourbusiness/.';
+        } else {
+            $out['profileUrl'] = rtrim($profileUrl, '/') . '/';
+        }
+    }
+    $out['title'] = oxyfitSafeText($in['title'] ?? '', 120);
+    $out['subtitle'] = oxyfitSafeText($in['subtitle'] ?? '', 240);
+    $items = is_array($in['items'] ?? null) ? $in['items'] : [];
+    $cleanItems = [];
+    foreach ($items as $idx => $item) {
+        if (!is_array($item)) continue;
+        $url = is_scalar($item['url'] ?? null) ? trim((string)$item['url']) : '';
+        if ($url === '') continue;
+        $path = (string)(parse_url($url, PHP_URL_PATH) ?: '');
+        if (count($cleanItems) >= 24) {
+            $errors[] = 'Instagram gallery supports at most 24 posts.';
+            break;
+        }
+        if (strlen($url) > 2048 || !$isInstagram($url) || !preg_match('#^/(p|reel|tv)/[A-Za-z0-9_\-]+/?$#', $path)) {
+            $errors[] = 'Gallery item ' . ($idx + 1) . ' must be an Instagram post, reel or TV link.';
+            continue;
+        }
+        $entry = [
+            'url' => rtrim($url, '/') . '/',
+            'caption' => oxyfitSafeText($item['caption'] ?? '', 160),
+            'alt' => oxyfitSafeText($item['alt'] ?? '', 160),
+        ];
+        $img = is_scalar($item['imageUrl'] ?? null) ? trim((string)$item['imageUrl']) : '';
+        if ($img !== '') {
+            if (!oxyfitIsValidImageAssetUrl($img)) {
+                $errors[] = 'Gallery item ' . ($idx + 1) . ' image must be a PNG, JPG or WebP URL.';
+            } else {
+                $entry['imageUrl'] = sanitizeConfigUrl($img);
+            }
+        }
+        $cleanItems[] = $entry;
+    }
+    $out['items'] = $cleanItems;
+    return $out;
 }
 
 /**
@@ -2055,6 +2249,18 @@ function oxyfitSanitizeConfigUpdates(array $input, array $existing = [], $allowS
         } else {
             $updates['beltExamLimit'] = (string)$limit;
         }
+    }
+    if (array_key_exists('mainBannerConfig', $input)) {
+        $bannerErrors = [];
+        $banner = oxyfitNormalizeMainBannerConfig($input['mainBannerConfig'], $bannerErrors);
+        if ($bannerErrors) $errors = array_merge($errors, $bannerErrors);
+        else $updates['mainBannerConfig'] = json_encode($banner, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    if (array_key_exists('instagramGalleryConfig', $input)) {
+        $galleryErrors = [];
+        $gallery = oxyfitNormalizeInstagramGalleryConfig($input['instagramGalleryConfig'], $galleryErrors);
+        if ($galleryErrors) $errors = array_merge($errors, $galleryErrors);
+        else $updates['instagramGalleryConfig'] = json_encode($gallery, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
     if (array_key_exists('beltExamExpiry', $input)) {
         $expiry = is_scalar($input['beltExamExpiry']) ? trim((string)$input['beltExamExpiry']) : '';

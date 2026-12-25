@@ -1,0 +1,24 @@
+{
+  "appTitle": "OxyFit",
+  "appSubtitle": "Membership management software",
+  "logoUrl": "assets/img/oxyfit-logo.png",
+  "faviconUrl": "assets/img/oxyfit-icon.png",
+  "primaryColor": "#d90429",
+  "contactEmail": "oxyfit@conzex.com",
+  "contactPhone": "+91 80070 60308",
+  "mainBannerConfig": {
+    "enabled": false,
+    "imageUrl": "",
+    "alt": "",
+    "linkUrl": "",
+    "heading": "",
+    "body": ""
+  },
+  "instagramGalleryConfig": {
+    "enabled": false,
+    "profileUrl": "",
+    "title": "",
+    "subtitle": "",
+    "items": []
+  }
+}

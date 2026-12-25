@@ -110,6 +110,8 @@ $highlight = array_slice($features, 0, 6);
     </div>
   </section>
 
+<?php oxyPublicInstagramGallery(); ?>
+
 <?php oxyPublicCta(); ?>
 </main>
 <?php oxyPublicFooter(); ?>

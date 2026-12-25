@@ -637,7 +637,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Active &amp; Inactive Centers</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter')openDashboardMetric('members')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('members');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider" data-term="member_plural">Members</span>
               <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
@@ -646,7 +646,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-students-sub" class="text-[11px] text-slate-500">0 Active • 0 Inactive</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card" role="button" tabindex="0" onclick="openDashboardMetric('staff')" onkeydown="if(event.key==='Enter')openDashboardMetric('staff')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card" role="button" tabindex="0" onclick="openDashboardMetric('staff')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('staff');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff</span>
               <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person</span></span>
@@ -655,7 +655,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-staff-sub" class="text-[11px] text-slate-500">0 Active Staff</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter')openDashboardMetric('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('revenue');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
@@ -664,7 +664,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Lifetime verified income</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card" role="button" tabindex="0" onclick="openDashboardMetric('expenses')" onkeydown="if(event.key==='Enter')openDashboardMetric('expenses')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card" role="button" tabindex="0" onclick="openDashboardMetric('expenses')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('expenses');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Expenses</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
@@ -673,7 +673,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-expenses-sub" class="text-[11px] text-slate-500">Ops &amp; Payroll</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter')openDashboardMetric('dues')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('dues');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Dues</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
@@ -682,7 +682,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-dues-sub" class="text-[11px] text-slate-500">Unpaid Balances</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter')openDashboardMetric('attendance')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('attendance');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Attendance</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">event_available</span></span>
@@ -728,7 +728,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" id="main-dash-stats-grid">
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter')openDashboardMetric('members')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('members');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider term-members-plural">Total Members</span>
               <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">groups</span></span>
@@ -737,7 +737,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="stat-total-students-sub" class="text-[11px] text-slate-500">Active Profiles</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter')openDashboardMetric('attendance')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('attendance');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Today's Attendance</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">fact_check</span></span>
@@ -749,7 +749,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('admissions')" onkeydown="if(event.key==='Enter')openDashboardMetric('admissions')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('admissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('admissions');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">New Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
@@ -767,7 +767,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500 font-medium">Applications To Verify</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="stat-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter')openDashboardMetric('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="stat-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('revenue');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Verified Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
@@ -776,7 +776,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Verified received payments</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter')openDashboardMetric('dues')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('dues');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Pending Dues</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
@@ -785,7 +785,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Outstanding Balances</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between module-exams-only" id="stat-belt-card" role="button" tabindex="0" onclick="openDashboardMetric('exams')" onkeydown="if(event.key==='Enter')openDashboardMetric('exams')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between module-exams-only" id="stat-belt-card" role="button" tabindex="0" onclick="openDashboardMetric('exams')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('exams');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider term-exam-label">Exam Candidates</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">military_tech</span></span>
@@ -794,7 +794,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Pending Assessments</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-violet-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-enquiries-card" role="button" tabindex="0" onclick="openDashboardMetric('enquiries')" onkeydown="if(event.key==='Enter')openDashboardMetric('enquiries')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-violet-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-enquiries-card" role="button" tabindex="0" onclick="openDashboardMetric('enquiries')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('enquiries');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Enquiries</span>
               <span class="w-8 h-8 rounded-xl bg-violet-50 text-violet-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">handshake</span></span>
@@ -1571,7 +1571,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -1604,7 +1604,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <span>+ Create Application Link</span>
               </button>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -1641,7 +1641,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <span>+ New Support Ticket</span>
           </button>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto table-scroll-container">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] border-b border-slate-200">
               <tr>
@@ -1859,7 +1859,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Payment History</div>
-              <div class="overflow-x-auto flex-1">
+              <div class="overflow-x-auto flex-1 table-scroll-container">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                     <tr><th class="py-2.5 px-4">Receipt #</th><th class="py-2.5 px-4">Category</th><th class="py-2.5 px-4">Amount</th><th class="py-2.5 px-4">Date</th></tr>
@@ -1899,7 +1899,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">My Support Cases</div>
-              <div class="overflow-x-auto flex-1">
+              <div class="overflow-x-auto flex-1 table-scroll-container">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                     <tr><th class="py-2.5 px-4">Ticket ID</th><th class="py-2.5 px-4">Subject</th><th class="py-2.5 px-4">Status</th><th class="py-2.5 px-4">Reply</th></tr>
@@ -1916,7 +1916,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Recent Attendance Check-Ins</div>
-              <div class="overflow-x-auto flex-1">
+              <div class="overflow-x-auto flex-1 table-scroll-container">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                     <tr><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4">Time</th><th class="py-2.5 px-4">Branch</th><th class="py-2.5 px-4">Status</th></tr>
@@ -1927,7 +1927,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
               <div class="p-4 border-b border-slate-100 font-semibold text-sm text-slate-900">Branch Training Schedule</div>
-              <div class="overflow-x-auto flex-1">
+              <div class="overflow-x-auto flex-1 table-scroll-container">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-50 text-slate-600 uppercase text-[10px] border-b border-slate-200">
                     <tr><th class="py-2.5 px-4">Day</th><th class="py-2.5 px-4">Timing</th><th class="py-2.5 px-4">Session</th></tr>
@@ -1963,7 +1963,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 </button>
               </div>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -1979,14 +1979,15 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
           </div>
 
           <!-- Area 1: Branding & Config (ROOT only — hidden from Admin) -->
-          <div id="admin-sec-branding" class="admin-tab-area root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div id="admin-sec-branding" class="admin-tab-area oxy-sec root-only-nav hidden p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+            <div class="oxy-page-header oxy-sec-header">
               <div class="min-w-0">
-                <h3 class="font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">tune</span><span>Branding &amp; Application Configuration</span></h3>
-                <p class="text-xs text-slate-500">Your business details, wording, logos and how they appear across the app, receipts and ID cards.</p>
+                <h3 class="oxy-page-title font-semibold text-base text-slate-900 flex items-center gap-2"><span class="material-symbols-outlined text-red-600">tune</span><span>Branding &amp; Application Configuration</span></h3>
+                <p class="oxy-page-sub text-xs text-slate-500">Your business details, wording, logos and how they appear across the app, receipts and ID cards.</p>
               </div>
               <span id="branding-scope-badge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Platform / Tenant Scoped</span>
             </div>
+            <div class="oxy-sec-body">
             <div class="oxy-cfg-layout text-xs">
               <nav class="oxy-cfg-nav" id="branding-nav" aria-label="Branding sections">
               <button type="button" data-cfg-tab="business" onclick="setBrandingTab('business')" class="active"><span class="material-symbols-outlined">storefront</span><span><strong>Business</strong><small>Type, wording &amp; region</small></span></button>
@@ -1995,6 +1996,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <button type="button" data-cfg-tab="placement" onclick="setBrandingTab('placement')"><span class="material-symbols-outlined">view_quilt</span><span><strong>Logo placement</strong><small>Sidebar, login &amp; mobile</small></span></button>
               <button type="button" data-cfg-tab="idcard" onclick="setBrandingTab('idcard')"><span class="material-symbols-outlined">badge</span><span><strong>ID cards</strong><small>Card design</small></span></button>
               <button type="button" data-cfg-tab="portals" onclick="setBrandingTab('portals')"><span class="material-symbols-outlined">toggle_on</span><span><strong>Portals</strong><small>Public access</small></span></button>
+              <button type="button" data-cfg-tab="website" onclick="setBrandingTab('website')"><span class="material-symbols-outlined">web</span><span><strong>Website</strong><small>Banner &amp; Instagram</small></span></button>
               </nav>
               <div class="oxy-cfg-panels min-w-0">
               <section data-cfg-panel="business" class="oxy-cfg-panel">
@@ -2138,9 +2140,9 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div><label for="cfg-footer-text" class="font-semibold text-slate-700 block mb-1">Footer text</label><input type="text" id="cfg-footer-text" class="w-full" placeholder="OxyFit" maxlength="200" /></div>
                     <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="https://oxyfit.conzex.com" /></div>
-                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/support.php" /></div>
-                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/privacy.php" /></div>
-                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/public/terms.php" /></div>
+                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://oxyfit.conzex.com/support" /></div>
+                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://oxyfit.conzex.com/privacy" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://oxyfit.conzex.com/terms" /></div>
                     <div class="sm:col-span-2"><label for="cfg-legal-content" class="font-semibold text-slate-700 block mb-1">Copyright &amp; legal note</label><textarea id="cfg-legal-content" rows="3" class="w-full"></textarea><p class="text-[10px] text-slate-400 mt-1">Shown in the footer. Up to 20,000 characters.</p></div>
                   </div>
                 </div>
@@ -2288,7 +2290,67 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   </div>
                 </div>
               </section>
-                <div class="oxy-cfg-savebar hidden" id="branding-savebar"><span>Saves brand identity, links, logo placement and ID card settings.</span><button type="submit" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Branding</button></div>
+              <section data-cfg-panel="website" class="oxy-cfg-panel hidden">
+                <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">web</span><div><h4>Website banner &amp; Instagram</h4><p>Publish an announcement banner and gallery on the public OxyFit website.</p></div></header>
+                <div class="root-only-nav">
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Main banner</h5><p>Shown near the top of public website pages. Upload an image or paste an image URL.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-banner-enabled" class="oxy-check" onchange="window.syncBannerPreview?.()" /> Enable main banner</label>
+                    </div>
+                    <div class="sm:col-span-2">
+                      <div class="oxy-cfg-upload">
+                        <img id="cfg-banner-image-preview" class="oxy-cfg-thumb" alt="" src="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'" />
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                          <label for="cfg-banner-image-url" class="font-semibold text-slate-700 block">Banner image</label>
+                          <input type="text" id="cfg-banner-image-url" class="w-full" placeholder="uploads/branding/banner.jpg or https://..." oninput="window.syncBannerPreview?.()" />
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer hover:bg-slate-100">
+                              <span class="material-symbols-outlined text-sm">upload</span> Upload
+                              <input type="file" class="hidden brand-upload-input" id="cfg-mainbanner-file" accept="image/png,image/jpeg,image/webp" data-brand-kind="mainbanner" data-brand-target="cfg-banner-image-url" data-brand-preview="cfg-banner-image-preview" />
+                            </label>
+                            <button type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600 px-1" data-brand-reset="cfg-banner-image-url" data-brand-preview="cfg-banner-image-preview" onclick="setTimeout(()=>window.syncBannerPreview?.(),0)">Remove</button>
+                            <span class="text-[10px] text-slate-400">Wide landscape image, PNG, JPG or WebP up to 5 MB</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div><label for="cfg-banner-alt" class="font-semibold text-slate-700 block mb-1">Alt text</label><input type="text" id="cfg-banner-alt" class="w-full" maxlength="160" placeholder="Describe the banner image" /></div>
+                    <div><label for="cfg-banner-link-url" class="font-semibold text-slate-700 block mb-1">Link URL (optional)</label><input type="text" id="cfg-banner-link-url" class="w-full" placeholder="https://... or pricing" /></div>
+                    <div><label for="cfg-banner-heading" class="font-semibold text-slate-700 block mb-1">Heading (optional)</label><input type="text" id="cfg-banner-heading" class="w-full" maxlength="120" oninput="window.syncBannerPreview?.()" /></div>
+                    <div><label for="cfg-banner-body" class="font-semibold text-slate-700 block mb-1">Short text (optional)</label><input type="text" id="cfg-banner-body" class="w-full" maxlength="240" oninput="window.syncBannerPreview?.()" /></div>
+                    <div class="sm:col-span-2">
+                      <div class="oxy-banner-preview" id="cfg-banner-preview" aria-live="polite">
+                        <img id="cfg-banner-preview-img" alt="" src="" onerror="this.style.display='none'" />
+                        <div><strong id="cfg-banner-preview-heading">Banner preview</strong><small id="cfg-banner-preview-body">Enable the banner and choose an image to preview it here.</small></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="oxy-cfg-group">
+                  <div class="oxy-cfg-group-head"><h5>Instagram gallery</h5><p>Shown on the homepage. Add Instagram profile and post links only — no scraping or credentials.</p></div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="sm:col-span-2">
+                      <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"><input type="checkbox" id="cfg-gallery-enabled" class="oxy-check" /> Enable Instagram gallery</label>
+                    </div>
+                    <div><label for="cfg-gallery-profile-url" class="font-semibold text-slate-700 block mb-1">Instagram profile URL</label><input type="text" id="cfg-gallery-profile-url" class="w-full" placeholder="https://www.instagram.com/yourbusiness/" /></div>
+                    <div><label for="cfg-gallery-title" class="font-semibold text-slate-700 block mb-1">Gallery title (optional)</label><input type="text" id="cfg-gallery-title" class="w-full" maxlength="120" placeholder="Follow OxyFit on Instagram" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-gallery-subtitle" class="font-semibold text-slate-700 block mb-1">Gallery subtitle (optional)</label><input type="text" id="cfg-gallery-subtitle" class="w-full" maxlength="240" /></div>
+                    <div class="sm:col-span-2">
+                      <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="font-semibold text-slate-700">Posts &amp; reels</span>
+                        <button type="button" class="oxy-btn oxy-btn-ghost" onclick="window.addGalleryItem?.()"><span class="material-symbols-outlined">add</span>Add post link</button>
+                      </div>
+                      <div id="cfg-gallery-items" class="space-y-2"></div>
+                      <p class="text-[10px] text-slate-400 mt-1">Use post, reel or TV URLs such as https://www.instagram.com/p/XXXX/. Up to 24 items. If no items are added, the site links to your profile instead.</p>
+                      <div id="cfg-gallery-preview" class="oxy-gallery-preview mt-2"></div>
+                    </div>
+                  </div>
+                </div>
+                </div>
+              </section>
+                <div class="oxy-cfg-savebar hidden" id="branding-savebar"><span>Saves brand identity, links, logo placement, ID card and website settings.</span><button type="submit" class="oxy-btn oxy-btn-primary"><span class="material-symbols-outlined">save</span>Save Branding</button></div>
               </form>
               <section data-cfg-panel="portals" class="oxy-cfg-panel hidden">
                 <header class="oxy-cfg-panel-head"><span class="material-symbols-outlined">toggle_on</span><div><h4>Portals</h4><p>Control public pages linked from the login screen.</p></div></header>
@@ -2301,6 +2363,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
               </section>
               </div>
+            </div>
             </div>
           </div>
 
@@ -2779,7 +2842,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </button>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -2832,7 +2895,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <div id="nt-dynamic-tags-bar" class="flex flex-wrap gap-1.5"></div>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -2871,7 +2934,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </div>
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -3313,7 +3376,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               <input type="text" id="email-search-input" oninput="filterAdminEmailLogs()" placeholder="Search recipient, email, subject..." class="w-full sm:w-64 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
             </div>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -3371,7 +3434,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
               </form>
             </details>
 
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -3403,7 +3466,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                 <button type="button" onclick="downloadFullDatabaseBackup('csv')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl">CSV Global</button>
               </div>
             </div>
-            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200">
                   <tr>
@@ -3493,7 +3556,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
 
             <!-- Unified Log Table -->
-            <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-[540px] overflow-y-auto">
+            <div class="overflow-x-auto border border-slate-200 rounded-xl table-scroll-container">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 text-slate-600 font-semibold uppercase text-[10px] border-b border-slate-200 sticky top-0">
                   <tr>
@@ -4866,7 +4929,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
 
         <div id="sp-tab-content-salary" class="sp-tab-content hidden space-y-4">
           <div class="flex items-center justify-between"><h4 class="font-extrabold text-sm text-slate-900">Salary Disbursement Ledger</h4><span class="text-xs font-bold text-emerald-700" id="sp-salary-total-paid"></span></div>
-          <div class="border border-slate-200 rounded-xl overflow-x-auto">
+          <div class="border border-slate-200 rounded-xl overflow-x-auto table-scroll-container">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-100 text-slate-600 font-bold uppercase text-[10px] border-b border-slate-200"><tr><th class="py-2.5 px-4">Ref ID</th><th class="py-2.5 px-4">Month</th><th class="py-2.5 px-4">Paid</th><th class="py-2.5 px-4">Method</th><th class="py-2.5 px-4">Date</th><th class="py-2.5 px-4 text-right">Status</th></tr></thead>
               <tbody id="sp-salary-table-body" class="divide-y divide-slate-100 font-medium"></tbody>

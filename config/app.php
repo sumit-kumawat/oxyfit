@@ -10,9 +10,17 @@ if (function_exists('ini_set')) {
 error_reporting(E_ALL);
 
 define('APP_NAME', 'OxyFit Management Portal ERP');
-// Product website contact inbox and public domain (website enquiries are always delivered here).
-define('OXYFIT_PRODUCT_EMAIL', 'oxyfit@conzex.com');
-define('OXYFIT_PRODUCT_URL', 'https://oxyfit.conzex.com');
+// Central OxyFit product contact details and public URLs. Override with env vars per deployment.
+$oxyfitEnvEmail = trim((string)(getenv('OXYFIT_PUBLIC_EMAIL') ?: ''));
+$oxyfitEnvPhone = trim((string)(getenv('OXYFIT_PUBLIC_PHONE') ?: ''));
+$oxyfitProductPhone = preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $oxyfitEnvPhone) ? $oxyfitEnvPhone : '+91 80070 60308';
+define('OXYFIT_PRODUCT_EMAIL', filter_var($oxyfitEnvEmail, FILTER_VALIDATE_EMAIL) ? $oxyfitEnvEmail : 'oxyfit@conzex.com');
+define('OXYFIT_PRODUCT_URL', rtrim(getenv('OXYFIT_PUBLIC_SITE_URL') ?: 'https://oxyfit.conzex.com', '/'));
+define('OXYFIT_PRODUCT_PHONE', $oxyfitProductPhone);
+define('OXYFIT_PRODUCT_PHONE_E164', '+' . preg_replace('/\D+/', '', $oxyfitProductPhone));
+define('OXYFIT_PRODUCT_WHATSAPP', 'https://wa.me/' . ltrim(OXYFIT_PRODUCT_PHONE_E164, '+'));
+define('OXYFIT_LOGIN_URL', rtrim(getenv('OXYFIT_LOGIN_URL') ?: 'https://oxyfit-demo.conzex.com', '/') . '/');
+define('OXYFIT_DOCS_URL', rtrim(getenv('OXYFIT_DOCS_URL') ?: OXYFIT_PRODUCT_URL . '/docs', '/'));
 
 $versionFile = __DIR__ . '/../version.txt';
 $appVersion = file_exists($versionFile) ? trim(file_get_contents($versionFile)) : '1.0.0';

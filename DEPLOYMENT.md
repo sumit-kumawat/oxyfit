@@ -23,7 +23,8 @@ Additional optional environment variables are documented in `.env.example` (`OXY
 `OXYFIT_DEBUG`, `OXYFIT_APP_KEY`, `OXYFIT_CRON_SECRET`, `OXYFIT_SITE_URL`, `APP_URL`,
 `OXYFIT_ALLOWED_HOSTS`, `OXYFIT_ALLOWED_ORIGINS`, `OXYFIT_TRUSTED_PROXIES`,
 `OXYFIT_PRODUCT_SITE_ORIGINS`, `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`,
-`OXYFIT_PUBLIC_EMAIL`, `OXYFIT_ROOT_PASSWORD`, `OXYFIT_ADMIN_PASSWORD`, `WA_BRIDGE_URL`,
+`OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE`, `OXYFIT_DOCS_URL`, `OXYFIT_DOCS_BASE_PATH`,
+`OXYFIT_DOCS_CANONICAL_BASE`, `OXYFIT_ROOT_PASSWORD`, `OXYFIT_ADMIN_PASSWORD`, `WA_BRIDGE_URL`,
 `WA_BRIDGE_TOKEN`).
 
 ### Initial Setup & Schema Migration
@@ -113,7 +114,8 @@ node --check app.js && node --check public/assets/site.js
 - Custom-role archive requires affected users to be reassigned first; role changes take effect on the next session refresh/bootstrap.
 - OIDC requires an HTTPS callback URL reachable by the browser and provider; local HTTP testing must use a provider configured for localhost.
 - SQLite is suitable for single-node/small deployments; use MySQL/MariaDB for concurrent multi-branch production traffic.
-- Product website (`/public`) redirects/emails use the configured public URLs; update `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`, and `OXYFIT_PUBLIC_EMAIL` when white-labeling.
+- Product website (`/public`) and docs redirects/emails use the configured public URLs; update `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`, `OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE`, `OXYFIT_DOCS_URL` and the docs base/canonical overrides when white-labeling or deploying `public/docs/` under a prefix such as `/oxyfit`.
+- Public `.htaccess` rewrite rules are validated against the local PHP router and reviewed for Apache/LiteSpeed; live production rewrite behavior should be confirmed on the target host after upload (hidden `.htaccess` files must be included).
 
 ## 9. Upgrade, Rollback & Recovery
 ### Upgrade

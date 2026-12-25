@@ -18,7 +18,7 @@ See [INSTALL.md](INSTALL.md) and [HOSTING.md](HOSTING.md) for cPanel, Apache and
 
 ## User guides
 
-Step-by-step guides with screenshots for every role are in [docs/](docs/README.md):
+The public documentation portal is in [public/docs/](public/docs/index.php) and is served at `/docs` locally (canonical `https://oxyfit.conzex.com/docs`). Role-based guides with screenshots are also available in [docs/](docs/README.md):
 [Admin](docs/admin.md) · [Global Manager](docs/global-manager.md) · [Branch Manager](docs/branch-manager.md) · [Receptionist](docs/receptionist.md) · [Instructor](docs/instructor.md) · [Viewer](docs/viewer.md) · [Member](docs/member.md) · [Payments](docs/payments.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ## Tests

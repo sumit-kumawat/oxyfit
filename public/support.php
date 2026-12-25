@@ -1,6 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'support', 'active' => 'company', 'suffix' => 'Contact & support', 'description' => 'Contact the OxyFit team for sales, subscriptions, demos or technical support. Email oxyfit@conzex.com.']);
+oxyPublicHeader(['file' => 'support', 'active' => 'company', 'suffix' => 'Contact & support', 'description' => 'Contact the OxyFit team for sales, subscriptions, demos or technical support. Email ' . oxyPublicContactEmail() . ' or call ' . oxyPublicContactPhone() . '.']);
 ?>
 <main id="main">
   <section class="page-hero">
@@ -21,7 +21,7 @@ oxyPublicHeader(['file' => 'support', 'active' => 'company', 'suffix' => 'Contac
           <a href="<?= OXY_LOGIN_URL ?>" class="btn btn-ghost btn-sm" style="margin-top:14px">Customer log in</a>
         </div>
       </div>
-<?php oxyPublicContactForm('general', 'Send us a message', 'Every message reaches our team at ' . OXY_PUBLIC_EMAIL . '.'); ?>
+<?php oxyPublicContactForm('general', 'Send us a message', 'Every message reaches our team at ' . oxyPublicContactEmail() . '.'); ?>
     </div>
   </section>
 

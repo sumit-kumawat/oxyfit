@@ -107,9 +107,68 @@ The website lives in `public/` and needs its own `public/.htaccess` (a hidden fi
   folder so `public/` and `public/.htaccess` are both present. Check that
   `https://your-app/api/public/version` reports the new version.
 - **On its own domain** (for example `oxyfit.conzex.com`): upload the contents of
-  `oxyfit-website-<version>.zip` into that domain's root folder, replacing the old files.
-  Old `/public/...` links on that domain redirect to the same page at the root.
+  `public/` (including the hidden `public/.htaccess`, `data/`, `assets/` and `docs/`) into
+  that domain's root folder, replacing the old files. Old `/public/...` links on that
+  domain redirect to the same page at the root.
 - Many file managers and FTP apps hide files that start with a dot. Turn on
   "show hidden files" and confirm `.htaccess` exists after uploading.
 - Quick check: `/pricing` (or `/public/pricing`) loads the Pricing page, and an address such
   as `/does-not-exist` shows OxyFit's "Page not found" page, not the host's error page.
+
+## Clean URLs, public pages and contact details
+
+- Public website pages live in `public/` and resolve without extensions:
+  `/public/` locally and `/` when `public/` is uploaded as the site document root.
+  Canonical public addresses are `https://oxyfit.conzex.com/` plus `/about`, `/features`,
+  `/solutions`, `/pricing`, `/contact`, `/support`, `/faq`, `/demo`, `/login`, `/privacy`,
+  `/terms` and `/docs`.
+- Keep `public/.htaccess` (hidden file) next to the public files. It redirects old
+  `.php`/`.html` addresses to their clean form, serves clean pages, maps `/docs/*` to the
+  docs front controller and returns OxyFit's own 404 page for unknown paths.
+- The public **Login** button and `/login` always open the hosted app sign-in page
+  (`https://oxyfit-demo.conzex.com/` by default). Override `OXYFIT_LOGIN_URL` if your
+  app lives elsewhere.
+- Central OxyFit contact details are `oxyfit@conzex.com` and `+91 80070 60308`.
+  Override per deployment with `OXYFIT_PUBLIC_EMAIL` and `OXYFIT_PUBLIC_PHONE` in the
+  server environment, or change them in ROOT Branding if a tenant needs different details.
+  Legacy OxyFit demo values (`OxyFit Manager`, `info@oxyfit.app`, the old demo phone)
+  fall back to the current OxyFit defaults automatically.
+- The product website URL and docs URL are configurable with `OXYFIT_PUBLIC_SITE_URL`,
+  `OXYFIT_DOCS_URL` and `OXYFIT_LOGIN_URL` (see `.env.example`).
+
+## Documentation (`/docs` and `docs.conzex.com/oxyfit`)
+
+The documentation site is self-contained in `public/docs/` and shares no app assets.
+
+- **Inside the app / product domain**: keep `public/docs/` in place and upload
+  `public/.htaccess`. `https://oxyfit.conzex.com/docs` and nested extension-free routes
+  such as `/docs/getting-started` or `/docs/payments-verification` resolve through
+  `public/docs/index.php`. The public website header/footer link to that canonical URL.
+- **Standalone docs sub-site** (for example `https://docs.conzex.com/oxyfit`): upload the
+  **contents** of `public/docs/` into that folder (including its `.htaccess`, `index.php`,
+  `manifest.php`, `content/`, `assets/`, `images/`). The folder has its own `.htaccess`
+  and routes nested clean URLs relative to the folder; no app config or database is
+  required. If the base path cannot be detected automatically, set
+  `OXYFIT_DOCS_BASE_PATH=/oxyfit`; set `OXYFIT_DOCS_CANONICAL_BASE=https://docs.conzex.com/oxyfit`
+  for canonical links.
+- Markdown sources (`content/*.md`), `manifest.php`, JSON data and dotfiles are blocked
+  from direct HTTP access; unknown docs paths return the documentation 404 page.
+- The docs header/footer/contact links use `OXYFIT_PUBLIC_SITE_URL`,
+  `OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE` and `OXYFIT_LOGIN_URL` defaults. When the
+  docs folder sits inside the app and the app is installed, it also merges public branding
+  (title/logo/contact) from the app database safely, falling back to the files if the DB
+  is unavailable.
+
+## Website banner and Instagram gallery (ROOT Branding)
+
+- Sign in as ROOT and open **System & Admin → Branding & Application Configuration → Website**.
+- **Main banner**: enable/disable, upload an image (stored under `uploads/branding/`) or
+  paste an external image URL, set alt text, optional link, heading and short text. Images
+  must be PNG/JPG/WebP/GIF/AVIF URLs; links must be safe http(s) addresses or paths.
+- **Instagram gallery**: enable/disable, add an Instagram profile URL and optional post,
+  reel or TV links (up to 24) with captions/alt text and optional images. No Instagram
+  credentials are used and nothing is scraped. If no individual posts are added, the
+  homepage links to the profile instead.
+- Configuration is saved centrally through `/api/admin/config` (`mainBannerConfig`,
+  `instagramGalleryConfig`) and rendered on the public website header/homepage with
+  responsive, lazy-loaded images and fallbacks.

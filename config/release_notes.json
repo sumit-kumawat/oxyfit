@@ -1,10 +1,13 @@
 {
-  "version": "1.5.10",
-  "title": "Website address fixes",
-  "releasedAt": "2026-12-25T16:45:00Z",
+  "version": "1.5.12",
+  "title": "Unified public site, docs and dashboard polish",
+  "releasedAt": "2026-12-25T18:00:00Z",
   "updates": [
-    "When the website is hosted on its own domain, old /public/... links open the same page instead of an error",
-    "Website pages open at clean addresses whether the website runs inside OxyFit or on its own domain",
-    "Missing pages show a clear 'Page not found' page"
+    "Public website pages use clean extension-free addresses and a shared mega menu, with the Login button opening the hosted OxyFit app",
+    "New self-contained Documentation portal at /docs (also deployable under docs.conzex.com/oxyfit) with search, navigation and 22 guides",
+    "ROOT can publish a website banner and Instagram gallery from Branding settings, with safe URL validation and previews",
+    "Contact details are centralized to oxyfit@conzex.com and +91 80070 60308 across the website, docs, emails and email templates",
+    "Dashboard tables scroll inside their own containers with sticky headers, and shared page headers/cards are consistent across settings",
+    "Payment Verification cards and links open the matching member profile with the transaction highlighted and a back route to the queue"
   ]
 }

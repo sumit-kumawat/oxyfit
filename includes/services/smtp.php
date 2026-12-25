@@ -35,7 +35,7 @@ function getEffectiveSmtpProfile(PDO $db, $institutionId = 'inst_default', $bran
                 'username' => $smtp['username'] ?? '',
                 'passwordEnc' => $smtp['password'] ?? '',
                 'fromName' => $smtp['fromName'] ?? 'OxyFit',
-                'fromEmail' => $smtp['fromEmail'] ?? ($smtp['username'] ?? 'oxyfit@conzex.com')
+                'fromEmail' => $smtp['fromEmail'] ?? ($smtp['username'] ?? (defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com'))
             ];
         }
     }
@@ -279,7 +279,7 @@ function dispatchAutomatedEmail(array $opts) {
             $errorMsg = $e->getMessage();
         }
     } else {
-        $fromEmail = 'oxyfit@conzex.com';
+        $fromEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@conzex.com';
         $headers = "MIME-Version: 1.0\r\nContent-type: text/html; charset=utf-8\r\nFrom: OxyFit <{$fromEmail}>\r\n";
         $sent = @mail($targetEmail, $subject, $htmlBody, $headers);
         if (!$sent) {

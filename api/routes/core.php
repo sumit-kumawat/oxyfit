@@ -205,6 +205,9 @@ function handleCoreRoutes($path, $method) {
                 $iStmt->execute([$user['institutionId']]);
                 $institutions = $iStmt->fetchAll();
             }
+            if (function_exists('oxyfitNormalizeLegacyBrandingValues')) {
+                $institutions = array_map(static fn($row) => is_array($row) ? oxyfitNormalizeLegacyBrandingValues($row) : $row, $institutions);
+            }
             if (!$canViewFullSettings) {
                 $safeInstKeys = ['id', 'name', 'code', 'logoUrl', 'faviconUrl', 'appIcon', 'primaryColor', 'appTitle', 'appSubtitle', 'receiptHeader', 'receiptFooter', 'whatsappSignature', 'businessCategory', 'terminologyJson', 'enabledModulesJson', 'currency', 'timezone', 'locale', 'loginBackgroundUrl', 'beltExamEnabled', 'letterhead', 'status'];
                 $institutions = array_map(function ($instRow) use ($safeInstKeys) {
@@ -497,6 +500,7 @@ function handleCoreRoutes($path, $method) {
                 }
             }
             if ($activeInstObj) {
+                $activeInstObj = oxyfitNormalizeLegacyBrandingValues($activeInstObj);
                 if (!empty($activeInstObj['appTitle'])) $config['appTitle'] = $activeInstObj['appTitle'];
                 if (!empty($activeInstObj['appSubtitle'])) $config['appSubtitle'] = $activeInstObj['appSubtitle'];
                 if (!empty($activeInstObj['logoUrl'])) $config['logoUrl'] = $activeInstObj['logoUrl'];
@@ -2995,7 +2999,8 @@ function handleCoreRoutes($path, $method) {
             'newAdmissionEnabled', 'new_admission_active',
             'googleOAuthEnabled', 'googleClientId', 'googleClientSecret', 'googleClientSecretClear',
             'smtp',
-            'businessCategory', 'terminologyJson', 'enabledModules', 'currency', 'timezone', 'locale'
+            'businessCategory', 'terminologyJson', 'enabledModules', 'currency', 'timezone', 'locale',
+            'mainBannerConfig', 'instagramGalleryConfig'
         ];
         $feeConfigKeys = ['regFee', 'monthlyFee', 'monthly_fee', 'quarterlyFee', 'halfYearlyFee', 'uniformFee'];
         foreach (array_keys($body) as $k) {
@@ -3060,7 +3065,7 @@ function handleCoreRoutes($path, $method) {
         $user = requireRoot();
         $body = getJsonBody();
         $kind = strtolower(trim((string)($body['kind'] ?? '')));
-        $allowedKinds = ['logo', 'favicon', 'appicon', 'loginbackground', 'sidebarlogo', 'loginlogo', 'mobilelogo', 'idcardlogo'];
+        $allowedKinds = ['logo', 'favicon', 'appicon', 'loginbackground', 'sidebarlogo', 'loginlogo', 'mobilelogo', 'idcardlogo', 'mainbanner'];
         if (!in_array($kind, $allowedKinds, true)) {
             jsonError('Unsupported branding asset type.', 422);
         }
