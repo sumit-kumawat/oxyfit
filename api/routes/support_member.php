@@ -1619,6 +1619,100 @@ function handleSupportAndMemberRoutes($path, $method) {
         jsonResponse(['success' => true, 'orders' => $orders]);
     }
 
+    // Member + transaction context for a payment verification record. Used by the queue rows
+    // to open the real member profile with the matching fee receipt highlighted. Enforces the
+    // same financials/students permissions plus tenant and branch scope as the queue itself.
+    if ($path === '/admin/payment-orders/context' && $method === 'GET') {
+        $user = requirePermission('financials', 'view');
+        requirePermission('students', 'view');
+        if (!$db) jsonError('Database unavailable.', 503);
+
+        $kind = strtolower(trim((string)($_GET['type'] ?? 'order')));
+        $id = trim((string)($_GET['id'] ?? ''));
+        if (!in_array($kind, ['order', 'partial'], true)) {
+            jsonError('Invalid record type. Use order or partial.', 400);
+        }
+        if ($id === '') jsonError('Payment reference is required.', 400);
+
+        $record = null;
+        if ($kind === 'order') {
+            $st = $db->prepare("SELECT * FROM payment_orders WHERE id = ? LIMIT 1");
+            $st->execute([$id]);
+            $record = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        } else {
+            $st = $db->prepare("SELECT * FROM partial_payment_requests WHERE id = ? LIMIT 1");
+            $st->execute([$id]);
+            $rawPartial = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+            if ($rawPartial) {
+                $recInstRaw = (string)($rawPartial['institutionId'] ?? 'inst_default');
+                $record = oxyfitPartialRequestRow($rawPartial);
+                $record['institutionId'] = $recInstRaw;
+            }
+        }
+        if (!$record) jsonError('Payment record not found.', 404);
+
+        $recInst = (string)($record['institutionId'] ?? 'inst_default');
+        if (!isRootUser($user) && $recInst !== (string)($user['institutionId'] ?? '')) {
+            jsonError('403 Forbidden. Cross-institution data access denied.', 403);
+        }
+        assertBranchAccess($user, $record['branchId'] ?? null, $recInst);
+
+        $studentKey = trim((string)($record['studentId'] ?? ''));
+        $student = null;
+        if ($studentKey !== '') {
+            $sStmt = $db->prepare("SELECT * FROM students WHERE institutionId = ? AND (studentId = ? OR id = ?) LIMIT 1");
+            $sStmt->execute([$recInst, $studentKey, $studentKey]);
+            $student = $sStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if ($student) assertBranchAccess($user, $student['branchId'] ?? null, $recInst);
+        }
+
+        $invoices = [];
+        $highlightInvoiceId = '';
+        if ($student) {
+            $fStmt = $db->prepare("SELECT * FROM financials WHERE institutionId = ? AND studentId = ? ORDER BY createdAt DESC, date DESC LIMIT 100");
+            $fStmt->execute([$recInst, $student['studentId']]);
+            $invoices = $fStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        if ($kind === 'order') {
+            $candidates = array_values(array_filter([
+                (string)($record['recordedInvoiceId'] ?? ''),
+                (string)($record['invoiceId'] ?? ''),
+                (string)($record['transactionRef'] ?? ''),
+            ], fn($v) => $v !== ''));
+            foreach ($invoices as $inv) {
+                $invKeys = [(string)($inv['id'] ?? ''), (string)($inv['invoiceId'] ?? ''), (string)($inv['transactionRef'] ?? '')];
+                if (array_intersect($candidates, array_filter($invKeys, fn($v) => $v !== ''))) {
+                    $highlightInvoiceId = (string)($inv['id'] ?? $inv['invoiceId'] ?? '');
+                    break;
+                }
+            }
+            if ($highlightInvoiceId === '' && $candidates) {
+                foreach ($candidates as $cand) {
+                    $fq = $db->prepare("SELECT * FROM financials WHERE institutionId = ? AND (id = ? OR invoiceId = ? OR transactionRef = ?) LIMIT 1");
+                    $fq->execute([$recInst, $cand, $cand, $cand]);
+                    $found = $fq->fetch(PDO::FETCH_ASSOC);
+                    if ($found) {
+                        $invoices[] = $found;
+                        $highlightInvoiceId = (string)($found['id'] ?? $found['invoiceId'] ?? '');
+                        break;
+                    }
+                }
+            }
+        }
+
+        $context = [
+            'success' => true,
+            'type' => $kind,
+            'order' => $kind === 'order' ? $record : null,
+            'partial' => $kind === 'partial' ? $record : null,
+            'student' => $student,
+            'invoices' => $invoices,
+            'highlightInvoiceId' => $highlightInvoiceId,
+            'branchId' => $record['branchId'] ?? null,
+        ];
+        jsonResponse($context);
+    }
+
     if ($path === '/admin/payment-orders/verify' && $method === 'POST') {
         // Manual payment confirmation is a privileged action.
         $user = requirePermission('financials', 'manage');

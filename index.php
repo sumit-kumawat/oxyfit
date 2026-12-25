@@ -628,7 +628,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
       <!-- ========================================== -->
       <div id="view-admin-dashboard" class="tab-content hidden space-y-5">
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4" id="admin-kpi-grid">
-          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card" role="button" tabindex="0" onclick="switchAdminSection('branches')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchAdminSection('branches');}">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-teal-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-branches-card" role="button" tabindex="0" onclick="openDashboardMetric('branches')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('branches');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Branches</span>
               <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">apartment</span></span>
@@ -637,7 +637,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Active &amp; Inactive Centers</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card" role="button" tabindex="0" onclick="openDashboardDetail('members')" onkeydown="if(event.key==='Enter')openDashboardDetail('members')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter')openDashboardMetric('members')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider" data-term="member_plural">Members</span>
               <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">school</span></span>
@@ -646,7 +646,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-students-sub" class="text-[11px] text-slate-500">0 Active • 0 Inactive</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card" role="button" tabindex="0" onclick="openDashboardDetail('staff')" onkeydown="if(event.key==='Enter')openDashboardDetail('staff')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-purple-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-staff-card" role="button" tabindex="0" onclick="openDashboardMetric('staff')" onkeydown="if(event.key==='Enter')openDashboardMetric('staff')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff</span>
               <span class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person</span></span>
@@ -655,7 +655,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-staff-sub" class="text-[11px] text-slate-500">0 Active Staff</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="dash-kpi-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter')openDashboardMetric('revenue')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Total Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
@@ -664,7 +664,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-revenue-sub" class="text-[11px] text-slate-500">Lifetime verified income</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card" role="button" tabindex="0" onclick="openDashboardDetail('expenses')" onkeydown="if(event.key==='Enter')openDashboardDetail('expenses')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-expenses-card" role="button" tabindex="0" onclick="openDashboardMetric('expenses')" onkeydown="if(event.key==='Enter')openDashboardMetric('expenses')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Expenses</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">shopping_bag</span></span>
@@ -673,7 +673,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-expenses-sub" class="text-[11px] text-slate-500">Ops &amp; Payroll</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card" role="button" tabindex="0" onclick="openDashboardDetail('dues')" onkeydown="if(event.key==='Enter')openDashboardDetail('dues')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[118px] h-full flex flex-col justify-between financial-sensitive-ui" id="dash-kpi-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter')openDashboardMetric('dues')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Dues</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
@@ -682,7 +682,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-dues-sub" class="text-[11px] text-slate-500">Unpaid Balances</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card" role="button" tabindex="0" onclick="openDashboardDetail('attendance')" onkeydown="if(event.key==='Enter')openDashboardDetail('attendance')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter')openDashboardMetric('attendance')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Attendance</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">event_available</span></span>
@@ -691,7 +691,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="adm-kpi-attendance-sub" class="text-[11px] text-slate-500">0 Present Today</p>
           </div>
 
-          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card" role="button" tabindex="0" onclick="switchAdminSection('support')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchAdminSection('support');}">
+          <div class="root-only-nav p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[118px] h-full flex flex-col justify-between" id="dash-kpi-tickets-card" role="button" tabindex="0" onclick="openDashboardMetric('tickets')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('tickets');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Support Tickets</span>
               <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
@@ -728,7 +728,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" id="main-dash-stats-grid">
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card" role="button" tabindex="0" onclick="openDashboardDetail('members')" onkeydown="if(event.key==='Enter')openDashboardDetail('members')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-blue-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-total-students-card" role="button" tabindex="0" onclick="openDashboardMetric('members')" onkeydown="if(event.key==='Enter')openDashboardMetric('members')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider term-members-plural">Total Members</span>
               <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">groups</span></span>
@@ -737,7 +737,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p id="stat-total-students-sub" class="text-[11px] text-slate-500">Active Profiles</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card" role="button" tabindex="0" onclick="openDashboardDetail('attendance')" onkeydown="if(event.key==='Enter')openDashboardDetail('attendance')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-attendance-card" role="button" tabindex="0" onclick="openDashboardMetric('attendance')" onkeydown="if(event.key==='Enter')openDashboardMetric('attendance')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Today's Attendance</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">fact_check</span></span>
@@ -749,7 +749,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardDetail('admissions')" onkeydown="if(event.key==='Enter')openDashboardDetail('admissions')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-indigo-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-new-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('admissions')" onkeydown="if(event.key==='Enter')openDashboardMetric('admissions')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">New Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">person_add</span></span>
@@ -758,7 +758,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Enrolled This Month</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" role="button" tabindex="0" onclick="openPendingAdmissionsModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openPendingAdmissionsModal();}">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-400 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-pending-admissions-card" role="button" tabindex="0" onclick="openDashboardMetric('pendingAdmissions')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('pendingAdmissions');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Admissions</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">pending_actions</span></span>
@@ -767,7 +767,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500 font-medium">Applications To Verify</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="stat-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardDetail('revenue')" onkeydown="if(event.key==='Enter')openDashboardDetail('revenue')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-emerald-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui income-sensitive-ui" id="stat-revenue-card" data-income-card role="button" tabindex="0" onclick="openDashboardMetric('revenue')" onkeydown="if(event.key==='Enter')openDashboardMetric('revenue')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Verified Income</span>
               <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">payments</span></span>
@@ -776,7 +776,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Verified received payments</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardDetail('dues')" onkeydown="if(event.key==='Enter')openDashboardDetail('dues')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-red-300 transition min-h-[120px] h-full flex flex-col justify-between financial-sensitive-ui" id="stat-dues-card" role="button" tabindex="0" onclick="openDashboardMetric('dues')" onkeydown="if(event.key==='Enter')openDashboardMetric('dues')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Pending Dues</span>
               <span class="w-8 h-8 rounded-xl bg-red-50 text-red-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">account_balance_wallet</span></span>
@@ -785,7 +785,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Outstanding Balances</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between module-exams-only" id="stat-belt-card" role="button" tabindex="0" onclick="openDashboardDetail('exams')" onkeydown="if(event.key==='Enter')openDashboardDetail('exams')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-amber-300 transition min-h-[120px] h-full flex flex-col justify-between module-exams-only" id="stat-belt-card" role="button" tabindex="0" onclick="openDashboardMetric('exams')" onkeydown="if(event.key==='Enter')openDashboardMetric('exams')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider term-exam-label">Exam Candidates</span>
               <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">military_tech</span></span>
@@ -794,7 +794,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">Pending Assessments</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-violet-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-enquiries-card" role="button" tabindex="0" onclick="switchTab('enquiries')" onkeydown="if(event.key==='Enter')switchTab('enquiries')">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-violet-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-enquiries-card" role="button" tabindex="0" onclick="openDashboardMetric('enquiries')" onkeydown="if(event.key==='Enter')openDashboardMetric('enquiries')">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Enquiries</span>
               <span class="w-8 h-8 rounded-xl bg-violet-50 text-violet-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">handshake</span></span>
@@ -803,7 +803,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <p class="text-[11px] text-slate-500">CRM pipeline leads</p>
           </div>
 
-          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" role="button" tabindex="0" onclick="openSupportSection()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSupportSection();}">
+          <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer hover:border-rose-300 transition min-h-[120px] h-full flex flex-col justify-between" id="stat-support-card" role="button" tabindex="0" onclick="openDashboardMetric('support')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardMetric('support');}">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Open Support</span>
               <span class="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 inline-flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[18px]">support_agent</span></span>
@@ -4157,11 +4157,11 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
   <div id="student-details-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 modal-backdrop-container" data-dismissible="true" role="dialog" aria-modal="true">
     <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-auto max-h-[90vh] md:h-[700px] modal-box">
       <div class="p-6 bg-slate-50 text-slate-900 flex items-center justify-between border-b border-slate-200 shrink-0">
-        <div class="flex items-center gap-4">
+        <div class="flex items-center gap-4 min-w-0">
           <img id="sd-header-photo" src="" alt="Student" class="w-14 h-14 rounded-full object-cover border-2 border-red-500 shadow" />
-          <div>
+          <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <h3 class="font-extrabold text-lg text-slate-900" id="sd-header-name">Member Name</h3>
+              <h3 class="font-extrabold text-lg text-slate-900 truncate" id="sd-header-name">Member Name</h3>
               <span id="sd-header-belt" class="belt-badge text-[10px] py-0.5 px-2"></span>
             </div>
             <div class="text-xs text-slate-500 font-mono flex items-center gap-2 mt-0.5">
@@ -4171,9 +4171,14 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             </div>
           </div>
         </div>
-        <button id="close-sd-modal" class="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition">
-          <span class="material-symbols-outlined">close</span>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" id="sd-back-to-verification" onclick="returnFromPaymentVerification()" class="hidden px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold items-center gap-1.5">
+            <span class="material-symbols-outlined text-base">arrow_back</span><span>Payment Verification</span>
+          </button>
+          <button id="close-sd-modal" class="p-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition" aria-label="Close member profile">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
       </div>
 
       <div class="flex border-b border-slate-200 bg-slate-100 text-xs font-bold px-6 gap-2 shrink-0 overflow-x-auto">
@@ -4230,6 +4235,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
         </div>
 
         <div id="sd-tab-fees" class="sd-tab-content hidden space-y-4">
+          <div id="sd-txn-context" class="hidden oxy-txn-context" role="status" aria-live="polite"></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="p-4 bg-slate-50 rounded-xl border border-slate-200"><span class="text-[10px] font-bold text-slate-400 uppercase">Plan Fee</span><div class="text-xl font-extrabold text-slate-900 mt-1" id="sd-plan-fee">—</div></div>
             <div class="p-4 bg-emerald-50 rounded-xl border border-emerald-200"><span class="text-[10px] font-bold text-emerald-700 uppercase">Total Paid</span><div class="text-xl font-extrabold text-emerald-800 mt-1" id="sd-total-paid">—</div></div>

@@ -680,6 +680,7 @@ async function initApp() {
       if (canUserAccessModule('applications') && !isSuperAdminRole(appState.userRole)) {
         loadPendingAdmissions().catch(() => {});
       }
+      try { await restoreMemberProfileFromLocation(); } catch (e) { console.warn('[Profile Deep Link]', e); }
     }
   } catch (err) {
     console.error('[Init Auth Error]', err);
@@ -1554,13 +1555,26 @@ function renderActivityLogsList() {
 function setupBrowserHistoryNavigation() {
   if (!hasServerDashboardShell()) return;
   const hash = (window.location.hash || '').replace(/^#/, '');
-  if (hash && hash !== 'login') {
+  const initialProfileRoute = parseMemberProfileRouteHash();
+  if (initialProfileRoute) {
+    const st = window.history.state || null;
+    const underlying = st && st.tab ? { tab: st.tab, sec: st.sec || null } : profileUnderlyingRoute();
+    appState.activeTab = underlying.tab || getFirstAllowedTabForRole(appState.userRole);
+    if (underlying.tab === 'admin-settings' && underlying.sec) appState.activeAdminSec = underlying.sec;
+  } else if (hash && hash !== 'login') {
     const parts = hash.split('/');
     appState.activeTab = parts[0] || getFirstAllowedTabForRole(appState.userRole);
     if (parts[0] === 'admin-settings' && parts[1]) appState.activeAdminSec = parts[1];
     if (parts[0] === 'member-portal' && parts[1]) appState.activeMemberSec = parts[1];
   }
   window.addEventListener('popstate', (event) => {
+    const profileRoute = parseMemberProfileRouteHash();
+    if (profileRoute) {
+      // Forward/back navigation into a member profile deep link: restore the same
+      // underlying tab and re-open the profile (with transaction context if present).
+      restoreMemberProfileFromLocation();
+      return;
+    }
     const h0 = (window.location.hash || '').replace(/^#/, '');
     const hasRouteChange = !!(event.state && event.state.tab) || (!!h0 && h0 !== 'login');
     const visibleModal = getVisibleModal();
@@ -1889,8 +1903,19 @@ function applyAuthenticatedSession(user, token, pushHistory) {
   const hashParts = currentHash ? currentHash.split('/') : [];
   const hashTab = hashParts[0] || '';
   const hashSec = hashParts[1] || '';
+  const profileRoute = parseMemberProfileRouteHash();
 
-  if (isMemberPortalRole(appState.userRole)) {
+  if (profileRoute) {
+    const st = window.history.state || null;
+    const underlying = st && st.tab ? { tab: st.tab, sec: st.sec || null } : profileUnderlyingRoute();
+    if (underlying.tab === 'admin-settings' && (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole))) {
+      switchAdminSection(underlying.sec || 'orders', pushHistory);
+    } else if (underlying.tab === 'directory' && isTabAllowedForRole('directory', appState.userRole) && !isSuperAdminRole(appState.userRole)) {
+      switchTab('directory', pushHistory);
+    } else {
+      switchTab(underlying.tab || getFirstAllowedTabForRole(appState.userRole), pushHistory);
+    }
+  } else if (isMemberPortalRole(appState.userRole)) {
     const mSec = (hashTab === 'member-portal' && hashSec) ? hashSec : 'profile';
     switchMemberSection(mSec, pushHistory);
   } else if (!hashTab || hashTab === 'login') {
@@ -3512,16 +3537,19 @@ function updateSidebarNavHighlight(tabId, adminSec, memberSec = appState.activeM
   }
 }
 
-function switchTab(tabId, pushHistory = true) {
+function switchTab(tabId, pushHistory = true, options = {}) {
   let pendingFinSubTab = null;
   if (tabId === 'expenses') {
     tabId = 'financials';
     pendingFinSubTab = 'expenses';
   }
   if (tabId !== 'kiosk') stopCamera();
+  const PRIVILEGED_DRILLDOWN_TABS = ['dashboard', 'directory', 'financials', 'attendance', 'staff-attendance', 'kiosk', 'belt-exam', 'support', 'schedule'];
+  const privilegedDrilldown = !!options.allowPrivileged && PRIVILEGED_DRILLDOWN_TABS.includes(tabId);
   if (isSuperAdminRole(appState.userRole)) {
-    // ROOT may open CRM enquiries in addition to admin surfaces.
-    if (!['admin-dashboard', 'admin-settings', 'enquiries'].includes(tabId)) {
+    // ROOT may open CRM enquiries in addition to admin surfaces, plus read-only
+    // drill-down views opened from dashboard metric cards.
+    if (!['admin-dashboard', 'admin-settings', 'enquiries'].includes(tabId) && !privilegedDrilldown) {
       tabId = 'admin-dashboard';
     }
   } else if (isMemberPortalRole(appState.userRole)) {
@@ -3529,7 +3557,7 @@ function switchTab(tabId, pushHistory = true) {
   } else if (isTenantAdminRole(appState.userRole)) {
     if (tabId === 'enquiries') {
       // ADMIN full CRM within tenant
-    } else if (!isTabAllowedForRole(tabId, appState.userRole, appState.activeAdminSec)) {
+    } else if (!isTabAllowedForRole(tabId, appState.userRole, appState.activeAdminSec) && !privilegedDrilldown) {
       tabId = 'admin-dashboard';
     }
   } else {
@@ -3546,7 +3574,7 @@ function switchTab(tabId, pushHistory = true) {
     } else if (tabId === 'member-portal' && appState.activeMemberSec) {
       hashTarget = `#member-portal/${appState.activeMemberSec}`;
     }
-    window.history.pushState({ tab: tabId, sec: appState.activeAdminSec, memberSec: appState.activeMemberSec }, '', hashTarget);
+    window.history.pushState({ tab: tabId, sec: appState.activeAdminSec, memberSec: appState.activeMemberSec, privilegedDrilldown }, '', hashTarget);
   }
 
   let found = false;
@@ -3704,6 +3732,18 @@ async function renderAllViews() {
       if (appState.activeAdminSec === 'orders') loadAdminPaymentOrders();
       if (appState.activeAdminSec === 'approvals') loadMemberApprovalsSection();
       if (appState.activeAdminSec === 'bug-tracker') loadBugTrackerSection();
+    }
+    // Dashboard metric cards open read-only drill-down views of operational modules.
+    if (!['admin-dashboard', 'admin-settings', 'enquiries'].includes(appState.activeTab)) {
+      safe(renderDashboard);
+      safe(renderAttendance);
+      safe(renderDirectory);
+      safe(renderFinancials);
+      safe(renderFinancialLedger);
+      safe(renderExpenses);
+      safe(renderVendors);
+      safe(renderBeltExamApplications);
+      safe(applyTerminologyLabels);
     }
     return;
   }
@@ -4665,10 +4705,15 @@ window.copyVerifyLink = async function (memberCode) {
   }
 };
 
-window.openStudentDetailsModal = async function (studentIdStr) {
-  const student = (appState.students || []).find(s => String(s.id) === String(studentIdStr) || s.studentId === studentIdStr);
+window.openStudentDetailsModal = async function (studentIdStr, options = {}) {
+  const paymentCtx = options.paymentContext || null;
+  const student = (appState.students || []).find(s => String(s.id) === String(studentIdStr) || s.studentId === studentIdStr)
+    || options.member
+    || (paymentCtx && paymentCtx.student)
+    || null;
   if (!student) return;
-  appState.currentDetailStudentId = student.id;
+  appState.currentDetailStudentId = student.id || student.studentId;
+  appState.currentProfilePaymentContext = paymentCtx;
 
   const isInactive = student.accountStatus === 'inactive';
   document.getElementById('sd-header-photo').src = student.avatar || DEFAULT_AVATAR;
@@ -4699,22 +4744,65 @@ window.openStudentDetailsModal = async function (studentIdStr) {
 
   document.getElementById('sd-tab-btn-fees')?.classList.toggle('hidden', !canUserAccessModule('financials', 'view'));
   document.getElementById('sd-plan-fee').textContent = formatMoney(Number(student.monthlyFee || orgMonthlyFee()));
-  const sInvoices = (appState.financials || []).filter(f => String(f.studentId) === String(student.studentId));
+  const sInvoices = paymentCtx
+    ? (Array.isArray(paymentCtx.invoices) ? paymentCtx.invoices : [])
+    : (appState.financials || []).filter(f => String(f.studentId) === String(student.studentId));
   const totalPaid = sInvoices.reduce((sum, f) => sum + (parseFloat(f.finalPaid ?? f.amount) || 0), 0);
   document.getElementById('sd-total-paid').textContent = formatMoney(totalPaid);
 
+  const highlightInvoiceId = paymentCtx ? String(paymentCtx.highlightInvoiceId || '') : '';
   const invBody = document.getElementById('sd-invoices-list');
   if (invBody) {
     invBody.innerHTML = sInvoices.length === 0 ? `<tr><td colspan="5" class="py-4 text-center text-slate-400">No invoices found.</td></tr>` :
-      sInvoices.map(inv => `
-        <tr>
-          <td class="py-2.5 px-4 font-mono font-bold text-red-600">${escHtml(inv.invoiceId || inv.id)}</td>
+      sInvoices.map(inv => {
+        const invKey = String(inv.id || inv.invoiceId || '');
+        const isHighlight = !!highlightInvoiceId && (invKey === highlightInvoiceId || String(inv.invoiceId || '') === highlightInvoiceId || String(inv.transactionRef || '') === highlightInvoiceId);
+        return `
+        <tr class="${isHighlight ? 'oxy-txn-highlight' : ''}" data-invoice-id="${escHtml(invKey)}"${isHighlight ? ' data-highlighted-transaction="true" aria-current="true"' : ''}>
+          <td class="py-2.5 px-4 font-mono font-bold text-red-600">${escHtml(inv.invoiceId || inv.id)}${isHighlight ? '<div class="text-[9px] font-sans font-bold uppercase tracking-wide text-amber-700 mt-0.5">Selected payment</div>' : ''}</td>
           <td class="py-2.5 px-4">${escHtml(formatDate(inv.date || inv.dueDate))}</td>
           <td class="py-2.5 px-4">${escHtml(inv.paymentMethod)}</td>
           <td class="py-2.5 px-4 font-bold text-emerald-700">${escHtml(formatMoney(Number(inv.finalPaid ?? inv.amount ?? 0)))}</td>
           <td class="py-2.5 px-4 text-right"><button onclick="openReceiptModal('${escHtmlJs(inv.id)}')" class="px-2.5 py-1 bg-red-50 text-red-600 font-bold text-[10px] rounded-full">Receipt</button></td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
+  }
+
+  const txnCtxEl = document.getElementById('sd-txn-context');
+  if (txnCtxEl) {
+    if (paymentCtx) {
+      const rec = paymentCtx.order || paymentCtx.partial || {};
+      const isPartial = String(paymentCtx.type || '') === 'partial';
+      const amount = isPartial
+        ? Number(rec.approvedAmount || rec.requestedAmount || 0)
+        : Number(rec.finalPaid ?? rec.orderAmount ?? 0);
+      const statusRaw = String(rec.status || '').toLowerCase();
+      const statusLabel = isPartial
+        ? ({ requested: 'Awaiting decision', approved: 'Approved', rejected: 'Declined', revoked: 'Revoked', expired: 'Expired' }[statusRaw] || statusRaw || '—')
+        : ({ pending: 'Verifying', paid: 'Approved', failed: 'Rejected', expired: 'Expired' }[statusRaw] || statusRaw || '—');
+      const providerLabel = String(rec.provider || (isPartial ? 'Partial request' : 'Payment')).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const ref = String(rec.transactionRef || rec.customerUpi || rec.id || '');
+      txnCtxEl.innerHTML = `
+        <div class="min-w-0 flex-1">
+          <div><strong>${isPartial ? 'Partial payment request' : 'Payment verification record'}</strong> — ${escHtml(formatMoney(amount))} · ${escHtml(providerLabel)} · <strong>${escHtml(statusLabel)}</strong></div>
+          <div class="oxy-txn-context-meta">
+            <span>Record: <span class="font-mono">${escHtml(String(rec.id || paymentCtx.order?.id || paymentCtx.partial?.id || ''))}</span></span>
+            <span>Reference: <span class="font-mono">${escHtml(ref || '—')}</span></span>
+            <span>${highlightInvoiceId ? 'Matching receipt is highlighted below.' : (isPartial ? 'Partial approvals apply to the member\'s next fee payments.' : 'No matching fee receipt was recorded yet.')}</span>
+          </div>
+        </div>
+        <span class="oxy-txn-context-pill">${escHtml(isPartial ? 'Partial request' : 'Verification')}</span>`;
+      txnCtxEl.classList.remove('hidden');
+    } else {
+      txnCtxEl.classList.add('hidden');
+      txnCtxEl.innerHTML = '';
+    }
+  }
+  const backBtn = document.getElementById('sd-back-to-verification');
+  if (backBtn) {
+    const showBack = !!(paymentCtx || options.fromPaymentVerification);
+    backBtn.classList.toggle('hidden', !showBack);
+    backBtn.classList.toggle('flex', showBack);
   }
 
   const qr = await generateStudentQRCodeBase64(student.studentId);
@@ -4751,8 +4839,13 @@ window.openStudentDetailsModal = async function (studentIdStr) {
     ]);
   }
 
-  switchStudentDetailTab('profile');
+  switchStudentDetailTab(paymentCtx ? 'fees' : 'profile');
   pushModalStack('student-details-modal');
+  if (paymentCtx) {
+    setTimeout(() => {
+      document.querySelector('#sd-invoices-list tr.oxy-txn-highlight')?.scrollIntoView({ block: 'nearest' });
+    }, 40);
+  }
 };
 
 window.toggleStudentActive = async function (idStr) {
@@ -11454,6 +11547,12 @@ function getPaymentOrderStatusBadge(status, stage = '') {
   return `<span class="px-2 py-0.5 text-[10px] font-medium uppercase rounded-[12px] border ${cls}">${escHtml(label)}</span>`;
 }
 
+function paymentRowOpenAttrs(type, id) {
+  const t = escHtml(type);
+  const jsId = escHtmlJs(String(id || ''));
+  return `data-payment-open="${t}" data-payment-id="${escHtml(String(id || ''))}" tabindex="0" role="link" aria-label="Open member profile for this ${type === 'partial' ? 'partial payment request' : 'payment'}" onclick="if(!event.target.closest('button,a,input,.oxy-row-actions'))openPaymentVerificationContext('${t}','${jsId}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a,input,.oxy-row-actions')){event.preventDefault();openPaymentVerificationContext('${t}','${jsId}');}"`;
+}
+
 function renderAdminPaymentOrdersTable(errorMessage = '') {
   const tbody = document.getElementById('admin-payment-orders-table-body');
   if (!tbody) return;
@@ -11486,10 +11585,10 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
         items.push({ icon: 'cancel', label: 'Reject Payment', danger: true, onclick: `rejectPaymentOrder('${escHtmlJs(id)}')` });
       }
       if (st === 'paid' && recorded) items.push({ icon: 'receipt_long', label: 'View Receipt', onclick: `openReceiptModal('${escHtmlJs(recorded)}')` });
-      if (o.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(o.studentId)}')` });
+      if (o.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(o.studentId)}','${escHtmlJs(id)}','order')` });
       const amount = Number(o.finalPaid ?? o.orderAmount ?? 0);
       rows.push({ ts: String(o.createdAt || ''), html: `
-    <tr class="hover:bg-slate-50">
+    <tr class="hover:bg-slate-50" ${paymentRowOpenAttrs('order', id)}>
       <td>${typeBadge('order')}<div class="text-[10px] font-mono text-slate-400 mt-1 truncate">${escHtml(id)}</div></td>
       ${memberCell(o.studentName, o.studentId)}
       ${branchCell(o.branchId)}
@@ -11511,10 +11610,10 @@ function renderAdminPaymentOrdersTable(errorMessage = '') {
       } else if (r.status === 'approved') {
         items.push({ icon: 'block', label: 'Revoke', danger: true, onclick: `decidePartialRequest('${escHtmlJs(r.id)}','revoke')` });
       }
-      if (r.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(r.studentId)}')` });
+      if (r.studentId) items.push({ icon: 'person', label: 'Open Member', onclick: `openStudentProfileFromOrder('${escHtmlJs(r.studentId)}','${escHtmlJs(r.id)}','partial')` });
       const [label, cls] = partialBadge[r.status] || partialBadge.expired;
       rows.push({ ts: String(r.createdAt || ''), html: `
-    <tr class="hover:bg-slate-50">
+    <tr class="hover:bg-slate-50" ${paymentRowOpenAttrs('partial', r.id)}>
       <td>${typeBadge('partial')}</td>
       ${memberCell(r.studentName, r.studentId)}
       ${branchCell(r.branchId)}
@@ -11698,12 +11797,152 @@ window.decidePartialRequest = async function (id, decision) {
   } catch (_) { showToast('Network error — please try again.'); }
 };
 
-window.openStudentProfileFromOrder = function (studentId) {
+window.openStudentProfileFromOrder = function (studentId, recordId, recordType = 'order') {
+  if (recordId) {
+    openPaymentVerificationContext(recordType, recordId);
+    return;
+  }
   if (!studentId) return;
   const row = (appState.students || []).find(s => String(s.studentId) === String(studentId) || String(s.id) === String(studentId));
   const key = row ? (row.id || row.studentId) : studentId;
   if (typeof openStudentDetailsModal === 'function') openStudentDetailsModal(key);
   else switchTab('directory');
+};
+
+function findStudentForProfile(studentKey) {
+  return (appState.students || []).find(s => String(s.id) === String(studentKey) || String(s.studentId) === String(studentKey)) || null;
+}
+
+function parseMemberProfileRouteHash(rawHash = (window.location.hash || '')) {
+  const h = String(rawHash || '').replace(/^#/, '');
+  if (!h) return null;
+  const decode = (v) => { try { return decodeURIComponent(v); } catch (_) { return v; } };
+  const parts = h.split('/').map(decode).filter((p, i) => i < 2 || p !== '');
+  if (parts[0] === 'member-profile' && parts[1]) {
+    const route = { studentKey: parts[1], payment: null };
+    if (parts[2] === 'txn' && parts[3] && parts[4]) route.payment = { type: parts[3], id: parts[4] };
+    return route;
+  }
+  if (parts[0] === 'directory' && parts[1] === 'profile' && parts[2]) {
+    const route = { studentKey: parts[2], payment: null };
+    if (parts[3] === 'txn' && parts[4] && parts[5]) route.payment = { type: parts[4], id: parts[5] };
+    return route;
+  }
+  return null;
+}
+
+function buildMemberProfileHash(studentKey, payment) {
+  let hash = `#member-profile/${encodeURIComponent(String(studentKey || ''))}`;
+  if (payment && payment.type && payment.id) {
+    hash += `/txn/${encodeURIComponent(payment.type)}/${encodeURIComponent(payment.id)}`;
+  }
+  return hash;
+}
+
+function profileUnderlyingRoute() {
+  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+    return canUserAccessModule('students', 'view') && isTabAllowedForRole('directory', appState.userRole)
+      ? { tab: 'directory' }
+      : { tab: 'admin-settings', sec: 'orders' };
+  }
+  if (isTabAllowedForRole('directory', appState.userRole)) return { tab: 'directory' };
+  return { tab: getFirstAllowedTabForRole(appState.userRole) };
+}
+
+window.openPaymentVerificationContext = async function (type, id, opts = {}) {
+  const kind = String(type || 'order').toLowerCase() === 'partial' ? 'partial' : 'order';
+  const recordId = String(id || '').trim();
+  if (!recordId) return;
+  const qs = new URLSearchParams({ type: kind, id: recordId });
+  let data = null;
+  try {
+    const res = await apiFetch(`/api/admin/payment-orders/context?${qs.toString()}`);
+    data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      showLightbox({ title: 'Payment Context Unavailable', message: data.error || 'Could not open this payment record.', type: 'error' });
+      return;
+    }
+  } catch (_) {
+    showLightbox({ title: 'Network Error', message: 'Could not load the payment record. Please try again.', type: 'error' });
+    return;
+  }
+  const student = data.student || (data.order && findStudentForProfile(data.order.studentId)) || (data.partial && findStudentForProfile(data.partial.studentId));
+  if (!student) {
+    showLightbox({ title: 'Member Not Found', message: 'This payment is not linked to a member profile you can access.', type: 'warning' });
+    return;
+  }
+  const studentKey = String(student.id || student.studentId || '');
+  const payment = { type: kind, id: recordId };
+  const underlying = profileUnderlyingRoute();
+  const from = { tab: 'admin-settings', sec: 'orders' };
+
+  if (window.history && window.history.pushState && !opts.skipHistory) {
+    const state = { tab: underlying.tab, sec: underlying.sec || null, profile: studentKey, payment, from };
+    window.history.pushState(state, '', buildMemberProfileHash(studentKey, payment));
+  }
+  if (underlying.tab === 'admin-settings') {
+    if (appState.activeTab !== 'admin-settings' || appState.activeAdminSec !== (underlying.sec || 'orders')) {
+      switchAdminSection(underlying.sec || 'orders', false);
+    }
+  } else if (!isSuperAdminRole(appState.userRole)) {
+    switchTab(underlying.tab, false);
+  }
+  await openStudentDetailsModal(studentKey, {
+    paymentContext: data,
+    member: student,
+    fromPaymentVerification: true,
+    skipHistory: true
+  });
+};
+
+async function restoreMemberProfileFromLocation() {
+  const route = parseMemberProfileRouteHash();
+  if (!route) return false;
+  if (!canUserAccessModule('students', 'view')) {
+    try { window.history.replaceState(null, '', appPath()); } catch (_) {}
+    return false;
+  }
+  const routeState = window.history.state || null;
+  const underlying = routeState && routeState.tab
+    ? (routeState.tab === 'admin-settings'
+        ? { tab: 'admin-settings', sec: routeState.sec || 'orders' }
+        : { tab: routeState.tab, sec: routeState.sec || null })
+    : profileUnderlyingRoute();
+  if (underlying.tab === 'admin-settings') {
+    if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) switchAdminSection(underlying.sec || 'orders', false);
+    else switchTab('directory', false);
+  } else if (underlying.tab === 'directory' && !isSuperAdminRole(appState.userRole)) {
+    switchTab('directory', false);
+  }
+  if (route.payment) {
+    await openPaymentVerificationContext(route.payment.type, route.payment.id, { skipHistory: true });
+    return true;
+  }
+  const member = findStudentForProfile(route.studentKey);
+  if (member) {
+    await openStudentDetailsModal(member.id || member.studentId, { skipHistory: true });
+    return true;
+  }
+  return false;
+}
+window.restoreMemberProfileFromLocation = restoreMemberProfileFromLocation;
+
+window.returnFromPaymentVerification = function () {
+  const st = window.history.state;
+  closeSpecificModal('student-details-modal');
+  appState.currentProfilePaymentContext = null;
+  if (st && st.from) {
+    // The previous history entry is the verification queue we navigated from.
+    if (window.history.length > 1) { window.history.back(); return; }
+  }
+  if (isSuperAdminRole(appState.userRole) || isTenantAdminRole(appState.userRole)) {
+    if (window.history && window.history.replaceState) {
+      try { window.history.replaceState({ tab: 'admin-settings', sec: 'orders' }, '', '#admin-settings/orders'); } catch (_) {}
+    }
+    switchAdminSection('orders', false);
+  } else if (isTabAllowedForRole('directory', appState.userRole)) {
+    switchTab('directory', false);
+  }
 };
 
 window.approvePaymentOrder = async function (orderId) {
@@ -13881,159 +14120,154 @@ async function submitNewEnquiry(ev) {
   return false;
 }
 
-function openDashboardDetail(kind) {
+/** Central dashboard metric -> module/filter mapping (shared by ROOT/Admin and Operations dashboards). */
+const DASHBOARD_METRIC_ROUTES = {
+  branches: {
+    adminOnly: true,
+    adminTarget: { adminSec: 'branches' }
+  },
+  members: {
+    target: {
+      tab: 'directory', privileged: true,
+      apply: () => applyDirectoryMetric({ status: 'all', belt: 'all', branch: 'all', sort: 'newest', search: '' })
+    }
+  },
+  staff: {
+    target: { tab: 'manager-users', apply: () => { const s = document.getElementById('staff-search-input'); if (s) s.value = ''; } },
+    adminTarget: { adminSec: 'users' }
+  },
+  revenue: {
+    target: {
+      tab: 'financials', privileged: true,
+      apply: (surface) => applyFinanceMetric('invoices', surface === 'admin' ? 'all' : 'month')
+    }
+  },
+  expenses: {
+    target: {
+      tab: 'financials', privileged: true,
+      apply: () => applyFinanceMetric('expenses', 'all')
+    }
+  },
+  dues: {
+    target: {
+      tab: 'directory', privileged: true,
+      apply: () => applyDirectoryMetric({ status: 'due', belt: 'all', branch: 'all', sort: 'newest', search: '' })
+    }
+  },
+  attendance: {
+    target: { tab: 'attendance', privileged: true, apply: () => applyAttendanceMetric() }
+  },
+  admissions: {
+    target: {
+      tab: 'directory', privileged: true,
+      apply: () => applyDirectoryMetric({ status: 'all', belt: 'all', branch: 'all', sort: 'newest', search: '' })
+    }
+  },
+  pendingAdmissions: {
+    target: {
+      tab: 'belt-exam', privileged: true,
+      apply: () => {
+        const sel = document.getElementById('adm-status-filter');
+        if (sel) sel.value = 'pending';
+        switchAppConsoleTab('admissions');
+      }
+    }
+  },
+  exams: {
+    target: {
+      tab: 'belt-exam', privileged: true,
+      apply: () => {
+        const sel = document.getElementById('be-status-filter');
+        if (sel) sel.value = 'pending';
+        const search = document.getElementById('be-search-input');
+        if (search) search.value = '';
+        switchAppConsoleTab('beltexams');
+      }
+    }
+  },
+  enquiries: {
+    target: { tab: 'enquiries' }
+  },
+  support: {
+    target: { tab: 'support' },
+    adminTarget: { adminSec: 'support' }
+  },
+  tickets: {
+    adminOnly: true,
+    adminTarget: { adminSec: 'support' }
+  }
+};
+
+function applyDirectoryMetric(filters) {
+  appState.directoryPage = 1;
+  const set = (id, val) => { const el = document.getElementById(id); if (el && val !== undefined) el.value = val; };
+  set('dir-status-filter', filters.status || 'all');
+  set('dir-belt-filter', filters.belt || 'all');
+  set('dir-branch-filter', filters.branch || 'all');
+  set('dir-sort-select', filters.sort || 'newest');
+  set('dir-search-input', filters.search || '');
+  renderDirectory();
+}
+
+function applyFinanceMetric(tab, period) {
+  appState.finPeriod = period || 'month';
+  document.querySelectorAll('#fin-period-seg [data-period]').forEach(btn => {
+    btn.setAttribute('aria-selected', String(btn.dataset.period === appState.finPeriod));
+  });
+  const search = document.getElementById('fin-search-input');
+  if (search) search.value = '';
+  switchFinanceTab(tab);
+  rerenderFinance();
+}
+
+function applyAttendanceMetric() {
+  const dateInput = document.getElementById('attendance-date');
+  if (dateInput) dateInput.value = getTodayDateStr();
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  set('attendance-search-input', '');
+  set('attendance-belt-filter', 'all');
+  set('attendance-branch-filter', 'all');
+  renderAttendance();
+}
+
+window.openDashboardMetric = function (kind) {
+  const route = DASHBOARD_METRIC_ROUTES[kind];
+  if (!route) return;
   if (kind === 'revenue' && !canViewTotalIncome()) {
-    showLightbox({ title: 'Revenue restricted', message: 'Total income is only visible to Admin, Global Manager, and Branch Manager.', type: 'warning' });
+    showToast('Total income is restricted to Admin, Global Manager and Branch Manager roles.', 'error');
     return;
   }
-  const students = appState.students || [];
-  const financials = appState.financials || [];
-  const attendance = appState.attendance || [];
-  const exams = appState.beltExams || [];
-  const today = new Date().toISOString().slice(0, 10);
-  const monthPrefix = today.slice(0, 7);
-  let title = 'Details';
-  let headers = [];
-  /** @type {{cells:any[], href?:string, profileId?:string}[]} */
-  let rowObjs = [];
+  const role = appState.userRole;
+  const isAdminSurface = isSuperAdminRole(role) || isTenantAdminRole(role);
+  if (route.adminOnly && !isAdminSurface) {
+    showToast('This module is not available for your role.', 'error');
+    return;
+  }
+  const surface = appState.activeTab === 'admin-dashboard' ? 'admin' : 'ops';
+  const target = (surface === 'admin' && route.adminTarget)
+    ? route.adminTarget
+    : (route.target || route.adminTarget);
+  if (!target) return;
 
-  // Same rule as the server-side Total Income KPI so drill-down totals match the card exactly.
-  const isVerified = isVerifiedPaidFinancial;
-
-  if (kind === 'members') {
-    title = `${tTerm('member_plural', 'Members')}`;
-    headers = ['ID', 'Name', 'Branch', 'Plan', 'Status'];
-    rowObjs = students.filter(s => String(s.accountStatus || 'active').toLowerCase() === 'active').map(s => ({
-      cells: [s.studentId || s.id, s.name, s.branchId, s.membershipPlan || '—', s.accountStatus || 'active'],
-      profileId: s.id || s.studentId,
-      href: 'directory'
-    }));
-  } else if (kind === 'attendance') {
-    title = "Today's Attendance";
-    headers = ['Member', 'Branch', 'Time', 'Status'];
-    rowObjs = attendance.filter(a => String(a.date || '').startsWith(today)).map(a => ({
-      cells: [a.studentName || a.studentId, a.branchId, a.time || '—', a.status],
-      profileId: a.studentId,
-      href: 'directory'
-    }));
-  } else if (kind === 'admissions') {
-    title = `New ${tTerm('admission', 'Admissions')} This Month`;
-    headers = ['ID', 'Name', 'Branch', 'Join Date', 'Plan'];
-    rowObjs = students.filter(s => String(s.joinDate || s.createdAt || '').startsWith(monthPrefix)).map(s => ({
-      cells: [s.studentId, s.name, s.branchId, (s.joinDate || '').slice(0, 10), s.membershipPlan || '—'],
-      profileId: s.id || s.studentId,
-      href: 'directory'
-    }));
-  } else if (kind === 'revenue') {
-    title = 'Verified Received Payments';
-    headers = ['Member', 'ID', 'Branch', 'Date', 'Total', 'Paid', 'Method', 'Status'];
-    rowObjs = financials.filter(isVerified).map(f => ({
-      cells: [
-        f.studentName || '—', f.studentId || '—', f.branchId || '—', (f.date || '').slice(0, 10),
-        formatMoney(Number(f.origAmount ?? f.amount ?? 0)),
-        formatMoney(Number(f.finalPaid ?? f.amount ?? 0)),
-        f.paymentMethod || '—', f.status || 'PAID'
-      ],
-      profileId: f.studentId,
-      href: 'financials'
-    }));
-  } else if (kind === 'dues') {
-    title = 'Pending Dues';
-    headers = ['Member', 'ID', 'Branch', 'Due', 'Plan'];
-    rowObjs = students
-      .filter(s => String(s.accountStatus || 'active').toLowerCase() !== 'inactive')
-      .map(s => ({ s, st: getStudentFeeStatus(s) }))
-      .filter(x => x.st.key === 'due' && Number(x.st.dueAmount || 0) > 0)
-      .map(({ s, st }) => ({
-        cells: [s.name, s.studentId, s.branchId, formatMoney(Number(st.dueAmount || 0)), s.membershipPlan || '—'],
-        profileId: s.id || s.studentId,
-        href: 'directory'
-      }));
-  } else if (kind === 'exams') {
-    title = tTerm('exam', 'Assessments');
-    headers = ['Candidate', 'Current', 'Target', 'Status'];
-    rowObjs = exams.filter(x => String(x.status || '').toLowerCase() === 'pending').map(x => ({
-      cells: [x.candidateName || x.studentId, x.currentBelt || '—', x.targetBelt || '—', x.status],
-      profileId: x.studentId,
-      href: 'belt-exam'
-    }));
-  } else if (kind === 'expenses') {
-    title = 'Expenses';
-    headers = ['Date', 'Category', 'Vendor', 'Amount', 'Branch', 'Status'];
-    const canOpenFin = isTabAllowedForRole('financials', appState.userRole);
-    const expenseRows = (appState.expenses || []).map(e => ({
-      cells: [(e.date || '').slice(0, 10), e.category || 'Expense', e.vendor || '—', formatMoney(Number(e.amount || 0)), e.branchId || '—', e.approvalStatus || e.status || '—'],
-      href: canOpenFin ? 'financials' : ''
-    }));
-    const salaryRows = (appState.staffSalaries || []).map(s => ({
-      cells: [(s.paymentDate || s.month || '').slice(0, 10), 'Staff Salary', s.staffName || s.staffId || '—', formatMoney(Number(s.paidAmount ?? s.amount ?? 0)), s.branchId || '—', s.status || 'PAID'],
-      href: canOpenFin ? 'financials' : ''
-    }));
-    rowObjs = expenseRows.concat(salaryRows);
-  } else if (kind === 'staff') {
-    title = tTerm('staff_plural', 'Staff');
-    headers = ['ID', 'Name', 'Role', 'Branch', 'Status'];
-    rowObjs = (appState.users || []).filter(u => !['root', 'member'].includes(String(u.role || '').toLowerCase())).map(u => ({
-      cells: [u.staffId || u.username, u.name, u.role, u.branchId, u.status],
-      staffId: u.id,
-      href: 'admin-settings'
-    }));
+  if (target.adminSec) {
+    if (!isTabAllowedForRole('admin-settings', role, target.adminSec)) {
+      showToast('You do not have permission to open this module.', 'error');
+      return;
+    }
+    switchAdminSection(target.adminSec);
+    return;
   }
 
-  appState._dashLightbox = { kind, title, headers, rowObjs };
-  const pageSize = 25;
-  const renderDashRows = (q = '', page = 1) => {
-    const needle = String(q || '').toLowerCase().trim();
-    let rows = rowObjs;
-    if (needle) {
-      rows = rows.filter(r => (r.cells || []).some(c => String(c ?? '').toLowerCase().includes(needle)));
-    }
-    const total = rows.length;
-    const pages = Math.max(1, Math.ceil(total / pageSize));
-    const p = Math.min(Math.max(1, page), pages);
-    const slice = rows.slice((p - 1) * pageSize, p * pageSize);
-    const body = document.getElementById('oxy-dash-lb-body');
-    const meta = document.getElementById('oxy-dash-lb-meta');
-    if (!body) return;
-    body.innerHTML = slice.length
-      ? slice.map(r => {
-          const click = r.profileId
-            ? `onclick="closeLightbox?.(); openStudentProfileFromOrder('${escHtmlJs(String(r.profileId))}')"`
-            : (r.staffId
-              ? `onclick="closeLightbox?.(); openStaffProfileModal('${escHtmlJs(String(r.staffId))}')"`
-              : (r.href ? `onclick="closeLightbox?.(); switchTab('${escHtmlJs(r.href)}')"` : ''));
-          return `<tr class="${click ? 'hover:bg-slate-50 cursor-pointer' : ''}" ${click}>${r.cells.map(c => `<td>${escHtml(String(c ?? '—'))}</td>`).join('')}</tr>`;
-        }).join('')
-      : `<tr><td colspan="${headers.length}" class="px-3 py-6 text-center text-slate-400">No matching records</td></tr>`;
-    if (meta) meta.textContent = `${total} record(s) · page ${p}/${pages} · click a row to open the profile`;
-    const prev = document.getElementById('oxy-dash-lb-prev');
-    const next = document.getElementById('oxy-dash-lb-next');
-    if (prev) { prev.disabled = p <= 1; prev.onclick = () => renderDashRows(q, p - 1); }
-    if (next) { next.disabled = p >= pages; next.onclick = () => renderDashRows(q, p + 1); }
-  };
-  window._oxyDashLbFilter = (q) => renderDashRows(q, 1);
-
-  const table = `
-    <div class="space-y-3 text-left">
-      <div class="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
-        <input type="search" id="oxy-dash-lb-search" class="w-full sm:max-w-xs text-xs px-3 py-2 rounded-xl border border-slate-200" placeholder="Search in results…" oninput="window._oxyDashLbFilter(this.value)" />
-        <div class="flex items-center gap-1.5">
-          <button type="button" id="oxy-dash-lb-prev" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white">Prev</button>
-          <button type="button" id="oxy-dash-lb-next" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white">Next</button>
-        </div>
-      </div>
-      <div class="oxy-dash-lightbox table-scroll-container max-h-[55vh] border border-slate-200 rounded-xl">
-        <table class="oxy-data-table w-full text-left">
-          <thead><tr>${headers.map(h => `<th>${escHtml(h)}</th>`).join('')}</tr></thead>
-          <tbody id="oxy-dash-lb-body" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-      <p id="oxy-dash-lb-meta" class="text-[10px] text-slate-400"></p>
-    </div>`;
-
-  showLightbox({ title, type: 'info', wide: true, html: table });
-  setTimeout(() => renderDashRows('', 1), 0);
-}
+  const allowed = isAdminSurface
+    ? true
+    : (isTabAllowedForRole(target.tab, role) && isTabModuleEnabled(target.tab));
+  if (!allowed) {
+    showToast('You do not have permission to open this module.', 'error');
+    return;
+  }
+  switchTab(target.tab, true, { allowPrivileged: !!target.privileged });
+  if (typeof target.apply === 'function') target.apply(surface);
+};
 
 function applyTerminologyLabels() {
   document.querySelectorAll('.term-members-label').forEach(el => { el.textContent = `${tTerm('member', 'Member')} Directory`; });

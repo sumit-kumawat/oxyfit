@@ -1503,7 +1503,6 @@ html.oxy-busy, html.oxy-busy * { cursor: progress !important; }
 }
 
 /* Dashboard interactive KPI lightbox */
-.oxy-dash-lightbox .oxy-data-table tbody tr { cursor: pointer; }
 
 /* Shared admin page chrome (Bug Tracker parity) */
 .oxy-page-header {
@@ -1751,6 +1750,16 @@ tr.oxy-rec-row:hover { background: #f8fafc; }
 .oxy-cfg-swatch { width: 2.5rem; height: 2.25rem; padding: 0.125rem; border: 1px solid #e2e8f0; border-radius: 0.625rem; background: #fff; cursor: pointer; flex-shrink: 0; }
 .oxy-cfg-note { font-size: 0.6875rem; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 0.5rem 0.75rem; }
 .oxy-cfg-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; padding: 0.75rem 1rem; border: 1px solid #e2e8f0; border-radius: 1rem; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(6px); box-shadow: 0 -6px 18px -12px rgba(15, 23, 42, 0.25); }
+
+/* Payment Verification → member profile transaction context */
+.oxy-txn-context { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.75rem 0.9rem; border: 1px solid #c7d2fe; border-left: 4px solid #4f46e5; border-radius: 0.85rem; background: #eef2ff; color: #312e81; font-size: 0.72rem; line-height: 1.45; }
+.oxy-txn-context strong { font-weight: 700; color: #1e1b4b; }
+.oxy-txn-context .oxy-txn-context-meta { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; margin-top: 0.15rem; }
+.oxy-txn-context .oxy-txn-context-pill { display: inline-flex; align-items: center; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid #c7d2fe; background: #fff; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+tr.oxy-txn-highlight > td { background: #fff7ed !important; box-shadow: inset 0 0 0 9999px rgba(253, 186, 116, 0.16); }
+tr.oxy-txn-highlight { outline: 2px solid #f59e0b; outline-offset: -2px; }
+#admin-payment-orders-table-body tr[data-payment-open] { cursor: pointer; }
+#admin-payment-orders-table-body tr[data-payment-open]:focus-visible { outline: 2px solid #4f46e5; outline-offset: -2px; background: #eef2ff; }
 .oxy-cfg-savebar > span { font-size: 0.6875rem; color: #64748b; }
 
 /* Plans & Fees */
