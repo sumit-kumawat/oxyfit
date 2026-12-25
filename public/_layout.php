@@ -5,12 +5,31 @@
  * are edited in one place. The header shows the full logo only (no title text).
  */
 
+if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)) {
+    http_response_code(404);
+    exit;
+}
+
 const OXY_PUBLIC_EMAIL = 'oxyfit@conzex.com';
 const OXY_PUBLIC_URL = 'https://oxyfit.conzex.com';
 const OXY_PUBLIC_PHONE = '+91 80070 60308';
 const OXY_PUBLIC_PHONE_E164 = '+918007060308';
 const OXY_PUBLIC_WHATSAPP = 'https://wa.me/918007060308';
 const OXY_LOGIN_URL = 'https://oxyfit-demo.conzex.com/';
+
+/**
+ * Where the contact and demo forms send enquiries. Inside the app this is the app's own API;
+ * when this folder is deployed on its own, it is the hosted OxyFit app.
+ */
+function oxyPublicApiBase(): string {
+    return is_file(dirname(__DIR__) . '/api/router.php') ? '../api' : rtrim(OXY_LOGIN_URL, '/') . '/api';
+}
+
+/** URL of this folder ("/" or "/public/"), for pages served from an unknown depth. */
+function oxyPublicFolderUrl(): string {
+    $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/index.php')));
+    return rtrim($dir, '/') . '/';
+}
 
 function oxyPublicBranding(): array {
     static $brand = null;
@@ -104,6 +123,10 @@ function oxyPublicHeader(array $page): void {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+<?php if (!empty($page['baseHref'])): ?>
+  <base href="<?= oxyE($page['baseHref']) ?>">
+<?php endif; ?>
+  <meta name="oxy-api" content="<?= oxyE(oxyPublicApiBase()) ?>">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= oxyE($pageTitle) ?></title>
   <meta name="description" content="<?= oxyE($page['description'] ?? 'OxyFit is membership management software for gyms, studios and sports academies: members, attendance, fees, payments, CRM and WhatsApp in one place.') ?>">

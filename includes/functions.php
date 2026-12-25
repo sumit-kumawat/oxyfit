@@ -70,6 +70,23 @@ function getOrCreateCsrfToken($rotate = false) {
     return $token;
 }
 
+/**
+ * True when a cookie-less request from the OxyFit product website (its own domain) targets one
+ * of the public website endpoints. Extra origins: OXYFIT_PRODUCT_SITE_ORIGINS (comma separated).
+ */
+function oxyfitIsProductWebsiteRequest(): bool {
+    $origin = rtrim(trim((string)($_SERVER['HTTP_ORIGIN'] ?? '')), '/');
+    if ($origin === '' || !empty($_COOKIE['oxyfit_session'])) return false;
+    $allowed = ['https://oxyfit.conzex.com', 'https://www.oxyfit.conzex.com'];
+    foreach (explode(',', (string)(getenv('OXYFIT_PRODUCT_SITE_ORIGINS') ?: '')) as $extra) {
+        $extra = rtrim(trim($extra), '/');
+        if ($extra !== '') $allowed[] = $extra;
+    }
+    if (!in_array(strtolower($origin), array_map('strtolower', $allowed), true)) return false;
+    $path = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?: '');
+    return (bool)preg_match('#/api/public/(captcha|contact|enquiry)/?$#', $path);
+}
+
 function verifyCsrfRequest() {
     $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
     if (in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
@@ -97,6 +114,9 @@ function verifyCsrfRequest() {
     }
     // Unauthenticated mutations: enforce same-origin when browser supplies Origin/Referer
     $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin !== '' && oxyfitIsProductWebsiteRequest()) {
+        return true;
+    }
     if ($origin !== '') {
         $oHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
         $sHost = strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]);

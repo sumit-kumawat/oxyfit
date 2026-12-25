@@ -49,16 +49,15 @@ if (isset($portalPages[$portalKey]) || (!$isReadRequest && isset($cleanAliases[$
 if ($uri === '/public') {
     $redirectClean('/public/');
 }
-if ($uri === '/public/_layout.php' || $uri === '/public/_layout') {
-    http_response_code(404);
-    exit;
-}
 if (preg_match('#^/public/([a-z\-]+)\.(php|html)$#', $uri, $pubMatch) && $isReadRequest) {
     $pubTarget = $pubMatch[1] === 'contact' ? 'support' : $pubMatch[1];
     $redirectClean($pubTarget === 'index' ? '/public/' : '/public/' . $pubTarget);
 }
 if ($uri === '/public/' || preg_match('#^/public/([a-z\-]+)/?$#', $uri, $pubMatch)) {
     $pubPage = $uri === '/public/' ? 'index' : $pubMatch[1];
+    if ($uri !== '/public/' && substr($uri, -1) === '/' && $isReadRequest) {
+        $redirectClean('/public/' . $pubPage);
+    }
     if (is_file(__DIR__ . '/public/' . $pubPage . '.php') && $pubPage[0] !== '_') {
         chdir(__DIR__ . '/public');
         require __DIR__ . '/public/' . $pubPage . '.php';
@@ -71,11 +70,13 @@ if ($uri !== '/' && file_exists(__DIR__ . $uri) && !is_dir(__DIR__ . $uri)) {
 }
 
 if ($uri !== '/') {
-    http_response_code(404);
-    header('Content-Type: text/html; charset=UTF-8');
-    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found</title>'
-        . '<style>body{font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:grid;place-items:center;min-height:100vh;margin:0}main{text-align:center;padding:24px}h1{font-size:22px;margin:0 0 8px}p{color:#64748b;margin:0 0 20px}a{display:inline-block;background:#d90429;color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px}</style>'
-        . '</head><body><main><h1>Page not found</h1><p>The address you opened doesn&#39;t exist or has moved.</p><a href="/">Go to OxyFit</a></main></body></html>';
+    if (strpos($uri, '/public/') === 0) {
+        chdir(__DIR__ . '/public');
+        $_SERVER['SCRIPT_NAME'] = '/public/404.php';
+        require __DIR__ . '/public/404.php';
+    } else {
+        require __DIR__ . '/404.php';
+    }
     exit;
 }
 

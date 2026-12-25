@@ -1,0 +1,53 @@
+# OxyFit product website. Works both inside the app (/public/) and when this folder is
+# uploaded on its own as a site's document root. All paths are relative to this folder.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Enforce HTTPS outside localhost (proxy-terminated TLS reports X-Forwarded-Proto).
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # Internal files are never served (shown as "Page not found").
+    RewriteRule ^_layout(\.php)?$ 404.php [L]
+    RewriteRule ^\. - [F,L]
+
+    # Old addresses with .php / .html redirect to the clean form (GET/HEAD only so form
+    # posts keep working; THE_REQUEST stops the internal rewrite below from looping).
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/index\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)index\.(php|html)$
+    RewriteRule ^index\.(php|html)$ %1 [R=301,L]
+
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/contact(\.php|\.html)?[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)contact(\.php|\.html)?$
+    RewriteRule ^contact(\.php|\.html)?$ %1support [R=301,L]
+
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{THE_REQUEST} \s[^\s?]*/[a-z\-]+\.(php|html)[\s?]
+    RewriteCond %{REQUEST_URI} ^(.*/)([a-z\-]+)\.(php|html)$
+    RewriteRule ^[a-z\-]+\.(php|html)$ %1%2 [R=301,L]
+
+    # Trailing slash on a page name -> without it
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} ^(.*/)([a-z\-]+)/$
+    RewriteRule ^[a-z\-]+/$ %1%2 [R=301,L]
+
+    # Real files and folders (assets, data, images) are served as-is.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Clean page address -> its PHP file
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^([a-z\-]+)$ $1.php [L]
+
+    # Anything else gets the website's own "Page not found" page.
+    RewriteRule ^ 404.php [L]
+</IfModule>

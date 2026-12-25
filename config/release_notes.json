@@ -1,16 +1,11 @@
 {
-  "version": "1.5.8",
-  "title": "Clean web addresses, refreshed menus and payment settings",
-  "releasedAt": "2026-12-25T12:00:00Z",
+  "version": "1.5.9",
+  "title": "Website pages fixed on every hosting setup",
+  "releasedAt": "2026-12-25T11:45:00Z",
   "updates": [
-    "Web addresses no longer show .php or .html, and old links redirect automatically",
-    "Unknown addresses now show a clear 'Page not found' page instead of a blank screen",
-    "Links, sign-in and portals work when OxyFit is installed in a sub-folder",
-    "Website: Solutions and Company menus now match the Product menu, with a quick-contact panel",
-    "Website: new contact details, oxyfit@conzex.com and +91 80070 60308 (call or WhatsApp)",
-    "Website: Log in opens the OxyFit demo at oxyfit-demo.conzex.com",
-    "Roles & Permissions: role chips redesigned and use standard role names",
-    "Bank & Payment Details: one clear organisation/branch selector that works on phones",
-    "Smaller Live UPI QR Preview"
+    "Website pages such as Pricing and Features now open correctly whether the website runs inside OxyFit or on its own domain",
+    "Missing pages show a clear 'Page not found' page instead of a server error",
+    "The website's contact and demo forms work when the website is hosted on its own domain",
+    "Internal website files can no longer be opened directly"
   ]
 }

@@ -3251,5 +3251,22 @@ assertTrue(
     'Clean URLs: .php/.html addresses redirect to extensionless pages, public pages resolve, unknown paths return 404'
 );
 
+// The product website on its own domain may use only the public captcha/enquiry endpoints.
+$siteOrigin = 'Origin: https://oxyfit.conzex.com';
+$chCors = curl_init($baseUrl . '/api/public/captcha');
+curl_setopt_array($chCors, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => [$siteOrigin], CURLOPT_TIMEOUT => 10]);
+$corsRaw = (string)curl_exec($chCors);
+$siteContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, [$siteOrigin]);
+$evilContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, ['Origin: https://evil.example']);
+$siteLogin = httpReq('POST', '/api/login', ['username' => 'nobody', 'password' => 'x'], null, [$siteOrigin]);
+assertTrue(
+    stripos($corsRaw, "Access-Control-Allow-Origin: https://oxyfit.conzex.com") !== false &&
+    stripos($corsRaw, 'Access-Control-Allow-Credentials') === false &&
+    $siteContact['code'] === 400 && stripos((string)($siteContact['json']['error'] ?? ''), 'Security verification') !== false &&
+    $evilContact['code'] === 403 &&
+    $siteLogin['code'] === 403,
+    'Product website origin may use public captcha/enquiry endpoints only (no credentials); other origins and endpoints stay blocked'
+);
+
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";
 exit($failed > 0 ? 1 : 0);

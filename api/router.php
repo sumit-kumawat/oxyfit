@@ -25,6 +25,11 @@ if ($originAllowed) {
     header("Access-Control-Allow-Origin: {$origin}");
     header("Access-Control-Allow-Credentials: true");
     header("Vary: Origin");
+} elseif (oxyfitIsProductWebsiteRequest()) {
+    // The product website may be hosted on its own domain; it only needs the public
+    // captcha and enquiry endpoints, and never sends cookies.
+    header("Access-Control-Allow-Origin: {$origin}");
+    header("Vary: Origin");
 }
 header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Branch-Id, X-Institution-Id, X-CSRF-Token, X-Cron-Secret");

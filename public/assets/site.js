@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  var API = '../api';
+  var apiMeta = document.querySelector('meta[name="oxy-api"]');
+  var API = (apiMeta && apiMeta.content) || '../api';
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var fineHover = window.matchMedia('(hover: hover) and (pointer: fine)');
