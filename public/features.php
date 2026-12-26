@@ -9,7 +9,7 @@ $total = array_sum(array_map(fn($c) => count($c['items'] ?? []), $features));
     <div class="container">
       <span class="eyebrow">Features</span>
       <h1>Everything you need to run a membership business</h1>
-      <p><?= (int)$total ?> features across <?= count($features) ?> modules — all included in every plan. Search or open a section to see how each one works.</p>
+      <p><?= (int)$total ?> features across <?= count($features) ?> modules — all part of one connected platform. Search or open a section to see how each one works.</p>
     </div>
   </section>
 

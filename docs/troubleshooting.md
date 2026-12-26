@@ -41,9 +41,9 @@ These steps are for trying OxyFit on a laptop. A live site runs on your web host
 
 ## The public website
 
-The public pages (home, features, pricing, support and so on) are at `/public/` on your site, for example `https://yourgym.com/public/`. They use the same name and logo as the app. If a logo is missing there, the Admin should re-upload it in branding settings.
+The public pages (home, product, features, solutions, support, demo, bug tracker and so on) are at `/public/` locally and on the public website host (`https://www.oxyfit.org/`). They use the OxyFit brand and central contact details; tenant branding stays inside the SaaS workspace.
 
-Page addresses have no `.php` or `.html` ending, for example `/public/pricing`. Old links with an ending redirect automatically.
+Page addresses have no `.php` or `.html` ending, for example `/public/product` or `/bugs`. Old links with an ending redirect automatically.
 
 **Pages other than the home page show "Not Found".** The hidden `.htaccess` file was not uploaded. Every OxyFit folder that serves pages needs it: the main folder, and `public/`. If the website is hosted on its own domain, upload the contents of `public/` including `public/.htaccess`. Many file managers and FTP apps hide files starting with a dot, so turn on "show hidden files" before uploading. The server also needs Apache's rewrite module (`mod_rewrite`), which cPanel and Hostinger enable by default.
 

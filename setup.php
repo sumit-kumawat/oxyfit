@@ -843,7 +843,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'defaultAdminAccount' => [
                     'username' => 'admin',
                     'name' => $adminName ?: 'OxyFit Administrator',
-                    'email' => $adminEmail ?: 'admin@oxyfit.app',
+                    'email' => $adminEmail ?: 'admin@oxyfit.org',
                     'password' => $effectiveAdminPass
                 ],
                 'credentialsVerified' => true,

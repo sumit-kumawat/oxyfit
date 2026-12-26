@@ -11,8 +11,8 @@ This project folder is the complete OxyFit application. Create release archives 
 Run `./scripts/package-release.sh` from the project folder to build three archives using the version in `version.txt`:
 
 - `oxyfit-core-<version>.zip` — core application for the app host (no `public/`, local database, secrets, install lock, tests or runtime uploads/backups content).
-- `oxyfit-public-<version>.zip` — contents of `public/` for the public website host. It includes `public/docs/` so `https://www.oxyfit.app/docs` works when extracted at that site's document root.
-- `oxyfit-docs-<version>.zip` — contents of `public/docs/` for standalone documentation hosting such as `https://docs.oxyfit.app` or `https://docs.oxyfit.org` (extract at that host's root, or into a subfolder with the matching base-path variables).
+- `oxyfit-public-<version>.zip` — contents of `public/` for the public website host `https://www.oxyfit.org/` (includes `_domains.php`, assets, data and the docs renderer; canonical docs links always point to `https://docs.oxyfit.org/`).
+- `oxyfit-docs-<version>.zip` — contents of `public/docs/` plus `_domains.php` for standalone documentation hosting at `https://docs.oxyfit.org/` (extract at that host's root; legacy `docs.oxyfit.app` redirects there).
 
 All three archives share the exact `version.txt` number. Keep hidden `.htaccess` files when uploading.
 
@@ -53,53 +53,64 @@ Progress and non-secret draft values are stored in the browser session so a refr
 
 ## Domains, DNS and HTTPS
 
-OxyFit resolves the active organisation from the validated request hostname, never from a query parameter. The central resolver lives in `includes/functions.php` (`oxyfitNormalizeRequestHost`, `oxyfitPlatformDomainList`, `oxyfitResolveHostContext`, `oxyfitIsHostAllowed`, `oxyfitEnforceHostPolicy`, `resolveInstitutionIdByHost`). It is enforced by the API router, app shell, public website, docs renderer, admission form, belt exam form and verification page.
+OxyFit resolves the active organisation from the validated request hostname, never from a query parameter or arbitrary header. All domains and URL builders live in the single-source central configuration `public/_domains.php` (`oxyfitDomainConfig`, `oxyfitDomainClassifyHost`, `oxyfitPublicUrl`, `oxyfitDocsUrl`, `oxyfitTenantUrl`, `oxyfitDomainDefineConstants`). The central resolver in `includes/functions.php` (`oxyfitNormalizeRequestHost`, `oxyfitPlatformDomainList`, `oxyfitResolveHostContext`, `oxyfitIsHostAllowed`, `oxyfitEnforceHostPolicy`, `resolveInstitutionIdByHost`) is enforced by the API router, app shell, public website, docs renderer, admission form, belt exam form and verification page.
 
 | Host pattern | Purpose | Behaviour |
 | --- | --- | --- |
-| `www.oxyfit.app`, `www.oxyfit.org` | Public marketing website | Public pages and login links |
-| `docs.oxyfit.app`, `docs.oxyfit.org` | Documentation portal | Docs only; app/API paths return 421 |
-| `oxyfit.app`, `oxyfit.org` | Bare platform domain | 301 redirect to `https://www.<domain>` |
-| `app.oxyfit.app` | Hosted app (reserved) | Default platform tenant |
-| `demo.oxyfit.app`, `cust1.oxyfit.app`, … | Tenant subdomains | Resolved against tenant code/ID/domain mapping |
+| `www.oxyfit.org` | Public website | Marketing, product, solutions, company, legal, FAQ, contact, demo booking and public Bug Tracker |
+| `oxyfit.org` | Bare public domain | `301` redirect to `https://www.oxyfit.org/` |
+| `docs.oxyfit.org` | Documentation | Docs only; app/API/public paths return `421` |
+| `www.oxyfit.app` | Legacy public host | `301` redirect to `https://www.oxyfit.org/` |
+| `docs.oxyfit.app` | Legacy docs host | `301` redirect to `https://docs.oxyfit.org/` (strips `/docs`) |
+| `oxyfit.app` | SaaS base / API | App shell, APIs and mobile config; optional public redirect when `OXYFIT_APEX_REDIRECT_TO_PUBLIC=1` |
+| `demo.oxyfit.app`, `cust1.oxyfit.app`, … | Tenant subdomains | Resolved against tenant code/ID/domain mapping and never redirected to the public site |
+| `app.oxyfit.app` | Reserved app host | Treated as platform app host |
 | Custom hostname | Customer-owned domain | Resolved through a validated host mapping |
-| `localhost`, `127.0.0.1`, `::1` | Local development only | App context for the default tenant |
+| `localhost`, `127.0.0.1`, `::1` | Local development only | App/public/docs preview for the default tenant |
 
 - **Unknown or malformed hosts** are rejected with HTTP 400 before authentication or routing, preventing host-header injection, cross-tenant leakage and cache poisoning.
-- **Tenant isolation** — on tenant-bound hosts, login and existing sessions for users belonging to another organisation are rejected (`oxyfitUserAllowedOnHostTenant`); platform administrators can still access tenants. Session cookies remain tenant-scoped to the host that issued them.
-- **Branding fallback** — custom tenant branding applies only when configured and valid; missing logos, icons or backgrounds fall back to the central `oxyfit.app` defaults.
+- **Tenant isolation** — on tenant-bound hosts, login and existing sessions for users belonging to another organisation are rejected (`oxyfitUserAllowedOnHostTenant`); platform administrators can still access tenants. Session cookies remain tenant-scoped to the host that issued them. Tenant subdomains and `demo.oxyfit.app` are never redirected to `oxyfit.org`.
+- **Branding fallback** — custom tenant branding applies only when configured and valid; missing logos, icons or backgrounds fall back to the central OxyFit defaults.
+- **Mobile configuration** — `GET https://oxyfit.app/api/public/mobile-config` returns the central API base, tenant pattern, demo/login URLs and contact details for mobile clients. Mobile apps must call `oxyfit.app` (never `oxyfit.org`) and resolve a tenant by validated host/subdomain, never a hardcoded customer tenant.
 
 ### DNS and TLS checklist
 
-- Point `oxyfit.app`, `www.oxyfit.app`, `www.oxyfit.org`, `docs.oxyfit.app`, `docs.oxyfit.org`, `app.oxyfit.app` (and any used tenant labels) to the correct servers with A/AAAA or CNAME records.
+- Point `www.oxyfit.org` and the bare `oxyfit.org` (which redirects to `www`) to the public website server; `docs.oxyfit.org` to the documentation server; and `oxyfit.app`, `app.oxyfit.app`, `demo.oxyfit.app`, `cust1.oxyfit.app` and any used tenant labels to the SaaS/core server with A/AAAA or CNAME records. Optionally keep `www.oxyfit.app` and `docs.oxyfit.app` pointing at their servers so legacy URLs redirect to the canonical `.org` hosts.
 - For subdomain tenants (`demo.oxyfit.app`, `cust1.oxyfit.app`, …), add a wildcard DNS record such as `*.oxyfit.app` and a TLS certificate covering `*.oxyfit.app` (or individual certificates per host). Without wildcard DNS/TLS, each tenant subdomain must be added separately.
 - Custom domains need their own DNS record and TLS certificate. The custom hostname must also be configured on the tenant (`institutions.domain`) and permitted by the host allowlist/environment. Do not rely on request parameters for tenant selection.
-- Redirect all HTTP traffic to HTTPS at the web server or CDN. Canonical bare domains redirect to `https://www.oxyfit.app/...` / `https://www.oxyfit.org/...`.
+- Redirect all HTTP traffic to HTTPS at the web server or CDN. Canonical public traffic (including `http://oxyfit.org`/`http://www.oxyfit.org`, `www.oxyfit.app` and legacy hosts) must `301` to `https://www.oxyfit.org/`. Bare `oxyfit.org` redirects to `https://www.oxyfit.org/`. On cPanel/LiteSpeed/Apache the bundled `.htaccess` rules enforce HTTPS and canonical host redirects; if you use custom env overrides, update the server rules to match.
+- cPanel/SSL checklist: create each subdomain/document root, run AutoSSL (or upload a wildcard certificate) for `oxyfit.org`, `www.oxyfit.org`, `docs.oxyfit.org`, `oxyfit.app`, `*.oxyfit.app`, enable Force HTTPS Redirect, confirm LiteSpeed/Apache `mod_rewrite` is active, and keep hidden `.htaccess` files on upload. The public and docs sites can be deployed as standalone packages; the core app must not serve the public website.
 - Set environment values in `.env` or hosting environment variables:
 
 ```ini
 OXYFIT_ENV=production
-OXYFIT_PUBLIC_SITE_URL=https://www.oxyfit.app
-OXYFIT_LOGIN_URL=https://app.oxyfit.app
-OXYFIT_DOCS_URL=https://www.oxyfit.app/docs
+OXYFIT_PUBLIC_SITE_URL=https://www.oxyfit.org
+OXYFIT_DOCS_URL=https://docs.oxyfit.org
+OXYFIT_SAAS_URL=https://oxyfit.app
+OXYFIT_LOGIN_URL=https://oxyfit.app/
+OXYFIT_API_URL=https://oxyfit.app/api
+OXYFIT_DEMO_URL=https://demo.oxyfit.app
+OXYFIT_MOBILE_CONFIG_URL=https://oxyfit.app/api/public/mobile-config
 OXYFIT_PLATFORM_BASE_DOMAIN=oxyfit.app
 OXYFIT_PLATFORM_DOMAINS=oxyfit.app,oxyfit.org
 OXYFIT_ALLOWED_HOSTS=demo.oxyfit.app,cust1.oxyfit.app
-OXYFIT_DOCS_CANONICAL_BASE=https://www.oxyfit.app/docs
-# OXYFIT_PUBLIC_EMAIL=oxyfit@oxyfit.app
+# OXYFIT_APEX_REDIRECT_TO_PUBLIC=0
+# OXYFIT_PUBLIC_EMAIL=oxyfit@oxyfit.org
 # OXYFIT_PUBLIC_PHONE=+91 80070 60308
 # Never enable in production:
 # OXYFIT_ALLOW_UNKNOWN_HOSTS=1
 ```
 
+The central defaults already use these values; only set overrides when your deployment differs.
+
 ### Nginx equivalents
 
-The bundled `.htaccess` files provide routing for Apache/LiteSpeed. On Nginx, forward the original `Host` header and replicate the rules. Example app host (`app.oxyfit.app` and tenant subdomains, core at `/var/www/oxyfit-core`):
+The bundled `.htaccess` files provide routing for Apache/LiteSpeed. On Nginx, forward the original `Host` header and replicate the rules. Example SaaS host (`oxyfit.app`, `app.oxyfit.app` and tenant subdomains, core at `/var/www/oxyfit-core`):
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name app.oxyfit.app demo.oxyfit.app cust1.oxyfit.app;
+    server_name oxyfit.app app.oxyfit.app demo.oxyfit.app cust1.oxyfit.app;
     root /var/www/oxyfit-core;
     index index.php;
 
@@ -121,15 +132,17 @@ server {
 }
 ```
 
-Public website host (root `/var/www/oxyfit-public`):
+Public website host (root `/var/www/oxyfit-public`; redirect legacy `www.oxyfit.app` and HTTP to `https://www.oxyfit.org` at the server/proxy as well):
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name www.oxyfit.app www.oxyfit.org;
+    server_name www.oxyfit.org;
+    # Add a separate server block for www.oxyfit.app / bare oxyfit.org returning 301 to https://www.oxyfit.org.
     root /var/www/oxyfit-public;
     index index.php;
 
+    location ~ ^/(_domains\.php|_layout\.php)$ { return 404; }
     location ~ ^/docs/(content|manifest\.php) { return 404; }
     location ~ ^/docs/.*\.(md|json)$ { return 404; }
     location /docs/ { try_files $uri $uri/ /docs/index.php?$query_string; }
@@ -144,16 +157,16 @@ server {
 }
 ```
 
-Standalone docs host (`root /var/www/oxyfit-docs`):
+Standalone docs host (`root /var/www/oxyfit-docs`; `docs.oxyfit.app` should 301 to `https://docs.oxyfit.org`):
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name docs.oxyfit.app docs.oxyfit.org;
+    server_name docs.oxyfit.org;
     root /var/www/oxyfit-docs;
     index index.php;
 
-    location ~ ^/(content|manifest\.php) { rewrite ^ /index.php last; }
+    location ~ ^/(_domains\.php|content|manifest\.php) { rewrite ^ /index.php last; }
     location ~ \.(md|json)$ { rewrite ^ /index.php last; }
     location / { try_files $uri $uri/ /index.php?$query_string; }
     location ~ \.php$ {
@@ -179,34 +192,37 @@ Scheduled jobs and the queue worker run through `api/cron.php`. The hourly demo 
 
 Never paste the `*/5 * * * *` schedule into a cPanel **Command** field; cPanel has separate schedule fields.
 
-- **URL cron** — call `https://app.oxyfit.app/api/cron.php` with header `X-Cron-Secret: <secret>` (shown on the wizard completion screen and stored encrypted in config). Secrets are accepted only via the header, never the query string. Do not use `/api/cron/update` — that is the git self-updater, not the queue worker.
-- **Demo restoration only** — `https://app.oxyfit.app/api/cron/demo-restore` accepts `GET`/`POST` with the same `X-Cron-Secret` header, CLI access, or an authenticated ROOT session (the UI **Run Restoration Now** button uses the ROOT API). Use `force=1` only when an immediate recreation is intended.
+- **URL cron** — call `https://oxyfit.app/api/cron.php` with header `X-Cron-Secret: <secret>` (shown on the wizard completion screen and stored encrypted in config). Secrets are accepted only via the header, never the query string. Do not use `/api/cron/update` — that is the git self-updater, not the queue worker.
+- **Demo restoration only** — `https://oxyfit.app/api/cron/demo-restore` accepts `GET`/`POST` with the same `X-Cron-Secret` header, CLI access, or an authenticated ROOT session (the UI **Run Restoration Now** button uses the ROOT API). Use `force=1` only when an immediate recreation is intended.
 - Restoration creates the demo batch only for organisations with an active demo batch and automatic restoration enabled. If no demo batch exists, or the next run is not yet due, the scheduler skips without creating data. Results, errors, timestamps and the next due time appear in **System → Demo Data Management** and the audit log.
 
-## Documentation (`/docs`, `docs.oxyfit.app`, `docs.oxyfit.org`)
+## Documentation (`https://docs.oxyfit.org/`)
 
 The documentation portal is self-contained in `public/docs/` and has 26 sections across eight categories (including Deployment & tenancy), with search, breadcrumbs, previous/next links, an on-page table of contents, callouts, version badge and responsive layout.
 
-- **Inside the app / public website**: keep `public/docs/` in place. `/docs` and `/docs/` both open the same homepage with no portal capture and no redirect loop; nested routes such as `/docs/getting-started` and `/docs/multi-tenant-domains` resolve through the clean URL front controller. Assets (`/docs/assets/...`) are served directly. Can add `www.oxyfit.app/docs`, `www.oxyfit.org/docs`, `docs.oxyfit.app` and `docs.oxyfit.org` where deployed.
-- **Standalone docs sub-site**: upload `oxyfit-docs-<version>.zip` to the docs host's document root. The folder has its own `.htaccess` and routes nested clean URLs relative to the folder; no app config or database is required. Override `OXYFIT_DOCS_BASE_PATH` / `OXYFIT_DOCS_CANONICAL_BASE` for subfolder hosting.
-- Markdown sources (`content/*.md`), `manifest.php`, JSON data and dotfiles are blocked from direct HTTP access; unknown docs paths return the documentation's own 404 page. No `.php`/`.html` addresses are exposed (old ones redirect or 404).
-- Docs hosts serving app/API paths return 421; unknown hosts return 400. The docs renderer merges safe public branding from the app database when available and falls back to central `oxyfit.app` defaults.
+- **Canonical domain**: only `https://docs.oxyfit.org/` is canonical. `docs.oxyfit.app` 301s to `docs.oxyfit.org` (stripping `/docs`), and `/docs` requests on `www.oxyfit.org` or other hosts redirect to the docs host instead of being indexed there. Local development previews `/docs` and `/public/docs` on localhost.
+- **Standalone docs sub-site**: upload `oxyfit-docs-<version>.zip` to the `docs.oxyfit.org` document root. The folder has its own `.htaccess`, front controller and central `_domains.php` copy; no app config or database is required. Override `OXYFIT_DOCS_BASE_PATH` / `OXYFIT_DOCS_CANONICAL_BASE` only when deliberately hosting under a subfolder.
+- **Inside the app / public package**: keep `public/docs/` in place for local previews and the public package; production docs links always point to `docs.oxyfit.org`. Markdown sources (`content/*.md`), `manifest.php`, JSON data and dotfiles are blocked from direct HTTP access; unknown docs paths return the documentation's own 404 page. No `.php`/`.html` addresses are exposed.
+- Docs hosts serving app/API/public paths return 421; unknown hosts return 400; legacy docs hosts redirect. The docs renderer merges safe public branding from the app database when available and falls back to the central OxyFit defaults.
 
 ## Public website and contact details
 
-- Public pages live in `public/` and resolve without extensions: `/public/` locally and `/` on the `www.oxyfit.app` / `www.oxyfit.org` hosts. Canonical addresses are `https://www.oxyfit.app/` plus `/about`, `/features`, `/solutions`, `/pricing`, `/contact`, `/support`, `/faq`, `/demo`, `/login`, `/privacy`, `/terms` and `/docs` (the `.org` host uses its own domain).
-- Keep `public/.htaccess` next to the public files. It redirects old `.php`/`.html` addresses to clean URLs, serves clean pages, maps `/docs/*` to the docs front controller, blocks internal files and returns OxyFit's own 404 page. Old `/public/...` links on a standalone public host redirect to the same page at the root.
-- The public **Login** button and `/login` open the hosted app sign-in page (`https://app.oxyfit.app/` by default; override `OXYFIT_LOGIN_URL`).
-- Central product contact details are `oxyfit@oxyfit.app` and `+91 80070 60308`. Override per deployment with `OXYFIT_PUBLIC_EMAIL` and `OXYFIT_PUBLIC_PHONE`, or set tenant-specific details in Branding & Application Configuration.
+- Public pages live in `public/` and resolve without extensions: `/public/` locally and `/` on `www.oxyfit.org`. Canonical addresses are `https://www.oxyfit.org/` plus `/about`, `/product`, `/features`, `/solutions`, `/company`, `/contact`, `/support`, `/faq`, `/demo`, `/bugs`, `/privacy`, `/terms`, `/cookie` and `/login`. Documentation links point to `https://docs.oxyfit.org/`, and customer login points to `https://oxyfit.app/` (both from central config).
+- There is no public pricing table, pricing cards, pricing navigation link or public pricing data. Subscription, billing and payment functionality remain inside the authenticated SaaS/tenant platform.
+- **Book a Demo** and the contact form collect contact details, business name, contact person, email, phone, business category, approximate users, preferred demo date/time/details and message. `/api/public/contact` validates these server-side, uses honeypot + captcha + rate limiting, stores leads in the tenant CRM (`enquiries`) accessible to authorised platform/CRM users, and notifies `OXYFIT_PRODUCT_EMAIL`.
+- **Public Bug Tracker** lives at `https://www.oxyfit.org/bugs` and posts to `/api/public/bug-report`. Reports are stored in the private `public_bug_reports` table (never exposing internal bug reports or customer data) and can be listed/updated only through the ROOT-only `/api/public-bug-reports` API. Internal Bug Tracker pages and `/api/bug-reports` stay private inside the SaaS app.
+- Keep `public/.htaccess` next to the public files. It redirects old `.php`/`.html` addresses to clean URLs, redirects `www.oxyfit.app`/bare `oxyfit.org`/HTTP to `https://www.oxyfit.org/`, serves clean pages, maps `/docs/*` to the docs renderer/redirect, blocks internal files (`_layout.php`, `_domains.php`) and returns OxyFit's own 404 page. Old `/public/...` links on a standalone public host redirect to the same page at the root.
+- The public **Login** button and `/login` open the hosted SaaS sign-in page (`https://oxyfit.app/` by default; override `OXYFIT_LOGIN_URL`).
+- Central product contact details are `oxyfit@oxyfit.org` and `+91 80070 60308`. Override per deployment with `OXYFIT_PUBLIC_EMAIL` and `OXYFIT_PUBLIC_PHONE`, or set tenant-specific details in Branding & Application Configuration.
 
 ## Branding and white-label
 
-Default core product branding is centralised as `oxyfit.app` across the app, setup wizard, public website, docs, emails/notifications, documents and error screens. Custom branding is configured in **System & Admin → Branding & Application Configuration** (tenant-scoped when a custom domain/subdomain resolves a tenant). Tenant overrides apply only when configured and valid; missing custom logo/icon/background assets fall back to the central `oxyfit.app` defaults. The **Website** tab supports a main banner and an Instagram gallery (up to 24 post links, no Instagram credentials or scraping).
+Default core product branding is centralised across the app, setup wizard, public website, docs, emails/notifications, documents and error screens, and legacy stored product defaults (`oxyfit@oxyfit.app`, old footer/support/privacy/terms links) are normalised to the central `oxyfit.org` URLs at render time. Custom branding is configured in **System & Admin → Branding & Application Configuration** (tenant-scoped when a custom domain/subdomain resolves a tenant). Tenant overrides apply only when configured and valid; missing custom logo/icon/background assets fall back to the central defaults. The **Website** tab supports a main banner and an Instagram gallery (up to 24 post links, no Instagram credentials or scraping).
 
 ## Post-install security and updates
 
 - Setup locks itself after completion and redirects away from `/setup`. Use `/setup?force=1` only from an authenticated platform-administrator session (or delete `config/installed.lock` + `config/database.php` for a deliberate reinstall).
-- Keep `.htaccess` intact — it blocks direct web access to `config/`, `includes/`, `scripts/`, `tests/`, backups, archives, `.sqlite`, `db.json`, `version.txt` and dotfiles, and sets CSP/security headers. `public/.htaccess` and `public/docs/.htaccess` protect the website/docs deployments.
+- Keep `.htaccess` intact — it blocks direct web access to `config/`, `includes/`, `scripts/`, `tests/`, backups, archives, `.sqlite`, `db.json`, `version.txt`, `public/_*.php` and dotfiles, redirects legacy hosts, and sets CSP/security headers. `public/.htaccess` and `public/docs/.htaccess` protect the website/docs deployments and block `_domains.php`/`_layout.php`.
 - Built-in database exports (platform administrator only) redact password/token/secret columns and `config` secret keys. For complete disaster recovery use `mysqldump` or a filesystem snapshot of the SQLite file.
 - First boot after an update runs additive, non-destructive migrations automatically (including demo-data marker columns/tables and session/auth columns). No existing business table is dropped or recreated.
 - Delete `config/.bootstrap_credentials.json` after recording the generated passwords safely; the wizard's one-time credential download expires after 15 minutes.
@@ -227,11 +243,11 @@ Default core product branding is centralised as `oxyfit.app` across the app, set
 ### HTTP 400 "Unrecognized host" on a new domain or tenant subdomain
 The host is not in the configured platform domains, tenant mappings or allowlist. Add the DNS record, set the tenant's `domain` (or code/subdomain label) in the database, and include it in `OXYFIT_ALLOWED_HOSTS` if it is not under the configured platform domains. Never enable `OXYFIT_ALLOW_UNKNOWN_HOSTS` in production. Confirm the proxy/web server passes the original `Host` header.
 
-### HTTP 421 on `docs.oxyfit.app` or `docs.oxyfit.org`
-The docs host is serving the app/API entry point. Docs hosts only serve documentation; app/API requests belong on `app.oxyfit.app` or the tenant host.
+### HTTP 421 on `docs.oxyfit.org`
+The docs host is serving an app/API/public entry point. Docs hosts only serve documentation; app/API requests belong on `oxyfit.app` or the tenant host (`demo.oxyfit.app`, `cust1.oxyfit.app`, …).
 
-### `/docs` fails or loops
-Ensure the Apache `.htaccess` is present (hidden file) or the Nginx rules above are applied, and that `public/docs/` is deployed. `/docs` and `/docs/` must both land on the same documentation homepage; `.php`/`.html` docs addresses are not exposed. Unknown docs paths should return the docs 404 page, not the host's page.
+### `/docs` or `docs.oxyfit.org` fails, redirects or loops
+Ensure the Apache `.htaccess` is present (hidden file) or the Nginx rules above are applied, and that `public/docs/` (plus `_domains.php` for standalone) is deployed. In production `https://www.oxyfit.org/docs` 301s to `https://docs.oxyfit.org/`; legacy `docs.oxyfit.app` also 301s there. Localhost previews `/docs` directly. `.php`/`.html` docs addresses are not exposed; unknown docs paths return the docs 404 page, not the host's page.
 
 ### "404 Not Found" on `/admission`, `/belt-exam`, `/verify` or links inside the portal
 Rewrite support (`mod_rewrite` or Nginx equivalent) is required for clean URLs. The app can run at the document root or in a subfolder as long as URLs include the matching prefix. Check that `.htaccess` is present and that the host did not strip it.

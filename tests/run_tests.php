@@ -3226,7 +3226,7 @@ $probeUrl = function (string $method, string $path) use ($baseUrl) {
     return ['code' => $code, 'location' => $loc, 'body' => $raw];
 };
 $cleanChecks = [
-    ['/public/pricing.php', 301, '/public/pricing'],
+    ['/public/product.php', 301, '/public/product'],
     ['/public/index.php', 301, '/public/'],
     ['/public/contact.html', 301, '/public/contact'],
     ['/admission.php', 301, '/admission'],
@@ -3239,6 +3239,7 @@ foreach ($cleanChecks as [$p, $code, $loc]) {
     $r = $probeUrl('GET', $p);
     if ($r['code'] !== $code || $r['location'] !== $loc) { $cleanOk = false; echo "   clean-url mismatch: {$p} -> {$r['code']} {$r['location']}\n"; }
 }
+$productPage = $probeUrl('GET', '/public/product');
 $pricingPage = $probeUrl('GET', '/public/pricing');
 $unknownPage = $probeUrl('GET', '/public/does-not-exist');
 $unknownRoot = $probeUrl('GET', '/no-such-page');
@@ -3246,25 +3247,31 @@ $layoutPage = $probeUrl('GET', '/public/_layout');
 $publicLayoutSrc = (string)file_get_contents($rootDir . '/public/_layout.php');
 assertTrue(
     $cleanOk &&
-    $pricingPage['code'] === 200 && strpos($pricingPage['body'], 'Pricing') !== false &&
+    $productPage['code'] === 200 &&
+    $pricingPage['code'] === 404 &&
+    !is_file($rootDir . '/public/pricing.php') && !is_file($rootDir . '/public/data/pricing.json') &&
     $unknownPage['code'] === 404 && $unknownRoot['code'] === 404 && $layoutPage['code'] === 404 &&
-    !preg_match('/href="[a-z\-]+\.php/', $publicLayoutSrc),
-    'Clean URLs: .php/.html addresses redirect to extensionless pages, public pages resolve, unknown paths return 404'
+    !preg_match('/href="[a-z\-]+\.php/', $publicLayoutSrc) &&
+    stripos($publicLayoutSrc, 'pricing') === false,
+    'Clean URLs and pricing removal: .php/.html addresses redirect, public pages resolve, pricing is gone, unknown paths return 404'
 );
 
 // The product website on its own domain may use only the public captcha/enquiry endpoints.
-$siteOrigin = 'Origin: https://www.oxyfit.app';
+$siteOrigin = 'Origin: https://www.oxyfit.org';
 $chCors = curl_init($baseUrl . '/api/public/captcha');
 curl_setopt_array($chCors, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => [$siteOrigin], CURLOPT_TIMEOUT => 10]);
 $corsRaw = (string)curl_exec($chCors);
 $siteContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, [$siteOrigin]);
 $evilContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, ['Origin: https://evil.example']);
+$legacyOrigin = 'Origin: https://www.oxyfit.app';
+$legacyContact = httpReq('POST', '/api/public/contact', ['name' => 'Cors Test', 'email' => 'cors@example.org', 'message' => 'hello there', 'captchaToken' => 'x', 'captchaAnswer' => '1'], null, [$legacyOrigin]);
 $siteLogin = httpReq('POST', '/api/login', ['username' => 'nobody', 'password' => 'x'], null, [$siteOrigin]);
 assertTrue(
-    stripos($corsRaw, "Access-Control-Allow-Origin: https://www.oxyfit.app") !== false &&
+    stripos($corsRaw, "Access-Control-Allow-Origin: https://www.oxyfit.org") !== false &&
     stripos($corsRaw, 'Access-Control-Allow-Credentials') === false &&
     $siteContact['code'] === 400 && stripos((string)($siteContact['json']['error'] ?? ''), 'Security verification') !== false &&
     $evilContact['code'] === 403 &&
+    $legacyContact['code'] === 403 &&
     $siteLogin['code'] === 403,
     'Product website origin may use public captcha/enquiry endpoints only (no credentials); other origins and endpoints stay blocked'
 );
@@ -3291,10 +3298,12 @@ assertTrue(
     $docsMissing['code'] === 404 &&
     $docsSourceBlocked['code'] === 404 &&
     $docsManifestBlocked['code'] === 404 &&
-    $layoutBlocked['code'] === 404 &&
+    in_array($layoutBlocked['code'], [403, 404], true) &&
     substr_count($docsManifestSrc, '"file"') >= 22 &&
-    strpos($docsIndex['body'], 'oxyfit@oxyfit.app') !== false &&
-    strpos($docsIndex['body'], '+91 80070 60308') !== false,
+    strpos($docsIndex['body'], 'oxyfit@oxyfit.org') !== false &&
+    strpos($docsIndex['body'], '+91 80070 60308') !== false &&
+    strpos($docsIndex['body'], 'docs.oxyfit.org') !== false,
+    // Documented canonical docs host is the only docs domain.
     'Docs: /docs and nested topic routes resolve, 22+ topics exist, private sources are blocked and contact details are central'
 );
 
@@ -3302,32 +3311,37 @@ $contactPage = $probeUrl('GET', '/public/contact');
 $faqPage = $probeUrl('GET', '/public/faq');
 $loginRedirect = $probeUrl('GET', '/public/login');
 $publicHome = $probeUrl('GET', '/public/');
-$publicPagesOk = $contactPage['code'] === 200 && $faqPage['code'] === 200;
-foreach (['/public/about', '/public/features', '/public/solutions', '/public/support', '/public/demo', '/public/privacy', '/public/terms'] as $pubPath) {
+$bugsPage = $probeUrl('GET', '/public/bugs');
+$publicPagesOk = $contactPage['code'] === 200 && $faqPage['code'] === 200 && $bugsPage['code'] === 200;
+foreach (['/public/about', '/public/product', '/public/features', '/public/solutions', '/public/company', '/public/support', '/public/demo', '/public/privacy', '/public/terms', '/public/cookie'] as $pubPath) {
     if ($probeUrl('GET', $pubPath)['code'] !== 200) $publicPagesOk = false;
 }
 assertTrue(
     $publicPagesOk &&
-    $loginRedirect['code'] === 302 && $loginRedirect['location'] === 'https://app.oxyfit.app/' &&
-    strpos($contactPage['body'], 'oxyfit@oxyfit.app') !== false &&
+    $loginRedirect['code'] === 302 && $loginRedirect['location'] === 'https://oxyfit.app/' &&
+    strpos($contactPage['body'], 'oxyfit@oxyfit.org') !== false &&
     strpos($contactPage['body'], '+91 80070 60308') !== false &&
-    strpos($contactPage['body'], 'mailto:oxyfit@oxyfit.app') !== false &&
+    strpos($contactPage['body'], 'mailto:oxyfit@oxyfit.org') !== false &&
     strpos($contactPage['body'], 'tel:+918007060308') !== false &&
     strpos($contactPage['body'], 'https://wa.me/918007060308') !== false &&
-    strpos($contactPage['body'], 'rel="canonical" href="https://www.oxyfit.app/contact"') !== false &&
-    strpos($faqPage['body'], 'mailto:oxyfit@oxyfit.app') !== false &&
+    strpos($contactPage['body'], 'rel="canonical" href="https://www.oxyfit.org/contact"') !== false &&
+    strpos($faqPage['body'], 'mailto:oxyfit@oxyfit.org') !== false &&
     strpos($faqPage['body'], 'tel:+918007060308') !== false &&
     strpos($faqPage['body'], 'https://wa.me/918007060308') !== false &&
-    strpos($faqPage['body'], 'https://www.oxyfit.app/docs') !== false &&
+    strpos($faqPage['body'], 'https://docs.oxyfit.org') !== false &&
     strpos($faqPage['body'], '<?=') === false &&
     strpos($publicHome['body'], '<?=') === false &&
     strpos($contactPage['body'], '<?=') === false &&
     strpos($publicHome['body'], 'oxy-contact-email') !== false &&
-    strpos($publicHome['body'], 'https://www.oxyfit.app/docs') !== false &&
+    strpos($publicHome['body'], 'https://docs.oxyfit.org') !== false &&
     strpos($publicHome['body'], 'info@oxyfit.app') === false &&
+    strpos($publicHome['body'], 'oxyfit@oxyfit.app') === false &&
+    strpos($publicHome['body'], 'www.oxyfit.app') === false &&
     strpos($publicHome['body'], '7040925257') === false &&
-    strpos($publicHome['body'], 'Where Champions Are Made') === false,
-    'Public site: clean pages resolve, contact details are centralized with mail/tel/WhatsApp links, login redirects to hosted demo and legacy demo branding is gone'
+    strpos($publicHome['body'], 'Where Champions Are Made') === false &&
+    strpos($publicHome['body'], 'href="pricing"') === false &&
+    strpos($bugsPage['body'], 'data-bug-form') !== false,
+    'Public site: clean pages resolve, contact details are centralized (oxyfit.org), docs point to docs.oxyfit.org, login uses oxyfit.app and legacy demo branding is gone'
 );
 
 $rBannerBad = httpReq('POST', '/api/admin/config', [
@@ -3341,7 +3355,7 @@ $rBannerSave = httpReq('POST', '/api/admin/config', [
         'enabled' => true,
         'imageUrl' => 'https://example.com/banner.jpg',
         'alt' => 'Open house banner',
-        'linkUrl' => '/pricing',
+        'linkUrl' => '/product',
         'heading' => 'Open House Week',
         'body' => 'Join a free trial session'
     ],
@@ -3424,24 +3438,49 @@ assertTrue(
 );
 
 // Host policy: central resolution and HTTP enforcement.
+$domainCfg = oxyfitDomainConfig();
 $ctxEvil = oxyfitResolveHostContext(null, 'evil.example');
 $ctxLocal = oxyfitResolveHostContext(null, 'localhost:8080');
-$ctxDocs = oxyfitResolveHostContext(null, 'docs.oxyfit.app');
-$ctxBare = oxyfitResolveHostContext(null, 'oxyfit.app');
+$ctxPublic = oxyfitResolveHostContext(null, 'www.oxyfit.org');
+$ctxBarePublic = oxyfitResolveHostContext(null, 'oxyfit.org');
+$ctxLegacyPublic = oxyfitResolveHostContext(null, 'www.oxyfit.app');
+$ctxDocsLegacy = oxyfitResolveHostContext(null, 'docs.oxyfit.app');
+$ctxApex = oxyfitResolveHostContext(null, 'oxyfit.app');
 $ctxBad = oxyfitResolveHostContext(null, 'bad host');
-$ctxTenant = oxyfitResolveHostContext(null, 'demo.oxyfit.app');
+$rHostTenant = httpReq('POST', '/api/institutions', ['id' => 'inst_hostpolicy', 'name' => 'Host Policy Tenant', 'code' => 'HOSTPOL'], $rootToken);
+$ctxDemo = oxyfitResolveHostContext(null, 'demo.oxyfit.app');
+$ctxTenant = oxyfitResolveHostContext(null, 'hostpol.oxyfit.app');
 $ctxOrg = oxyfitResolveHostContext(null, 'docs.oxyfit.org');
+$classDemo = oxyfitDomainClassifyHost('demo.oxyfit.app');
 assertTrue(
+    $rHostTenant['code'] === 200 &&
+    ($domainCfg['publicUrl'] ?? '') === 'https://www.oxyfit.org' &&
+    ($domainCfg['docsUrl'] ?? '') === 'https://docs.oxyfit.org' &&
+    ($domainCfg['saasUrl'] ?? '') === 'https://oxyfit.app' &&
+    ($domainCfg['loginUrl'] ?? '') === 'https://oxyfit.app/' &&
+    ($domainCfg['apiUrl'] ?? '') === 'https://oxyfit.app/api' &&
+    ($domainCfg['demoUrl'] ?? '') === 'https://demo.oxyfit.app' &&
+    ($domainCfg['mobileConfigUrl'] ?? '') === 'https://oxyfit.app/api/public/mobile-config' &&
+    ($domainCfg['contactEmail'] ?? '') === 'oxyfit@oxyfit.org' &&
+    oxyfitPublicUrl('/about') === 'https://www.oxyfit.org/about' &&
+    oxyfitDocsUrl('/getting-started') === 'https://docs.oxyfit.org/getting-started' &&
+    oxyfitTenantUrl('demo') === 'https://demo.oxyfit.app/' &&
     ($ctxEvil['kind'] ?? '') === 'unknown' && ($ctxLocal['kind'] ?? '') === 'app' && ($ctxLocal['institutionId'] ?? '') === 'inst_default' &&
-    ($ctxDocs['kind'] ?? '') === 'docs' && ($ctxBare['kind'] ?? '') === 'public' && empty($ctxBad['valid']) &&
-    ($ctxTenant['kind'] ?? '') === 'unknown' && ($ctxOrg['kind'] ?? '') === 'docs',
-    'Host policy: validates/canonicalises known hosts, keeps unknown tenants unresolved and rejects malformed hosts'
+    ($ctxPublic['kind'] ?? '') === 'public' && ($ctxBarePublic['kind'] ?? '') === 'public' && ($ctxBarePublic['redirect'] ?? '') === 'https://www.oxyfit.org' &&
+    ($ctxLegacyPublic['kind'] ?? '') === 'public_legacy' && ($ctxLegacyPublic['redirect'] ?? '') === 'https://www.oxyfit.org' &&
+    ($ctxDocsLegacy['kind'] ?? '') === 'docs_legacy' && ($ctxDocsLegacy['redirect'] ?? '') === 'https://docs.oxyfit.org' &&
+    ($ctxApex['kind'] ?? '') === 'app' && ($ctxApex['redirect'] ?? 'not-empty') === '' &&
+    empty($ctxBad['valid']) &&
+    ($classDemo['kind'] ?? '') === 'tenant_candidate' && ($ctxDemo['redirect'] ?? 'not-empty') === '' &&
+    ($ctxTenant['kind'] ?? '') === 'tenant' && ($ctxTenant['institutionId'] ?? '') === 'inst_hostpolicy' && ($ctxTenant['redirect'] ?? 'not-empty') === '' &&
+    ($ctxOrg['kind'] ?? '') === 'docs',
+    'Host policy: central domains resolve, legacy/bare hosts redirect, tenant subdomains never redirect and malformed hosts are rejected'
 );
 
-function httpReqHostV2($method, $path, $host, $body = null, $token = null) {
+function httpReqHostV2($method, $path, $host, $body = null, $token = null, $extraHeaders = []) {
     global $baseUrl;
     $ch = curl_init($baseUrl . $path);
-    $headers = ['Accept: application/json', 'Host: ' . $host];
+    $headers = array_merge(['Accept: application/json', 'Host: ' . $host], $extraHeaders);
     if ($body !== null) $headers[] = 'Content-Type: application/json';
     if ($token) $headers[] = 'Authorization: Bearer ' . $token;
     curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 10]);
@@ -3450,25 +3489,41 @@ function httpReqHostV2($method, $path, $host, $body = null, $token = null) {
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $hsz = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
     $bodyRaw = substr($raw, $hsz);
-    curl_close($ch);
     return ['code' => $code, 'headers' => substr($raw, 0, $hsz), 'body' => $bodyRaw, 'json' => json_decode($bodyRaw, true)];
 }
+$httpsHeader = ['X-Forwarded-Proto: https'];
 $v2EvilApi = httpReqHostV2('GET', '/api/version', 'evil.example');
-$v2BareApi = httpReqHostV2('GET', '/api/version', 'oxyfit.app');
-$v2DocsApi = httpReqHostV2('GET', '/api/version', 'docs.oxyfit.app');
-$v2DocsHostPage = httpReqHostV2('GET', '/docs', 'docs.oxyfit.app');
-$v2OrgDocsPage = httpReqHostV2('GET', '/docs', 'docs.oxyfit.org');
-$v2EvilDocs = httpReqHostV2('GET', '/docs', 'evil.example');
-$v2PublicDocs = httpReqHostV2('GET', '/docs', 'www.oxyfit.app');
+$v2ApexApi = httpReqHostV2('GET', '/api/version', 'oxyfit.app');
+$v2BarePublicApi = httpReqHostV2('GET', '/api/version', 'oxyfit.org');
+$v2LegacyPublicApi = httpReqHostV2('GET', '/api/version', 'www.oxyfit.app');
+$v2DocsOrgApi = httpReqHostV2('GET', '/api/version', 'docs.oxyfit.org', null, null, $httpsHeader);
+$v2DocsLegacyApi = httpReqHostV2('GET', '/api/version', 'docs.oxyfit.app');
+$v2OrgDocsPage = httpReqHostV2('GET', '/docs', 'docs.oxyfit.org', null, null, $httpsHeader);
+$v2DocsLegacyPage = httpReqHostV2('GET', '/docs/getting-started', 'docs.oxyfit.app');
+$v2PublicDocs = httpReqHostV2('GET', '/docs', 'www.oxyfit.org', null, null, $httpsHeader);
+$v2LegacyPublicPage = httpReqHostV2('GET', '/public/contact', 'www.oxyfit.app');
+$v2PublicContact = httpReqHostV2('GET', '/public/contact', 'www.oxyfit.org', null, null, $httpsHeader);
+$v2TenantApi = httpReqHostV2('GET', '/api/version', 'hostpol.oxyfit.app');
+$v2DemoApi = httpReqHostV2('GET', '/api/version', 'demo.oxyfit.app');
+$v2TenantPublic = httpReqHostV2('GET', '/public/contact', 'hostpol.oxyfit.app', null, null, $httpsHeader);
+$v2PublicSiteApi = httpReqHostV2('GET', '/api/version', 'www.oxyfit.org', null, null, $httpsHeader);
 assertTrue(
     $v2EvilApi['code'] === 400 &&
-    $v2BareApi['code'] === 301 && stripos($v2BareApi['headers'], 'https://www.oxyfit.app/api/version') !== false &&
-    $v2DocsApi['code'] === 421 &&
-    $v2DocsHostPage['code'] === 200 && strpos($v2DocsHostPage['body'], 'OxyFit Documentation') !== false &&
-    $v2OrgDocsPage['code'] === 200 && strpos($v2OrgDocsPage['body'], 'docs.oxyfit.org') !== false &&
-    $v2EvilDocs['code'] === 400 &&
-    $v2PublicDocs['code'] === 200,
-    'Host policy enforced on API and docs: unknown 400, bare domain 301 to www, docs-host app 421, docs hosts and www/docs resolve'
+    $v2ApexApi['code'] === 200 && ($v2ApexApi['json']['success'] ?? false) === true &&
+    $v2BarePublicApi['code'] === 301 && stripos($v2BarePublicApi['headers'], 'https://www.oxyfit.org/api/version') !== false &&
+    $v2LegacyPublicApi['code'] === 301 && stripos($v2LegacyPublicApi['headers'], 'https://www.oxyfit.org/api/version') !== false &&
+    $v2DocsOrgApi['code'] === 421 &&
+    $v2DocsLegacyApi['code'] === 301 && stripos($v2DocsLegacyApi['headers'], 'https://docs.oxyfit.org/api/version') !== false &&
+    $v2OrgDocsPage['code'] === 200 && strpos($v2OrgDocsPage['body'], 'OxyFit Documentation') !== false && strpos($v2OrgDocsPage['body'], 'docs.oxyfit.org') !== false &&
+    $v2DocsLegacyPage['code'] === 301 && stripos($v2DocsLegacyPage['headers'], 'https://docs.oxyfit.org/getting-started') !== false &&
+    $v2PublicDocs['code'] === 301 && stripos($v2PublicDocs['headers'], 'https://docs.oxyfit.org/') !== false &&
+    $v2LegacyPublicPage['code'] === 301 && stripos($v2LegacyPublicPage['headers'], 'https://www.oxyfit.org/') !== false &&
+    $v2PublicContact['code'] === 200 && strpos($v2PublicContact['body'], 'rel="canonical" href="https://www.oxyfit.org/contact"') !== false &&
+    $v2TenantApi['code'] === 200 && ($v2TenantApi['json']['success'] ?? false) === true && stripos($v2TenantApi['headers'], 'Location:') === false &&
+    $v2DemoApi['code'] === 400 && stripos($v2DemoApi['headers'], 'Location:') === false &&
+    $v2TenantPublic['code'] === 421 && stripos($v2TenantPublic['headers'], 'Location:') === false &&
+    $v2PublicSiteApi['code'] === 301 && stripos($v2PublicSiteApi['headers'], 'https://www.oxyfit.org/api/version') !== false,
+    'Host policy enforced: public/doc/tenant separation, legacy 301s, docs-host 421, tenants never redirect and apex stays SaaS'
 );
 
 // Demo data lifecycle via ROOT-only API.
@@ -3567,8 +3622,266 @@ assertTrue(
     strpos($v2DemoSrc, "isDemo = 1 AND demoBatchId = ?") !== false &&
     strpos($v2DemoSrc, 'oxyfitDemoAcquireLock') !== false &&
     strpos($v2DemoSrc, 'oxyfitDemoSetAutoRestore') !== false &&
-    strpos((string)file_get_contents($rootDir . '/public/docs/index.php'), 'docs.oxyfit.app') !== false,
-    'v2 platform: shared save states, global card/section styles, module gates, marker-scoped demo data and central oxyfit.app/docs host branding are wired'
+    strpos($v2FunctionsSrc, 'oxyfitDomainConfig') !== false &&
+    strpos((string)file_get_contents($rootDir . '/public/docs/index.php'), '_domains.php') !== false &&
+    strpos((string)file_get_contents($rootDir . '/public/docs/index.php'), 'docs.oxyfit.org') !== false,
+    'v2 platform: shared save states, global card/section styles, module gates, marker-scoped demo data and central domain/docs config are wired'
+);
+
+
+// Domain separation: central mobile config, public demo/contact, public bug tracker, SEO and process hardening.
+$domSuffix = bin2hex(random_bytes(4));
+$domPdo = new PDO('sqlite:' . $testDbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$domFetchCaptcha = function () {
+    $c = httpReq('GET', '/api/public/captcha')['json'] ?? [];
+    return [
+        'captchaToken' => (string)($c['captchaToken'] ?? ($c['token'] ?? '')),
+        'captchaAnswer' => (int)($c['num1'] ?? 0) + (int)($c['num2'] ?? 0),
+    ];
+};
+
+// Central mobile app configuration comes from the SaaS API (never the public website, never a hardcoded tenant).
+$rMobileCfg = httpReq('GET', '/api/public/mobile-config');
+$mCfg = $rMobileCfg['json']['config'] ?? [];
+assertTrue(
+    $rMobileCfg['code'] === 200 && ($rMobileCfg['json']['success'] ?? false) === true &&
+    ($mCfg['apiBaseUrl'] ?? '') === 'https://oxyfit.app/api' &&
+    ($mCfg['saasBaseUrl'] ?? '') === 'https://oxyfit.app' &&
+    ($mCfg['tenantPattern'] ?? '') === 'https://{tenant}.oxyfit.app' &&
+    ($mCfg['loginUrl'] ?? '') === 'https://oxyfit.app/' &&
+    ($mCfg['demoUrl'] ?? '') === 'https://demo.oxyfit.app' &&
+    ($mCfg['publicSiteUrl'] ?? '') === 'https://www.oxyfit.org' &&
+    ($mCfg['docsUrl'] ?? '') === 'https://docs.oxyfit.org' &&
+    ($mCfg['contactEmail'] ?? '') === 'oxyfit@oxyfit.org' &&
+    stripos($rMobileCfg['raw'], 'cust1') === false &&
+    stripos($rMobileCfg['raw'], 'inst_beta') === false,
+    'Mobile config: SaaS API exposes central api/tenant/demo/public/docs URLs without a hardcoded customer tenant'
+);
+
+// Environment overrides feed the single-source domain config everywhere.
+$domPhpBin = (defined('PHP_BINARY') && PHP_BINARY) ? PHP_BINARY : 'php';
+$domOverrideCmd = 'OXYFIT_PUBLIC_SITE_URL=https://public.example.test OXYFIT_DOCS_URL=https://docs.example.test '
+    . 'OXYFIT_SAAS_URL=https://app.example.test OXYFIT_PLATFORM_BASE_DOMAIN=example.test '
+    . 'OXYFIT_APEX_REDIRECT_TO_PUBLIC=1 OXYFIT_PUBLIC_EMAIL=hello@example.test '
+    . 'OXYFIT_PUBLIC_PHONE="+1 555 010 0100" '
+    . escapeshellarg($domPhpBin) . ' -r '
+    . escapeshellarg('require ' . var_export($rootDir . '/public/_domains.php', true) . '; echo json_encode(oxyfitDomainConfig());');
+$domOverrideCfg = json_decode((string)shell_exec($domOverrideCmd), true) ?: [];
+assertTrue(
+    ($domOverrideCfg['publicUrl'] ?? '') === 'https://public.example.test' &&
+    ($domOverrideCfg['docsUrl'] ?? '') === 'https://docs.example.test' &&
+    ($domOverrideCfg['saasUrl'] ?? '') === 'https://app.example.test' &&
+    ($domOverrideCfg['apiUrl'] ?? '') === 'https://app.example.test/api' &&
+    ($domOverrideCfg['demoUrl'] ?? '') === 'https://demo.example.test' &&
+    ($domOverrideCfg['tenantPattern'] ?? '') === 'https://{tenant}.example.test' &&
+    ($domOverrideCfg['mobileConfigUrl'] ?? '') === 'https://app.example.test/api/public/mobile-config' &&
+    ($domOverrideCfg['loginUrl'] ?? '') === 'https://app.example.test/' &&
+    ($domOverrideCfg['contactEmail'] ?? '') === 'hello@example.test' &&
+    ($domOverrideCfg['apexRedirectToPublic'] ?? false) === true,
+    'Central domain config: all URL/email/apex values flow from env overrides in public/_domains.php'
+);
+
+// Legacy stored branding/links normalise at render time without rewriting the database.
+$domLegacyNorm = oxyfitNormalizeLegacyBrandingValues([
+    'appTitle' => 'OxyFit Manager',
+    'appSubtitle' => 'Where Champions Are Made',
+    'contactEmail' => 'info@oxyfit.app',
+    'contactPhone' => '7040925257',
+    'receiptFooter' => 'Call +91 70409 25257 for help',
+    'footerLink' => 'https://www.oxyfit.app/',
+    'supportUrl' => 'https://oxyfit.app/support',
+    'privacyUrl' => 'https://www.oxyfit.app/docs/privacy',
+    'termsUrl' => 'https://www.oxyfit.org/terms',
+]);
+assertTrue(
+    ($domLegacyNorm['appTitle'] ?? '') === 'OxyFit' &&
+    ($domLegacyNorm['appSubtitle'] ?? '') === '' &&
+    ($domLegacyNorm['contactEmail'] ?? '') === 'oxyfit@oxyfit.org' &&
+    ($domLegacyNorm['contactPhone'] ?? '') === '+91 80070 60308' &&
+    strpos((string)($domLegacyNorm['receiptFooter'] ?? ''), '+91 80070 60308') !== false &&
+    ($domLegacyNorm['footerLink'] ?? '') === 'https://www.oxyfit.org' &&
+    ($domLegacyNorm['supportUrl'] ?? '') === 'https://www.oxyfit.org/support' &&
+    ($domLegacyNorm['privacyUrl'] ?? '') === 'https://docs.oxyfit.org/privacy' &&
+    ($domLegacyNorm['termsUrl'] ?? '') === 'https://www.oxyfit.org/terms',
+    'Legacy branding/links: old oxyfit.app emails, phone and stored links normalise to oxyfit.org/docs.oxyfit.org'
+);
+
+// Public Book a Demo: server-side validation and CRM storage with authorised access.
+$domDemoEmail = 'demo.' . $domSuffix . '@example.org';
+$domDemoBad = httpReq('POST', '/api/public/contact', array_merge([
+    'type' => 'demo',
+    'name' => 'Demo Tester',
+    'email' => $domDemoEmail,
+    'message' => 'We would like to book a demo for our gym.',
+], $domFetchCaptcha()));
+$domDemoGood = httpReq('POST', '/api/public/contact', array_merge([
+    'type' => 'demo',
+    'name' => 'Demo Tester',
+    'email' => $domDemoEmail,
+    'phone' => '9876543210',
+    'business' => 'Sharma Fitness Studio',
+    'businessType' => 'Gym & Fitness Centre',
+    'approximateUsers' => '26–50',
+    'preferredDate' => date('Y-m-d', strtotime('+2 days')),
+    'preferredTime' => 'Morning (10 AM – 12 PM)',
+    'preferredDetails' => 'Show attendance and online payments',
+    'message' => 'We run two gym branches and want to replace spreadsheets.',
+], $domFetchCaptcha()));
+$domDemoStmt = $domPdo->prepare("SELECT * FROM enquiries WHERE email = ? ORDER BY createdAt DESC LIMIT 1");
+$domDemoStmt->execute([$domDemoEmail]);
+$domDemoRow = $domDemoStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$domDemoStmt->closeCursor();
+$domDemoCustom = json_decode((string)($domDemoRow['customJson'] ?? ''), true) ?: [];
+$domDemoRef = (string)($domDemoGood['json']['reference'] ?? '');
+$rDemoRootList = httpReq('GET', '/api/enquiries?q=' . rawurlencode($domDemoEmail), null, $rootToken);
+$demoRootIds = array_column($rDemoRootList['json']['enquiries'] ?? [], 'id');
+assertTrue(
+    $domDemoBad['code'] === 400 && stripos((string)($domDemoBad['json']['error'] ?? ''), 'business') !== false &&
+    $domDemoGood['code'] === 200 && ($domDemoGood['json']['success'] ?? false) === true &&
+    $domDemoRef !== '' && ($domDemoRow['id'] ?? '') !== '' &&
+    ($domDemoRow['source'] ?? '') === 'website' &&
+    ($domDemoRow['institutionId'] ?? '') === 'inst_default' &&
+    ($domDemoRow['phone'] ?? '') === '+9876543210' &&
+    strpos((string)($domDemoRow['notes'] ?? ''), 'Sharma Fitness Studio') !== false &&
+    strpos((string)($domDemoRow['notes'] ?? ''), 'Gym & Fitness Centre') !== false &&
+    strpos((string)($domDemoRow['notes'] ?? ''), '26–50') !== false &&
+    strpos((string)($domDemoRow['notes'] ?? ''), 'Show attendance and online payments') !== false &&
+    ($domDemoCustom['businessName'] ?? '') === 'Sharma Fitness Studio' &&
+    ($domDemoCustom['businessCategory'] ?? '') === 'Gym & Fitness Centre' &&
+    ($domDemoCustom['approximateUsers'] ?? '') === '26–50' &&
+    ($domDemoCustom['preferredTime'] ?? '') === 'Morning (10 AM – 12 PM)' &&
+    $rDemoRootList['code'] === 200 && in_array($domDemoRow['id'] ?? '', $demoRootIds, true),
+    'Book a Demo: invalid submissions rejected, valid demo stored with all fields in CRM enquiries for Root and readable by authorised Root CRM access'
+);
+
+// Public Bug Tracker: separate private store, validation, ROOT-only management, no internal leak.
+$domBugSubject = 'Public website bug ' . $domSuffix;
+$domBugBadCap = httpReq('POST', '/api/public/bug-report', [
+    'subject' => $domBugSubject,
+    'description' => 'The contact form does not submit on mobile Chrome.',
+    'captchaToken' => 'invalid',
+    'captchaAnswer' => '0',
+]);
+$domBugShort = httpReq('POST', '/api/public/bug-report', array_merge([
+    'subject' => 'Hi',
+    'description' => 'short',
+], $domFetchCaptcha()));
+$domBugGood = httpReq('POST', '/api/public/bug-report', array_merge([
+    'name' => 'Public Reporter',
+    'email' => 'reporter.' . $domSuffix . '@example.org',
+    'subject' => $domBugSubject,
+    'description' => 'The contact form shows an error after submitting on mobile Chrome.',
+    'bugType' => 'Website',
+    'pageUrl' => 'https://www.oxyfit.org/contact',
+    'environment' => 'Chrome 120 / Android',
+], $domFetchCaptcha()));
+$domBugRef = (string)($domBugGood['json']['reference'] ?? '');
+$domPublicBugStmt = $domPdo->prepare("SELECT * FROM public_bug_reports WHERE subject = ? LIMIT 1");
+$domPublicBugStmt->execute([$domBugSubject]);
+$domPublicBugRow = $domPublicBugStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+$domPublicBugStmt->closeCursor();
+$domInternalBugStmt = $domPdo->prepare("SELECT COUNT(*) FROM bug_reports WHERE subject = ?");
+$domInternalBugStmt->execute([$domBugSubject]);
+$domInternalCount = (int)$domInternalBugStmt->fetchColumn();
+$domPublicBugId = (string)($domPublicBugRow['id'] ?? '');
+assertTrue(
+    $domBugBadCap['code'] === 400 && stripos((string)($domBugBadCap['json']['error'] ?? ''), 'Security verification') !== false &&
+    $domBugShort['code'] === 400 &&
+    $domBugGood['code'] === 200 && ($domBugGood['json']['success'] ?? false) === true &&
+    strpos($domBugRef, 'PBG-') === 0 &&
+    $domPublicBugId !== '' && ($domPublicBugRow['status'] ?? '') === 'open' &&
+    ($domPublicBugRow['reporterEmail'] ?? '') === 'reporter.' . $domSuffix . '@example.org' &&
+    ($domPublicBugRow['bugType'] ?? '') === 'Website' &&
+    ($domPublicBugRow['pageUrl'] ?? '') === 'https://www.oxyfit.org/contact' &&
+    $domInternalCount === 0 &&
+    $domPdo->query("SELECT COUNT(*) FROM bug_reports WHERE subject = 'Hi'")->fetchColumn() == 0,
+    'Public Bug Tracker: captcha/validation enforced, report stored in private public_bug_reports only, never in internal bug_reports'
+);
+
+$rPubBugAnon = httpReq('GET', '/api/public-bug-reports');
+$rPubBugAdmin = httpReq('GET', '/api/public-bug-reports', null, $adminToken);
+$rPubBugViewer = httpReq('GET', '/api/public-bug-reports', null, $bugViewerToken);
+$rPubBugRoot = httpReq('GET', '/api/public-bug-reports', null, $rootToken);
+$pubBugRootIds = array_column($rPubBugRoot['json']['reports'] ?? [], 'id');
+$rPubBugInvalid = httpReq('PUT', '/api/public-bug-reports', ['id' => $domPublicBugId, 'status' => 'wontfix'], $rootToken);
+$rPubBugMissing = httpReq('PUT', '/api/public-bug-reports', ['id' => 'pbug_missing', 'status' => 'closed'], $rootToken);
+$rPubBugResolve = httpReq('PUT', '/api/public-bug-reports', ['id' => $domPublicBugId, 'status' => 'resolved', 'adminNotes' => 'Fixed on public site.'], $rootToken);
+$rPubBugResolvedRow = $rPubBugResolve['json']['report'] ?? [];
+$rInternalRootList = httpReq('GET', '/api/bug-reports', null, $rootToken);
+$internalRootSubjects = array_column($rInternalRootList['json']['reports'] ?? [], 'subject');
+$rPublicBugListGet = httpReq('GET', '/api/public/bug-report');
+assertTrue(
+    $rPubBugAnon['code'] === 401 &&
+    $rPubBugAdmin['code'] === 403 && $rPubBugViewer['code'] === 403 &&
+    $rPubBugRoot['code'] === 200 && ($rPubBugRoot['json']['scope'] ?? '') === 'public_website' &&
+    in_array($domPublicBugId, $pubBugRootIds, true) &&
+    ($rPubBugRoot['json']['stats']['total'] ?? 0) >= 1 &&
+    $rPubBugInvalid['code'] === 400 && $rPubBugMissing['code'] === 404 &&
+    $rPubBugResolve['code'] === 200 && ($rPubBugResolvedRow['status'] ?? '') === 'resolved' &&
+    !empty($rPubBugResolvedRow['resolvedBy']) && !empty($rPubBugResolvedRow['resolvedAt']) &&
+    ($rPubBugResolvedRow['adminNotes'] ?? '') === 'Fixed on public site.' &&
+    $rInternalRootList['code'] === 200 && !in_array($domBugSubject, $internalRootSubjects, true) &&
+    $rPublicBugListGet['code'] !== 200 &&
+    stripos($rPublicBugListGet['raw'], 'reporter.' . $domSuffix) === false,
+    'Public bug reports: ROOT-only listing/updating, other roles denied, internal bug store unpolluted and public GET cannot expose reports'
+);
+
+// Public website SEO metadata, canonical URLs, new pages and docs canonical host.
+$domSeoPages = [
+    '/public/' => 'https://www.oxyfit.org/',
+    '/public/product' => 'https://www.oxyfit.org/product',
+    '/public/about' => 'https://www.oxyfit.org/about',
+    '/public/company' => 'https://www.oxyfit.org/company',
+    '/public/cookie' => 'https://www.oxyfit.org/cookie',
+    '/public/bugs' => 'https://www.oxyfit.org/bugs',
+    '/public/demo' => 'https://www.oxyfit.org/demo',
+    '/public/contact' => 'https://www.oxyfit.org/contact',
+    '/public/features' => 'https://www.oxyfit.org/features',
+    '/public/solutions' => 'https://www.oxyfit.org/solutions',
+    '/public/faq' => 'https://www.oxyfit.org/faq',
+    '/public/support' => 'https://www.oxyfit.org/support',
+    '/public/privacy' => 'https://www.oxyfit.org/privacy',
+    '/public/terms' => 'https://www.oxyfit.org/terms',
+];
+$domSeoOk = true;
+foreach ($domSeoPages as $seoPath => $canonical) {
+    $seoRes = $probeUrl('GET', $seoPath);
+    $seoBody = $seoRes['body'] ?? '';
+    if ($seoRes['code'] !== 200
+        || strpos($seoBody, 'rel="canonical" href="' . $canonical . '"') === false
+        || strpos($seoBody, 'property="og:title"') === false
+        || strpos($seoBody, 'property="og:description"') === false
+        || strpos($seoBody, 'property="og:url" content="' . $canonical . '"') === false
+        || strpos($seoBody, 'name="twitter:card"') === false
+        || strpos($seoBody, 'name="viewport"') === false
+        || stripos($seoBody, '"offers"') !== false
+        || stripos($seoBody, 'priceRange') !== false) {
+        $domSeoOk = false;
+        echo "   SEO metadata mismatch: {$seoPath}\n";
+    }
+}
+assertTrue(
+    $domSeoOk &&
+    strpos((string)($docsIndex['body'] ?? ''), 'rel="canonical" href="https://docs.oxyfit.org"') !== false &&
+    strpos((string)($docsIndex['body'] ?? ''), 'property="og:title"') !== false,
+    'Public SEO: every public page has canonical/OG/Twitter metadata with no pricing schema, and docs canonicalise to docs.oxyfit.org'
+);
+
+// Server routing/process hardening for the separated ecosystem.
+$domRootHt = (string)file_get_contents($rootDir . '/.htaccess');
+$domPubHt = (string)file_get_contents($rootDir . '/public/.htaccess');
+$domDocsHt = (string)file_get_contents($rootDir . '/public/docs/.htaccess');
+$domPkgSrc = (string)file_get_contents($rootDir . '/scripts/package-release.sh');
+assertTrue(
+    strpos($domPubHt, '^(www\\.oxyfit\\.app|oxyfit\\.org)') !== false &&
+    strpos($domRootHt, 'public/_[^/]*\\.php$') !== false &&
+    strpos($domRootHt, 'docs\\.oxyfit\\.app') !== false &&
+    strpos($domDocsHt, 'https://docs.oxyfit.org%{REQUEST_URI}') !== false &&
+    strpos($domDocsHt, 'X-Forwarded-Proto') !== false &&
+    strpos($domPubHt, '_domains') !== false &&
+    strpos($domPkgSrc, 'config/_domains.php') !== false &&
+    strpos($domPkgSrc, '$TMP/docs/_domains.php') !== false,
+    'Deployment hardening: htaccess canonical/HTTPS/private-file rules and core/public/docs packaging carry the central domain config'
 );
 
 echo "\n=== Test Summary: {$passed} passed, {$failed} failed ===\n";

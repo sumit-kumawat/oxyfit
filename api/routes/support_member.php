@@ -2199,4 +2199,72 @@ function handleSupportAndMemberRoutes($path, $method) {
             ]);
         }
     }
+
+    // 2b. ROOT-only Public Bug Tracker inbox (website reports live in a separate private store;
+    // they are never exposed to tenants or on the public website).
+    if ($path === '/public-bug-reports') {
+        $user = requireAuth();
+        if (!isRootUser($user)) {
+            jsonError('403 Forbidden. Public bug reports are only accessible to platform administrators.', 403);
+        }
+        if (!$db) jsonError('Database unavailable.', 503);
+        $allowedStatuses = ['open', 'in_progress', 'resolved', 'closed'];
+        if ($method === 'GET') {
+            $statusFilter = trim((string)($_GET['status'] ?? 'all'));
+            $where = '1=1';
+            $params = [];
+            if ($statusFilter !== '' && $statusFilter !== 'all' && in_array($statusFilter, $allowedStatuses, true)) {
+                $where .= ' AND status = ?';
+                $params[] = $statusFilter;
+            }
+            $stmt = $db->prepare("SELECT * FROM public_bug_reports WHERE {$where} ORDER BY createdAt DESC LIMIT 500");
+            $stmt->execute($params);
+            $reports = $stmt->fetchAll();
+            $counts = ['open' => 0, 'in_progress' => 0, 'resolved' => 0, 'closed' => 0, 'total' => 0];
+            $cStmt = $db->query("SELECT status, COUNT(*) AS c FROM public_bug_reports GROUP BY status");
+            foreach (($cStmt ? $cStmt->fetchAll() : []) as $cRow) {
+                $st = (string)($cRow['status'] ?? '');
+                if (isset($counts[$st])) $counts[$st] = (int)$cRow['c'];
+                $counts['total'] += (int)$cRow['c'];
+            }
+            jsonResponse(['success' => true, 'reports' => $reports, 'stats' => $counts, 'scope' => 'public_website']);
+        }
+        if ($method === 'PUT' || $method === 'PATCH') {
+            $body = getJsonBody();
+            $id = trim((string)($body['id'] ?? ($body['reportId'] ?? '')));
+            if ($id === '') jsonError('Bug report id is required.');
+            $stmt = $db->prepare("SELECT * FROM public_bug_reports WHERE id = ? LIMIT 1");
+            $stmt->execute([$id]);
+            $existing = $stmt->fetch();
+            if (!$existing) jsonError('Public bug report not found.', 404);
+            $status = strtolower(trim((string)($body['status'] ?? '')));
+            if ($status === '') $status = (string)$existing['status'];
+            if (!in_array($status, $allowedStatuses, true)) {
+                jsonError('Invalid status. Allowed values: open, in_progress, resolved, closed.', 400);
+            }
+            $adminNotes = array_key_exists('adminNotes', $body) ? trim((string)$body['adminNotes']) : (string)($existing['adminNotes'] ?? '');
+            $now = date('c');
+            $actorLabel = ($user['name'] ?? ($user['username'] ?? 'Platform')) . ' (' . ($user['username'] ?? 'platform') . ')';
+            $reviewedBy = $existing['reviewedBy'] ?? null;
+            $reviewedAt = $existing['reviewedAt'] ?? null;
+            $resolvedBy = $existing['resolvedBy'] ?? null;
+            $resolvedAt = $existing['resolvedAt'] ?? null;
+            $closedBy = $existing['closedBy'] ?? null;
+            $closedAt = $existing['closedAt'] ?? null;
+            if ($status !== 'open' && empty($reviewedAt)) { $reviewedBy = $actorLabel; $reviewedAt = $now; }
+            if ($status === 'resolved') {
+                if (($existing['status'] ?? '') !== 'resolved' || empty($resolvedAt)) { $resolvedBy = $actorLabel; $resolvedAt = $now; }
+            } else { $resolvedBy = null; $resolvedAt = null; }
+            if ($status === 'closed') {
+                if (($existing['status'] ?? '') !== 'closed' || empty($closedAt)) { $closedBy = $actorLabel; $closedAt = $now; }
+            } else { $closedBy = null; $closedAt = null; }
+            if ($status === 'open') { $reviewedBy = null; $reviewedAt = null; }
+            $db->prepare("UPDATE public_bug_reports SET status = ?, adminNotes = ?, reviewedBy = ?, reviewedAt = ?, resolvedBy = ?, resolvedAt = ?, closedBy = ?, closedAt = ?, updatedAt = ? WHERE id = ?")
+               ->execute([$status, $adminNotes, $reviewedBy, $reviewedAt, $resolvedBy, $resolvedAt, $closedBy, $closedAt, $now, $id]);
+            $fetch = $db->prepare("SELECT * FROM public_bug_reports WHERE id = ? LIMIT 1");
+            $fetch->execute([$id]);
+            jsonResponse(['success' => true, 'id' => $id, 'status' => $status, 'report' => $fetch->fetch() ?: null, 'message' => 'Public bug report updated.']);
+        }
+        jsonError('Method not allowed.', 405);
+    }
 }

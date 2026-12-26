@@ -1,15 +1,16 @@
 {
   "version": "2.0.0",
-  "title": "OxyFit 2.0 \u2014 Guided setup, demo data, multi-domain tenancy and docs",
+  "title": "OxyFit 2.0 \u2014 Guided setup, strict domain separation, public website rebuild and docs",
   "releasedAt": "2026-12-25T20:00:00Z",
   "updates": [
     "New 10-step installation wizard with environment check, live database test, application and organisation setup, module selection, optional demo import, review and verified post-install lockdown",
     "Platform administrators can manage clearly marked demo data (five records per category) from System -> Demo Data Management with import, restore, delete, manual runs and enable/disable hourly restoration",
-    "Default product branding is centralised to oxyfit.app across app, wizard, public website, docs, emails and documents, while tenant custom branding still overrides only when configured and valid",
-    "Secure multi-domain routing resolves public website, docs, app and tenant subdomains/custom domains from validated hostnames, with tenant-bound sessions and unknown-host rejection",
+    "Central domain configuration separates the public website (www.oxyfit.org), documentation (docs.oxyfit.org) and SaaS/tenant platform (oxyfit.app plus tenant subdomains), with canonical redirects, strict host validation and no tenant redirects to the public site",
+    "Default product branding is centralised across app, wizard, public website, docs, emails and documents, with tenant custom branding overriding only when configured and valid",
     "New Admissions and Exam Forms are gated centrally across navigation, dashboards, buttons, direct URLs and backend APIs while preserving existing data and restoring access on re-enable",
     "Global responsive card/layout stabilisation and a shared Save action component standardise primary settings actions with validation, duplicate-submit protection, state feedback and permission checks",
     "Documentation portal expanded to 26 sections including deployment, multi-tenancy, demo data and module access, with on-page contents, callouts, search, breadcrumbs and clean URLs",
-    "Logout messages now distinguish deliberate sign-out from inactivity expiry, invalid sessions, auth failure and forced sign-out"
+    "Public website rebuilt with Product, Company, Cookie Policy and public Bug Tracker pages, Book a Demo form validation/storage, OG metadata and no public pricing presentation; subscription billing inside tenant workspaces is preserved"
+    ,"Logout messages now distinguish deliberate sign-out from inactivity expiry, invalid sessions, auth failure and forced sign-out"
   ]
 }

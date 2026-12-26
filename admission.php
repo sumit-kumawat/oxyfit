@@ -495,7 +495,7 @@ $admissionGateOpen = !empty($admissionGate['enabled']) || $admissionHasCustomFor
         <strong id="adm-footer-text" data-pb-footer-text>OxyFit Management Portal</strong>
       </div>
       <div>
-        <a id="adm-footer-link" data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
+        <a id="adm-footer-link" data-pb-footer-link href="<?= htmlspecialchars(OXYFIT_PUBLIC_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold hover:underline">OxyFit</a>
       </div>
     </div>
   </footer>

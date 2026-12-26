@@ -10,8 +10,10 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
     exit;
 }
 
+require_once __DIR__ . '/_domains.php';
+
 // Host policy: when running inside the installed app use the central resolver; when the
-// public folder is deployed standalone validate against platform/env hosts.
+// public folder is deployed standalone validate against the central domain configuration.
 (function () {
     $appRoot = dirname(__DIR__);
     $insideApp = is_file($appRoot . '/api/router.php');
@@ -26,8 +28,9 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
     }
     $rawHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
     $host = preg_replace('/:\d+$/', '', $rawHost);
+    $domain = oxyfitDomainConfig();
     $valid = $host !== '' && strpos($rawHost, "\n") === false && strpos($rawHost, "\r") === false
-        && !strpos($rawHost, ' ') && !strpos($rawHost, '/') && strpos($rawHost, ',') === false
+        && strpos($rawHost, ' ') === false && strpos($rawHost, '/') === false && strpos($rawHost, ',') === false
         && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $host);
     if (!$valid) {
         http_response_code(400);
@@ -35,9 +38,42 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
         echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit deployment.</p></body></html>';
         exit;
     }
+    if (in_array($host, $domain['localHosts'], true)) return;
     $allowUnknown = in_array(strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: ''))), ['1', 'true', 'yes'], true);
-    if ($allowUnknown || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)) return;
-    $allowed = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'app.oxyfit.app', 'app.oxyfit.org'];
+    $class = oxyfitDomainClassifyHost($host);
+    $kind = (string)($class['kind'] ?? 'unknown');
+    $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+    if ($uri === '' || $uri[0] !== '/') $uri = '/';
+    $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+    $redirect = static function (string $target) use ($uri, $query): void {
+        $target = rtrim($target, '/') . ($uri === '/' ? '/' : $uri);
+        if ($query !== '') $target .= '?' . $query;
+        header('Location: ' . $target, true, 301);
+        exit;
+    };
+    // Legacy hostnames and the bare public domain always canonicalise to their own domain.
+    if ($kind === 'public_legacy') {
+        $redirect($domain['publicUrl']);
+    }
+    if ($kind === 'docs_legacy') {
+        $docPath = $uri;
+        if (preg_match('#^/(?:public/)?docs(?:/(.*))?$#', $uri, $dm)) {
+            $docPath = '/' . (string)($dm[1] ?? '');
+        }
+        $docTarget = rtrim($domain['docsUrl'], '/') . ($docPath === '/' ? '/' : $docPath);
+        if ($query !== '') $docTarget .= '?' . $query;
+        header('Location: ' . $docTarget, true, 301);
+        exit;
+    }
+    if ($host === $domain['publicBareHost']) {
+        $redirect($domain['publicUrl']);
+    }
+    $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https';
+    if ($kind === 'public' && !$isHttps) {
+        $redirect($domain['publicUrl']);
+    }
+    $allowed = [$domain['publicHost'], $domain['publicBareHost']];
     foreach (['OXYFIT_ALLOWED_HOSTS', 'OXYFIT_PLATFORM_DOMAINS'] as $envKey) {
         foreach (preg_split('/[\s,]+/', (string)(getenv($envKey) ?: '')) as $h) {
             $h = strtolower(trim($h));
@@ -49,7 +85,7 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
         $ph = $u !== '' ? strtolower((string)(parse_url($u, PHP_URL_HOST) ?: '')) : '';
         if ($ph !== '') $allowed[] = $ph;
     }
-    if (!in_array($host, array_unique($allowed), true)) {
+    if (!$allowUnknown && !in_array($host, array_unique($allowed), true)) {
         http_response_code(400);
         header('Content-Type: text/html; charset=UTF-8');
         echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit deployment.</p></body></html>';
@@ -57,42 +93,18 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
     }
 })();
 
-function oxyPublicEnvUrl(string $key, string $fallback): string {
-    $val = getenv($key);
-    if ($val !== false && trim((string)$val) !== '') {
-        $candidate = trim((string)$val);
-        if (preg_match('#^https?://[^\s]+$#i', $candidate)) {
-            return rtrim($candidate, '/');
-        }
-    }
-    return rtrim($fallback, '/');
+if (!defined('OXY_PUBLIC_EMAIL')) {
+    $oxyDomain = oxyfitDomainConfig();
+    $oxyPublicEmailEnv = trim((string)(getenv('OXYFIT_PUBLIC_EMAIL') ?: ''));
+    define('OXY_PUBLIC_EMAIL', filter_var($oxyPublicEmailEnv, FILTER_VALIDATE_EMAIL) ? $oxyPublicEmailEnv : $oxyDomain['contactEmail']);
+    define('OXY_PUBLIC_URL', $oxyDomain['publicUrl']);
+    $oxyPublicPhoneEnv = trim((string)(getenv('OXYFIT_PUBLIC_PHONE') ?: ''));
+    define('OXY_PUBLIC_PHONE', preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $oxyPublicPhoneEnv) ? $oxyPublicPhoneEnv : $oxyDomain['contactPhone']);
+    define('OXY_PUBLIC_PHONE_E164', '+' . preg_replace('/\D+/', '', OXY_PUBLIC_PHONE));
+    define('OXY_PUBLIC_WHATSAPP', 'https://wa.me/' . ltrim(OXY_PUBLIC_PHONE_E164, '+'));
+    define('OXY_LOGIN_URL', $oxyDomain['loginUrl']);
+    define('OXY_DOCS_URL', $oxyDomain['docsUrl']);
 }
-$oxyPublicEmailEnv = trim((string)(getenv('OXYFIT_PUBLIC_EMAIL') ?: ''));
-define('OXY_PUBLIC_EMAIL', filter_var($oxyPublicEmailEnv, FILTER_VALIDATE_EMAIL) ? $oxyPublicEmailEnv : 'oxyfit@oxyfit.app');
-define('OXY_PUBLIC_URL', oxyPublicEnvUrl('OXYFIT_PUBLIC_SITE_URL', 'https://www.oxyfit.app'));
-$oxyPublicPhoneEnv = trim((string)(getenv('OXYFIT_PUBLIC_PHONE') ?: ''));
-define('OXY_PUBLIC_PHONE', preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $oxyPublicPhoneEnv) ? $oxyPublicPhoneEnv : '+91 80070 60308');
-define('OXY_PUBLIC_PHONE_E164', '+' . preg_replace('/\D+/', '', OXY_PUBLIC_PHONE));
-define('OXY_PUBLIC_WHATSAPP', 'https://wa.me/' . ltrim(OXY_PUBLIC_PHONE_E164, '+'));
-define('OXY_LOGIN_URL', oxyPublicEnvUrl('OXYFIT_LOGIN_URL', 'https://app.oxyfit.app') . '/');
-define('OXY_DOCS_URL', oxyPublicEnvUrl('OXYFIT_DOCS_URL', OXY_PUBLIC_URL . '/docs'));
-
-// Canonical bare platform website hosts -> www (GET/HEAD only).
-(function () {
-    $m = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    if (!in_array($m, ['GET', 'HEAD'], true)) return;
-    $raw = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
-    $host = preg_replace('/:\d+$/', '', $raw);
-    foreach (['oxyfit.app', 'oxyfit.org'] as $bare) {
-        if ($host === $bare) {
-            $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
-            if ($uri === '' || $uri[0] !== '/') $uri = '/';
-            // Canonical public website addresses always use https + www.
-            header('Location: https://www.' . $host . $uri, true, 301);
-            exit;
-        }
-    }
-})();
 
 /**
  * Where the contact and demo forms send enquiries. Inside the app this is the app's own API;
@@ -137,6 +149,7 @@ function oxyPublicBranding(): array {
 function oxyPublicContactEmail(): string {
     $b = oxyPublicBranding();
     $v = trim((string)($b['contactEmail'] ?? ''));
+    if (in_array(strtolower($v), ['oxyfit@oxyfit.app', 'info@oxyfit.app'], true)) $v = '';
     return filter_var($v, FILTER_VALIDATE_EMAIL) ? $v : OXY_PUBLIC_EMAIL;
 }
 
@@ -226,25 +239,9 @@ function oxyMoney($amount, string $symbol = '₹'): string {
     return $symbol . $whole;
 }
 
-function oxyPublicPlans(): array {
-    $pricing = oxyPublicData('pricing');
-    $base = (float)($pricing['baseMonthly'] ?? 0);
-    $plans = [];
-    foreach ($pricing['plans'] ?? [] as $p) {
-        $months = max(1, (int)($p['months'] ?? 1));
-        $price = (float)($p['price'] ?? 0);
-        $p['perMonth'] = $price / $months;
-        $p['saving'] = max(0, $base * $months - $price);
-        $plans[] = $p;
-    }
-    return $plans;
-}
-
 function oxyPublicMenuData(): array {
     $features = oxyPublicData('features')['categories'] ?? [];
     $solutions = oxyPublicData('solutions')['solutions'] ?? [];
-    $plans = oxyPublicPlans();
-    $fromPrice = $plans ? oxyMoney(min(array_column($plans, 'perMonth'))) : '';
     $menu = [
         'product' => [
             'label' => 'Product',
@@ -256,12 +253,12 @@ function oxyPublicMenuData(): array {
                 'desc' => $c['summary'] ?? '',
             ], $features),
             'aside' => [
-                'eyebrow' => 'All-in-one',
-                'heading' => 'Every feature in every plan',
-                'text' => 'Plans start at ' . $fromPrice . '/month on yearly billing.',
+                'eyebrow' => 'All-in-one platform',
+                'heading' => 'One workspace for your whole business',
+                'text' => 'Members, attendance, fees, payments, CRM and WhatsApp work together on one shared member record.',
                 'buttons' => [
-                    ['label' => 'Explore all features', 'href' => 'features', 'class' => 'btn btn-primary btn-sm'],
-                    ['label' => 'See pricing', 'href' => 'pricing', 'class' => 'text-link'],
+                    ['label' => 'Product overview', 'href' => 'product', 'class' => 'btn btn-primary btn-sm'],
+                    ['label' => 'Explore all features', 'href' => 'features', 'class' => 'text-link'],
                 ],
             ],
         ],
@@ -288,22 +285,21 @@ function oxyPublicMenuData(): array {
             'label' => 'Docs',
             'href' => OXY_DOCS_URL,
         ],
-        'pricing' => [
-            'label' => 'Pricing',
-            'href' => 'pricing',
-        ],
         'company' => [
             'label' => 'Company',
             'id' => 'mega-company',
             'items' => [
                 ['href' => 'about', 'icon' => 'apartment', 'title' => 'About OxyFit', 'desc' => 'Who we are and how we work'],
+                ['href' => 'company', 'icon' => 'corporate_fare', 'title' => 'Company', 'desc' => 'Our mission, values and contact details'],
+                ['href' => 'product', 'icon' => 'apps', 'title' => 'Product overview', 'desc' => 'How the platform fits together'],
                 ['href' => 'contact', 'icon' => 'mail', 'title' => 'Contact us', 'desc' => 'Sales, billing and technical help'],
                 ['href' => 'faq', 'icon' => 'help', 'title' => 'FAQ', 'desc' => 'Answers to common questions'],
                 ['href' => OXY_DOCS_URL, 'icon' => 'menu_book', 'title' => 'Documentation', 'desc' => 'Step-by-step user guides'],
                 ['href' => 'demo', 'icon' => 'calendar_month', 'title' => 'Book a demo', 'desc' => 'A free 30-minute walkthrough'],
-                ['href' => 'support?type=technical#contact-form', 'icon' => 'bug_report', 'title' => 'Report a problem', 'desc' => "Tell us what isn't working"],
+                ['href' => 'bugs', 'icon' => 'bug_report', 'title' => 'Bug Tracker', 'desc' => 'Report a public website or product issue'],
                 ['href' => 'privacy', 'icon' => 'shield_lock', 'title' => 'Privacy policy', 'desc' => 'How we handle your data'],
                 ['href' => 'terms', 'icon' => 'gavel', 'title' => 'Terms of service', 'desc' => 'Subscription terms'],
+                ['href' => 'cookie', 'icon' => 'cookie', 'title' => 'Cookie policy', 'desc' => 'How cookies are used'],
             ],
             'aside' => [
                 'eyebrow' => 'Talk to us',
@@ -493,9 +489,16 @@ function oxyPublicHeader(array $page): void {
   <title><?= oxyE($pageTitle) ?></title>
   <meta name="description" content="<?= oxyE($page['description'] ?? 'OxyFit is membership management software for gyms, studios and sports academies: members, attendance, fees, payments, CRM and WhatsApp in one place.') ?>">
   <link rel="canonical" href="<?= oxyE($canonical) ?>">
+  <meta name="robots" content="index, follow">
+  <meta property="og:site_name" content="<?= oxyE($title) ?>">
   <meta property="og:title" content="<?= oxyE($pageTitle) ?>">
+  <meta property="og:description" content="<?= oxyE($page['description'] ?? 'OxyFit is membership management software for gyms, studios and sports academies.') ?>">
   <meta property="og:url" content="<?= oxyE($canonical) ?>">
   <meta property="og:type" content="website">
+  <meta property="og:image" content="<?= oxyE(OXY_PUBLIC_URL . '/assets/img/preview-dashboard.jpg') ?>">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<?= oxyE($pageTitle) ?>">
+  <meta name="twitter:description" content="<?= oxyE($page['description'] ?? 'OxyFit is membership management software for gyms, studios and sports academies.') ?>">
   <link rel="icon" type="image/png" href="<?= oxyE($favicon) ?>">
   <meta name="theme-color" content="<?= oxyE($color) ?>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -519,7 +522,6 @@ function oxyPublicHeader(array $page): void {
 <?php oxyPublicMegaMenu('product', $menu, $active); ?>
 <?php oxyPublicMegaMenu('solutions', $menu, $active); ?>
           <li class="nav-item"><a class="nav-trigger<?= $isActive('docs') ?>" href="<?= oxyE(OXY_DOCS_URL) ?>">Docs</a></li>
-          <li class="nav-item"><a class="nav-trigger<?= $isActive('pricing') ?>" href="pricing">Pricing</a></li>
 <?php oxyPublicMegaMenu('company', $menu, $active); ?>
         </ul>
       </nav>
@@ -547,7 +549,6 @@ function oxyPublicHeader(array $page): void {
         </div>
       </details>
       <a class="m-top" href="<?= oxyE(OXY_DOCS_URL) ?>">Docs</a>
-      <a class="m-top" href="pricing">Pricing</a>
       <details class="m-group"><summary><?= oxyE($menu['company']['label']) ?> <span class="material-symbols-outlined">expand_more</span></summary>
         <div class="m-links">
 <?php foreach ($menu['company']['items'] as $c): ?>
@@ -573,11 +574,11 @@ function oxyPublicCta(): void {
         <div class="cta-band reveal">
           <div>
             <h2>See OxyFit with your own data</h2>
-            <p>Book a 30-minute walkthrough. We will set up your plans, branches and roles with you.</p>
+            <p>Book a 30-minute walkthrough. We will set up your branches, roles and workflows with you.</p>
           </div>
           <div class="cta-actions">
             <a href="demo" class="btn btn-light">Book a demo</a>
-            <a href="pricing" class="btn btn-outline-light">View pricing</a>
+            <a href="contact" class="btn btn-outline-light">Contact our team</a>
           </div>
         </div>
       </div>
@@ -588,8 +589,13 @@ function oxyPublicCta(): void {
 /** Contact / demo request form. Posts to /api/public/contact; leads go to the CRM and to the OxyFit inbox. */
 function oxyPublicContactForm(string $defaultType, string $heading, string $intro): void {
     $solutions = oxyPublicData('solutions')['solutions'] ?? [];
-    $plans = oxyPublicPlans();
-    $types = ['demo' => 'Book a demo', 'subscription' => 'Pricing & subscription', 'general' => 'General question', 'technical' => 'Technical support'];
+    $types = [
+        'demo' => 'Book a demo',
+        'subscription' => 'Subscription & billing',
+        'general' => 'General question',
+        'technical' => 'Technical support',
+    ];
+    $userBands = ['1–10', '11–25', '26–50', '51–100', '101–250', '250+'];
     ?>
           <div class="form-card" id="contact-form">
             <h2><?= oxyE($heading) ?></h2>
@@ -606,17 +612,13 @@ function oxyPublicContactForm(string $defaultType, string $heading, string $intr
                   </select>
                 </div>
                 <div class="field">
-                  <label for="f-plan">Billing preference <span class="opt">(optional)</span></label>
-                  <select id="f-plan" name="plan" class="select">
-                    <option value="">Not sure yet</option>
-<?php foreach ($plans as $p): ?>
-                    <option value="<?= oxyE($p['id']) ?>"><?= oxyE($p['name'] . ' — ' . oxyMoney($p['price'])) ?></option>
-<?php endforeach; ?>
-                  </select>
+                  <label for="f-name">Contact person <span class="req">*</span></label>
+                  <input id="f-name" name="name" class="input" autocomplete="name" placeholder="Your full name" required>
+                  <span class="field-error"></span>
                 </div>
                 <div class="field">
-                  <label for="f-name">Full name <span class="req">*</span></label>
-                  <input id="f-name" name="name" class="input" autocomplete="name" placeholder="Your name" required>
+                  <label for="f-business">Business name <span class="req" data-demo-only>*</span></label>
+                  <input id="f-business" name="business" class="input" autocomplete="organization" placeholder="Your gym, studio or academy">
                   <span class="field-error"></span>
                 </div>
                 <div class="field">
@@ -625,23 +627,49 @@ function oxyPublicContactForm(string $defaultType, string $heading, string $intr
                   <span class="field-error"></span>
                 </div>
                 <div class="field">
-                  <label for="f-phone">Phone / WhatsApp <span class="opt">(optional)</span></label>
+                  <label for="f-phone">Phone / WhatsApp <span class="req" data-demo-only>*</span></label>
                   <input id="f-phone" name="phone" type="tel" class="input" autocomplete="tel" placeholder="+91 98765 43210">
                   <span class="field-error"></span>
                 </div>
                 <div class="field">
-                  <label for="f-business">Business name <span class="opt">(optional)</span></label>
-                  <input id="f-business" name="business" class="input" autocomplete="organization" placeholder="Your business">
-                </div>
-                <div class="field full">
-                  <label for="f-btype">Business type <span class="opt">(optional)</span></label>
+                  <label for="f-btype">Business category <span class="req" data-demo-only>*</span></label>
                   <select id="f-btype" name="businessType" class="select">
-                    <option value="">Select your business type</option>
+                    <option value="">Select your business category</option>
 <?php foreach ($solutions as $s): ?>
                     <option value="<?= oxyE($s['title']) ?>" data-id="<?= oxyE($s['id']) ?>"><?= oxyE($s['title']) ?></option>
 <?php endforeach; ?>
                     <option value="Other">Other</option>
                   </select>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field">
+                  <label for="f-users">Approximate users <span class="req" data-demo-only>*</span></label>
+                  <select id="f-users" name="approximateUsers" class="select">
+                    <option value="">Select approximate users</option>
+<?php foreach ($userBands as $band): ?>
+                    <option value="<?= oxyE($band) ?>"><?= oxyE($band) ?> members</option>
+<?php endforeach; ?>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field">
+                  <label for="f-date">Preferred demo date <span class="req" data-demo-only>*</span></label>
+                  <input id="f-date" name="preferredDate" type="date" class="input">
+                  <span class="field-error"></span>
+                </div>
+                <div class="field">
+                  <label for="f-time">Preferred demo time <span class="req" data-demo-only>*</span></label>
+                  <select id="f-time" name="preferredTime" class="select">
+                    <option value="">Select a time slot</option>
+                    <option value="Morning (10 AM – 12 PM)">Morning (10 AM – 12 PM)</option>
+                    <option value="Afternoon (12 PM – 4 PM)">Afternoon (12 PM – 4 PM)</option>
+                    <option value="Evening (4 PM – 7 PM)">Evening (4 PM – 7 PM)</option>
+                  </select>
+                  <span class="field-error"></span>
+                </div>
+                <div class="field full">
+                  <label for="f-pref">Preferred demo details <span class="opt">(optional)</span></label>
+                  <input id="f-pref" name="preferredDetails" class="input" placeholder="Any specific workflow or feature you want to see, or scheduling notes">
                 </div>
                 <div class="field full">
                   <label for="f-message">How can we help? <span class="req">*</span></label>
@@ -670,7 +698,7 @@ function oxyPublicContactForm(string $defaultType, string $heading, string $intr
 }
 
 function oxyPublicContactInfo(): void {
-    $hostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.app'));
+    $hostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.org'));
     ?>
           <aside class="info-card">
             <div class="info-row"><span class="material-symbols-outlined">mail</span><div><strong>Email</strong><a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a><small>Sales, billing and support</small></div></div>
@@ -696,10 +724,10 @@ function oxyPublicFooter(): void {
       <div class="footer-col">
         <h4>Product</h4>
         <ul role="list">
+          <li><a href="product">Product overview</a></li>
 <?php foreach ($features as $c): ?>
           <li><a href="features#<?= oxyE($c['id']) ?>"><?= oxyE($c['title']) ?></a></li>
 <?php endforeach; ?>
-          <li><a href="pricing">Pricing</a></li>
         </ul>
       </div>
       <div class="footer-col">
@@ -714,19 +742,20 @@ function oxyPublicFooter(): void {
         <h4>Company</h4>
         <ul role="list">
           <li><a href="about">About</a></li>
+          <li><a href="company">Company</a></li>
           <li><a href="contact">Contact</a></li>
           <li><a href="faq">FAQ</a></li>
           <li><a href="<?= oxyE(OXY_DOCS_URL) ?>">Documentation</a></li>
           <li><a href="support">Support</a></li>
           <li><a href="demo">Book a demo</a></li>
-          <li><a href="support?type=technical#contact-form">Report a problem</a></li>
+          <li><a href="bugs">Bug Tracker</a></li>
           <li><a href="<?= OXY_LOGIN_URL ?>">Customer log in</a></li>
         </ul>
       </div>
     </div>
     <div class="container footer-bottom">
       <p>&copy; <?= date('Y') ?> <?= oxyE($chrome['title'] ?? 'OxyFit') ?>. All rights reserved.</p>
-      <nav aria-label="Legal"><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="contact">Contact</a><a href="faq">FAQ</a><a href="<?= oxyE(OXY_DOCS_URL) ?>">Docs</a></nav>
+      <nav aria-label="Legal"><a href="privacy">Privacy</a><a href="terms">Terms</a><a href="cookie">Cookies</a><a href="contact">Contact</a><a href="faq">FAQ</a><a href="<?= oxyE(OXY_DOCS_URL) ?>">Docs</a></nav>
     </div>
   </footer>
   <script src="assets/site.js" defer></script>

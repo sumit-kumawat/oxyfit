@@ -7,6 +7,12 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Canonical public host: legacy www.oxyfit.app and bare oxyfit.org always 301 to
+    # https://www.oxyfit.org (preserving path/query). Local hosts are skipped.
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
+    RewriteCond %{HTTP_HOST} ^(www\.oxyfit\.app|oxyfit\.org)(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://www.oxyfit.org%{REQUEST_URI} [R=301,L,NE]
+
     # Enforce HTTPS outside localhost (proxy-terminated TLS reports X-Forwarded-Proto).
     RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
     RewriteCond %{HTTPS} off
@@ -20,6 +26,8 @@ DirectoryIndex index.php
 
     # Internal files are never served (shown as "Page not found").
     RewriteRule ^_layout(\.php)?$ 404.php [L]
+    RewriteRule ^_domains(\.php)?$ 404.php [L]
+    RewriteRule ^_[^/]*\.php$ 404.php [L]
     RewriteRule ^\. - [F,L]
 
     # Documentation source files are never served directly.

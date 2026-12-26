@@ -890,6 +890,33 @@ CREATE TABLE IF NOT EXISTS `bug_reports` (
   INDEX `idx_bug_reports_inst` (`institutionId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `public_bug_reports` (
+  `id` VARCHAR(60) NOT NULL PRIMARY KEY,
+  `referenceId` VARCHAR(60) NOT NULL,
+  `reporterName` VARCHAR(150) NULL,
+  `reporterEmail` VARCHAR(150) NULL,
+  `subject` VARCHAR(255) NOT NULL,
+  `description` TEXT NOT NULL,
+  `bugType` VARCHAR(60) DEFAULT 'Other',
+  `pageUrl` TEXT NULL,
+  `environment` VARCHAR(255) NULL,
+  `userAgent` TEXT NULL,
+  `ipAddress` VARCHAR(60) NULL,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'open',
+  `adminNotes` TEXT NULL,
+  `reviewedBy` VARCHAR(150) NULL,
+  `reviewedAt` VARCHAR(100) NULL,
+  `resolvedBy` VARCHAR(150) NULL,
+  `resolvedAt` VARCHAR(100) NULL,
+  `closedBy` VARCHAR(150) NULL,
+  `closedAt` VARCHAR(100) NULL,
+  `createdAt` VARCHAR(100) NOT NULL,
+  `updatedAt` VARCHAR(100) NOT NULL,
+  UNIQUE KEY `uniq_public_bug_reports_reference` (`referenceId`),
+  INDEX `idx_public_bug_reports_status` (`status`),
+  INDEX `idx_public_bug_reports_created` (`createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `enquiries` (
   `id` VARCHAR(50) NOT NULL PRIMARY KEY,
   `enquiryId` VARCHAR(50) NOT NULL UNIQUE,

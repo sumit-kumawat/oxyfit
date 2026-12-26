@@ -32,4 +32,4 @@ Run `./start.sh` (or `start.bat`), which starts PHP with the required router. If
 
 ## Still stuck?
 
-Email `oxyfit@oxyfit.app`, call `+91 80070 60308`, or use **Report a Bug** / **Support Tickets** inside the app.
+Email `oxyfit@oxyfit.org`, call `+91 80070 60308`, report a public website issue on the Bug Tracker at `https://www.oxyfit.org/bugs`, or use **Report a Bug** / **Support Tickets** inside the app.

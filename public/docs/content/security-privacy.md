@@ -23,4 +23,4 @@ Members should contact their business for access or correction of their records,
 
 ## Reporting a concern
 
-Report suspected security issues to `oxyfit@oxyfit.app` or via **Report a Bug** inside the app. Include steps to reproduce and avoid sharing real member data.
+Report suspected security issues to `oxyfit@oxyfit.org` via the public Bug Tracker at `https://www.oxyfit.org/bugs` or **Report a Bug** inside the app. Include steps to reproduce and avoid sharing real member data.

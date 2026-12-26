@@ -201,7 +201,7 @@ function passwordResetTokenHash($token) {
 function isPlaceholderEmail($email) {
     $e = strtolower(trim((string)$email));
     if ($e === '' || !filter_var($e, FILTER_VALIDATE_EMAIL)) return true;
-    return (bool)preg_match('/@(oxyfit\.app|oxyfit\.local|example\.com|example\.org|localhost)$/i', $e);
+    return (bool)preg_match('/@(oxyfit\.app|oxyfit\.org|oxyfit\.local|example\.com|example\.org|localhost)$/i', $e);
 }
 
 // Create a single-use reset token for a user; invalidates any previously issued unused tokens.

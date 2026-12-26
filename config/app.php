@@ -10,19 +10,14 @@ if (function_exists('ini_set')) {
 error_reporting(E_ALL);
 
 define('APP_NAME', 'OxyFit Management Portal ERP');
-// Central OxyFit product contact details and public URLs. Override with env vars per deployment.
-$oxyfitEnvEmail = trim((string)(getenv('OXYFIT_PUBLIC_EMAIL') ?: ''));
-$oxyfitEnvPhone = trim((string)(getenv('OXYFIT_PUBLIC_PHONE') ?: ''));
-$oxyfitProductPhone = preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $oxyfitEnvPhone) ? $oxyfitEnvPhone : '+91 80070 60308';
-define('OXYFIT_PRODUCT_EMAIL', filter_var($oxyfitEnvEmail, FILTER_VALIDATE_EMAIL) ? $oxyfitEnvEmail : 'oxyfit@oxyfit.app');
-define('OXYFIT_PRODUCT_URL', rtrim(getenv('OXYFIT_PUBLIC_SITE_URL') ?: 'https://www.oxyfit.app', '/'));
-// Central multi-tenant base domain used for tenant subdomains (demo.oxyfit.app, cust1.oxyfit.app, ...).
-define('OXYFIT_PLATFORM_BASE_DOMAIN', strtolower(trim((string)(getenv('OXYFIT_PLATFORM_BASE_DOMAIN') ?: 'oxyfit.app'))));
-define('OXYFIT_PRODUCT_PHONE', $oxyfitProductPhone);
-define('OXYFIT_PRODUCT_PHONE_E164', '+' . preg_replace('/\D+/', '', $oxyfitProductPhone));
-define('OXYFIT_PRODUCT_WHATSAPP', 'https://wa.me/' . ltrim(OXYFIT_PRODUCT_PHONE_E164, '+'));
-define('OXYFIT_LOGIN_URL', rtrim(getenv('OXYFIT_LOGIN_URL') ?: 'https://app.oxyfit.app', '/') . '/');
-define('OXYFIT_DOCS_URL', rtrim(getenv('OXYFIT_DOCS_URL') ?: 'https://docs.oxyfit.app', '/'));
+// Central domain & ecosystem configuration (public oxyfit.org, docs.oxyfit.org, SaaS oxyfit.app).
+foreach ([__DIR__ . '/../public/_domains.php', __DIR__ . '/_domains.php'] as $oxyDomainFile) {
+    if (is_file($oxyDomainFile)) { require_once $oxyDomainFile; break; }
+}
+if (!function_exists('oxyfitDomainDefineConstants')) {
+    throw new RuntimeException('OxyFit central domain configuration is missing.');
+}
+oxyfitDomainDefineConstants();
 
 $versionFile = __DIR__ . '/../version.txt';
 $appVersion = file_exists($versionFile) ? trim(file_get_contents($versionFile)) : '1.0.0';

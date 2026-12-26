@@ -335,7 +335,7 @@ if (!$beltExamEnabled) {
   <footer class="bg-white border-t border-slate-200 py-6 mt-12 text-center text-xs text-slate-500">
     <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
       <div><strong data-pb-footer-text>OxyFit</strong> • Official Mat Examination Portal</div>
-      <div><a data-pb-footer-link href="https://www.oxyfit.app" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
+      <div><a data-pb-footer-link href="<?= htmlspecialchars(OXYFIT_PUBLIC_URL, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="oxyfit-brand-text font-extrabold">OxyFit</a></div>
     </div>
   </footer>
 

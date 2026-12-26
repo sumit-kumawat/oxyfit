@@ -101,3 +101,13 @@ OxyFit is an enterprise-grade ERP and Martial Arts Academy Management Portal des
   - `1.0.0` → `1.0.1` ... → `1.0.9` → `1.1.0` ... → `1.1.9` → `1.2.0`.
 - **`config/app.php`**: Reads `version.txt` dynamically to define `APP_VERSION`.
 - **UI Header/Footer**: Displays `APP_VERSION` dynamically on login screens, navigation headers, and footers.
+
+
+## Domain architecture
+
+`public/_domains.php` is the single source of truth for OxyFit URLs and host classification:
+
+- **Public website**: `https://www.oxyfit.org` (`www.oxyfit.app`, bare `oxyfit.org` and HTTP requests redirect here). Pages cover marketing, product, solutions, company, legal, FAQ, contact, demo booking and the public Bug Tracker. Public pricing is intentionally not presented.
+- **Documentation**: `https://docs.oxyfit.org` only (legacy docs hosts and cross-host `/docs` links redirect there; docs hosts reject app/API/public entry points with 421).
+- **SaaS / tenants / mobile**: `https://oxyfit.app`, `https://<tenant>.oxyfit.app` (including `demo.oxyfit.app`) and custom tenant domains. Host resolution is strict, sessions are tenant-bound, and mobile clients read `https://oxyfit.app/api/public/mobile-config` instead of hardcoding a tenant or the public website.
+- **Public forms**: `/api/public/contact` validates and stores demo/contact leads in the tenant CRM; `/api/public/bug-report` validates captcha/honeypot/rate-limit and stores private reports in `public_bug_reports`, separate from internal `bug_reports`.

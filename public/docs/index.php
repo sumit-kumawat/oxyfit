@@ -1,7 +1,7 @@
 <?php
 /**
  * OxyFit documentation (self-contained).
- * Works at /docs, /public/docs locally, or as a folder on docs.oxyfit.app (e.g. /oxyfit).
+ * Canonical host: https://docs.oxyfit.org/ (local dev also serves /docs and /public/docs).
  * Set OXYFIT_DOCS_BASE_PATH to override the detected base path.
  */
 declare(strict_types=1);
@@ -57,76 +57,85 @@ $docsEnv = static function (string $key, string $fallback): string {
     $v = is_string($v) ? trim($v) : '';
     return $v !== '' ? $v : $fallback;
 };
+$domainFile = is_file(dirname(__DIR__) . '/_domains.php') ? dirname(__DIR__) . '/_domains.php' : __DIR__ . '/_domains.php';
+if (!is_file($domainFile) || !function_exists('oxyfitDomainConfig')) {
+    if (is_file($domainFile)) require_once $domainFile;
+}
+if (!function_exists('oxyfitDomainConfig')) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Configuration error</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>Configuration error</h1><p>The central OxyFit domain configuration file is missing.</p></body></html>';
+    exit;
+}
+$domain = oxyfitDomainConfig();
 $requestHostRaw = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
 $requestHost = preg_replace('/:\d+$/', '', $requestHostRaw);
-if (!preg_match('/^[a-z0-9.-]+$/', $requestHost)) $requestHost = '';
+if (!preg_match('/^[a-z0-9.-]+$/', (string)$requestHost)) $requestHost = '';
 $requestScheme = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') ? 'https' : 'http';
 if (strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https') $requestScheme = 'https';
 $appRoot = dirname(__DIR__, 2);
 $docsInApp = is_file($appRoot . '/api/router.php');
-// Host validation: reject malformed hosts and hosts outside configured platform domains.
 $docsHostValid = $requestHost !== '' && strpos($requestHostRaw, ' ') === false && strpos($requestHostRaw, '/') === false
     && strpos($requestHostRaw, ',') === false && strpos($requestHostRaw, "\n") === false && strpos($requestHostRaw, "\r") === false
     && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/', $requestHost) === 1;
-if ($docsHostValid && !in_array($requestHost, ['localhost', '127.0.0.1', '::1'], true)) {
-    // Canonical bare website hosts -> www for docs under /docs.
-    if (in_array($requestHost, ['oxyfit.app', 'oxyfit.org'], true) && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD'], true)) {
-        // Canonical public/docs addresses always use https + www.
-        $target = 'https://www.' . $requestHost . ($requestPath !== '' ? $requestPath : '/');
-        if (!empty($_SERVER['QUERY_STRING'])) $target .= '?' . $_SERVER['QUERY_STRING'];
+$docsFail = static function (int $code): void {
+    http_response_code($code);
+    header('Content-Type: text/html; charset=UTF-8');
+    $heading = $code === 421 ? '421 Misdirected Request' : '400 — Unrecognized host';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>' . $heading . '</h1><p>This domain is not configured for this OxyFit documentation deployment.</p></body></html>';
+    exit;
+};
+if (!$docsHostValid) $docsFail(400);
+if (!in_array($requestHost, $domain['localHosts'], true)) {
+    $class = function_exists('oxyfitDomainClassifyHost') ? oxyfitDomainClassifyHost($requestHost) : ['kind' => 'unknown'];
+    $kind = (string)($class['kind'] ?? 'unknown');
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $isRead = in_array($method, ['GET', 'HEAD'], true);
+    $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+    $docsRedirect = static function (string $target) use ($query): void {
+        if ($query !== '') $target .= (strpos($target, '?') === false ? '?' : '&') . $query;
         header('Location: ' . $target, true, 301);
         exit;
-    }
-    $docsHostAllow = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'docs.oxyfit.app', 'docs.oxyfit.org', 'app.oxyfit.app', 'app.oxyfit.org'];
-    foreach (['OXYFIT_ALLOWED_HOSTS', 'OXYFIT_PLATFORM_DOMAINS'] as $envKey) {
-        foreach (preg_split('/[\s,]+/', (string)(getenv($envKey) ?: '')) as $h) {
-            $h = strtolower(trim($h));
-            if ($h !== '') $docsHostAllow[] = $h;
+    };
+    $suffixAfterDocs = static function (string $path): string {
+        if (preg_match('#^/(?:public/)?docs(?:/(.*))?$#', $path, $m)) {
+            $rest = trim((string)($m[1] ?? ''), '/');
+            return $rest === '' ? '/' : '/' . $rest;
         }
+        return $path === '' ? '/' : $path;
+    };
+    $pathOnly = $requestPath === '' ? '/' : $requestPath;
+    // Legacy documentation host and public site /docs paths canonicalise to docs.oxyfit.org.
+    if ($kind === 'docs_legacy') {
+        $docsRedirect(rtrim($domain['docsUrl'], '/') . $suffixAfterDocs($pathOnly));
     }
-    foreach (['OXYFIT_PUBLIC_SITE_URL', 'OXYFIT_DOCS_URL', 'OXYFIT_LOGIN_URL'] as $envKey) {
-        $u = trim((string)(getenv($envKey) ?: ''));
-        $ph = $u !== '' ? strtolower((string)(parse_url($u, PHP_URL_HOST) ?: '')) : '';
-        if ($ph !== '') $docsHostAllow[] = $ph;
+    if ($kind === 'public_legacy' || $requestHost === $domain['publicBareHost']) {
+        if (preg_match('#^/(?:public/)?docs(?:/|$)#', $pathOnly)) {
+            $docsRedirect(rtrim($domain['docsUrl'], '/') . $suffixAfterDocs($pathOnly));
+        }
+        $docsRedirect(rtrim($domain['publicUrl'], '/') . ($pathOnly === '/' ? '/' : $pathOnly));
     }
-    $docsAllowUnknown = in_array(strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: ''))), ['1', 'true', 'yes'], true);
-    $isAllowedDocsHost = $docsAllowUnknown || in_array($requestHost, array_unique($docsHostAllow), true);
-    if (!$isAllowedDocsHost && $docsInApp && is_file($appRoot . '/config/installed.lock') && is_file($appRoot . '/config/database.php')) {
-        try {
-            require_once $appRoot . '/config/app.php';
-            require_once $appRoot . '/includes/db.php';
-            require_once $appRoot . '/includes/functions.php';
-            $isAllowedDocsHost = oxyfitIsHostAllowed(checkDBConnection() ? getDB() : null);
-        } catch (Throwable $e) {}
+    if ($kind === 'public') {
+        if (preg_match('#^/(?:public/)?docs(?:/|$)#', $pathOnly)) {
+            $docsRedirect(rtrim($domain['docsUrl'], '/') . $suffixAfterDocs($pathOnly));
+        }
+        $docsFail(421);
     }
-    if (!$isAllowedDocsHost) {
-        http_response_code(400);
-        header('Content-Type: text/html; charset=UTF-8');
-        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body style="font-family:system-ui,sans-serif;padding:2rem"><h1>400 — Unrecognized host</h1><p>This domain is not configured for this OxyFit documentation deployment.</p></body></html>';
-        exit;
+    if ($kind !== 'docs') {
+        $allowUnknown = in_array(strtolower(trim((string)(getenv('OXYFIT_ALLOW_UNKNOWN_HOSTS') ?: ''))), ['1', 'true', 'yes'], true);
+        if (!$allowUnknown) $docsFail($kind === 'unknown' ? 400 : 421);
+    } elseif ($requestScheme !== 'https' && $isRead) {
+        $docsRedirect(rtrim($domain['docsUrl'], '/') . $suffixAfterDocs($pathOnly));
     }
-} elseif (!$docsHostValid) {
-    http_response_code(400);
-    header('Content-Type: text/html; charset=UTF-8');
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Unrecognized host</title></head><body><h1>400 — Unrecognized host</h1></body></html>';
-    exit;
 }
-$isOrgHost = $requestHost !== '' && preg_match('/(^|\.)oxyfit\.org$/', $requestHost) === 1;
-$defaultSiteUrl = $isOrgHost ? 'https://www.oxyfit.org' : 'https://www.oxyfit.app';
-$siteUrl = rtrim($docsEnv('OXYFIT_PUBLIC_SITE_URL', $defaultSiteUrl), '/');
-$loginUrl = rtrim($docsEnv('OXYFIT_LOGIN_URL', 'https://app.oxyfit.app'), '/') . '/';
+$siteUrl = rtrim($docsEnv('OXYFIT_PUBLIC_SITE_URL', $domain['publicUrl']), '/');
+$loginUrl = rtrim($docsEnv('OXYFIT_LOGIN_URL', $domain['loginUrl']), '/') . '/';
 $configuredCanonicalBase = trim((string)getenv('OXYFIT_DOCS_CANONICAL_BASE'));
-$isDedicatedDocsHost = in_array($requestHost, ['docs.oxyfit.app', 'docs.oxyfit.org'], true);
-if ($isDedicatedDocsHost) {
-    // Dedicated docs subdomain: canonical lives at the subdomain root (or configured folder).
-    $canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $requestScheme . '://' . $requestHost . $base), '/');
-} else {
-    $canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $siteUrl . ($base !== '' ? $base : '/docs')), '/');
-}
-$contactEmail = $docsEnv('OXYFIT_PUBLIC_EMAIL', 'oxyfit@oxyfit.app');
-if (!filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) $contactEmail = 'oxyfit@oxyfit.app';
-$contactPhone = $docsEnv('OXYFIT_PUBLIC_PHONE', '+91 80070 60308');
-if (!preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $contactPhone)) $contactPhone = '+91 80070 60308';
+$canonicalBase = rtrim($docsEnv('OXYFIT_DOCS_CANONICAL_BASE', $domain['docsUrl']), '/');
+$contactEmail = $docsEnv('OXYFIT_PUBLIC_EMAIL', $domain['contactEmail']);
+if (!filter_var($contactEmail, FILTER_VALIDATE_EMAIL) || in_array(strtolower($contactEmail), ['oxyfit@oxyfit.app', 'info@oxyfit.app'], true)) $contactEmail = $domain['contactEmail'];
+$contactPhone = $docsEnv('OXYFIT_PUBLIC_PHONE', $domain['contactPhone']);
+if (!preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $contactPhone)) $contactPhone = $domain['contactPhone'];
 
 // Branding defaults (site-config.json in public/data and, when present, the app's Branding module).
 $brand = ['appTitle' => 'OxyFit', 'logoUrl' => 'assets/img/oxyfit-logo.png', 'faviconUrl' => 'assets/img/oxyfit-icon.png', 'primaryColor' => '#d90429'];
@@ -137,7 +146,7 @@ if (is_file($configFile)) {
         foreach (['appTitle', 'logoUrl', 'faviconUrl', 'primaryColor'] as $k) {
             if (!empty($decoded[$k]) && is_string($decoded[$k])) $brand[$k] = $decoded[$k];
         }
-        if (!empty($decoded['contactEmail']) && is_string($decoded['contactEmail']) && filter_var($decoded['contactEmail'], FILTER_VALIDATE_EMAIL)) $contactEmail = $decoded['contactEmail'];
+        if (!empty($decoded['contactEmail']) && is_string($decoded['contactEmail']) && filter_var($decoded['contactEmail'], FILTER_VALIDATE_EMAIL) && !in_array(strtolower(trim($decoded['contactEmail'])), ['oxyfit@oxyfit.app', 'info@oxyfit.app'], true)) $contactEmail = $decoded['contactEmail'];
         if (!empty($decoded['contactPhone']) && is_string($decoded['contactPhone']) && preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $decoded['contactPhone'])) $contactPhone = $decoded['contactPhone'];
     }
 }
@@ -151,7 +160,7 @@ if ($docsInApp && is_file($appRoot . '/config/installed.lock') && is_file($appRo
         foreach (['appTitle', 'logoUrl', 'faviconUrl', 'primaryColor'] as $k) {
             if (!empty($dbBrand[$k]) && is_string($dbBrand[$k])) $brand[$k] = $dbBrand[$k];
         }
-        if (!empty($dbBrand['contactEmail']) && is_string($dbBrand['contactEmail']) && filter_var($dbBrand['contactEmail'], FILTER_VALIDATE_EMAIL)) $contactEmail = $dbBrand['contactEmail'];
+        if (!empty($dbBrand['contactEmail']) && is_string($dbBrand['contactEmail']) && filter_var($dbBrand['contactEmail'], FILTER_VALIDATE_EMAIL) && !in_array(strtolower(trim($dbBrand['contactEmail'])), ['oxyfit@oxyfit.app', 'info@oxyfit.app'], true)) $contactEmail = $dbBrand['contactEmail'];
         if (!empty($dbBrand['contactPhone']) && is_string($dbBrand['contactPhone']) && preg_match('/^\+?[0-9][0-9\s\-().]{5,29}$/', $dbBrand['contactPhone'])) $contactPhone = $dbBrand['contactPhone'];
     } catch (Throwable $e) {
         error_log('[docs] branding unavailable: ' . $e->getMessage());
@@ -412,7 +421,16 @@ if ($topic) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= oxyDocsE($pageTitle) ?></title>
-  <meta name="description" content="<?= oxyDocsE($topic['summary'] ?? 'Step-by-step documentation for OxyFit membership management software.') ?>">
+  <?php $docDescription = $topic['summary'] ?? 'Step-by-step documentation for OxyFit membership management software.'; ?>
+  <meta name="description" content="<?= oxyDocsE($docDescription) ?>">
+  <meta property="og:site_name" content="<?= oxyDocsE($appTitle . ' Documentation') ?>">
+  <meta property="og:title" content="<?= oxyDocsE($pageTitle) ?>">
+  <meta property="og:description" content="<?= oxyDocsE($docDescription) ?>">
+  <meta property="og:url" content="<?= oxyDocsE($canonical) ?>">
+  <meta property="og:type" content="<?= $topic ? 'article' : 'website' ?>">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="<?= oxyDocsE($pageTitle) ?>">
+  <meta name="twitter:description" content="<?= oxyDocsE($docDescription) ?>">
   <link rel="canonical" href="<?= oxyDocsE($canonical) ?>">
   <meta name="theme-color" content="<?= oxyDocsE($brandColor) ?>">
   <link rel="icon" type="image/png" href="<?= oxyDocsE($faviconFinal) ?>">

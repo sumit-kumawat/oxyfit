@@ -1,7 +1,6 @@
 <?php
 require __DIR__ . '/_layout.php';
 oxyPublicHeader(['file' => 'terms', 'active' => 'company', 'suffix' => 'Terms of service', 'description' => 'The terms that apply to OxyFit subscriptions and use of the platform.']);
-$pricing = oxyPublicData('pricing');
 ?>
 <main id="main">
   <section class="page-hero">
@@ -17,7 +16,7 @@ $pricing = oxyPublicData('pricing');
       <p class="updated">Last updated: December 2026</p>
 
       <h2>1. The service</h2>
-      <p>OxyFit is a hosted membership management platform. Every plan includes every feature; plans differ only in billing cycle and price, as shown on our <a href="pricing">pricing page</a>.</p>
+      <p>OxyFit is a hosted membership management platform. Your subscription covers the modules agreed during onboarding and is described in your order confirmation or quote.</p>
 
       <h2>2. Accounts</h2>
       <p>The subscribing business is responsible for its users, for keeping passwords safe and for the accuracy of the data it enters. Administrators decide which staff and members get access and with which role.</p>
@@ -26,12 +25,12 @@ $pricing = oxyPublicData('pricing');
       <ul>
         <li>Subscriptions are billed in advance for the chosen cycle (monthly, quarterly, half-yearly or yearly).</li>
         <li>Subscriptions renew at the end of each cycle at the current price for that cycle unless cancelled before the renewal date.</li>
-        <li><?= oxyE($pricing['taxNote'] ?? 'Prices exclude applicable taxes.') ?></li>
-        <li>Payment is by UPI, net banking or bank transfer as agreed during onboarding.</li>
+        <li>Applicable taxes are added as shown on your invoice or order confirmation.</li>
+        <li>Payment is by the method agreed during onboarding, such as UPI, net banking or bank transfer.</li>
       </ul>
 
       <h2>4. Cancellation</h2>
-      <p>You can cancel by writing to <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a> before your renewal date. Access continues until the end of the paid cycle. Refunds, where applicable, follow the terms agreed at purchase.</p>
+      <p>You can cancel by writing to <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a> before your renewal date. Access continues until the end of the paid cycle. Refunds, where applicable, follow the terms agreed at purchase. Contact <a href="contact">our team</a> for subscription options or billing questions.</p>
 
       <h2>5. Your data</h2>
       <p>You own the data you store in OxyFit. You can export it at any time. After cancellation we keep it for a limited period so you can export it, then delete it, unless the law requires us to keep it longer.</p>

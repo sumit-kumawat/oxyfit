@@ -54,6 +54,10 @@ rsync -a \
   --exclude='*.log' \
   "$ROOT"/ "$TMP/core"/
 
+# The core app reads the central domain configuration; keep a copy inside config/
+# (blocked from HTTP by .htaccess) so the core package is self-contained without public/.
+cp "$ROOT/public/_domains.php" "$TMP/core/config/_domains.php"
+
 rm -f \
   "$TMP/core/config/database.php" \
   "$TMP/core/config/app_key.php" \
@@ -69,12 +73,13 @@ if [ -d "$TMP/core/backups" ]; then
   find "$TMP/core/backups" -mindepth 1 ! -name '.htaccess' ! -name '.gitkeep' -delete
 fi
 
-# Public product website (includes public/docs so the website serves /docs).
+# Public product website (includes public/docs and central _domains.php).
 cp -R "$ROOT/public/." "$TMP/public/"
 find "$TMP/public" -name '.DS_Store' -delete
 
-# Standalone documentation folder (for docs.oxyfit.app/oxyfit or similar).
+# Standalone documentation folder (docs.oxyfit.org; central domain config travels alongside).
 cp -R "$ROOT/public/docs/." "$TMP/docs/"
+cp "$ROOT/public/_domains.php" "$TMP/docs/_domains.php"
 find "$TMP/docs" -name '.DS_Store' -delete
 
 (cd "$TMP/core" && zip -r -q "$CORE_ZIP" .)

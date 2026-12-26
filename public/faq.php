@@ -1,12 +1,12 @@
 <?php
 require __DIR__ . '/_layout.php';
-oxyPublicHeader(['file' => 'faq', 'active' => 'company', 'suffix' => 'FAQ', 'description' => 'Frequently asked questions about OxyFit memberships, payments, setup, security, billing and support.']);
+oxyPublicHeader(['file' => 'faq', 'active' => 'company', 'suffix' => 'FAQ', 'description' => 'Frequently asked questions about OxyFit memberships, payments, setup, security, subscriptions and support.']);
 $groups = [
   'Getting started' => [
     ['How quickly can we start?', 'Most businesses are running within a few days: set your plans and branches, invite staff and import members from CSV. Onboarding help is included.'],
     ['Do my members need to install an app?', 'No. The member portal works in any phone or computer browser. Staff can use OxyFit on desktop, tablet and mobile.'],
     ['Can we move our existing member list?', 'Yes. Export your current list as a spreadsheet and import members from CSV. Send us the file and we will help during onboarding.'],
-    ['How does pricing work?', 'One plan includes every feature and every module. You can choose monthly, quarterly, half-yearly or yearly billing. See the <a href="pricing">pricing page</a> for current prices.'],
+    ['How do subscriptions work?', 'Every module is included in your OxyFit workspace. Subscription options and billing cycles are shared with you during a demo or quote so they match your branches and team. <a href="demo">Book a demo</a> or <a href="contact">contact us</a>.'],
   ],
   'Members & admissions' => [
     ['Can members apply online?', 'Yes. Share your public admission link; applicants fill in their details and documents, and staff approve or reject them in the Applications Console.'],
@@ -32,7 +32,7 @@ $groups = [
     ['Can we export our data?', 'Yes. Exports are available from the relevant lists and the Data Export Center, and you can download a database backup from the app.'],
   ],
   'Support' => [
-    ['Where do I report a problem?', 'Use <a href="support?type=technical#contact-form">Report a problem</a>, email <a href="mailto:' . oxyE(oxyPublicContactEmail()) . '">' . oxyE(oxyPublicContactEmail()) . '</a>, or use Report a Bug inside the app after logging in.'],
+    ['Where do I report a problem?', 'Use our public <a href="bugs">Bug Tracker</a>, email <a href="mailto:' . oxyE(oxyPublicContactEmail()) . '">' . oxyE(oxyPublicContactEmail()) . '</a>, or use Report a Bug inside the app after logging in.'],
     ['How do I contact the team?', 'Email <a href="mailto:' . oxyE(oxyPublicContactEmail()) . '">' . oxyE(oxyPublicContactEmail()) . '</a>, call <a href="tel:' . oxyE(oxyPublicContactPhoneE164()) . '">' . oxyE(oxyPublicContactPhone()) . '</a> or <a href="' . oxyE(oxyPublicWhatsappUrl()) . '" target="_blank" rel="noopener">chat on WhatsApp</a>. We usually reply within one business day.'],
     ['Where can I read setup steps?', 'The <a href="' . oxyE(OXY_DOCS_URL) . '">OxyFit documentation</a> covers setup, daily work, configuration and troubleshooting step by step.'],
   ],

@@ -603,7 +603,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
             <div id="admin-profile-dropdown" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 text-xs">
               <div class="px-4 py-2 border-b border-slate-100">
                 <div class="font-semibold text-slate-900" id="dropdown-user-name">OxyFit Administrator</div>
-                <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.app</div>
+                <div class="text-[10px] text-slate-400" id="dropdown-user-email">admin@oxyfit.org</div>
                 <div class="mt-1"><span id="dropdown-user-role-badge" class="role-badge <?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'role-root' : 'role-admin' ?>"><?= $serverAuthUser && function_exists('isRootUser') && isRootUser($serverAuthUser) ? 'Owner' : 'Admin' ?></span></div>
               </div>
               <a href="#" id="menu-view-profile" class="flex items-center gap-2.5 px-4 py-2.5 text-slate-700 hover:bg-slate-50 font-medium">
@@ -2155,10 +2155,10 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                   <div class="oxy-cfg-group-head"><h5>Footer &amp; legal links</h5><p>Links shown in the app footer and on the login page.</p></div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div><label for="cfg-footer-text" class="font-semibold text-slate-700 block mb-1">Footer text</label><input type="text" id="cfg-footer-text" class="w-full" placeholder="OxyFit" maxlength="200" /></div>
-                    <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="https://www.oxyfit.app" /></div>
-                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="https://www.oxyfit.app/support" /></div>
-                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="https://www.oxyfit.app/privacy" /></div>
-                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="https://www.oxyfit.app/terms" /></div>
+                    <div><label for="cfg-footer-link" class="font-semibold text-slate-700 block mb-1">Footer link</label><input type="text" id="cfg-footer-link" class="w-full" placeholder="<?= htmlspecialchars(OXYFIT_PUBLIC_URL, ENT_QUOTES, 'UTF-8') ?>" /></div>
+                    <div><label for="cfg-support-url" class="font-semibold text-slate-700 block mb-1">Support page</label><input type="text" id="cfg-support-url" class="w-full" placeholder="<?= htmlspecialchars(OXYFIT_PUBLIC_URL . '/support', ENT_QUOTES, 'UTF-8') ?>" /></div>
+                    <div><label for="cfg-privacy-url" class="font-semibold text-slate-700 block mb-1">Privacy policy</label><input type="text" id="cfg-privacy-url" class="w-full" placeholder="<?= htmlspecialchars(OXYFIT_PUBLIC_URL . '/privacy', ENT_QUOTES, 'UTF-8') ?>" /></div>
+                    <div class="sm:col-span-2"><label for="cfg-terms-url" class="font-semibold text-slate-700 block mb-1">Terms of service</label><input type="text" id="cfg-terms-url" class="w-full" placeholder="<?= htmlspecialchars(OXYFIT_PUBLIC_URL . '/terms', ENT_QUOTES, 'UTF-8') ?>" /></div>
                     <div class="sm:col-span-2"><label for="cfg-legal-content" class="font-semibold text-slate-700 block mb-1">Copyright &amp; legal note</label><textarea id="cfg-legal-content" rows="3" class="w-full"></textarea><p class="text-[10px] text-slate-400 mt-1">Shown in the footer. Up to 20,000 characters.</p></div>
                   </div>
                 </div>
@@ -2333,7 +2333,7 @@ $oidcSignInLabel = trim((string)($brand['oidcProviderLabel'] ?? 'OpenID Connect'
                       </div>
                     </div>
                     <div><label for="cfg-banner-alt" class="font-semibold text-slate-700 block mb-1">Alt text</label><input type="text" id="cfg-banner-alt" class="w-full" maxlength="160" placeholder="Describe the banner image" /></div>
-                    <div><label for="cfg-banner-link-url" class="font-semibold text-slate-700 block mb-1">Link URL (optional)</label><input type="text" id="cfg-banner-link-url" class="w-full" placeholder="https://... or pricing" /></div>
+                    <div><label for="cfg-banner-link-url" class="font-semibold text-slate-700 block mb-1">Link URL (optional)</label><input type="text" id="cfg-banner-link-url" class="w-full" placeholder="https://... or /product" /></div>
                     <div><label for="cfg-banner-heading" class="font-semibold text-slate-700 block mb-1">Heading (optional)</label><input type="text" id="cfg-banner-heading" class="w-full" maxlength="120" oninput="window.syncBannerPreview?.()" /></div>
                     <div><label for="cfg-banner-body" class="font-semibold text-slate-700 block mb-1">Short text (optional)</label><input type="text" id="cfg-banner-body" class="w-full" maxlength="240" oninput="window.syncBannerPreview?.()" /></div>
                     <div class="sm:col-span-2">

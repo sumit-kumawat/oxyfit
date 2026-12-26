@@ -3405,7 +3405,7 @@ function updateDynamicBrandingUI() {
     setV('cfg-favicon-url', blankIfDemo(cfg.faviconUrl, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-app-icon', blankIfDemo(cfg.appIcon, ['assets/oxyfit-icon.png', 'assets/oxyfit-logo.png']));
     setV('cfg-footer-text', blankIfDemo(footerText, ['OxyFit', 'OxyFit']));
-    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app', 'https://www.oxyfit.app']));
+    setV('cfg-footer-link', blankIfDemo(footerLink, ['https://www.oxyfit.app', 'http://www.oxyfit.app', 'https://oxyfit.app', 'http://oxyfit.app', 'https://www.oxyfit.org', 'http://www.oxyfit.org', 'https://oxyfit.org', 'http://oxyfit.org']));
     setV('cfg-support-url', cfg.supportUrl || '');
     setV('cfg-privacy-url', cfg.privacyUrl || '');
     setV('cfg-terms-url', cfg.termsUrl || '');

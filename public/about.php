@@ -21,11 +21,11 @@ oxyPublicHeader(['file' => 'about', 'active' => 'company', 'suffix' => 'About', 
 
   <section class="section section-alt">
     <div class="container" style="max-width:820px">
-      <div class="section-head"><span class="eyebrow">How we work</span><h2>Honest pricing and real support</h2></div>
+      <div class="section-head"><span class="eyebrow">How we work</span><h2>Straightforward, real support</h2></div>
       <ul class="ticks" role="list" style="font-size:1rem;gap:14px">
-        <li><span class="material-symbols-outlined">check_circle</span>One plan with every feature — no add-ons to unlock later.</li>
+        <li><span class="material-symbols-outlined">check_circle</span>One connected platform with every module ready when you need it.</li>
         <li><span class="material-symbols-outlined">check_circle</span>Your data stays yours, and you can export it whenever you like.</li>
-        <li><span class="material-symbols-outlined">check_circle</span>Onboarding help is included, and email support is answered by people.</li>
+        <li><span class="material-symbols-outlined">check_circle</span>Onboarding help is included, and email support is answered by real people.</li>
       </ul>
     </div>
   </section>

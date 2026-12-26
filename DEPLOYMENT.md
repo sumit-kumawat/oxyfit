@@ -22,17 +22,21 @@ Database connection settings are managed in `config/database.php` and support en
 Additional optional environment variables are documented in `.env.example` (`OXYFIT_ENV`,
 `OXYFIT_DEBUG`, `OXYFIT_APP_KEY`, `OXYFIT_CRON_SECRET`, `OXYFIT_SITE_URL`, `APP_URL`,
 `OXYFIT_ALLOWED_HOSTS`, `OXYFIT_ALLOWED_ORIGINS`, `OXYFIT_TRUSTED_PROXIES`,
-`OXYFIT_PRODUCT_SITE_ORIGINS`, `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`,
-`OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE`, `OXYFIT_DOCS_URL`, `OXYFIT_DOCS_BASE_PATH`,
-`OXYFIT_DOCS_CANONICAL_BASE`, `OXYFIT_ROOT_PASSWORD`, `OXYFIT_ADMIN_PASSWORD`, `WA_BRIDGE_URL`,
-`WA_BRIDGE_TOKEN`).
+`OXYFIT_PRODUCT_SITE_ORIGINS`, `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_DOCS_URL`, `OXYFIT_SAAS_URL`,
+`OXYFIT_LOGIN_URL`, `OXYFIT_API_URL`, `OXYFIT_DEMO_URL`, `OXYFIT_MOBILE_CONFIG_URL`,
+`OXYFIT_APEX_REDIRECT_TO_PUBLIC`, `OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE`,
+`OXYFIT_DOCS_BASE_PATH`, `OXYFIT_DOCS_CANONICAL_BASE`, `OXYFIT_ROOT_PASSWORD`,
+`OXYFIT_ADMIN_PASSWORD`, `WA_BRIDGE_URL`, `WA_BRIDGE_TOKEN`). All canonical defaults are
+single-sourced in `public/_domains.php` (public `https://www.oxyfit.org`, docs
+`https://docs.oxyfit.org`, SaaS `https://oxyfit.app`, tenant pattern
+`https://{tenant}.oxyfit.app`, demo `https://demo.oxyfit.app`, API `https://oxyfit.app/api`).
 
 ### Initial Setup & Schema Migration
 1. For MySQL production environments, set `DB_DRIVER=mysql` and credentials in your environment or `config/database.php`.
 2. Run `/setup` (`/setup.php`) in the browser (or allow `includes/migrations.php` to execute automatically on first bootstrap).
 3. Migrations are **non-destructive**:
    - Tables and indexes from `schema.sql` / `includes/migrations.php` are created idempotently (`CREATE TABLE IF NOT EXISTS` and safe column checks).
-   - This release adds nullable OIDC account-binding columns to `users`: `oauthIssuer VARCHAR(255) NULL` and `oauthSubject VARCHAR(255) NULL`. Existing rows remain valid and are not rewritten.
+   - This release adds nullable OIDC account-binding columns to `users`: `oauthIssuer VARCHAR(255) NULL` and `oauthSubject VARCHAR(255) NULL`, plus the new private `public_bug_reports` table for public website bug submissions (separate from internal tenant `bug_reports`). Existing rows remain valid and are not rewritten or dropped. No public pricing tables/data are created; tenant subscription, billing and payment tables are untouched.
    - If `db.json` exists and the database has not been seeded yet, legacy records are imported into SQL without deleting `db.json`.
    - Default `email_templates`, `application_forms`, `institutions`, and `branches` are created only if missing.
    - Nested write transactions use savepoints so partial failures roll back cleanly without breaking the outer transaction.
@@ -114,7 +118,7 @@ node --check app.js && node --check public/assets/site.js
 - Custom-role archive requires affected users to be reassigned first; role changes take effect on the next session refresh/bootstrap.
 - OIDC requires an HTTPS callback URL reachable by the browser and provider; local HTTP testing must use a provider configured for localhost.
 - SQLite is suitable for single-node/small deployments; use MySQL/MariaDB for concurrent multi-branch production traffic.
-- Product website (`/public`) and docs redirects/emails use the configured public URLs; update `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_LOGIN_URL`, `OXYFIT_PUBLIC_EMAIL`, `OXYFIT_PUBLIC_PHONE`, `OXYFIT_DOCS_URL` and the docs base/canonical overrides when white-labeling or deploying `public/docs/` under a prefix such as `/oxyfit`.
+- Product website (`/public`), documentation (`public/docs`) and SaaS redirects/emails use the central configuration in `public/_domains.php`. Deploy `oxyfit-public-<version>.zip` to `www.oxyfit.org`, `oxyfit-docs-<version>.zip` to `docs.oxyfit.org`, and `oxyfit-core-<version>.zip` to `oxyfit.app`/tenant hosts. Legacy `www.oxyfit.app`/`docs.oxyfit.app`/HTTP/apex redirects are enforced by the bundled `.htaccess` and host policy; if you override domains through `OXYFIT_PUBLIC_SITE_URL`, `OXYFIT_DOCS_URL`, `OXYFIT_SAAS_URL`, `OXYFIT_LOGIN_URL`, `OXYFIT_API_URL`, `OXYFIT_DEMO_URL`, `OXYFIT_MOBILE_CONFIG_URL`, `OXYFIT_PUBLIC_EMAIL` or `OXYFIT_PUBLIC_PHONE`, update DNS/TLS and server redirects to match. Mobile apps must use the central API/mobile-config URL and resolve tenants by host, never a hardcoded tenant or the public website.
 - Public `.htaccess` rewrite rules are validated against the local PHP router and reviewed for Apache/LiteSpeed; live production rewrite behavior should be confirmed on the target host after upload (hidden `.htaccess` files must be included).
 
 ## 9. Upgrade, Rollback & Recovery
@@ -126,8 +130,8 @@ node --check app.js && node --check public/assets/site.js
 
 ### Rollback
 1. Put the site in maintenance mode or stop cron workers.
-2. Restore the previous application release files (keep the current `config/` and `uploads/` unless restoring a full snapshot).
-3. The schema changes in this release are additive nullable columns, so the previous release can read the same database; if a full snapshot is preferred, restore the pre-upgrade database dump/SQLite copy.
+2. Restore the previous application release files (keep the current `config/` and `uploads/` unless restoring a full snapshot). Keep the pre-domain-migration backup archive/database snapshot and public/docs release archives available.
+3. The schema changes in this release are additive (nullable OIDC columns and the new `public_bug_reports` table), with no destructive rewrite of member, staff, payment, CRM, admission, attendance, exam, audit, tenant, branch or historical data. The previous release can read the same database; if a full snapshot is preferred, restore the pre-upgrade database dump/SQLite copy. Root-managed legacy branding defaults are normalised at render time and do not require changing stored tenant values, so rollback is safe without a data migration reversal.
 4. Clear any PHP OPcache/session cache on the host, reload the app, and re-run the test suites against a temporary database to confirm integrity.
 
 ### Data recovery

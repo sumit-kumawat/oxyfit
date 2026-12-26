@@ -1,18 +1,14 @@
-/* OxyFit product website — navigation, pricing switcher, feature explorer and contact form. */
+/* OxyFit public website — navigation, feature explorer, contact/demo form and public bug reporting. */
 (function () {
   'use strict';
 
   var apiMeta = document.querySelector('meta[name="oxy-api"]');
   var API = (apiMeta && apiMeta.content) || '../api';
   var contactEmailMeta = document.querySelector('meta[name="oxy-contact-email"]');
-  var CONTACT_EMAIL = (contactEmailMeta && contactEmailMeta.content) || 'oxyfit@oxyfit.app';
+  var CONTACT_EMAIL = (contactEmailMeta && contactEmailMeta.content) || 'oxyfit@oxyfit.org';
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
   var fineHover = window.matchMedia('(hover: hover) and (pointer: fine)');
-
-  function money(n) {
-    return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
-  }
 
   /* ---------- Header + mega menu ---------- */
   function initHeader() {
@@ -126,63 +122,6 @@
     }, 2600);
   }
 
-  /* ---------- Pricing switcher ---------- */
-  function initPricing() {
-    var root = $('[data-pricing]');
-    if (!root) return;
-    var data;
-    try { data = JSON.parse(($('#pricing-data') || {}).textContent || '{}'); } catch (_) { data = {}; }
-    var plans = data.plans || [];
-    if (!plans.length) return;
-    var base = Number(data.baseMonthly) || 0;
-    var buttons = $$('[data-cycle]', root);
-    var params = new URLSearchParams(location.search);
-
-    function render(id, push) {
-      var p = plans.filter(function (x) { return x.id === id; })[0] || plans[0];
-      var months = Math.max(1, Number(p.months) || 1);
-      var perMonth = Number(p.price) / months;
-      var saving = Math.max(0, base * months - Number(p.price));
-      buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-cycle') === p.id ? 'true' : 'false'); });
-      var set = function (sel, text) { var n = $(sel, root); if (n) n.textContent = text; };
-      set('[data-plan-name]', p.name + ' plan');
-      set('[data-plan-price]', money(p.price));
-      set('[data-plan-period]', months === 1 ? '/ month' : '/ ' + months + ' months');
-      set('[data-plan-summary]', p.summary || '');
-      var meta = $('[data-plan-meta]', root);
-      if (meta) {
-        meta.replaceChildren(months === 1 ? 'Billed monthly. ' : 'Works out to ' + money(perMonth) + ' / month. ');
-        if (saving > 0) {
-          var s = document.createElement('span');
-          s.className = 'save';
-          s.textContent = 'You save ' + money(saving) + '.';
-          meta.append(s);
-        }
-      }
-      var badge = $('[data-plan-badge]', root);
-      if (badge) { badge.textContent = p.badge || ''; badge.hidden = !p.badge; }
-      var cta = $('[data-plan-cta]', root);
-      if (cta) cta.href = 'demo?plan=' + encodeURIComponent(p.id);
-      $$('[data-plan-row]').forEach(function (r) { r.classList.toggle('is-current', r.getAttribute('data-plan-row') === p.id); });
-      if (push && history.replaceState) {
-        var u = new URL(location.href);
-        u.searchParams.set('cycle', p.id);
-        history.replaceState(null, '', u);
-      }
-    }
-    buttons.forEach(function (b) { b.addEventListener('click', function () { render(b.getAttribute('data-cycle'), true); }); });
-    $$('[data-plan-row]').forEach(function (r) {
-      var choose = function () { render(r.getAttribute('data-plan-row'), true); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-      r.addEventListener('click', choose);
-      r.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(); }
-      });
-    });
-    var start = params.get('cycle');
-    var popular = plans.filter(function (x) { return x.popular; })[0];
-    render(start && plans.some(function (x) { return x.id === start; }) ? start : (popular ? popular.id : plans[0].id), false);
-  }
-
   /* ---------- Feature explorer (accordion + search) ---------- */
   function initFeatureExplorer() {
     var root = $('[data-feature-explorer]');
@@ -276,7 +215,6 @@
       if (sel && value && Array.prototype.some.call(sel.options, function (o) { return o.value === value; })) sel.value = value;
     }
     preselect('type', params.get('type'));
-    preselect('plan', params.get('plan'));
     var btype = form.elements.businessType;
     if (btype && params.get('business')) {
       Array.prototype.forEach.call(btype.options, function (o) { if (o.getAttribute('data-id') === params.get('business')) btype.value = o.value; });
@@ -333,30 +271,46 @@
     }
 
     function value(n) { return ((fieldOf(n) || {}).value || '').trim(); }
+    function syncDemoHints() {
+      var isDemo = value('type') === 'demo';
+      $$('[data-demo-only]', form).forEach(function (el) {
+        el.style.display = isDemo ? '' : 'none';
+      });
+    }
     function validate() {
       var ok = true;
-      ['name', 'email', 'phone', 'message', 'captchaAnswer'].forEach(function (n) { setError(n, ''); });
-      if (value('name').length < 2) { setError('name', 'Please enter your full name.'); ok = false; }
+      var isDemo = value('type') === 'demo';
+      ['name', 'email', 'phone', 'business', 'businessType', 'approximateUsers', 'preferredDate', 'preferredTime', 'message', 'captchaAnswer'].forEach(function (n) { setError(n, ''); });
+      if (value('name').length < 2) { setError('name', 'Please enter the contact person name.'); ok = false; }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value('email'))) { setError('email', 'Please enter a valid email address.'); ok = false; }
       var digits = value('phone').replace(/\D/g, '');
+      if (isDemo && digits.length < 10) { setError('phone', 'Please enter a phone number with 10 to 15 digits.'); ok = false; }
       if (value('phone') && (digits.length < 10 || digits.length > 15)) { setError('phone', 'Enter 10 to 15 digits, or leave it blank.'); ok = false; }
+      if (isDemo && value('business').length < 2) { setError('business', 'Please enter your business name.'); ok = false; }
+      if (isDemo && !value('businessType')) { setError('businessType', 'Please select your business category.'); ok = false; }
+      if (isDemo && !value('approximateUsers')) { setError('approximateUsers', 'Please select approximate users.'); ok = false; }
+      if (isDemo && !value('preferredDate')) { setError('preferredDate', 'Please choose a preferred demo date.'); ok = false; }
+      if (isDemo && !value('preferredTime')) { setError('preferredTime', 'Please choose a preferred demo time.'); ok = false; }
       if (value('message').length < 10) { setError('message', 'Please add a few more details (at least 10 characters).'); ok = false; }
       if (!/^\d+$/.test(value('captchaAnswer'))) { setError('captchaAnswer', 'Please answer the security check with a number.'); ok = false; }
       return ok;
     }
 
     if (refresh) refresh.addEventListener('click', function () { setError('captchaAnswer', ''); loadCaptcha(); });
-    ['name', 'email', 'phone', 'message', 'captchaAnswer'].forEach(function (n) {
+    ['name', 'email', 'phone', 'business', 'businessType', 'approximateUsers', 'preferredDate', 'preferredTime', 'message', 'captchaAnswer'].forEach(function (n) {
       var el = fieldOf(n);
       if (el) el.addEventListener('input', function () { setError(n, ''); });
+      if (el) el.addEventListener('change', function () { setError(n, ''); });
     });
+    if (fieldOf('type')) fieldOf('type').addEventListener('change', syncDemoHints);
+    syncDemoHints();
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (state.sending) return;
       if (status) status.hidden = true;
       if (!validate()) {
-        var bad = $('.has-error .input, .has-error .textarea', form);
+        var bad = $('.has-error .input, .has-error .textarea, .has-error .select', form);
         if (bad) bad.focus();
         return;
       }
@@ -365,11 +319,20 @@
       var payload = {
         type: value('type') || 'general',
         name: value('name'),
+        contactPerson: value('name'),
         email: value('email'),
         phone: value('phone'),
-        subject: value('subject') || (business ? 'Enquiry from ' + business : ''),
-        plan: value('plan'),
-        message: [business ? 'Business: ' + business : '', value('businessType') ? 'Business type: ' + value('businessType') : '', value('message')].filter(Boolean).join('\n'),
+        business: business,
+        businessName: business,
+        businessType: value('businessType'),
+        businessCategory: value('businessType'),
+        approximateUsers: value('approximateUsers'),
+        preferredDate: value('preferredDate'),
+        preferredTime: value('preferredTime'),
+        preferredDetails: value('preferredDetails'),
+        preferredDemoDetails: value('preferredDetails'),
+        subject: business ? 'Enquiry from ' + business : '',
+        message: value('message'),
         website: value('website'),
         captchaToken: state.token,
         captchaAnswer: value('captchaAnswer')
@@ -387,6 +350,7 @@
         .then(function (res) {
           if (res.ok && res.d.success) {
             form.reset();
+            syncDemoHints();
             showStatus('ok', res.d.message || 'Thank you. We will be in touch shortly.');
           } else {
             var msg = res.d.error || 'We could not send your message. Please try again.';
@@ -408,13 +372,142 @@
     loadCaptcha();
   }
 
+  /* ---------- Public bug report form ---------- */
+  function initBugForm() {
+    var form = $('[data-bug-form]');
+    if (!form) return;
+    var status = $('[data-form-status]', form);
+    var qEl = $('[data-captcha-question]', form);
+    var refresh = $('[data-captcha-refresh]', form);
+    var submit = $('[data-submit]', form);
+    var state = { token: '', sending: false };
+
+    function fieldOf(name) { return form.elements[name]; }
+    function value(n) { return ((fieldOf(n) || {}).value || '').trim(); }
+    function setError(name, msg) {
+      var el = fieldOf(name);
+      if (!el) return;
+      var wrap = el.closest('.field');
+      var err = wrap ? $('.field-error', wrap) : null;
+      if (wrap) wrap.classList.toggle('has-error', !!msg);
+      if (err) err.textContent = msg || '';
+      el.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    }
+    function showStatus(kind, msg) {
+      if (!status) return;
+      status.className = 'form-status ' + (kind === 'ok' ? 'ok' : 'err');
+      var ic = document.createElement('span');
+      ic.className = 'material-symbols-outlined';
+      ic.textContent = kind === 'ok' ? 'check_circle' : 'error';
+      var tx = document.createElement('span');
+      tx.textContent = msg;
+      status.replaceChildren(ic, tx);
+      status.hidden = false;
+      status.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function setQuestion(text) {
+      if (!qEl) return;
+      var ic = document.createElement('span');
+      ic.className = 'material-symbols-outlined';
+      ic.textContent = 'shield';
+      qEl.replaceChildren(ic, text);
+    }
+    function loadCaptcha() {
+      state.token = '';
+      setQuestion('Loading…');
+      if (fieldOf('captchaAnswer')) fieldOf('captchaAnswer').value = '';
+      if (refresh) refresh.disabled = true;
+      return fetch(API + '/public/captcha', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
+        .then(function (d) {
+          state.token = d.captchaToken || d.token || '';
+          if (!state.token) throw new Error('no token');
+          var q = d.question || ('What is ' + d.num1 + ' + ' + d.num2 + '?');
+          setQuestion(q.replace(/^What is\s*/i, '').replace(/\?$/, '') + ' = ?');
+        })
+        .catch(function () {
+          setQuestion('Unavailable');
+          setError('captchaAnswer', 'The security check could not load. Select "New check" to try again.');
+        })
+        .finally(function () { if (refresh) refresh.disabled = false; });
+    }
+    function validate() {
+      var ok = true;
+      ['subject', 'description', 'pageUrl', 'captchaAnswer'].forEach(function (n) { setError(n, ''); });
+      if (value('subject').length < 4) { setError('subject', 'Please enter a short subject.'); ok = false; }
+      if (value('description').length < 15) { setError('description', 'Please describe the issue in at least 15 characters.'); ok = false; }
+      var email = value('email');
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { setError('email', 'Please enter a valid email address or leave it blank.'); ok = false; }
+      if (!/^\d+$/.test(value('captchaAnswer'))) { setError('captchaAnswer', 'Please answer the security check with a number.'); ok = false; }
+      return ok;
+    }
+    if (refresh) refresh.addEventListener('click', function () { setError('captchaAnswer', ''); loadCaptcha(); });
+    ['subject', 'description', 'email', 'pageUrl', 'captchaAnswer'].forEach(function (n) {
+      var el = fieldOf(n);
+      if (el) el.addEventListener('input', function () { setError(n, ''); });
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (state.sending) return;
+      if (status) status.hidden = true;
+      if (!validate()) {
+        var bad = $('.has-error .input, .has-error .textarea, .has-error .select', form);
+        if (bad) bad.focus();
+        return;
+      }
+      if (!state.token) { loadCaptcha(); setError('captchaAnswer', 'Please answer the new security check.'); return; }
+      state.sending = true;
+      var label = submit ? submit.textContent : '';
+      if (submit) { submit.disabled = true; submit.textContent = 'Sending…'; }
+      fetch(API + '/public/bug-report', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          subject: value('subject'),
+          description: value('description'),
+          bugType: value('bugType') || 'Other',
+          pageUrl: value('pageUrl'),
+          name: value('name'),
+          email: value('email'),
+          environment: value('environment'),
+          website: value('website'),
+          captchaToken: state.token,
+          captchaAnswer: value('captchaAnswer')
+        })
+      })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          if (res.ok && res.d.success) {
+            var ref = res.d.reference ? ' Your reference is ' + res.d.reference + '.' : '';
+            form.reset();
+            showStatus('ok', (res.d.message || 'Thank you. Your report has been submitted.') + ref);
+          } else {
+            var msg = res.d.error || 'We could not submit your report. Please try again.';
+            if (/security|captcha|verification/i.test(msg)) setError('captchaAnswer', 'That answer was not right. Please try the new check.');
+            else showStatus('err', msg);
+          }
+          loadCaptcha();
+        })
+        .catch(function () {
+          showStatus('err', 'Network error. Please check your connection, or email ' + CONTACT_EMAIL + '.');
+          loadCaptcha();
+        })
+        .finally(function () {
+          state.sending = false;
+          if (submit) { submit.disabled = false; submit.textContent = label; }
+        });
+    });
+    loadCaptcha();
+  }
+
   function boot() {
     initHeader();
     initReveal();
     initRotator();
-    initPricing();
     initFeatureExplorer();
     initContactForm();
+    initBugForm();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();

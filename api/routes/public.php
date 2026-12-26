@@ -115,6 +115,28 @@ function handlePublicRoutes($path, $method) {
         ]);
     }
 
+    // 2c. Central Mobile App Configuration (API / tenant infrastructure only — never the public website).
+    if ($path === '/public/mobile-config' && $method === 'GET') {
+        header('Cache-Control: public, max-age=300');
+        $domain = oxyfitDomainConfig();
+        jsonResponse([
+            'success' => true,
+            'config' => [
+                'apiBaseUrl' => $domain['apiUrl'],
+                'saasBaseUrl' => $domain['saasUrl'],
+                'tenantPattern' => $domain['tenantPattern'],
+                'demoUrl' => $domain['demoUrl'],
+                'loginUrl' => $domain['loginUrl'],
+                'publicSiteUrl' => $domain['publicUrl'],
+                'docsUrl' => $domain['docsUrl'],
+                'contactEmail' => $domain['contactEmail'],
+                'contactPhone' => $domain['contactPhone'],
+                'appVersion' => APP_VERSION,
+            ],
+            'message' => 'Use the SaaS API base URL and tenant routing for all app requests. Never hardcode a single tenant.'
+        ]);
+    }
+
     // Resolve optional public tenant parameter (institution id or code) to a scoped institution id.
     $resolvePublicInstId = static function ($params, ?PDO $conn): ?string {
         $raw = trim((string)($params['institution'] ?? ($params['tenant'] ?? ($params['institutionSlug'] ?? ($params['institutionId'] ?? '')))));
@@ -1016,6 +1038,110 @@ function handlePublicRoutes($path, $method) {
         jsonResponse($generic);
     }
 
+    // Public website Bug Tracker submission (stored privately; never exposes internal reports)
+    if ($path === '/public/bug-report' && $method === 'POST') {
+        if (!checkRateLimit('public_bug_report:' . getClientIp(), 6, 600)) {
+            jsonError('Too many reports submitted. Please wait a few minutes and try again.', 429);
+        }
+        $body = getJsonBody();
+
+        // Honeypot: silently accept obvious bot submissions without storing them.
+        if (trim((string)($body['website'] ?? '')) !== '') {
+            jsonResponse(['success' => true, 'reference' => '', 'message' => 'Thank you. Your report has been received.']);
+        }
+        if (!verifyCaptcha((string)($body['captchaToken'] ?? ''), $body['captchaAnswer'] ?? '')) {
+            jsonError('Security verification failed. Please solve the arithmetic question and try again.', 400);
+        }
+        if (!$db) jsonError('Database unavailable.', 503);
+
+        $cleanText = static function ($value, int $max): string {
+            $value = trim((string)($value ?? ''));
+            $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value) ?? '';
+            return function_exists('mb_substr') ? mb_substr($value, 0, $max) : substr($value, 0, $max);
+        };
+        $subject = oxyfitSafeText($body['subject'] ?? '', 200);
+        $descriptionRaw = $cleanText($body['description'] ?? '', 6000);
+        $reporterName = oxyfitSafeText($body['name'] ?? ($body['reporterName'] ?? ''), 150);
+        $emailRaw = trim((string)($body['email'] ?? ''));
+        $bugType = oxyfitSafeText($body['bugType'] ?? ($body['category'] ?? 'Other'), 60);
+        if ($bugType === '') $bugType = 'Other';
+        $pageUrl = $cleanText($body['pageUrl'] ?? '', 1000);
+        $environment = oxyfitSafeText($body['environment'] ?? '', 200);
+
+        if (strlen($subject) < 4) jsonError('Please enter a short subject (at least 4 characters).', 400);
+        if (strlen($descriptionRaw) < 15) jsonError('Please describe the issue in at least 15 characters.', 400);
+
+        $reporterEmail = '';
+        if ($emailRaw !== '') {
+            $emailCheck = validateEmailValue($emailRaw, false);
+            if (!$emailCheck['valid']) jsonError($emailCheck['error'] ?: 'Please enter a valid email address.', 400);
+            $reporterEmail = $emailCheck['email'];
+        }
+        if ($pageUrl !== '' && strlen($pageUrl) > 1000) $pageUrl = substr($pageUrl, 0, 1000);
+
+        $id = 'pbug_' . bin2hex(random_bytes(8));
+        $referenceId = 'PBG-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $now = date('c');
+        try {
+            $db->prepare("INSERT INTO public_bug_reports (id, referenceId, reporterName, reporterEmail, subject, description, bugType, pageUrl, environment, userAgent, ipAddress, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)")
+               ->execute([
+                   $id,
+                   $referenceId,
+                   $reporterName !== '' ? $reporterName : null,
+                   $reporterEmail !== '' ? $reporterEmail : null,
+                   $subject,
+                   $descriptionRaw,
+                   $bugType,
+                   $pageUrl !== '' ? $pageUrl : null,
+                   $environment !== '' ? $environment : null,
+                   substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 1000),
+                   getClientIp(),
+                   $now,
+                   $now
+               ]);
+        } catch (Throwable $e) {
+            error_log('[Public Bug Report] ' . $e->getMessage());
+            jsonError('We could not submit your report right now. Please try again shortly.', 500);
+        }
+
+        try {
+            $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : oxyfitDomainConfig()['contactEmail'];
+            $instId = oxyfitDefaultInstitutionId();
+            $branchId = oxyfitResolveDefaultBranchId($db, $instId);
+            $esc = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+            $contentHtml = "<p>A new public bug report was submitted through the OxyFit website.</p>"
+                . "<table style=\"width:100%;border-collapse:collapse;font-size:14px;\">"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Reference</td><td style=\"padding:6px 8px;font-weight:700;\">" . $esc($referenceId) . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Area</td><td style=\"padding:6px 8px;\">" . $esc($bugType) . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Name</td><td style=\"padding:6px 8px;\">" . $esc($reporterName !== '' ? $reporterName : 'Not provided') . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Email</td><td style=\"padding:6px 8px;\">" . $esc($reporterEmail !== '' ? $reporterEmail : 'Not provided') . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Page</td><td style=\"padding:6px 8px;\">" . $esc($pageUrl !== '' ? $pageUrl : '—') . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Environment</td><td style=\"padding:6px 8px;\">" . $esc($environment !== '' ? $environment : '—') . "</td></tr>"
+                . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Subject</td><td style=\"padding:6px 8px;\">" . $esc($subject) . "</td></tr>"
+                . "</table><div style=\"margin-top:14px;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;\">" . nl2br($esc($descriptionRaw)) . "</div>";
+            dispatchAutomatedEmail([
+                'institutionId' => $instId,
+                'branchId' => $branchId,
+                'category' => 'public_bug_report',
+                'targetEmail' => $notifyEmail,
+                'targetName' => 'OxyFit Team',
+                'subject' => "New public bug report {$referenceId}: {$subject}",
+                'subtitle' => 'Public Bug Tracker',
+                'contentHtml' => $contentHtml,
+                'triggeredBy' => 'public_website',
+                'meta' => ['referenceId' => $referenceId, 'id' => $id]
+            ]);
+        } catch (Throwable $me) {
+            error_log('[Public Bug Report Email] ' . $me->getMessage());
+        }
+
+        jsonResponse([
+            'success' => true,
+            'reference' => $referenceId,
+            'message' => 'Thank you. Your report has been submitted to the OxyFit team.'
+        ]);
+    }
+
     // Public website contact / business enquiry / demo request form
     if (($path === '/public/contact' || $path === '/public/enquiry') && $method === 'POST') {
         if (!checkRateLimit('public_contact:' . getClientIp(), 8, 300)) {
@@ -1032,11 +1158,18 @@ function handlePublicRoutes($path, $method) {
             jsonError('Security verification failed. Please solve the arithmetic question and try again.', 400);
         }
 
-        $name = oxyfitSafeText($body['name'] ?? '', 120);
+        $name = oxyfitSafeText($body['name'] ?? ($body['contactPerson'] ?? ''), 120);
         $emailCheck = validateEmailValue($body['email'] ?? '', true);
         $email = $emailCheck['valid'] ? $emailCheck['email'] : '';
         $phoneRaw = trim((string)($body['phone'] ?? ''));
         $phoneDigits = preg_replace('/\D/', '', $phoneRaw);
+        $businessName = oxyfitSafeText($body['business'] ?? ($body['businessName'] ?? ''), 160);
+        $businessType = oxyfitSafeText($body['businessType'] ?? ($body['businessCategory'] ?? ''), 100);
+        $approximateUsersRaw = trim((string)($body['approximateUsers'] ?? ''));
+        $approximateUsers = preg_replace('/\s+/', '', $approximateUsersRaw) ?? '';
+        $preferredDate = oxyfitSafeText($body['preferredDate'] ?? '', 20);
+        $preferredTime = oxyfitSafeText($body['preferredTime'] ?? '', 80);
+        $preferredDetails = oxyfitSafeText($body['preferredDetails'] ?? ($body['preferredDemoDetails'] ?? ''), 500);
         $subject = oxyfitSafeText($body['subject'] ?? '', 160);
         $message = trim((string)($body['message'] ?? ''));
         if (function_exists('mb_substr')) { $message = mb_substr($message, 0, 4000); } else { $message = substr($message, 0, 4000); }
@@ -1052,16 +1185,35 @@ function handlePublicRoutes($path, $method) {
         ];
         if (!isset($typeMap[$typeKey])) $typeKey = 'general';
         $typeLabel = $typeMap[$typeKey];
+        $isDemo = $typeKey === 'demo';
         $plan = oxyfitSafeText($body['plan'] ?? '', 40);
         $cycle = oxyfitSafeText($body['billingCycle'] ?? ($body['cycle'] ?? ''), 40);
 
-        if (strlen($name) < 2) jsonError('Please enter your full name.');
+        if (strlen($name) < 2) jsonError('Please enter the contact person name.');
         if (!$email) jsonError($emailCheck['error'] ?: 'Please enter a valid email address.');
         if ($phoneRaw !== '' && (strlen($phoneDigits) < 10 || strlen($phoneDigits) > 15)) {
             jsonError('Please enter a valid phone number (10 to 15 digits) or leave it blank.');
         }
+        if ($isDemo) {
+            if (strlen($businessName) < 2) jsonError('Please enter your business name.');
+            if ($phoneDigits === '') jsonError('Please enter a phone number for the demo booking.');
+            if (strlen($businessType) < 2) jsonError('Please select your business category.');
+            if ($approximateUsers === '') jsonError('Please select approximate users.');
+            if (!preg_match('/^[0-9]{1,4}(?:[-–—][0-9]{1,4})?\+?$/u', $approximateUsers)) {
+                jsonError('Please select a valid approximate users range.');
+            }
+            if ($preferredDate === '') jsonError('Please choose a preferred demo date.');
+            $pd = DateTime::createFromFormat('Y-m-d', $preferredDate);
+            if (!$pd || $pd->format('Y-m-d') !== $preferredDate) {
+                jsonError('Please choose a valid preferred demo date.');
+            }
+            if ($pd->format('Y-m-d') < date('Y-m-d')) {
+                jsonError('Preferred demo date cannot be in the past.');
+            }
+            if ($preferredTime === '') jsonError('Please choose a preferred demo time.');
+        }
         if (strlen($subject) < 3) {
-            $subject = $typeLabel . ' from ' . $name;
+            $subject = $isDemo && $businessName !== '' ? $typeLabel . ' — ' . $businessName : $typeLabel . ' from ' . $name;
         }
         if (strlen($message) < 10) jsonError('Please provide a few more details in your message (at least 10 characters).');
         if (!$db) jsonError('Database unavailable.', 503);
@@ -1072,16 +1224,43 @@ function handlePublicRoutes($path, $method) {
         $safePhone = $phoneDigits !== '' ? ('+' . $phoneDigits) : '';
         $descriptionLines = [
             'Website Enquiry Type: ' . $typeLabel,
-            'Name: ' . $name,
+            'Contact Person: ' . $name,
             'Email: ' . $email,
             'Phone: ' . ($safePhone !== '' ? $safePhone : 'Not provided'),
         ];
+        if ($businessName !== '') $descriptionLines[] = 'Business Name: ' . $businessName;
+        if ($businessType !== '') $descriptionLines[] = 'Business Category: ' . $businessType;
+        if ($approximateUsers !== '') $descriptionLines[] = 'Approximate Users: ' . $approximateUsers;
+        if ($preferredDate !== '') $descriptionLines[] = 'Preferred Demo Date: ' . $preferredDate;
+        if ($preferredTime !== '') $descriptionLines[] = 'Preferred Demo Time: ' . $preferredTime;
+        if ($preferredDetails !== '') $descriptionLines[] = 'Preferred Demo Details: ' . $preferredDetails;
         if ($plan !== '')  $descriptionLines[] = 'Plan: ' . $plan;
         if ($cycle !== '') $descriptionLines[] = 'Billing Cycle: ' . $cycle;
         $descriptionLines[] = '';
         $descriptionLines[] = 'Message:';
         $descriptionLines[] = $message;
         $description = implode("\n", $descriptionLines);
+
+        $interestParts = [$typeLabel];
+        if ($businessType !== '') $interestParts[] = $businessType;
+        if ($businessName !== '') $interestParts[] = $businessName;
+        if ($approximateUsers !== '') $interestParts[] = $approximateUsers . ' users';
+        if ($plan !== '') $interestParts[] = $plan;
+        $interest = implode(' / ', $interestParts);
+        if ($subject !== '') $interest .= ' — ' . $subject;
+
+        $customMeta = array_filter([
+            'contactPerson' => $name,
+            'businessName' => $businessName,
+            'businessCategory' => $businessType,
+            'approximateUsers' => $approximateUsers,
+            'preferredDate' => $preferredDate,
+            'preferredTime' => $preferredTime,
+            'preferredDetails' => $preferredDetails,
+            'plan' => $plan,
+            'billingCycle' => $cycle,
+            'subject' => $subject,
+        ], static fn($v) => $v !== '' && $v !== null);
 
         try {
             $crmLeadTypes = ['subscription', 'sales', 'demo', 'general'];
@@ -1096,64 +1275,63 @@ function handlePublicRoutes($path, $method) {
                     'email' => $email,
                     'phone' => $safePhone,
                     'source' => 'website',
-                    'interest' => trim($typeLabel . ($plan !== '' ? (' / ' . $plan) : '') . ($subject !== '' ? (' — ' . $subject) : '')),
+                    'interest' => $interest,
                     'status' => 'new',
-                    'notes' => $message,
+                    'notes' => $description,
                     'confirmDuplicate' => true,
-                    'custom' => ['plan' => $plan, 'billingCycle' => $cycle, 'subject' => $subject]
+                    'custom' => $customMeta
                 ], ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website']);
                 $ticketId = $enq['enquiryId'] ?? ($enq['id'] ?? '');
-                logAudit('enquiries', 'public_enquiry_submitted', 'enquiry', $enq['id'] ?? $ticketId, "Website CRM enquiry {$ticketId}: {$subject}", ['type' => $typeLabel, 'plan' => $plan, 'cycle' => $cycle], null, $instId, $branchId);
+                logAudit('enquiries', 'public_enquiry_submitted', 'enquiry', $enq['id'] ?? $ticketId, "Website CRM enquiry {$ticketId}: {$subject}", ['type' => $typeLabel, 'businessCategory' => $businessType, 'approximateUsers' => $approximateUsers], null, $instId, $branchId);
             } else {
-            $ticketId = generateSupportTicketId($db, $branchId, $instId);
-            $id = generateUuid('tkt');
-            $now = date('c');
-            $db->prepare("INSERT INTO support_tickets (id, ticketId, institutionId, branchId, userId, studentId, requesterName, requesterRole, category, subject, description, priority, status, assignedRole, escalationLevel, screenshot, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'branch_manager', 0, ?, ?, ?)")
-               ->execute([
-                   $id,
-                   $ticketId,
-                   $instId,
-                   $branchId,
-                   null,
-                   null,
-                   $name,
-                   'website',
-                   $typeLabel,
-                   $subject,
-                   $description,
-                   'normal',
-                   '',
-                   $now,
-                   $now
-               ]);
+                $ticketId = generateSupportTicketId($db, $branchId, $instId);
+                $id = generateUuid('tkt');
+                $now = date('c');
+                $db->prepare("INSERT INTO support_tickets (id, ticketId, institutionId, branchId, userId, studentId, requesterName, requesterRole, category, subject, description, priority, status, assignedRole, escalationLevel, screenshot, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 'branch_manager', 0, ?, ?, ?)")
+                   ->execute([
+                       $id,
+                       $ticketId,
+                       $instId,
+                       $branchId,
+                       null,
+                       null,
+                       $name,
+                       'website',
+                       $typeLabel,
+                       $subject,
+                       $description,
+                       'normal',
+                       '',
+                       $now,
+                       $now
+                   ]);
 
-            $webActor = ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website'];
-            supportTicketLogEvent($db, ['ticketId' => $ticketId, 'institutionId' => $instId, 'branchId' => $branchId], 'created', 0, 0, $webActor, "Website enquiry submitted by {$name} ({$typeLabel}); routed to Branch Manager.");
-            logAudit('support', 'public_contact_submitted', 'support_ticket', $ticketId, "Website enquiry {$ticketId}: {$subject}", ['type' => $typeLabel, 'plan' => $plan, 'cycle' => $cycle], null, $instId, $branchId);
+                $webActor = ['id' => '', 'name' => $name, 'username' => 'website', 'role' => 'website'];
+                supportTicketLogEvent($db, ['ticketId' => $ticketId, 'institutionId' => $instId, 'branchId' => $branchId], 'created', 0, 0, $webActor, "Website enquiry submitted by {$name} ({$typeLabel}); routed to Branch Manager.");
+                logAudit('support', 'public_contact_submitted', 'support_ticket', $ticketId, "Website enquiry {$ticketId}: {$subject}", ['type' => $typeLabel], null, $instId, $branchId);
             }
 
             // Notify the configured product contact inbox (best-effort, never blocks the response)
             try {
-                $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
-                $eName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
-                $eEmail = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
-                $ePhone = htmlspecialchars($safePhone !== '' ? $safePhone : 'Not provided', ENT_QUOTES, 'UTF-8');
-                $eType = htmlspecialchars($typeLabel, ENT_QUOTES, 'UTF-8');
-                $eSubject = htmlspecialchars($subject, ENT_QUOTES, 'UTF-8');
-                $ePlan = htmlspecialchars($plan !== '' ? $plan : '—', ENT_QUOTES, 'UTF-8');
-                $eCycle = htmlspecialchars($cycle !== '' ? $cycle : '—', ENT_QUOTES, 'UTF-8');
-                $eMessage = nl2br(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
+                $domain = oxyfitDomainConfig();
+                $notifyEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : $domain['contactEmail'];
+                $esc = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
                 $contentHtml = "<p>A new enquiry was submitted through the OxyFit website.</p>"
                     . "<table style=\"width:100%;border-collapse:collapse;font-size:14px;\">"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Reference</td><td style=\"padding:6px 8px;font-weight:700;\">" . htmlspecialchars($ticketId, ENT_QUOTES, 'UTF-8') . "</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Type</td><td style=\"padding:6px 8px;\">{$eType}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Name</td><td style=\"padding:6px 8px;\">{$eName}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Email</td><td style=\"padding:6px 8px;\">{$eEmail}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Phone</td><td style=\"padding:6px 8px;\">{$ePhone}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Plan</td><td style=\"padding:6px 8px;\">{$ePlan}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Billing Cycle</td><td style=\"padding:6px 8px;\">{$eCycle}</td></tr>"
-                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Subject</td><td style=\"padding:6px 8px;\">{$eSubject}</td></tr>"
-                    . "</table><div style=\"margin-top:14px;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;\">{$eMessage}</div>";
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Reference</td><td style=\"padding:6px 8px;font-weight:700;\">" . $esc($ticketId) . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Type</td><td style=\"padding:6px 8px;\">" . $esc($typeLabel) . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Contact Person</td><td style=\"padding:6px 8px;\">" . $esc($name) . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Business Name</td><td style=\"padding:6px 8px;\">" . $esc($businessName !== '' ? $businessName : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Business Category</td><td style=\"padding:6px 8px;\">" . $esc($businessType !== '' ? $businessType : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Approximate Users</td><td style=\"padding:6px 8px;\">" . $esc($approximateUsers !== '' ? $approximateUsers : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Preferred Demo</td><td style=\"padding:6px 8px;\">" . $esc(trim($preferredDate . ' ' . $preferredTime) !== '' ? trim($preferredDate . ' ' . $preferredTime) : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Demo Details</td><td style=\"padding:6px 8px;\">" . $esc($preferredDetails !== '' ? $preferredDetails : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Email</td><td style=\"padding:6px 8px;\">" . $esc($email) . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Phone</td><td style=\"padding:6px 8px;\">" . $esc($safePhone !== '' ? $safePhone : 'Not provided') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Plan</td><td style=\"padding:6px 8px;\">" . $esc($plan !== '' ? $plan : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Billing Cycle</td><td style=\"padding:6px 8px;\">" . $esc($cycle !== '' ? $cycle : '—') . "</td></tr>"
+                    . "<tr><td style=\"padding:6px 8px;color:#64748b;\">Subject</td><td style=\"padding:6px 8px;\">" . $esc($subject) . "</td></tr>"
+                    . "</table><div style=\"margin-top:14px;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;\">" . nl2br($esc($message)) . "</div>";
                 dispatchAutomatedEmail([
                     'institutionId' => $instId,
                     'branchId' => $branchId,
@@ -1161,7 +1339,7 @@ function handlePublicRoutes($path, $method) {
                     'targetEmail' => $notifyEmail,
                     'targetName' => 'OxyFit Team',
                     'subject' => "New website enquiry {$ticketId}: {$subject}",
-                    'subtitle' => 'Website Enquiry',
+                    'subtitle' => $isDemo ? 'Demo Request' : 'Website Enquiry',
                     'contentHtml' => $contentHtml,
                     'triggeredBy' => 'public_website',
                     'meta' => ['ticketId' => $ticketId, 'type' => $typeLabel]
@@ -1177,7 +1355,8 @@ function handlePublicRoutes($path, $method) {
             ]);
         } catch (Throwable $e) {
             error_log('[Public Contact] ' . $e->getMessage());
-            $supportEmailFallback = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
+            $domain = oxyfitDomainConfig();
+            $supportEmailFallback = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : $domain['contactEmail'];
             jsonError('We could not submit your enquiry right now. Please try again shortly or email ' . $supportEmailFallback . '.', 500);
         }
     }

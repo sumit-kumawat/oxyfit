@@ -15,6 +15,6 @@ Standard plan fees apply to new members. A custom fee overrides the plan price f
 
 The finance screens calculate pending dues from unpaid invoices. Use reminder actions to notify members about upcoming or overdue fees by email or WhatsApp.
 
-## Public pricing on the website
+## Membership fees are tenant-managed
 
-The public website pricing page reads from `public/data/pricing.json`. Update that file when your published plans change.
+Membership plans, registration fees and billing cycles belong to your own OxyFit workspace. The public OxyFit website does not publish a pricing table; subscription and billing details for your organisation stay inside your SaaS account and are never shared with other tenants.

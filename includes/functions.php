@@ -3,6 +3,9 @@
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/business_categories.php';
+foreach ([__DIR__ . '/../public/_domains.php', __DIR__ . '/../config/_domains.php'] as $oxyDomainFile) {
+    if (is_file($oxyDomainFile)) { require_once $oxyDomainFile; break; }
+}
 
 function jsonResponse($data, $statusCode = 200) {
     http_response_code($statusCode);
@@ -77,20 +80,15 @@ function getOrCreateCsrfToken($rotate = false) {
 function oxyfitIsProductWebsiteRequest(): bool {
     $origin = rtrim(trim((string)($_SERVER['HTTP_ORIGIN'] ?? '')), '/');
     if ($origin === '' || !empty($_COOKIE['oxyfit_session'])) return false;
-    $productUrl = defined('OXYFIT_PRODUCT_URL') ? rtrim((string)OXYFIT_PRODUCT_URL, '/') : 'https://www.oxyfit.app';
-    $allowed = [$productUrl];
-    $productHost = (string)(parse_url($productUrl, PHP_URL_HOST) ?: '');
-    if ($productHost !== '') {
-        $bareHost = preg_replace('/^www\./i', '', $productHost);
-        $allowed[] = 'https://www.' . $bareHost;
-    }
+    $domain = oxyfitDomainConfig();
+    $allowed = [$domain['publicUrl'], 'https://' . $domain['publicBareHost']];
     foreach (explode(',', (string)(getenv('OXYFIT_PRODUCT_SITE_ORIGINS') ?: '')) as $extra) {
         $extra = rtrim(trim($extra), '/');
         if ($extra !== '') $allowed[] = $extra;
     }
-    if (!in_array(strtolower($origin), array_map('strtolower', $allowed), true)) return false;
+    if (!in_array(strtolower($origin), array_map('strtolower', array_unique($allowed)), true)) return false;
     $path = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?: '');
-    return (bool)preg_match('#/api/public/(captcha|contact|enquiry)/?$#', $path);
+    return (bool)preg_match('#/api/public/(captcha|contact|enquiry|bug-report)/?$#', $path);
 }
 
 function oxyfitRequestOriginMatches($origin) {
@@ -1498,7 +1496,8 @@ function oxyfitLoadConfigMap(?PDO $db = null) {
  * current central OxyFit defaults. Tenant-specific custom values are left untouched.
  */
 function oxyfitNormalizeLegacyBrandingValues(array $values): array {
-    $productEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
+    $domain = oxyfitDomainConfig();
+    $productEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : $domain['contactEmail'];
     $productPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
     $isLegacyPhone = static function ($value): bool {
         $digits = preg_replace('/\D+/', '', (string)$value);
@@ -1515,7 +1514,7 @@ function oxyfitNormalizeLegacyBrandingValues(array $values): array {
         }
     }
     foreach (['contactEmail', 'email'] as $key) {
-        if (isset($values[$key]) && is_scalar($values[$key]) && strcasecmp(trim((string)$values[$key]), 'info@oxyfit.app') === 0) {
+        if (isset($values[$key]) && is_scalar($values[$key]) && in_array(strtolower(trim((string)$values[$key])), ['info@oxyfit.app', 'oxyfit@oxyfit.app'], true)) {
             $values[$key] = $productEmail;
         }
     }
@@ -1528,6 +1527,27 @@ function oxyfitNormalizeLegacyBrandingValues(array $values): array {
         $footer = (string)$values['receiptFooter'];
         $updated = preg_replace('/\+?91[\s\-]?70409[\s\-]?25257|\+?70409[\s\-]?25257/', $productPhone, $footer);
         if (is_string($updated)) $values['receiptFooter'] = $updated;
+    }
+    // Stored links that still point at legacy product domains are rewritten to the
+    // canonical public / docs origins (tenant custom links are left untouched).
+    $legacyHosts = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org'];
+    foreach (['footerLink', 'supportUrl', 'privacyUrl', 'termsUrl'] as $key) {
+        if (!isset($values[$key]) || !is_scalar($values[$key])) continue;
+        $raw = trim((string)$values[$key]);
+        if ($raw === '') continue;
+        $parts = @parse_url($raw);
+        if (!is_array($parts) || empty($parts['host'])) continue;
+        $host = strtolower((string)$parts['host']);
+        if (!in_array($host, $legacyHosts, true)) continue;
+        $path = (string)($parts['path'] ?? '');
+        if ($path === '') $path = '/';
+        $suffix = ($path === '/') ? '' : $path;
+        if ($path === '/docs' || strpos($path, '/docs/') === 0) {
+            $docsSuffix = substr($path, strlen('/docs'));
+            $values[$key] = rtrim($domain['docsUrl'], '/') . ($docsSuffix === '' ? '/' : $docsSuffix);
+        } else {
+            $values[$key] = rtrim($domain['publicUrl'], '/') . $suffix;
+        }
     }
     return $values;
 }
@@ -1713,8 +1733,8 @@ function oxyfitNormalizeRequestHost($host = null) {
 
 /** Configured platform domains (base + public + docs + app + env overrides). */
 function oxyfitPlatformDomainList(): array {
-    $base = defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app';
-    $domains = ['oxyfit.app', 'oxyfit.org', $base];
+    $c = oxyfitDomainConfig();
+    $domains = ['oxyfit.app', 'oxyfit.org', $c['saasDomain'], $c['publicBareHost'], $c['publicHost'], $c['docsHost']];
     $env = getenv('OXYFIT_PLATFORM_DOMAINS');
     if ($env !== false && trim((string)$env) !== '') {
         foreach (preg_split('/[\s,]+/', (string)$env) as $d) {
@@ -1727,43 +1747,54 @@ function oxyfitPlatformDomainList(): array {
 
 /**
  * Resolve the HTTP host into a strict routing context.
- * - Reserved public/docs/app hosts always map to the default platform tenant.
- * - Configured custom domains and tenant subdomains resolve to their institution.
+ * - Reserved public (www.oxyfit.org) and docs (docs.oxyfit.org) hosts map to the platform default.
+ * - Legacy public/docs hosts keep their routing kind but carry a canonical redirect target.
+ * - Tenant subdomains (including demo.oxyfit.app) resolve to their institution and never redirect.
  * - Unknown hosts NEVER cross over to a tenant; institutionId stays null.
  */
 function oxyfitResolveHostContext(?PDO $db = null, $host = null): array {
     $normalized = oxyfitNormalizeRequestHost($host);
-    $local = in_array($normalized, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
-    $ctx = ['host' => $normalized, 'kind' => 'unknown', 'institutionId' => null, 'canonicalHost' => $normalized, 'isLocal' => $local, 'valid' => $normalized !== ''];
+    $domain = oxyfitDomainConfig();
+    $local = in_array($normalized, $domain['localHosts'], true);
+    $ctx = ['host' => $normalized, 'kind' => 'unknown', 'institutionId' => null, 'canonicalHost' => $normalized, 'redirect' => '', 'isLocal' => $local, 'valid' => $normalized !== ''];
     if ($normalized === '') return $ctx;
     if ($local) return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
 
+    $class = oxyfitDomainClassifyHost($normalized);
+    $reserved = (string)($class['kind'] ?? 'unknown');
+    if (in_array($reserved, ['public', 'docs', 'app'], true)) {
+        return array_merge($ctx, [
+            'kind' => $reserved,
+            'institutionId' => 'inst_default',
+            'canonicalHost' => (string)($class['canonicalHost'] ?? $normalized),
+            'redirect' => (string)($class['redirect'] ?? ''),
+        ]);
+    }
+    if ($reserved === 'public_legacy' || $reserved === 'docs_legacy') {
+        $kind = $reserved === 'docs_legacy' ? 'docs_legacy' : 'public_legacy';
+        return array_merge($ctx, [
+            'kind' => $kind,
+            'institutionId' => 'inst_default',
+            'canonicalHost' => (string)($class['canonicalHost'] ?? $normalized),
+            'redirect' => (string)($class['redirect'] ?? ''),
+        ]);
+    }
+
+    // Explicit env allowlist hosts are treated as platform app hosts (never tenants).
     $envAllowed = getenv('OXYFIT_ALLOWED_HOSTS');
     if ($envAllowed !== false && trim((string)$envAllowed) !== '') {
         foreach (preg_split('/[\s,]+/', (string)$envAllowed) as $allow) {
             $allow = oxyfitNormalizeRequestHost(trim($allow));
-            if ($allow !== '' && ($allow === $normalized)) {
+            if ($allow !== '' && $allow === $normalized) {
                 return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
             }
         }
     }
 
-    $docsHosts = ['docs.oxyfit.app', 'docs.oxyfit.org', 'docs.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
-    $publicHosts = ['www.oxyfit.app', 'oxyfit.app', 'www.oxyfit.org', 'oxyfit.org', 'www.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app'), (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
-    $appHosts = ['app.oxyfit.app', 'app.oxyfit.org', 'app.' . (defined('OXYFIT_PLATFORM_BASE_DOMAIN') ? OXYFIT_PLATFORM_BASE_DOMAIN : 'oxyfit.app')];
-    if (in_array($normalized, array_unique($docsHosts), true)) {
-        return array_merge($ctx, ['kind' => 'docs', 'institutionId' => 'inst_default']);
-    }
-    if (in_array($normalized, array_unique($publicHosts), true)) {
-        return array_merge($ctx, ['kind' => 'public', 'institutionId' => 'inst_default']);
-    }
-    if (in_array($normalized, array_unique($appHosts), true)) {
-        return array_merge($ctx, ['kind' => 'app', 'institutionId' => 'inst_default']);
-    }
-
     $db = $db ?: (function_exists('getDB') ? getDB() : null);
     if ($db) {
         try {
+            // Custom tenant domains take priority over suffix heuristics.
             $stmt = $db->prepare("SELECT id FROM institutions WHERE LOWER(TRIM(COALESCE(domain, ''))) = ? AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1");
             $stmt->execute([$normalized]);
             $id = $stmt->fetchColumn();
@@ -1773,17 +1804,19 @@ function oxyfitResolveHostContext(?PDO $db = null, $host = null): array {
             $id = $stmt->fetchColumn();
             if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
 
-            // Tenant subdomain of a configured platform domain: <tenant>.<platform-domain>
-            foreach (oxyfitPlatformDomainList() as $platform) {
-                $suffix = '.' . $platform;
-                if (substr($normalized, -strlen($suffix)) !== $suffix) continue;
-                $label = substr($normalized, 0, -strlen($suffix));
-                if ($label === '' || strpos($label, '.') !== false) continue;
-                if (in_array($label, ['www', 'docs', 'app', 'api', 'admin', 'static', 'cdn', 'mail'], true)) continue;
-                $stmt2 = $db->prepare("SELECT id FROM institutions WHERE LOWER(COALESCE(status, 'active')) = 'active' AND (LOWER(TRIM(COALESCE(code, ''))) = ? OR LOWER(id) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ?) LIMIT 1");
-                $stmt2->execute([$label, $label, $normalized, $label . '.' . $platform]);
-                $id = $stmt2->fetchColumn();
-                if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
+            // Tenant subdomain / demo host of the SaaS base or configured platform domains.
+            if ($reserved === 'tenant_candidate') {
+                foreach (oxyfitPlatformDomainList() as $platform) {
+                    $suffix = '.' . $platform;
+                    if (substr($normalized, -strlen($suffix)) !== $suffix) continue;
+                    $label = substr($normalized, 0, -strlen($suffix));
+                    if ($label === '' || strpos($label, '.') !== false) continue;
+                    if (in_array($label, ['www', 'docs', 'app', 'api', 'admin', 'static', 'cdn', 'mail'], true)) continue;
+                    $stmt2 = $db->prepare("SELECT id FROM institutions WHERE LOWER(COALESCE(status, 'active')) = 'active' AND (LOWER(TRIM(COALESCE(code, ''))) = ? OR LOWER(id) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ? OR LOWER(TRIM(COALESCE(domain, ''))) = ?) LIMIT 1");
+                    $stmt2->execute([$label, $label, $normalized, $label . '.' . $platform]);
+                    $id = $stmt2->fetchColumn();
+                    if ($id) return array_merge($ctx, ['kind' => 'tenant', 'institutionId' => (string)$id]);
+                }
             }
         } catch (Throwable $e) {}
     }
@@ -1810,8 +1843,9 @@ function oxyfitFailHostPolicy(int $status = 400): void {
 
 /**
  * Central entry-point host policy. Rejects malformed or unconfigured hosts (prevents
- * host-header injection, tenant crossover and cache poisoning) and canonicalises bare
- * platform website domains to their www form. Reserved app/docs/tenant hosts are kept.
+ * host-header injection, tenant crossover and cache poisoning), enforces the strict
+ * public (www.oxyfit.org) / docs (docs.oxyfit.org) / SaaS (oxyfit.app + tenant
+ * subdomains) separation and canonical HTTPS redirects.
  */
 function oxyfitEnforceHostPolicy(?PDO $db = null, string $entry = 'app'): void {
     $ctx = oxyfitResolveHostContext($db);
@@ -1819,27 +1853,99 @@ function oxyfitEnforceHostPolicy(?PDO $db = null, string $entry = 'app'): void {
         oxyfitFailHostPolicy(400);
     }
     if (!empty($ctx['isLocal'])) return;
+
+    $domain = oxyfitDomainConfig();
     $host = (string)$ctx['host'];
-    $scheme = oxyfit_is_https() ? 'https' : 'http';
-    // Canonicalise bare public website domains to www (GET/HEAD only, never API writes).
+    $kind = (string)$ctx['kind'];
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    if (in_array($method, ['GET', 'HEAD'], true) && in_array($host, ['oxyfit.app', 'oxyfit.org'], true)) {
-        // Canonical public website URLs always use https + www.
-        $target = 'https://www.' . $host;
-        $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
-        if ($uri === '' || $uri[0] !== '/') $uri = '/';
-        header('Location: ' . $target . $uri, true, 301);
+    $isRead = in_array($method, ['GET', 'HEAD'], true);
+    $https = function_exists('oxyfit_is_https') ? oxyfit_is_https() : (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off');
+    $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+    if ($uri === '' || $uri[0] !== '/') $uri = '/';
+    $query = (string)($_SERVER['QUERY_STRING'] ?? '');
+    $redirect = static function (string $target, string $path = '/') use ($query): void {
+        $path = ($path === '' || $path[0] !== '/') ? '/' : $path;
+        $target = rtrim($target, '/');
+        if ($path !== '/') $target .= $path;
+        else $target .= '/';
+        if ($query !== '') $target .= '?' . $query;
+        header('Location: ' . $target, true, 301);
         exit;
+    };
+
+    // Legacy public/docs hosts always 301 to their canonical ecosystem domain.
+    if ($kind === 'public_legacy' || $kind === 'docs_legacy') {
+        $target = $kind === 'docs_legacy' ? $domain['docsUrl'] : $domain['publicUrl'];
+        $path = $uri;
+        if ($kind === 'docs_legacy') {
+            // Strip legacy /docs prefix when moving to the dedicated docs host root.
+            if (preg_match('#^/(?:public/)?docs(?:/(.*))?$#', $uri, $m)) {
+                $path = '/' . (string)($m[1] ?? '');
+            }
+        }
+        $redirect($target, $path);
     }
-    // Dedicated docs host serving the app/API is a misdirected request unless docs path.
-    if ($entry === 'app' && $ctx['kind'] === 'docs') {
-        oxyfitFailHostPolicy(421);
+
+    // Canonical bare public host -> https + www.
+    if ($host === $domain['publicBareHost']) {
+        $redirect($domain['publicUrl'], $uri);
     }
-    if ($entry === 'public' && $ctx['kind'] === 'docs') {
-        oxyfitFailHostPolicy(421);
+    // HTTP public/docs requests always upgrade to canonical HTTPS.
+    if (!$https && $kind === 'public') {
+        $redirect($domain['publicUrl'], $uri);
     }
-    if ($entry === 'docs' && $ctx['kind'] === 'public') {
-        // /docs on the public website is valid and handled by the website deployment.
+    if (!$https && $kind === 'docs') {
+        $redirect($domain['docsUrl'], $uri);
+    }
+
+    // SaaS apex may be designated (env) to redirect public-facing GET/HEAD to the website,
+    // while /api and auth endpoints stay available on oxyfit.app for mobile/API clients.
+    if ($kind === 'app' && $host === $domain['saasDomain'] && !empty($domain['apexRedirectToPublic']) && $isRead) {
+        $pathOnly = (string)(parse_url($uri, PHP_URL_PATH) ?: '/');
+        if (!preg_match('#^/(api|cron)(/|$)#', $pathOnly)) {
+            $redirect($domain['publicUrl'], $pathOnly);
+        }
+    }
+
+    // Strict ecosystem entry separation.
+    if ($entry === 'app') {
+        if ($kind === 'public') {
+            $redirect($domain['publicUrl'], $uri);
+        }
+        if ($kind === 'docs') {
+            oxyfitFailHostPolicy(421);
+        }
+        return;
+    }
+    if ($entry === 'public') {
+        if ($kind === 'docs') {
+            oxyfitFailHostPolicy(421);
+        }
+        if ($kind === 'app') {
+            // The SaaS apex/base host must never serve the public website.
+            if ($host === $domain['saasDomain'] && !empty($domain['apexRedirectToPublic'])) {
+                $redirect($domain['publicUrl'], $uri);
+            }
+            oxyfitFailHostPolicy(421);
+        }
+        if ($kind === 'tenant') {
+            // Tenant subdomains serve the SaaS workspace, never the public website.
+            oxyfitFailHostPolicy(421);
+        }
+        return;
+    }
+    if ($entry === 'docs') {
+        if ($kind === 'public') {
+            // Dedicated documentation host is canonical in production; strip /docs prefix.
+            $path = $uri;
+            if (preg_match('#^/(?:public/)?docs(?:/(.*))?$#', $uri, $m)) {
+                $path = '/' . (string)($m[1] ?? '');
+            }
+            $redirect($domain['docsUrl'], $path);
+        }
+        if ($kind === 'app') {
+            oxyfitFailHostPolicy(421);
+        }
         return;
     }
 }
@@ -1919,7 +2025,8 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         $primaryColor = '#d90429';
     }
 
-    $productBase = defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://www.oxyfit.app';
+    $domainCfg = oxyfitDomainConfig();
+    $productBase = $domainCfg['publicUrl'];
     $footerText = oxyfitSafeText($pick('footerText', 'footerText', 'OxyFit'), 200);
     $footerLinkRaw = $pick('footerLink', 'footerLink', $productBase);
     $footerLink = sanitizeConfigUrl($footerLinkRaw);
@@ -1938,7 +2045,7 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $whatsappSignature = oxyfitSafeText($pick('whatsappSignature', 'whatsappSignature', ''), 200);
 
     $defaultPhone = defined('OXYFIT_PRODUCT_PHONE') ? OXYFIT_PRODUCT_PHONE : '+91 80070 60308';
-    $defaultEmail = defined('OXYFIT_PRODUCT_EMAIL') ? OXYFIT_PRODUCT_EMAIL : 'oxyfit@oxyfit.app';
+    $defaultEmail = $domainCfg['contactEmail'];
     $contactPhone = oxyfitSafeText(($cfg['contactPhone'] ?? '') ?: ($inst['phone'] ?? '') ?: $defaultPhone, 40);
     $contactEmail = oxyfitSafeText(($cfg['contactEmail'] ?? '') ?: ($inst['email'] ?? '') ?: $defaultEmail, 160);
     $legacyNormalized = oxyfitNormalizeLegacyBrandingValues([
@@ -1950,6 +2057,10 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'whatsappSignature' => $whatsappSignature,
         'contactPhone' => $contactPhone,
         'contactEmail' => $contactEmail,
+        'footerLink' => $footerLink,
+        'supportUrl' => $supportUrl,
+        'privacyUrl' => $privacyUrl,
+        'termsUrl' => $termsUrl,
     ]);
     $title = $legacyNormalized['appTitle'];
     $subtitle = $legacyNormalized['appSubtitle'];
@@ -1959,6 +2070,10 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
     $whatsappSignature = $legacyNormalized['whatsappSignature'];
     $contactPhone = $legacyNormalized['contactPhone'];
     $contactEmail = $legacyNormalized['contactEmail'];
+    $footerLink = $legacyNormalized['footerLink'] ?? $footerLink;
+    $supportUrl = $legacyNormalized['supportUrl'] ?? $supportUrl;
+    $privacyUrl = $legacyNormalized['privacyUrl'] ?? $privacyUrl;
+    $termsUrl = $legacyNormalized['termsUrl'] ?? $termsUrl;
 
     // Per-area branding controls (Section Visibility + overrides). Empty override = inherit core value.
     $bool = static function ($key, $default = true) use ($cfg) {
@@ -2099,9 +2214,9 @@ function getSiteBrandingConfig(?PDO $db = null, $institutionId = 'inst_default',
         'idCardContactPhone' => $idCardContactPhone,
         'idCardContactEmail' => $idCardContactEmail,
         'siteUrl' => $siteUrl,
-        'productDomain' => 'oxyfit.app',
-        'productUrl' => defined('OXYFIT_PRODUCT_URL') ? OXYFIT_PRODUCT_URL : 'https://www.oxyfit.app',
-        'docsUrl' => defined('OXYFIT_DOCS_URL') ? OXYFIT_DOCS_URL : 'https://docs.oxyfit.app',
+        'productDomain' => $domainCfg['saasDomain'],
+        'productUrl' => $domainCfg['publicUrl'],
+        'docsUrl' => $domainCfg['docsUrl'],
         'googleOAuthEnabled' => $googleLoginReady,
         'googleLoginConfigured' => $googleLoginReady,
         'googleClientId' => $googleLoginReady ? $googleClientId : '',

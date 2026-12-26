@@ -8,6 +8,21 @@ DirectoryIndex index.php
     # NOTE: No RewriteBase on purpose. Rules are relative so the app works
     # whether it is the document root OR a sub-folder (cPanel -> public_html/<subdir>).
 
+    # Canonical ecosystem hosts: legacy public host 301s to the public website;
+    # legacy docs host 301s to docs.oxyfit.org (stripping a /docs prefix if present).
+    RewriteCond %{HTTP_HOST} !^localhost(:[0-9]+)?$ [NC]
+    RewriteCond %{HTTP_HOST} !^127\.0\.0\.1(:[0-9]+)?$
+    RewriteCond %{HTTP_HOST} !^\[::1\](:[0-9]+)?$
+    RewriteCond %{HTTP_HOST} ^www\.oxyfit\.app(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://www.oxyfit.org%{REQUEST_URI} [R=301,L,NE]
+    RewriteCond %{HTTP_HOST} ^docs\.oxyfit\.app(:[0-9]+)?$ [NC]
+    RewriteCond %{REQUEST_URI} ^/(?:public/)?docs(?:/|$)
+    RewriteRule ^(?:public/)?docs/?(.*)$ https://docs.oxyfit.org/$1 [R=301,L,NE]
+    RewriteCond %{HTTP_HOST} ^docs\.oxyfit\.app(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://docs.oxyfit.org%{REQUEST_URI} [R=301,L,NE]
+    RewriteCond %{HTTP_HOST} ^(?:www\.)?oxyfit\.org(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://www.oxyfit.org%{REQUEST_URI} [R=301,L,NE]
+
     # Enforce HTTPS in production (skip localhost / loopback for local installs).
     # Two conditions (AND): the connection is not TLS AND the proxy is not
     # reporting https via X-Forwarded-Proto. On shared hosting the proxy
@@ -23,6 +38,7 @@ DirectoryIndex index.php
     # Block direct HTTP access to internal directories, secrets, SQLite/JSON DBs,
     # backups & dotfiles.
     RewriteRule ^(config|includes|scripts|tests|backups|whatsapp-bridge|agent-transcripts|\.agents|\.git)(/|$) - [F,L]
+    RewriteRule ^public/_[^/]*\.php$ - [F,L]
     RewriteRule ^(schema\.sql|seed\.php|db\.json|version\.txt|router\.php)$ - [F,L]
     RewriteRule \.sqlite(-wal|-shm)?$ - [F,L]
     RewriteRule ^\. - [F,L]

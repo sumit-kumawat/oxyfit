@@ -219,12 +219,12 @@ header('Expires: 0');
 // callers get a hard 401 before any route handler or data source is touched.
 $publicExactPaths = [
     '/version', '/public/version',
-    '/public/captcha', '/public/branding', '/public/form-config',
+    '/public/captcha', '/public/branding', '/public/form-config', '/public/mobile-config',
     '/public/admissions', '/admissions',
     '/public/belt-exam', '/belt-exam',
     '/public/applications/submit',
     '/auth/reset-password', '/auth/request-reset',
-    '/public/contact', '/public/enquiry',
+    '/public/contact', '/public/enquiry', '/public/bug-report',
     '/login', '/login/mfa', '/logout', '/verify-session',
     '/auth/google/start', '/auth/google/callback', '/auth/google/exchange', '/auth/google/signup',
     '/auth/oidc/start', '/auth/oidc/callback', '/auth/oidc/exchange',

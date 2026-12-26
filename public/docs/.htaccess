@@ -1,4 +1,4 @@
-# OxyFit Documentation — standalone folder routing (works at /docs or /oxyfit on docs.oxyfit.app)
+# OxyFit Documentation — standalone folder routing for docs.oxyfit.org (also works locally under /docs)
 # All paths are relative to this folder, so it can live at any URL prefix.
 
 Options -Indexes -MultiViews
@@ -7,11 +7,22 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Legacy documentation hostname always canonicalises to docs.oxyfit.org.
+    RewriteCond %{HTTP_HOST} ^docs\.oxyfit\.app(:[0-9]+)?$ [NC]
+    RewriteRule ^ https://docs.oxyfit.org%{REQUEST_URI} [R=301,L,NE]
+
+    # Enforce HTTPS outside localhost (proxy-terminated TLS reports X-Forwarded-Proto).
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ [NC]
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
     # Never serve markdown sources, JSON data or the internal manifest directly.
     # Route them to the front controller, which renders the documentation 404 page.
     RewriteRule ^(content|manifest\.php)(/|$) index.php [L]
     RewriteRule \.(md|json)$ index.php [L]
     RewriteRule ^\. - [F,L]
+    RewriteRule ^_(?!layout)[^/]*\.php$ - [F,L]
 
     # Serve real static assets (CSS, JS, images) as-is.
     RewriteCond %{REQUEST_FILENAME} -f

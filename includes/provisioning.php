@@ -109,7 +109,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
             $adminMustChange = ($suppliedAdminPass === null) ? 1 : (!empty($opts['requireChange']) ? 1 : 0);
         }
         $adminName = trim((string)($opts['adminName'] ?? 'OxyFit Administrator'));
-        $adminEmail = trim((string)($opts['adminEmail'] ?? 'admin@oxyfit.app'));
+        $adminEmail = trim((string)($opts['adminEmail'] ?? 'admin@oxyfit.org'));
         $adminHash = password_hash($adminPlain, PASSWORD_BCRYPT, ['cost' => 12]);
 
         $pdo->prepare("INSERT INTO users (id, institutionId, username, password, name, email, phone, role, branchId, branchIdsJson, designation, department, joiningDate, status, createdAt, updatedAt, permissions, monthlySalary, staffId, isSystemReserved, mustChangePassword) VALUES (?, 'inst_default', 'admin', ?, ?, ?, '', 'admin', 'HQ', ?, 'Tenant Administrator', 'Administration', ?, 'active', ?, ?, ?, 0, NULL, 1, ?)")
@@ -136,7 +136,7 @@ function ensureReservedAccounts(PDO $pdo, array $opts = []) {
         $pdo->prepare("UPDATE users SET institutionId = 'inst_default', role = 'admin', isSystemReserved = 1, staffId = NULL, status = 'active', updatedAt = ? WHERE id = ?")
             ->execute([$now, $existingAdmin['id']]);
         if ($forceReset && $suppliedAdminPass) {
-            $admEmailUpd = trim((string)($opts['adminEmail'] ?? ($existingAdmin['email'] ?? 'admin@oxyfit.app')));
+            $admEmailUpd = trim((string)($opts['adminEmail'] ?? ($existingAdmin['email'] ?? 'admin@oxyfit.org')));
             $admNameUpd = trim((string)($opts['adminName'] ?? ($existingAdmin['name'] ?? 'OxyFit Administrator')));
             $pdo->prepare("UPDATE users SET password = ?, email = ?, name = ?, mustChangePassword = ?, status = 'active', updatedAt = ? WHERE id = ?")
                 ->execute([password_hash($suppliedAdminPass, PASSWORD_BCRYPT, ['cost' => 12]), $admEmailUpd, $admNameUpd, !empty($opts['requireChange']) ? 1 : 0, $now, $existingAdmin['id']]);

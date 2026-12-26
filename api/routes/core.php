@@ -1671,7 +1671,8 @@ function handleCoreRoutes($path, $method) {
         if (!$emailCheck['valid']) {
             jsonError($emailCheck['error']);
         }
-        $emailVal = $emailCheck['email'] !== '' ? $emailCheck['email'] : ($username . '@oxyfit.app');
+        $oxyfitDomainCfg = function_exists('oxyfitDomainConfig') ? oxyfitDomainConfig() : ['publicBareHost' => 'oxyfit.org'];
+        $emailVal = $emailCheck['email'] !== '' ? $emailCheck['email'] : ($username . '@' . $oxyfitDomainCfg['publicBareHost']);
 
         $isRootActor = isRootUser($user);
         $instId = ($isRootActor && !empty($body['institutionId'])) ? trim((string)$body['institutionId']) : ($user['institutionId'] ?? 'inst_default');

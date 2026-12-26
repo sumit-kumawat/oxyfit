@@ -16,7 +16,7 @@ oxyPublicHeader(['file' => 'privacy', 'active' => 'company', 'suffix' => 'Privac
       <p class="updated">Last updated: December 2026</p>
 
       <h2>1. Who we are</h2>
-      <?php $oxyPublicHostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.app')); ?>
+      <?php $oxyPublicHostLabel = preg_replace('/^www\./i', '', (string)(parse_url(OXY_PUBLIC_URL, PHP_URL_HOST) ?: 'www.oxyfit.org')); ?>
       <p>OxyFit ("we", "us") provides the OxyFit membership management platform and this website at <a href="<?= oxyE(OXY_PUBLIC_URL) ?>"><?= oxyE($oxyPublicHostLabel) ?></a>. This policy explains what information we collect, why, and the choices you have.</p>
 
       <h2>2. Information we collect</h2>
@@ -52,7 +52,7 @@ oxyPublicHeader(['file' => 'privacy', 'active' => 'company', 'suffix' => 'Privac
       <p>We keep data while a subscription is active and for a reasonable period afterwards to meet legal obligations. You can ask to access, correct, export or delete your data by writing to <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a>. Members should usually contact their business first, as it controls their records.</p>
 
       <h2>8. Cookies</h2>
-      <p>We use only the cookies needed to keep you signed in and to protect forms from abuse. We do not use advertising or third-party tracking cookies.</p>
+      <p>We use only the cookies needed to keep you signed in, remember basic preferences and protect forms from abuse. We do not use advertising or third-party tracking cookies. See our <a href="cookie">Cookie Policy</a> for details.</p>
 
       <h2>9. Changes and contact</h2>
       <p>We will post any changes on this page with a new date. Questions? Email <a href="mailto:<?= oxyE(oxyPublicContactEmail()) ?>"><?= oxyE(oxyPublicContactEmail()) ?></a>, call <?= oxyE(oxyPublicContactPhone()) ?>, or use our <a href="support">contact form</a>.</p>
